@@ -8,6 +8,8 @@ func (b *browserWiring) routeChromeEvent(ev cef.Event) bool {
 	switch ev.Kind {
 	case cef.EventKeyboard:
 		b.routeKeyboardShortcut(ev)
+	case cef.EventFavicon:
+		b.observeFavicon(ev)
 	case cef.EventDownload:
 		b.observeDownload(ev)
 	case cef.EventFindResult:
@@ -22,5 +24,6 @@ func (b *browserWiring) routeChromeEvent(ev cef.Event) bool {
 func (b *browserWiring) addChromeState(state map[string]any) {
 	state["downloads"] = b.chrome.downloadsCopy()
 	state["find"] = b.chrome.findCopy()
+	state["page_zoom"] = b.chrome.zoom
 	state["page_permissions"], state["popups"], state["page_permission_rules"] = b.pageAccessLocked()
 }

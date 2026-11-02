@@ -93,3 +93,7 @@
 .browser-one-field__tag { background: oklch(.22 .01 260); color: oklch(.84 .01 260); }
 .browser-one-field__tag[data-kind='bookmark'] { background: oklch(.26 .06 80); color: oklch(.88 .11 80); }
 @media (forced-colors: active) { .browser-chrome__chatbar input:focus-visible, .browser-chrome__nav-buttons .browser-chrome__icon-button:focus-visible { outline-color: Highlight; box-shadow: none; } }
+.browser-chrome__favicon { width: 16px; height: 16px; border-radius: 2px; object-fit: contain; }
+.browser-chrome__chatbar { position: relative; }
+.browser-chrome__zoom-badge { position: absolute; top: 50%; right: 52px; transform: translateY(-50%); padding: 2px 8px; border-radius: 10px; background: var(--color-shell-menu); color: var(--color-shell-control-text); font-size: .75rem; pointer-events: none; }
+@media (forced-colors: active) { .browser-chrome__zoom-badge { border: 1px solid CanvasText; } }

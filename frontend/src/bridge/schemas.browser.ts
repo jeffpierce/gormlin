@@ -8,6 +8,8 @@ export interface BrowserObservationPayload {
 export interface BrowserTabPayload {
   readonly id: string; readonly url: string; readonly title: string;
   readonly loading: boolean; readonly pinned: boolean;
+  /** The page's icon address, http or https only; absent when the page has none. */
+  readonly favicon_url?: string;
 }
 
 export interface BrowserHistoryEntryPayload {

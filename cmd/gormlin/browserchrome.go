@@ -25,6 +25,7 @@ type browserChromeState struct {
 	downloads    []bridge.BrowserDownload // oldest first
 	lastProgress time.Time
 	find         *bridge.BrowserFind
+	zoom         *bridge.BrowserZoom
 }
 
 func (c *browserChromeState) downloadsCopy() []bridge.BrowserDownload {
@@ -71,11 +72,11 @@ func (b *browserWiring) observeDownload(ev cef.Event) {
 		return
 	}
 	entry := bridge.BrowserDownload{ID: d.ID, Name: downloadDisplayName(d), Path: d.Path, State: d.State,
-		ReceivedBytes: d.ReceivedBytes, TotalBytes: d.TotalBytes, Cancellable: d.Cancellable, InterruptReason: d.InterruptReason}
-	previousState, known := "", false
+		ReceivedBytes: d.ReceivedBytes, TotalBytes: d.TotalBytes, Cancellable: d.Cancellable, Paused: d.Paused, InterruptReason: d.InterruptReason}
+	previousState, previousPaused, known := "", false, false
 	for i := range b.chrome.downloads {
 		if b.chrome.downloads[i].ID == d.ID {
-			previousState, known = b.chrome.downloads[i].State, true
+			previousState, previousPaused, known = b.chrome.downloads[i].State, b.chrome.downloads[i].Paused, true
 			if entry.Name == "" {
 				entry.Name = b.chrome.downloads[i].Name
 			}
@@ -92,7 +93,7 @@ func (b *browserWiring) observeDownload(ev cef.Event) {
 		}
 		b.chrome.downloads = append(b.chrome.downloads, entry)
 	}
-	changed := !known || previousState != d.State
+	changed := !known || previousState != d.State || previousPaused != d.Paused
 	quiet := !changed && time.Since(b.chrome.lastProgress) < downloadProgressPostEvery
 	if !quiet {
 		b.chrome.lastProgress = time.Now()
@@ -100,7 +101,7 @@ func (b *browserWiring) observeDownload(ev cef.Event) {
 	b.mu.Unlock()
 	if changed {
 		b.log.Info("browser download state", "module", string(seam.ModuleBrowser), "download_id", d.ID, "tab_handle", ev.Handle,
-			"from", previousState, "to", d.State, "received_bytes", d.ReceivedBytes, "total_bytes", d.TotalBytes,
+			"from", previousState, "to", d.State, "paused", d.Paused, "received_bytes", d.ReceivedBytes, "total_bytes", d.TotalBytes,
 			"cancellable", d.Cancellable, "interrupt_reason", d.InterruptReason)
 	}
 	if !quiet {
@@ -143,6 +144,11 @@ func (b *browserWiring) controlChrome(ctx context.Context, cmd bridge.BrowserCon
 	case bridge.BrowserActionDownloadClear:
 		b.clearFinishedDownloads()
 		return "", nil
+	case bridge.BrowserActionPageZoomIn, bridge.BrowserActionPageZoomOut, bridge.BrowserActionPageZoomReset:
+		b.mu.Lock()
+		handle := b.activeHandle
+		b.mu.Unlock()
+		return "page_zoom_failed", b.applyPageZoom(ctx, handle, cmd.Action, string(seam.NewOpaqueID()))
 	}
 	id := *cmd.DownloadID
 	d, ok := b.downloadByID(id)
@@ -156,6 +162,24 @@ func (b *browserWiring) controlChrome(ctx context.Context, cmd bridge.BrowserCon
 			return "download_cancel_failed", err
 		}
 		b.log.Info("browser download cancel requested", "module", string(seam.ModuleBrowser), "download_id", id)
+		return "", nil
+	case bridge.BrowserActionDownloadPause, bridge.BrowserActionDownloadResume:
+		pause := cmd.Action == bridge.BrowserActionDownloadPause
+		if d.State != "in_progress" || d.Paused == pause {
+			return "download_not_pausable", fmt.Errorf("download %d is %s (paused=%t) and cannot be %s", id, d.State, d.Paused, map[bool]string{true: "paused", false: "resumed"}[pause])
+		}
+		host := b.adapter.host
+		var err error
+		if pause {
+			err = host.PauseDownload(id)
+		} else {
+			err = host.ResumeDownload(id)
+		}
+		if err != nil {
+			b.log.Warn("browser download pause/resume refused", "module", string(seam.ModuleBrowser), "download_id", id, "pause", pause, "error", err)
+			return "download_pause_failed", err
+		}
+		b.log.Info("browser download pause/resume requested", "module", string(seam.ModuleBrowser), "download_id", id, "pause", pause)
 		return "", nil
 	case bridge.BrowserActionDownloadOpen, bridge.BrowserActionDownloadShow:
 		if d.State != "complete" || d.Path == "" {

@@ -264,9 +264,9 @@ enum {
   SHIM_EV_RENDERGONE = 12,
   SHIM_EV_SHELL_FOCUS_REQUESTED = 13, /* visible shell on window activation */
   SHIM_EV_OPEN_LINK_TAB = 14, /* str = clicked link URL from context menu */
-  SHIM_EV_DOWNLOAD = 15 /* download id/progress/state, no URL or path */
+  SHIM_EV_DOWNLOAD = 15, /* download progress/state, no URL or path */
+  SHIM_EV_FAVICON = 24 /* str = page icon URL; aux=1 unreadable */
 };
-
 #include "shim_page_access.h" /* popup event codes and the permission answer call */
 #include "shim_fetch.h" /* web_fetch's windowless browsers and their event codes */
 

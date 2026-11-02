@@ -1,8 +1,9 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, ReactElement } from 'react';
 import type { BrowserViewState } from './browserControl';
 import type { BrowserControlAction, BrowserControlOptions } from './browserSchemas';
 import type { BrowserAnswerState } from './useBrowserAnswer';
+import { BrowserTrailClear } from './BrowserTrailClear';
 import './BrowserTrail.css';
 
 type TrailKind = 'page' | 'question' | 'answer';
@@ -82,6 +83,20 @@ function entriesFor(state: BrowserViewState, answer: BrowserAnswerState | null |
 export function BrowserTrail({ state, answer, onAction, navigationDisabled, collapsed, width, maxWidth, onToggle, onWidthChange, onWidthCommit }: BrowserTrailProps): ReactElement {
   const entries = entriesFor(state, answer);
   const cleanupDrag = useRef<(() => void) | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const [announcement, setAnnouncement] = useState('');
+  // History edits need an attached target to send, not human input ownership: they touch no page.
+  const editDisabled = !state.attached || state.target_id === null || state.generation === null;
+  // The announcement waits for the host's refreshed history to show the removal, so a refused edit is never announced as done.
+  const pendingRemoval = useRef<{ readonly url: string | null; readonly text: string } | null>(null);
+  useEffect(() => {
+    const pending = pendingRemoval.current;
+    if (pending === null || (pending.url === null ? state.history.length !== 0 : state.history.some((entry) => entry.url === pending.url))) return;
+    pendingRemoval.current = null; setAnnouncement(pending.text);
+  }, [state.history]);
+  const removePage = (url: string, title: string): void => {
+    pendingRemoval.current = { url, text: `Removed ${title} from history.` }; onAction('history_remove', url); listRef.current?.focus();
+  };
   useEffect(() => () => cleanupDrag.current?.(), []);
   const resizeStart = (event: ReactPointerEvent<HTMLDivElement>): void => {
     event.preventDefault();
@@ -116,8 +131,8 @@ export function BrowserTrail({ state, answer, onAction, navigationDisabled, coll
     else if (event.key === 'End') { event.preventDefault(); onWidthChange(maxWidth); onWidthCommit(maxWidth); }
   };
   return <aside className={`browser-trail${collapsed ? ' browser-trail--collapsed' : ''}`} aria-label="Browser trail" aria-hidden={collapsed}>
-    <header className="browser-trail__header"><span>TRAIL</span><button type="button" className="browser-trail__toggle target-size" onClick={onToggle}>Hide history</button></header>
-    <div className="browser-trail__list">
+    <header className="browser-trail__header"><span>TRAIL</span><BrowserTrailClear disabled={editDisabled} empty={state.history.length === 0} onAction={(action) => { pendingRemoval.current = { url: null, text: 'History cleared.' }; onAction(action); listRef.current?.focus(); }} /><button type="button" className="browser-trail__toggle browser-trail__hide target-size" onClick={onToggle}>Hide history</button></header>
+    <div className="browser-trail__list" ref={listRef} tabIndex={-1}>
       {entries.length === 0 && <p className="browser-trail__empty">No observed trail entries yet.</p>}
       {entries.map((entry) => {
         const answerSelectable = entry.answerId !== undefined && answer !== null && answer !== undefined;
@@ -128,13 +143,15 @@ export function BrowserTrail({ state, answer, onAction, navigationDisabled, coll
           }
           else if (answerSelectable) answer?.onSelectAnswer(entry.answerId ?? '');
         };
-        return <button type="button" key={entry.id} className={`browser-trail__item browser-trail__item--${entry.kind}${entry.active ? ' browser-trail__item--active' : ''}`}
+        return <div className="browser-trail__row" key={entry.id}><button type="button" className={`browser-trail__item browser-trail__item--${entry.kind}${entry.active ? ' browser-trail__item--active' : ''}`}
           onClick={onClick} disabled={entry.kind === 'page' ? navigationDisabled : !answerSelectable} aria-current={entry.active ? 'page' : undefined}>
           <span className="browser-trail__icon"><Icon kind={entry.kind} /></span>
           <span className="browser-trail__copy"><strong>{entry.title}</strong>{entry.source !== undefined && <small className="browser-trail__source" title={entry.url}>{entry.source}</small>}<small className="browser-trail__time">{entry.meta} · {timeLabel(entry.timestamp)}</small></span>
-        </button>;
+        </button>{entry.kind === 'page' && entry.url !== undefined && <button type="button" className="browser-trail__remove target-size" disabled={editDisabled}
+          aria-label={`Remove ${entry.title} from history`} title="Remove this page from history" onClick={() => removePage(entry.url ?? '', entry.title)}>×</button>}</div>;
       })}
     </div>
+    <span className="gormlin-visually-hidden" role="status" aria-live="polite">{announcement}</span>
     {!collapsed && <div className="browser-trail__resize" role="separator" tabIndex={0} aria-label="Resize browser history" aria-orientation="vertical" aria-valuemin={180} aria-valuemax={maxWidth} aria-valuenow={width} onPointerDown={resizeStart} onKeyDown={resizeKey} />}
   </aside>;
 }

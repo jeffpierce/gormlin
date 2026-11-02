@@ -60,48 +60,92 @@ func (s *Store) loadBookmarks(ctx context.Context) ([]seam.BrowserBookmark, bool
 	return out, truncated, nil
 }
 
+// findBookmark searches the whole bookmarks database, not the loaded page, so
+// a bookmark outside the page is still found rather than duplicated.
+func findBookmark(ctx context.Context, p Palace, url string) (m seam.PalaceMemory, r bookmarkRecord, found bool, err error) {
+	page, err := p.QueryMemories(ctx, seam.PalaceMemoryQuery{Database: bookmarksDB, Text: url, Archive: "all", Limit: pageSize})
+	if err != nil {
+		return m, r, false, fmt.Errorf("browser bookmarks: look up address: %w", err)
+	}
+	for _, sum := range page.Memories {
+		if sum.MemoryType != bookmarkType {
+			continue
+		}
+		m, err = p.ReadMemory(ctx, bookmarksDB, sum.ID)
+		if err != nil {
+			return m, r, false, fmt.Errorf("browser bookmarks: read memory %d: %w", sum.ID, err)
+		}
+		if r, err = decodeBookmark(m); err != nil {
+			return m, r, false, err
+		}
+		if r.URL == url {
+			return m, r, true, nil
+		}
+	}
+	if page.Total > len(page.Memories) {
+		return m, r, false, fmt.Errorf("browser bookmarks: lookup matched %d memories, more than the %d searched", page.Total, pageSize)
+	}
+	return m, r, false, nil
+}
+
+func checkBookmarkURL(url string) error {
+	if url == "" || len(url) > maxLookupURLBytes {
+		return fmt.Errorf("browser bookmarks: address is empty or longer than %d bytes", maxLookupURLBytes)
+	}
+	return nil
+}
+
+// RemoveBookmark deletes the bookmark for url. A url with no bookmark is an
+// error: the operator's list showed one, so a missing row means it changed.
+func (s *Store) RemoveBookmark(ctx context.Context, url string) (seam.BrowserBookmark, error) {
+	if err := s.usable("browser bookmarks"); err != nil {
+		return seam.BrowserBookmark{}, err
+	}
+	if err := checkBookmarkURL(url); err != nil {
+		return seam.BrowserBookmark{}, err
+	}
+	p, err := s.palace(ctx)
+	if err != nil {
+		return seam.BrowserBookmark{}, err
+	}
+	ctx = writerCtx(ctx)
+	m, r, found, err := findBookmark(ctx, p, url)
+	if err != nil {
+		return seam.BrowserBookmark{}, err
+	}
+	if !found {
+		return seam.BrowserBookmark{}, fmt.Errorf("browser bookmarks: no bookmark exists for that address")
+	}
+	if err := p.Delete(ctx, bookmarksDB, m.ID); err != nil {
+		return seam.BrowserBookmark{}, fmt.Errorf("browser bookmarks: remove memory %d: %w", m.ID, err)
+	}
+	slog.Default().Info("browser bookmark removed", "module", "browser", "bookmark_id", r.ID, "memory_id", m.ID)
+	return seam.BrowserBookmark{ID: r.ID, URL: r.URL, Title: r.Title, CreatedAt: r.CreatedAt}, nil
+}
+
 // ToggleBookmark removes the bookmark for url when one exists, else creates it.
-// It searches the whole bookmarks database, not the loaded page, so a
-// bookmark outside the page is still found rather than duplicated.
 func (s *Store) ToggleBookmark(ctx context.Context, url, title string) (mark seam.BrowserBookmark, added bool, err error) {
 	if err := s.usable("browser bookmarks"); err != nil {
 		return mark, false, err
 	}
-	if url == "" || len(url) > maxLookupURLBytes {
-		return mark, false, fmt.Errorf("browser bookmarks: address is empty or longer than %d bytes", maxLookupURLBytes)
+	if err := checkBookmarkURL(url); err != nil {
+		return mark, false, err
 	}
 	p, err := s.palace(ctx)
 	if err != nil {
 		return mark, false, err
 	}
 	ctx = writerCtx(ctx)
-	page, err := p.QueryMemories(ctx, seam.PalaceMemoryQuery{Database: bookmarksDB, Text: url, Archive: "all", Limit: pageSize})
+	m, r, found, err := findBookmark(ctx, p, url)
 	if err != nil {
-		return mark, false, fmt.Errorf("browser bookmarks: look up address: %w", err)
+		return mark, false, err
 	}
-	for _, sum := range page.Memories {
-		if sum.MemoryType != bookmarkType {
-			continue
-		}
-		m, err := p.ReadMemory(ctx, bookmarksDB, sum.ID)
-		if err != nil {
-			return mark, false, fmt.Errorf("browser bookmarks: read memory %d: %w", sum.ID, err)
-		}
-		r, err := decodeBookmark(m)
-		if err != nil {
-			return mark, false, err
-		}
-		if r.URL != url {
-			continue
-		}
+	if found {
 		if err := p.Delete(ctx, bookmarksDB, m.ID); err != nil {
 			return mark, false, fmt.Errorf("browser bookmarks: remove memory %d: %w", m.ID, err)
 		}
 		slog.Default().Info("browser bookmark removed", "module", "browser", "bookmark_id", r.ID, "memory_id", m.ID)
 		return seam.BrowserBookmark{ID: r.ID, URL: r.URL, Title: r.Title, CreatedAt: r.CreatedAt}, false, nil
-	}
-	if page.Total > len(page.Memories) {
-		return mark, false, fmt.Errorf("browser bookmarks: lookup matched %d memories, more than the %d searched", page.Total, pageSize)
 	}
 	title = clipBytes(title, maxTitleBytes)
 	rec := bookmarkRecord{ID: string(seam.NewOpaqueID()), URL: url, Title: title, CreatedAt: time.Now().UTC()}

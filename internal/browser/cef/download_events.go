@@ -24,19 +24,41 @@ type DownloadInfo struct {
 	State           string
 	InterruptReason int
 	Cancellable     bool
+	Paused          bool
 	Name            string
 	Path            string
+}
+
+// Download operations the shim runs on a tracked download's callback.
+const (
+	downloadOpCancel = iota
+	downloadOpPause
+	downloadOpResume
+)
+
+func (h *Host) controlDownload(id uint32, op int, verb string) error {
+	return h.Do(func() error {
+		if C.shim_download_control(C.uint(id), C.int(op)) == 0 {
+			return errors.New("cef: download cannot be " + verb + " (finished, or not tracked)")
+		}
+		return nil
+	})
 }
 
 // CancelDownload asks CEF to cancel an in-progress download by id. The shim
 // table is touched only on the CEF thread, so the call runs through Do.
 func (h *Host) CancelDownload(id uint32) error {
-	return h.Do(func() error {
-		if C.shim_download_cancel(C.uint(id)) == 0 {
-			return errors.New("cef: download is not cancellable (finished, or not tracked)")
-		}
-		return nil
-	})
+	return h.controlDownload(id, downloadOpCancel, "cancelled")
+}
+
+// PauseDownload asks CEF to pause an in-progress download by id.
+func (h *Host) PauseDownload(id uint32) error {
+	return h.controlDownload(id, downloadOpPause, "paused")
+}
+
+// ResumeDownload asks CEF to resume a paused download by id.
+func (h *Host) ResumeDownload(id uint32) error {
+	return h.controlDownload(id, downloadOpResume, "resumed")
 }
 
 func downloadState(state int64) string {
@@ -58,7 +80,7 @@ func downloadState(state int64) string {
 
 //export goCefDownloadEvent
 func goCefDownloadEvent(handle C.int, downloadID C.uint, received C.longlong,
-	total C.longlong, state C.int, interruptReason C.int, cancellable C.int,
+	total C.longlong, state C.int, interruptReason C.int, cancellable C.int, paused C.int,
 	name *C.ushort, nameLen C.int, path *C.ushort, pathLen C.int) {
 	if handle <= 0 {
 		return
@@ -71,5 +93,5 @@ func goCefDownloadEvent(handle C.int, downloadID C.uint, received C.longlong,
 	h.dispatchEvent(Event{Handle: Handle(handle), Kind: EventDownload,
 		Download: DownloadInfo{ID: uint32(downloadID), ReceivedBytes: int64(received),
 			TotalBytes: int64(total), State: downloadState(int64(state)), InterruptReason: int(interruptReason),
-			Cancellable: cancellable != 0, Name: decodeUTF16(name, nameLen), Path: decodeUTF16(path, pathLen)}})
+			Cancellable: cancellable != 0, Paused: paused != 0, Name: decodeUTF16(name, nameLen), Path: decodeUTF16(path, pathLen)}})
 }

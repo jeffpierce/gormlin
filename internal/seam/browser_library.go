@@ -10,6 +10,9 @@ type BrowserTab struct {
 	Title   string `json:"title"`
 	Loading bool   `json:"loading"`
 	Pinned  bool   `json:"pinned"`
+	// FaviconURL is the page's icon address as CEF reported it (http or https
+	// only), empty when the page has none. It is not saved with the layout.
+	FaviconURL string `json:"favicon_url,omitempty"`
 }
 
 // BrowserHistoryEntry is an observed navigation address/title pair. The host

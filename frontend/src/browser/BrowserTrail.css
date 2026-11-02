@@ -37,3 +37,14 @@
 @media (forced-colors: active) { .browser-trail { border-color: CanvasText; } .browser-trail__item:focus-visible { outline-color: Highlight; } }
 
 .browser-trail__item--active .browser-trail__copy strong { color: oklch(.97 .01 260); font-weight: 600; }
+.browser-trail__row { position: relative; display: flex; align-items: stretch; }
+.browser-trail__row .browser-trail__item { flex: 1 1 auto; min-width: 0; }
+.browser-trail__remove { flex: 0 0 auto; width: 2rem; border: 0; background: transparent; color: var(--trail-meta); font: inherit; font-size: 1rem; cursor: pointer; opacity: 0; }
+.browser-trail__row:hover .browser-trail__remove, .browser-trail__remove:focus-visible { opacity: 1; }
+.browser-trail__remove:hover:not(:disabled) { background: oklch(.158 .008 260); color: var(--trail-title); }
+.browser-trail__remove:focus-visible { outline: .125rem solid oklch(.77 .22 275); outline-offset: -.125rem; }
+.browser-trail__remove:disabled { cursor: default; }
+.browser-trail__clear { margin-inline-start: auto; }
+.browser-trail__hide { margin-inline-start: 0; }
+.browser-trail__list:focus { outline: none; }
+@media (hover: none) { .browser-trail__remove { opacity: 1; } }

@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 
+	"github.com/jeffpierce/gormlin/internal/bridge"
 	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -60,6 +62,11 @@ func (b *browserWiring) applyPageZoom(ctx context.Context, handle cef.Handle, ac
 		"old_epoch", before.Epoch, "new_level", after.Level, "new_factor", after.Factor,
 		"new_epoch", after.Epoch, "outcome", "applied")
 	b.log.Info("browser page zoom decision", fields...)
+	// The percent is what the operator sees in the chrome after the step.
+	b.mu.Lock()
+	b.chrome.zoom = &bridge.BrowserZoom{ReceiptID: receiptID, Percent: int(math.Round(after.Factor * 100))}
+	b.mu.Unlock()
+	b.postState()
 	return nil
 }
 

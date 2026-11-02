@@ -6,6 +6,7 @@ export interface BrowserCommandMenuProps {
   readonly state: Pick<BrowserViewState, 'active_tab_id' | 'tabs'>;
   readonly nativeLoading: boolean;
   readonly onSitePermissions: () => void;
+  readonly onBookmarks: () => void;
   readonly onNavigate: (action: BrowserControlAction) => void;
   readonly onAction: (action: BrowserControlAction, url?: string, options?: BrowserControlOptions) => void;
 }
@@ -14,7 +15,7 @@ function MenuIcon(): ReactElement {
   return <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4h10M3 8h10M3 12h10" /></svg>;
 }
 
-export function BrowserCommandMenu({ state, nativeLoading, onSitePermissions, onNavigate, onAction }: BrowserCommandMenuProps): ReactElement {
+export function BrowserCommandMenu({ state, nativeLoading, onSitePermissions, onBookmarks, onNavigate, onAction }: BrowserCommandMenuProps): ReactElement {
   const [open, setOpen] = useState(false);
   const menuRef = useRef<HTMLDetailsElement>(null);
   const summaryRef = useRef<HTMLElement>(null);
@@ -55,6 +56,7 @@ export function BrowserCommandMenu({ state, nativeLoading, onSitePermissions, on
       <button type="button" disabled={state.active_tab_id === ''} onClick={() => run('set_tab_pinned', { tab_id: activeTab?.id ?? '', pinned: !(activeTab?.pinned ?? false) })}>
         {activeTab?.pinned ? 'Unpin this tab' : 'Pin this tab'}
       </button>
+      <button type="button" aria-keyshortcuts="Control+Shift+O" onClick={() => { onBookmarks(); close(false); }}>Bookmarks</button>
       <button type="button" onClick={() => { onSitePermissions(); close(true); }}>Site permissions</button>
       <button type="button" disabled={!nativeLoading} onClick={() => run('stop')}>Stop loading</button>
     </div>

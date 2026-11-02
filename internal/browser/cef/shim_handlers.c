@@ -237,6 +237,7 @@ void shim_client_init(void) {
   g_display->on_title_change = on_title_change;
   g_display->on_address_change = on_address_change;
   g_display->on_console_message = on_console_message;
+  shim_favicon_install(g_display);
   shim_popup_install(g_lifespan);
   g_lifespan->on_after_created = on_after_created;
   g_lifespan->do_close = shim_on_do_close;

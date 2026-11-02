@@ -48,11 +48,15 @@ static int cancel_remember(unsigned int id, cef_download_item_callback_t* cb) {
   return 0;
 }
 
-/* 1 when a tracked download was asked to cancel, 0 when none is tracked. */
-int shim_download_cancel(unsigned int id) {
+/* 1 when a tracked download was asked to cancel (op 0), pause (op 1) or
+ * resume (op 2), 0 when none is tracked. */
+int shim_download_control(unsigned int id, int op) {
   for (int i = 0; i < SHIM_DOWNLOAD_CANCEL_SLOTS; i++) {
     if (g_cancel[i].callback != NULL && g_cancel[i].id == id) {
-      g_cancel[i].callback->cancel(g_cancel[i].callback);
+      cef_download_item_callback_t* cb = g_cancel[i].callback;
+      if (op == 0) cb->cancel(cb);
+      else if (op == 1) cb->pause(cb);
+      else cb->resume(cb);
       return 1;
     }
   }
@@ -62,6 +66,8 @@ int shim_download_cancel(unsigned int id) {
 static void report_download(cef_browser_t* browser,
                             cef_download_item_t* item, int state,
                             int cancellable) {
+  int paused = state == SHIM_DOWNLOAD_IN_PROGRESS && item != NULL &&
+               item->is_paused != NULL && item->is_paused(item);
   if (browser == NULL || item == NULL || item->is_valid == NULL ||
       !item->is_valid(item))
     return;
@@ -79,7 +85,7 @@ static void report_download(cef_browser_t* browser,
       item->get_id != NULL ? item->get_id(item) : 0,
       item->get_received_bytes != NULL ? item->get_received_bytes(item) : 0,
       item->get_total_bytes != NULL ? item->get_total_bytes(item) : -1,
-      state, reason, cancellable,
+      state, reason, cancellable, paused,
       name != NULL ? (unsigned short*)name->str : (unsigned short*)empty,
       name != NULL ? (int)name->length : 0,
       path != NULL ? (unsigned short*)path->str : (unsigned short*)empty,

@@ -13,6 +13,7 @@ type browserTabState struct {
 	LoadError                          string
 	Loading                            bool
 	Pinned                             bool
+	FaviconURL                         string
 	NativeBrowserID                    int
 	historyEntryID, pendingHistoryKind string
 	pendingHistoryRequest              uint64
@@ -29,7 +30,7 @@ func (b *browserWiring) tabSnapshotsLocked() []seam.BrowserTab {
 		if tab == nil {
 			continue
 		}
-		result = append(result, seam.BrowserTab{ID: tab.ID, URL: tab.URL, Title: tab.Title, Loading: tab.Loading, Pinned: tab.Pinned})
+		result = append(result, seam.BrowserTab{ID: tab.ID, URL: tab.URL, Title: tab.Title, Loading: tab.Loading, Pinned: tab.Pinned, FaviconURL: tab.FaviconURL})
 	}
 	return result
 }

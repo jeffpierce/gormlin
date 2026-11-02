@@ -40,6 +40,9 @@ const (
 	EventLoadingState     EventKind = 9
 	EventNativeNavigation EventKind = 10
 	EventKeyboard         EventKind = 11
+	// EventFavicon is SHIM_EV_FAVICON: the page's first icon URL, empty when
+	// the page has none.
+	EventFavicon EventKind = 24
 	// EventRenderGone is SHIM_EV_RENDERGONE: this browser's renderer process
 	// terminated (crash, kill, OOM). The handle stays valid and recovers on a
 	// reload/navigate; see crash.go for the typed refusal in between.
@@ -69,6 +72,8 @@ func (k EventKind) String() string {
 	switch k {
 	case EventTitle:
 		return "title"
+	case EventFavicon:
+		return "favicon"
 	case EventAddress:
 		return "address"
 	case EventConsole:
@@ -129,30 +134,32 @@ func (k EventKind) String() string {
 // Exactly one of the payload fields is populated, per Kind; the others are
 // the zero value.
 type Event struct {
-	Handle           Handle
-	Kind             EventKind
-	Title            string
-	Address          string
-	Console          ConsoleMessage
-	LoadEnd          LoadEndInfo
-	LoadError        LoadErrorInfo
-	LoadingState     LoadingStateInfo
-	NativeBrowserID  int64
-	Native           *NativeNavigationObservation
-	Keyboard         KeyboardShortcutInfo
-	RenderGone       RenderGoneInfo
-	LinkURL          string
-	ContextKind      int
-	ContextTarget    string
-	ContextFrameID   int64
-	ClipboardResult  ContextMenuClipboardResult
-	ContextMenuIndex int
-	ContextMenuCause string
-	Download         DownloadInfo
-	FetchAux         int // HTTP status, net error code or termination status
-	Find             FindInfo
-	Popup            PopupInfo
-	PagePermission   PagePermissionRequest
+	Handle            Handle
+	Kind              EventKind
+	Title             string
+	Address           string
+	FaviconURL        string
+	FaviconUnreadable bool // the shim could not read CEF's icon list
+	Console           ConsoleMessage
+	LoadEnd           LoadEndInfo
+	LoadError         LoadErrorInfo
+	LoadingState      LoadingStateInfo
+	NativeBrowserID   int64
+	Native            *NativeNavigationObservation
+	Keyboard          KeyboardShortcutInfo
+	RenderGone        RenderGoneInfo
+	LinkURL           string
+	ContextKind       int
+	ContextTarget     string
+	ContextFrameID    int64
+	ClipboardResult   ContextMenuClipboardResult
+	ContextMenuIndex  int
+	ContextMenuCause  string
+	Download          DownloadInfo
+	FetchAux          int // HTTP status, net error code or termination status
+	Find              FindInfo
+	Popup             PopupInfo
+	PagePermission    PagePermissionRequest
 }
 
 // consoleSep matches shim_handlers.c's packing of source+message into
@@ -168,6 +175,8 @@ func decodeEvent(handle Handle, kind int, str string, aux int64) Event {
 	switch ev.Kind {
 	case EventTitle:
 		ev.Title = str
+	case EventFavicon:
+		ev.FaviconURL, ev.FaviconUnreadable = str, aux == 1
 	case EventAddress:
 		ev.Address = str
 	case EventConsole:

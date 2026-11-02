@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createTransport, type FlatEnvelope } from '../bridge/transport';
 import { Schema, type BrowserActor, type BrowserAnswerReferencePayload, type BrowserBookmarkPayload, type BrowserHistoryEntryPayload, type BrowserHistoryStatusPayload, type BrowserInputOwnerPayload, type BrowserNavigationReceiptPayload, type BrowserObservationPayload, type BrowserTabPayload } from '../bridge/schemas';
 import type { BrowserControlAction, BrowserControlOptions, BrowserControlReplyPayload } from './browserSchemas';
-import { readPagePermissions, readPopups, readPageRules, type BrowserPagePermissionPayload, type BrowserPopupPayload, type BrowserPageRulePayload } from './browserPageAccessState'; import { readBrowserKeyboard } from './browserKeyboardState'; import { chromeOptionsWire, readDownloads, readFind, type BrowserDownloadPayload, type BrowserFindPayload } from './browserDownloadsState';
+import { readPagePermissions, readPopups, readPageRules, type BrowserPagePermissionPayload, type BrowserPopupPayload, type BrowserPageRulePayload } from './browserPageAccessState'; import { readBrowserKeyboard } from './browserKeyboardState'; import { readBookmarks, readPageZoom, readTabList, type BrowserPageZoomPayload } from './browserTabsWire'; import { chromeOptionsWire, readDownloads, readFind, type BrowserDownloadPayload, type BrowserFindPayload } from './browserDownloadsState';
 import { historyRetryError, historyStatusIsFresh, readHistory, readHistoryStatus } from './browserHistoryState';
 import { recordDiagnosticMetadata } from '../diagnostic/metadataRing'; import { readBrowserSourceProgress } from './browserSourceProgress';
 export interface BrowserViewState {
@@ -25,7 +25,7 @@ export interface BrowserViewState {
   readonly history_status: BrowserHistoryStatusPayload | null;
   readonly history_error: string;
   readonly bookmarks: readonly BrowserBookmarkPayload[];
-  readonly answers: readonly BrowserAnswerReferencePayload[]; readonly page_permissions?: readonly BrowserPagePermissionPayload[]; readonly popups?: readonly BrowserPopupPayload[]; readonly page_permission_rules?: readonly BrowserPageRulePayload[]; readonly downloads?: readonly BrowserDownloadPayload[]; readonly find?: BrowserFindPayload | null; readonly keyboard_shortcut?: import('../bridge/schemas.browser').BrowserKeyboardShortcutPayload | null; readonly source_progress?: import('../bridge/schemas.browser').BrowserSourceProgressPayload | null;
+  readonly answers: readonly BrowserAnswerReferencePayload[]; readonly page_permissions?: readonly BrowserPagePermissionPayload[]; readonly popups?: readonly BrowserPopupPayload[]; readonly page_permission_rules?: readonly BrowserPageRulePayload[]; readonly downloads?: readonly BrowserDownloadPayload[]; readonly find?: BrowserFindPayload | null; readonly page_zoom?: BrowserPageZoomPayload | null; readonly keyboard_shortcut?: import('../bridge/schemas.browser').BrowserKeyboardShortcutPayload | null; readonly source_progress?: import('../bridge/schemas.browser').BrowserSourceProgressPayload | null;
 }
 export interface BrowserControlApi {
   readonly state: BrowserViewState;
@@ -40,7 +40,7 @@ const initialState: BrowserViewState = {
   attached: false, target_id: null, generation: null, loading: false,
   can_go_back: false, can_go_forward: false, observation: null, navigation: null,
   input_owner: unavailableInputOwner,
-  tabs: [], active_tab_id: '', history: [], history_status: null, history_error: '', bookmarks: [], page_permissions: [], popups: [], page_permission_rules: [], downloads: [], find: null, answers: [], keyboard_shortcut: null, source_progress: null,
+  tabs: [], active_tab_id: '', history: [], history_status: null, history_error: '', bookmarks: [], page_permissions: [], popups: [], page_permission_rules: [], downloads: [], find: null, page_zoom: null, answers: [], keyboard_shortcut: null, source_progress: null,
 };
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
@@ -101,14 +101,6 @@ function readNavigation(value: unknown): BrowserNavigationReceiptPayload | null 
     error_code: typeof value.error_code === 'string' ? value.error_code : undefined,
     effect_started: value.effect_started, completion: 'not_confirmed', association: 'not_correlated', observed_state };
 }
-function readTabList(value: unknown): BrowserTabPayload[] {
-  if (!Array.isArray(value)) return [];
-  return value.filter(isRecord).filter((tab) => typeof tab.id === 'string' && typeof tab.url === 'string' && typeof tab.title === 'string' && typeof tab.loading === 'boolean' && typeof tab.pinned === 'boolean').map((tab) => ({ id: tab.id as string, url: tab.url as string, title: tab.title as string, loading: tab.loading as boolean, pinned: tab.pinned as boolean }));
-}
-function readBookmarks(value: unknown): BrowserBookmarkPayload[] {
-  if (!Array.isArray(value)) return [];
-  return value.filter(isRecord).filter((entry) => typeof entry.id === 'string' && typeof entry.url === 'string' && typeof entry.title === 'string' && typeof entry.created_at === 'string').map((entry) => ({ id: entry.id as string, url: entry.url as string, title: entry.title as string, created_at: entry.created_at as string }));
-}
 function readAnswers(value: unknown): BrowserAnswerReferencePayload[] {
   if (!Array.isArray(value)) return [];
   return value.filter(isRecord).filter((entry) => ['id', 'tab_id', 'conversation_id', 'request_id', 'operation_id', 'observed_url', 'state', 'created_at', 'updated_at'].every((key) => typeof entry[key] === 'string')).map((entry) => ({ id: entry.id as string, tab_id: entry.tab_id as string, conversation_id: entry.conversation_id as string, request_id: entry.request_id as string, operation_id: entry.operation_id as string, observed_url: entry.observed_url as string, state: entry.state as string, created_at: entry.created_at as string, updated_at: entry.updated_at as string }));
@@ -132,7 +124,7 @@ function readState(value: unknown): BrowserViewState | null {
     observation, navigation,
     input_owner: readInputOwner(value.input_owner) ?? unavailableInputOwner,
     tabs: readTabList(value.tabs), active_tab_id: typeof value.active_tab_id === 'string' ? value.active_tab_id : '',
-    history: readHistory(value.history), history_status: readHistoryStatus(value.history_status), history_error: '', bookmarks: readBookmarks(value.bookmarks), answers: readAnswers(value.answers), page_permissions: readPagePermissions(value.page_permissions), popups: readPopups(value.popups), page_permission_rules: readPageRules(value.page_permission_rules), downloads: readDownloads(value.downloads), find: readFind(value.find), keyboard_shortcut: readBrowserKeyboard(value.keyboard_shortcut), source_progress: readBrowserSourceProgress(value.source_progress),
+    history: readHistory(value.history), history_status: readHistoryStatus(value.history_status), history_error: '', bookmarks: readBookmarks(value.bookmarks), answers: readAnswers(value.answers), page_permissions: readPagePermissions(value.page_permissions), popups: readPopups(value.popups), page_permission_rules: readPageRules(value.page_permission_rules), downloads: readDownloads(value.downloads), page_zoom: readPageZoom(value.page_zoom), find: readFind(value.find), keyboard_shortcut: readBrowserKeyboard(value.keyboard_shortcut), source_progress: readBrowserSourceProgress(value.source_progress),
   };
 }
 function acceptState(previous: BrowserViewState, next: BrowserViewState): BrowserViewState {
@@ -252,7 +244,7 @@ export function useBrowserControl(): BrowserControlApi {
     const payload = { action, target_id, generation,
       expected_owner_revision: currentOwnerAction ? 0 : state.input_owner.revision, expected_owner_operation_id,
       ...(expected_document_revision === undefined ? {} : { expected_document_revision }),
-    ...(action === 'navigate' || action === 'new_tab' ? { url: url ?? '' } : {}),
+    ...(action === 'navigate' || action === 'new_tab' || action === 'bookmark_remove' || action === 'history_remove' ? { url: url ?? '' } : {}),
       ...(options?.tab_id === undefined ? {} : { tab_id: options.tab_id }),
       ...(options?.pinned === undefined ? {} : { pinned: options.pinned }), ...(options?.to_index === undefined ? {} : { to_index: options.to_index }),
       ...(options?.answer_id === undefined ? {} : { answer_id: options.answer_id }),
