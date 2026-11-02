@@ -22,9 +22,14 @@ $commit = (Invoke-CheckedGit @('rev-parse', 'HEAD') 'reading the source commit' 
 if ($commit -notmatch '^[0-9a-fA-F]{40,64}$') { throw 'Could not read the source commit from this checkout.' }
 $status = @(Invoke-CheckedGit @('status', '--porcelain', '--untracked-files=all') 'reading the dirty source state')
 $sourceDirty = $status.Count -gt 0
-# The Mac build has no git: the describe string (the version every build reports) travels in the manifest.
-$sourceVersion = (Invoke-CheckedGit @('describe', '--always', '--dirty') 'reading the source version' | Select-Object -First 1).Trim()
-if ($sourceVersion -notmatch '^[0-9A-Za-z.+_-]+$') { throw "git describe produced an unusable version: $sourceVersion" }
+# The Mac build has no git: the version every build reports (tools/buildversion, the one place it is computed) travels in the manifest.
+$go = Get-Command go -ErrorAction SilentlyContinue
+if (-not $go) { throw 'go is required to compute the build version (tools/buildversion).' }
+Push-Location -LiteralPath $resolvedRoot
+try { $versionOutput = @(& $go.Source run ./tools/buildversion 2>&1); $versionExit = $LASTEXITCODE } finally { Pop-Location }
+if ($versionExit -ne 0) { throw "tools/buildversion failed (exit $versionExit): $($versionOutput -join ' ')" }
+$sourceVersion = ($versionOutput | Select-Object -First 1).ToString().Trim()
+if ($sourceVersion -notmatch '^[0-9]+\.[0-9]+\.[0-9]+\+[0-9a-f]+(\.dirty)?$') { throw "tools/buildversion produced an unusable version: $sourceVersion" }
 $shortCommit = $commit.Substring(0, 12).ToLowerInvariant()
 if ([string]::IsNullOrWhiteSpace($branch)) { $branch = 'detached' }
 $safeBranch = [regex]::Replace($branch, '[^A-Za-z0-9._-]+', '-')

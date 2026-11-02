@@ -124,8 +124,8 @@ try {
             throw "STEP frontend bundle copy failed: $($_.Exception.Message)"
         }
 
-        $gitDescribe = Invoke-NativeStep -Step 'git describe' -FilePath 'git' `
-            -Arguments @('describe', '--always', '--dirty') -CaptureOutput
+        $gitDescribe = Invoke-NativeStep -Step 'build version (tools/buildversion)' -FilePath 'go' `
+            -Arguments @('run', './tools/buildversion') -CaptureOutput
         $gitCommit = Invoke-NativeStep -Step 'git rev-parse --short=12 HEAD' -FilePath 'git' `
             -Arguments @('rev-parse', '--short=12', 'HEAD') -CaptureOutput
         $cefPin = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'cef\pin.json') -Raw | ConvertFrom-Json
