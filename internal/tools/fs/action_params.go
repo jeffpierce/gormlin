@@ -10,7 +10,7 @@ import (
 // field owned by another action before policy or filesystem work: otherwise
 // a plausible successful result can silently ignore the caller's scope.
 var actionFields = map[string][]string{
-	"read":   {"path", "offset", "limit"},
+	"read":   {"path", "offset", "limit", "pages"},
 	"write":  {"path", "content", "append", "hash", "overwrite"},
 	"edit":   {"path", "hash", "edits"},
 	"list":   {"pattern", "directory", "limit"},
