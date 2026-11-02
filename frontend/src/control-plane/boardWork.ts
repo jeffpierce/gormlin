@@ -3,7 +3,7 @@ import type { DAGRunSummary } from '../bridge/generated/dag.gen';
 import type { ActiveWorkItem } from '../bridge/generated/globalWork.gen';
 import type { HeartbeatOccurrence, HeartbeatSchedule } from '../bridge/generated/heartbeat.gen';
 import type { JobRecord } from '../bridge/generated/jobs.gen';
-import type { WorkerRosterRow } from '../bridge/workerRosterWire';
+import type { WorkerRosterRow } from '../bridge/workerRosterClient';
 import { stateFor, type PresentationState } from '../state-vocab';
 
 /** What a Board row is, shown as a small label under the name. */

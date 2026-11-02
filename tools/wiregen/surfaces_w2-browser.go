@@ -16,12 +16,6 @@ func init() {
 			Schemas: []string{"SchemaShellZoom"},
 		},
 		Surface{
-			Name:    "permissionGrants",
-			Pkg:     seamPkg,
-			Roots:   []string{"PermissionRevokeCommand", "PermissionGrantsReply"},
-			Schemas: []string{"SchemaPermissionGrants", "SchemaPermissionRevoke"},
-		},
-		Surface{
 			Name:    "imageImport",
 			Pkg:     seamPkg,
 			Roots:   []string{"ImageImportRequest", "ImageImportReply"},

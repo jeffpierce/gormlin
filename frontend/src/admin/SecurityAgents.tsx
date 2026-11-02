@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { containerEgressConflict } from '../bridge/securityContainerWire';
-import { EGRESS_MODES, type AgentEgress, type AgentSandbox, type EgressMode, type SandboxMode } from '../bridge/securityWire';
+import { containerEgressConflict } from '../bridge/securityClient';
+import { EGRESS_MODES, type AgentEgress, type AgentSandbox, type EgressMode, type SandboxMode } from '../bridge/securityClient';
 
 import { SecurityAllowlist } from './SecurityAllowlist';
 

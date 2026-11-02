@@ -1,8 +1,8 @@
 package seam
 
 // Wire types for the shell and browser surfaces whose TypeScript is generated
-// by tools/wiregen: clipboard, native app zoom, permission grants and the
-// browser Extensions panel. The bridge routes decode and encode these exact
+// by tools/wiregen: clipboard, native app zoom and the browser Extensions
+// panel. The bridge routes decode and encode these exact
 // types; there is no second hand-written copy on the page.
 
 const (
@@ -10,8 +10,6 @@ const (
 	SchemaClipboardResult   = "gormlin.clipboard.result.v1"
 	SchemaClipboardOutcome  = "gormlin.clipboard.outcome.v1"
 	SchemaShellZoom         = "gormlin.shell.zoom.v1"
-	SchemaPermissionGrants  = "gormlin.permission.grants.v1"
-	SchemaPermissionRevoke  = "gormlin.permission.revoke.v1"
 	SchemaBrowserExtensions = "gormlin.browser.extensions.v1"
 )
 
@@ -112,26 +110,6 @@ type ShellZoomReply struct {
 	DefaultLevel    float64          `json:"default_level"`
 	Factor          float64          `json:"factor"`
 	ProjectionEpoch string           `json:"projection_epoch"`
-}
-
-// PermissionRevokeCommand names the one grant to revoke.
-type PermissionRevokeCommand struct {
-	GrantID string `json:"grant_id"`
-}
-
-// PermissionGrant is one live conversation grant.
-type PermissionGrant struct {
-	ID             string `json:"id"`
-	ConversationID string `json:"conversation_id"`
-	Agent          string `json:"agent"`
-	Subject        string `json:"subject"`
-	Scope          string `json:"scope"`
-	GrantedAt      string `json:"granted_at"`
-}
-
-// PermissionGrantsReply is the live grant table; both the read and the revoke answer with it.
-type PermissionGrantsReply struct {
-	Grants []PermissionGrant `json:"grants"`
 }
 
 // BrowserExtensionsAction is the closed set of Extensions panel operations.

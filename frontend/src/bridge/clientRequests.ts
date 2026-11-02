@@ -1,18 +1,17 @@
-import { askUserRequests } from './askUserRequests';
-import { containerRuntimeRequests } from './containerRuntimeRequests';
-import { permissionGrantsRequests } from './permissionGrantsClient';
+import { askUserRequests } from './askUserClient';
+import { securityRequests } from './securityClient';
 import { webmcpRequests } from './webmcpClient';
 import { planRequests } from './planClient';
 import { alertsRequests } from './alertsClient';
 import { goalsRequests } from './goalsClient';
-import { discordRequests } from './discordRequests';
+import { discordRequests } from './discordClient';
 import { goalEfficiencyRequests } from './goalEfficiencyClient';
 import { childResultRequests } from './childResultClient';
 import { contextStatusRequests } from './contextStatusClient';
 import { claudeCodeSetupRequests, type SchemaEvent } from './claudeCodeSetupClient';
 import { codexInstallRequests } from './codexInstallClient';
 import { conversationRequests } from './conversationRequests';
-import { computerUseRequests } from './computerUseRequests';
+import { computerUseRequests } from './computerUseClient';
 import { conversationModelChoiceRequests } from './conversationModelChoiceRequests';
 import { conversationWorkspaceRequests } from './conversationWorkspaceClient';
 import { credentialDiscoveryRequests } from './credentialDiscoveryClient';
@@ -24,14 +23,14 @@ import { imageImportRequests } from './imageImportClient';
 import { jobsRequests } from './jobsClient';
 import { jobFilesRequests } from './jobFilesClient';
 import { liveControlRequests } from './liveControlClient';
-import { mcpClientRequests } from './mcpClientRequests';
+import { mcpClientRequests } from './mcpClient';
 import { nativeCatalogRequests } from './nativeCatalogRequests';
 import { nativeFilePickRequests } from './nativeFilePickClient';
 import { nativeZoomRequests } from './nativeZoomClient';
 import { onboardingAPIKeyRequests } from './onboardingAPIKeyClient';
 import { onboardingLocalRequests } from './onboardingLocalClient';
 import { onboardingWorkspaceRequests } from './onboardingWorkspaceClient';
-import { orphanRecoveryRequests } from './orphanRecoveryRequests';
+import { orphanRecoveryRequests } from './orphanRecoveryClient';
 import { palaceRequests } from './palaceClient';
 import { providerAdminRequests } from './providerAdminClient';
 import { providerModelsRequests } from './providerModelsClient';
@@ -51,8 +50,8 @@ import { usageRequests } from '../usage/usageClient';
 import { usageHistoryRequests } from '../usage/usageHistoryClient';
 import { subscriptionComparisonRequests } from '../usage/subscriptionClient';
 import { billingReportRequests } from '../usage/billingReportClient';
-import { workerRosterRequests } from './workerRosterRequests';
-import { uiEventRequests } from './uiEventRequests';
+import { workerRosterRequests } from './workerRosterClient';
+import { uiEventRequests } from './uiEventClient';
 import { clipboardRequests } from './clipboardClient';
 export type RecoveryClient = ReturnType<typeof recoveryRequests>;
 type EventListener = (event: SchemaEvent) => void;
@@ -62,8 +61,7 @@ export type ClientRequest = (kind: string, schema: string, payload: Record<strin
 export function composeClientRequests(request: ClientRequest, subscribeEvents: (fn: EventListener) => () => void, recovery: RecoveryClient) {
   return {
     ...askUserRequests(request),
-    ...permissionGrantsRequests(request),
-    ...containerRuntimeRequests(request),
+    ...securityRequests(request),
     ...webmcpRequests(request),
     ...planRequests(request),
     ...hostDiagnosticsRequests(request),

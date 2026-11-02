@@ -1,7 +1,7 @@
 import type { HostClient } from '../bridge/client';
 import type { ConversationModelDefault } from '../bridge/conversationModelChoiceRequests';
 import { sameRouteModelSelection, type RouteModelChoice } from '../bridge/routeModelChoiceWire';
-import type { UIEventInput } from '../bridge/uiEventWire';
+import type { UIEventInput } from '../bridge/uiEventClient';
 import { setupCause } from './setupDiagnostics';
 
 interface Pending { choice: RouteModelChoice; command: string; baseline?: number; unanswered?: boolean }

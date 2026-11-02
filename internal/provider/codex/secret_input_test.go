@@ -31,7 +31,7 @@ func TestNativeSecretInputUsesPrivateRPCAndRedactedAcknowledgement(t *testing.T)
 		SecretInput: func(ctx context.Context, callID string, question seam.SecretInputQuestion) (seam.SecretInputAnswer, error) {
 			r, err := service.WaitSecret(ctx, askuser.Identity{ConversationID: "conversation", OperationID: "operation", ToolCallID: callID},
 				askuser.Request{Question: question.Question, Options: []askuser.Option{}, FreeformOnly: true})
-			return seam.SecretInputAnswer{Outcome: r.Outcome, Text: r.Text, Labels: r.Labels}, err
+			return seam.SecretInputAnswer{Outcome: string(r.Outcome), Text: r.Text, Labels: r.Labels}, err
 		},
 	}
 	private := "fixture-private-answer-with-spaces "

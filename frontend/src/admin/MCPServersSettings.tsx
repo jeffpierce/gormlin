@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { MCPServerPatch, MCPServerView } from '../bridge/requestPolicyWire';
-import type { MCPCatalogPage, MCPServerState } from '../bridge/mcpClientWire';
+import type { MCPCatalogView as MCPCatalogPage, MCPServerState } from '../bridge/mcpClient';
 import { adminErrorText } from './adminErrorText';
 import './MCPServersSettings.css';
 

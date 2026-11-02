@@ -1,5 +1,5 @@
 import type { ConfigApplyReceipt, PageAccessibilityPolicy, RequestPolicyClient } from '../bridge/requestPolicyWire';
-import type { UIEventInput } from '../bridge/uiEventWire';
+import type { UIEventInput } from '../bridge/uiEventClient';
 import { setupCause } from './setupDiagnostics';
 
 type Choice = Exclude<PageAccessibilityPolicy, ''>;

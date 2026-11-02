@@ -10,14 +10,40 @@ const (
 	CodeAgentProtected Code = "ERR-AGENT-PROTECTED"
 )
 
+// Schema names of the retire, restore and retired-list routes. The bridge
+// registers them; the generated TypeScript wire layer exports the same strings.
+const (
+	SchemaAgentRetire  = "gormlin.agent.retire.v1"
+	SchemaAgentRestore = "gormlin.agent.restore.v1"
+	SchemaAgentRetired = "gormlin.agent.retired.v1"
+)
+
+// AgentLifecycleAction is what a receipt records was done.
+type AgentLifecycleAction string
+
+const (
+	AgentActionRetire  AgentLifecycleAction = "retire"
+	AgentActionRestore AgentLifecycleAction = "restore"
+)
+
+// AgentLifecycleRequest names the one standing agent to retire or restore.
+type AgentLifecycleRequest struct {
+	StandingAgentID OpaqueID `json:"standing_agent_id"`
+}
+
+// RetiredAgentsReply answers the retired-agents read.
+type RetiredAgentsReply struct {
+	RetiredAgents []RetiredStandingAgent `json:"retired_agents"`
+}
+
 // StandingAgentRetirement is the receipt of one retire or restore. Entries are
 // the agents-database entry numbers whose archived flag this operation changed.
 type StandingAgentRetirement struct {
-	StandingAgentID OpaqueID `json:"standing_agent_id"`
-	Action          string   `json:"action"` // "retire" | "restore"
-	DisplayName     string   `json:"display_name"`
-	AgentDefEntry   int64    `json:"agent_def_entry"`
-	Entries         []int64  `json:"entries"`
+	StandingAgentID OpaqueID             `json:"standing_agent_id"`
+	Action          AgentLifecycleAction `json:"action"`
+	DisplayName     string               `json:"display_name"`
+	AgentDefEntry   int64                `json:"agent_def_entry"`
+	Entries         []int64              `json:"entries"`
 }
 
 // RetiredStandingAgent is an agent whose agent_def is archived and so can be restored.

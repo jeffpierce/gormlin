@@ -86,9 +86,25 @@ type MCPStatusReply struct {
 	ObservedAt string           `json:"observed_at"`
 }
 
+// MCPControlAction is what the operator asks of one server connection.
+type MCPControlAction string
+
+const (
+	MCPActionEnable    MCPControlAction = "enable"
+	MCPActionDisable   MCPControlAction = "disable"
+	MCPActionReconnect MCPControlAction = "reconnect"
+)
+
+// Schema names of the operator MCP routes.
+const (
+	SchemaMCPStatus  = "gormlin.mcp.status.v1"
+	SchemaMCPControl = "gormlin.mcp.control.v1"
+	SchemaMCPCatalog = "gormlin.mcp.catalog.v1"
+)
+
 type MCPControlRequest struct {
-	Action     string `json:"action"`
-	ServerName string `json:"server_name"`
+	Action     MCPControlAction `json:"action"`
+	ServerName string           `json:"server_name"`
 }
 
 type MCPCatalogRequest struct {

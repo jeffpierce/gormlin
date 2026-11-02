@@ -52,7 +52,7 @@ func (r *Router) routeUIEvent(env Envelope, deps Deps, log *slog.Logger) {
 	}
 	principal := string(deps.Endpoint.PrincipalID)
 	attrs := uiEventAttrs(event)
-	attrs = append(attrs, "principal_id", principal, "surface", event.Surface)
+	attrs = append(attrs, "principal_id", principal, "surface", string(event.Surface))
 	if focusObservation == nil {
 		log.Info("UI event accepted", "module", string(seam.ModuleUIEvents), "lane", seam.LaneDiagnostic)
 	}
@@ -66,11 +66,11 @@ func (r *Router) routeUIEvent(env Envelope, deps Deps, log *slog.Logger) {
 			r.replyUIEvent(env)
 			return
 		}
-		uiLog := log.With("module", string(seam.ModuleUIEvents), "principal_id", principal, "surface", event.Surface)
+		uiLog := log.With("module", string(seam.ModuleUIEvents), "principal_id", principal, "surface", string(event.Surface))
 		if event.OperationID != "" {
 			uiLog = uiLog.With("op_id", event.OperationID)
 		}
-		level := map[string]slog.Level{"debug": slog.LevelDebug, "info": slog.LevelInfo, "warn": slog.LevelWarn, "error": slog.LevelError}[event.Level]
+		level := map[string]slog.Level{"debug": slog.LevelDebug, "info": slog.LevelInfo, "warn": slog.LevelWarn, "error": slog.LevelError}[string(event.Level)]
 		if level >= slog.LevelInfo {
 			// Operator-surface events at info and above are operation receipts
 			// (composer.access_tier.set, shell.context_menu.command, send no-ack…).
@@ -110,18 +110,18 @@ func (r *Router) observeShellFocus(ctx context.Context, env Envelope, principal 
 }
 
 func (r *Router) replyUIEvent(env Envelope) {
-	kind, payload := Outbound(KindReply, SchemaUIEvent, env.CorrelationID, struct{}{})
+	kind, payload := OutboundWire(KindReply, SchemaUIEvent, env.CorrelationID, seam.UIEventAck{})
 	r.post(kind, payload, env.CorrelationID)
 }
 
 func validateUIEvent(event seam.UIEvent) string {
-	if event.Level != "debug" && event.Level != "info" && event.Level != "warn" && event.Level != "error" {
+	if event.Level != seam.UIEventDebug && event.Level != seam.UIEventInfo && event.Level != seam.UIEventWarn && event.Level != seam.UIEventError {
 		return "level"
 	}
 	if !uiEventName.MatchString(event.Event) {
 		return "event"
 	}
-	if event.Surface != "" && !strings.Contains("|chat|board|jobs|teams|browser|admin|shell|onboarding|", "|"+event.Surface+"|") {
+	if event.Surface != "" && !strings.Contains("|chat|board|jobs|teams|browser|admin|shell|onboarding|", "|"+string(event.Surface)+"|") {
 		return "surface"
 	}
 	if len(event.OperationID) > 128 {

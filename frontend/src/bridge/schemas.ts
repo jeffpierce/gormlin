@@ -11,8 +11,12 @@ import type { OperationId, TraceId, CommandId, ConversationId, HeadId, ModelBind
 export type { OperationId, TraceId, CommandId, ConversationId, HeadId, ModelBindingId, CorrelationId } from './wireIds';
 import { Schema } from './schemaNames';
 import type { HostDiagnosticsReply, HostDiagnosticsRequest } from './hostDiagnosticsWire';
-import { ASK_USER } from './askUserWire';
-import { SchemaPermissionGrants, SchemaPermissionRevoke } from './generated/permissionGrants.gen';
+import { SchemaAskUserAnswer, SchemaAskUserPending } from './generated/askUser.gen';
+import { SchemaComputerUse } from './generated/computerUse.gen';
+import { SchemaMCPCatalog, SchemaMCPControl, SchemaMCPStatus } from './generated/mcpClient.gen';
+import { SchemaNativeOrphanAbandon, SchemaOrphanInspect, SchemaOrphanRelease } from './generated/orphanRecovery.gen';
+import { SchemaUIEvent } from './generated/uiEvent.gen';
+import { SchemaPermissionGrants, SchemaPermissionRevoke } from './generated/security.gen';
 import { SchemaImageImport } from './generated/imageImport.gen';
 import { SchemaClipboardRequest, SchemaClipboardOutcome } from './generated/clipboard.gen';
 import { SchemaWebMCPState, SchemaWebMCPConsentAnswer, SchemaWebMCPInteractionAnswer, SchemaWebMCPGrantForget } from './generated/webmcp.gen';
@@ -104,7 +108,7 @@ export interface SendCommandPayload {
 }
 export interface CancelCommandPayload { readonly target_operation_id: string }
 export interface HostDiagnosticsQuery { readonly kind: 'query'; readonly schema_version: typeof Schema.HostDiagnostics; readonly correlation_id: CorrelationId; readonly payload: HostDiagnosticsRequest }
-export interface UIEventCommand { readonly kind: 'command'; readonly schema_version: typeof Schema.UIEvent; readonly correlation_id: CorrelationId; readonly payload: import('./uiEventWire').UIEventInput }
+export interface UIEventCommand { readonly kind: 'command'; readonly schema_version: typeof SchemaUIEvent; readonly correlation_id: CorrelationId; readonly payload: import('./generated/uiEvent.gen').UIEvent }
 export interface TranscriptLoadQueryPayload { readonly conversation_id: ConversationId | null }
 export interface MessageSendCommand { readonly kind: 'command'; readonly schema_version: typeof Schema.MessageSend; readonly correlation_id: CorrelationId; readonly payload: SendCommandPayload }
 export interface MessageCancelCommand { readonly kind: 'command'; readonly schema_version: typeof Schema.MessageCancel; readonly correlation_id: CorrelationId; readonly payload: CancelCommandPayload }
@@ -228,14 +232,14 @@ export interface BridgeParseError {
   readonly received: unknown;
 }
 const INBOUND_SCHEMA_VALUES: ReadonlySet<string> = new Set([
-  ASK_USER.pending, ASK_USER.answer, SchemaPermissionGrants, SchemaPermissionRevoke, SchemaPlanState, SchemaPlanDecide,
+  SchemaAskUserPending, SchemaAskUserAnswer, SchemaPermissionGrants, SchemaPermissionRevoke, SchemaPlanState, SchemaPlanDecide,
   SchemaWebMCPState, SchemaWebMCPConsentAnswer, SchemaWebMCPInteractionAnswer, SchemaWebMCPGrantForget,
   Schema.ReviewQuery,
   Schema.ReviewCommand,
   Schema.MessageAccepted, Schema.MessageStream, Schema.MessageResult, Schema.MessageError,
   Schema.HostReady, Schema.StartupStatus, Schema.HostDiagnostics, Schema.TranscriptLoad, Schema.ChildResultNavigation, Schema.ChildResultObservation, Schema.ChildResultCaptureRefusals, Schema.MessageCancel, Schema.BridgeError,
   Schema.BrowserState, Schema.BrowserControl, Schema.RecoveryInspect, Schema.RecoveryContinue,
-  Schema.ComputerUse,
+  SchemaComputerUse,
   Schema.RecoveryPreview, Schema.RecoveryAdopt,
   Schema.RecoveryStop,
   Schema.JobsList, Schema.JobsStatus, Schema.JobsOutput, Schema.JobsCancel, Schema.JobsArchive, Schema.JobsUnarchive, Schema.JobsDelete, Schema.JobsArchived,
@@ -245,7 +249,7 @@ const INBOUND_SCHEMA_VALUES: ReadonlySet<string> = new Set([
   ProviderTopologySchema,
   ProviderModelsReadSchema, ProviderModelsRefreshSchema, OnboardingAPIKeySchema, OnboardingLocalModelsSchema, OnboardingWorkspaceSchema, CONVERSATION_WORKSPACE, CONVERSATION_SELECTION, AGENT_ROUTE, HeartbeatControlSchema,
   Schema.ConfigRead, Schema.ConfigApply, Schema.ConfigFileStatus, Schema.RequestPolicySummary, Schema.TimePolicySummary, Schema.MoneyPolicySummary, Schema.PolicyParksRead, Schema.PolicyParkRule, Schema.RequestTargetsRead,
-  Schema.MCPStatus, Schema.MCPControl, Schema.MCPCatalog,
+  SchemaMCPStatus, SchemaMCPControl, SchemaMCPCatalog,
   Schema.ConversationCatalog, Schema.ConversationNew, Schema.ConversationRename, Schema.AgentConversationNew, Schema.ConversationResume,
   Schema.ConversationPromote, Schema.ConversationDetach, Schema.ConversationDuplicate, Schema.ConversationTabPreference, Schema.GlobalWork, Schema.ConversationHydrate,
   Schema.ConversationModelChoice,
@@ -253,7 +257,7 @@ const INBOUND_SCHEMA_VALUES: ReadonlySet<string> = new Set([
   Schema.NativeCatalog, Schema.NativeRefresh,
   Schema.DAGSnapshot, Schema.DAGMutation, Schema.DAGLogExported, Schema.DAGHoldMutation,
   Schema.LiveControlQuery, Schema.LiveControlCommand, Schema.LiveControlRead, Schema.LiveControlHistory,
-  Schema.OrphanInspect, Schema.OrphanRelease, Schema.OrphanReleased, Schema.NativeOrphanAbandon, Schema.NativeOrphanAbandoned,
+  SchemaOrphanInspect, SchemaOrphanRelease, Schema.OrphanReleased, SchemaNativeOrphanAbandon, Schema.NativeOrphanAbandoned,
   SchemaImageImport,
   Schema.TeamsRead, Schema.TeamsSend, Schema.TeamsMarkRead, Schema.TeamsRecover,
   Schema.TeamsChannelsList, Schema.TeamsChannelsManage,

@@ -1,7 +1,7 @@
 import { ChipChevron } from '../shell/ChipChevron';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { WorkerRosterRow } from '../bridge/workerRosterWire';
+import type { WorkerRosterRow } from '../bridge/workerRosterClient';
 import { recordDiagnosticMetadata } from '../diagnostic/metadataRing';
 import { useWorkerRoster } from './useWorkerRoster';
 import type { HostClient } from '../bridge/client';

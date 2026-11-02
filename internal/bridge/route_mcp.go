@@ -14,9 +14,9 @@ import (
 )
 
 const (
-	SchemaMCPStatus  = "gormlin.mcp.status.v1"
-	SchemaMCPControl = "gormlin.mcp.control.v1"
-	SchemaMCPCatalog = "gormlin.mcp.catalog.v1"
+	SchemaMCPStatus  = seam.SchemaMCPStatus
+	SchemaMCPControl = seam.SchemaMCPControl
+	SchemaMCPCatalog = seam.SchemaMCPCatalog
 )
 
 func init() {
@@ -54,7 +54,7 @@ func (r *Router) routeMCP(env Envelope, deps Deps, log *slog.Logger) {
 			r.replyTypedError(env, err, seam.CodeRouteUnavailable, err.Error(), log)
 			return
 		}
-		kind, payload := Outbound(KindReply, env.SchemaVersion, env.CorrelationID, body)
+		kind, payload := OutboundWire(KindReply, env.SchemaVersion, env.CorrelationID, body)
 		r.post(kind, payload, env.CorrelationID)
 	})
 	if !ok {
@@ -80,11 +80,11 @@ func mcpBridgeRequest(ctx context.Context, env Envelope, gateway seam.MCPGateway
 			return nil, err
 		}
 		switch request.Action {
-		case "enable":
+		case seam.MCPActionEnable:
 			return gateway.Enable(ctx, request.ServerName)
-		case "disable":
+		case seam.MCPActionDisable:
 			return gateway.Disable(ctx, request.ServerName)
-		case "reconnect":
+		case seam.MCPActionReconnect:
 			return gateway.Reconnect(ctx, request.ServerName)
 		default:
 			return nil, errors.New("MCP connection control requires enable, disable, or reconnect.")

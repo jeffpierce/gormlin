@@ -3,12 +3,12 @@ import { createTransport, type FlatEnvelope, type Transport } from './transport'
 import { readReady } from './clientReady';
 import { createReadAdmission, isPollingRead } from './readAdmission';
 import { createReadAdmissionDiagnostics } from './readAdmissionDiagnostics';
-import { uiEventRequests } from './uiEventRequests';
+import { uiEventRequests } from './uiEventClient';
 import { asRefusalCause } from './refusalCause';
 import { composeClientRequests, recoveryRequests, type ClientRequest } from './clientRequests';
 import type { SchemaEvent } from './claudeCodeSetupClient';
 import type { HostDiagnosticsRequest, HostDiagnosticsReply } from './hostDiagnosticsWire';
-import type { UIEventInput, UIEventReply } from './uiEventWire';
+import type { UIEventInput, UIEventReply } from './uiEventClient';
 import type { ConversationScope } from './conversationWire';
 import type { BindingIntent } from './generated/expectedBinding.gen';
 import type { BrowserAnswerForward } from './generated/browserAnswerPrime.gen';

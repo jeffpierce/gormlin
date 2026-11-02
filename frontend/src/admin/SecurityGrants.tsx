@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { PermissionGrant } from '../bridge/generated/permissionGrants.gen';
+import type { PermissionGrant } from '../bridge/securityClient';
 import { adminErrorText } from './adminErrorText';
 
 /** Live "Allow for this conversation" grants. They are held in memory only and end when Gormlin stops; Revoke ends one now. */

@@ -26,6 +26,6 @@ func composeAskUser(registry *tools.Registry) (*askuser.Service, seam.SecretInpu
 			ConversationID: execution.AcceptedOrigin.ConversationID,
 			OperationID:    execution.OperationID, ToolCallID: callID,
 		}, askuser.Request{Question: question.Question, Options: options, FreeformOnly: len(options) == 0})
-		return seam.SecretInputAnswer{Outcome: reply.Outcome, Labels: reply.Labels, Text: reply.Text}, err
+		return seam.SecretInputAnswer{Outcome: string(reply.Outcome), Labels: reply.Labels, Text: reply.Text}, err
 	}
 }

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { PERMISSION_LEVELS, type PermissionLevel, type PermissionRule } from '../bridge/securityWire';
+import { PERMISSION_LEVELS, type PermissionLevel, type PermissionRule } from '../bridge/securityClient';
 
 interface Props {
   readonly rules: readonly PermissionRule[];
@@ -7,7 +7,7 @@ interface Props {
   readonly onChange: (rules: readonly PermissionRule[]) => void;
 }
 
-const levelText: Record<PermissionLevel, string> = { ask: 'Ask first', always_allow: 'Always allow', deny: 'Deny' };
+const levelText: Record<PermissionLevel, string> = { ask: 'Ask first', always_allow: 'Always allow', deny: 'Deny', allow_conversation: 'Allow for this conversation' };
 const blank = (): PermissionRule => ({ subject: '', agent: '*', scope: '*', level: 'ask' });
 
 /** The rule table. Tools are allowed unless a rule here says otherwise; the most specific matching rule wins and deny beats ask beats allow on a tie. */

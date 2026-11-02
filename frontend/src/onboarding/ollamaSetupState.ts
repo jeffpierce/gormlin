@@ -1,6 +1,6 @@
 import type { HostClient } from '../bridge/client';
 import type { LocalModelSnapshot, LocalModelSetupState } from '../bridge/generated/onboardingLocal.gen';
-import type { UIEventInput } from '../bridge/uiEventWire';
+import type { UIEventInput } from '../bridge/uiEventClient';
 import { setupCause } from './setupDiagnostics';
 
 type Client = Pick<HostClient, 'readOllamaEmbeddingSetup' | 'startOllamaEmbeddingSetup' | 'cancelOnboardingLocalModel'>;

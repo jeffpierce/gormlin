@@ -11,8 +11,8 @@ import (
 // Admin's Security panel shows the detected container runtime and re-runs
 // detection on demand.
 const (
-	SchemaContainerRuntime        = "gormlin.sandbox.container_runtime.v1"
-	SchemaContainerRuntimeRefresh = "gormlin.sandbox.container_runtime_refresh.v1"
+	SchemaContainerRuntime        = seam.SchemaContainerRuntime
+	SchemaContainerRuntimeRefresh = seam.SchemaContainerRuntimeRefresh
 )
 
 // ContainerRuntime is the sandbox manager's detection, as the panel sees it.
@@ -23,14 +23,8 @@ type ContainerRuntime interface {
 	Refresh(ctx context.Context) ContainerRuntimeState
 }
 
-// ContainerRuntimeState is one detection result. Cause is set when not Available.
-type ContainerRuntimeState struct {
-	Runtime   string `json:"runtime"`
-	Path      string `json:"path"`
-	Version   string `json:"version"`
-	Available bool   `json:"available"`
-	Cause     string `json:"cause"`
-}
+// ContainerRuntimeState is one detection result (seam owns the wire shape).
+type ContainerRuntimeState = seam.ContainerRuntimeState
 
 func init() {
 	schemaTable[KindQuery][SchemaContainerRuntime] = struct{}{}
@@ -59,7 +53,7 @@ func (r *Router) routeContainerRuntime(env Envelope, deps Deps, log *slog.Logger
 			log.Info("container runtime refresh requested from Admin", "module", "bridge", "receipt", true,
 				"correlation_id", env.CorrelationID, "available", state.Available, "runtime", state.Runtime, "cause", state.Cause)
 		}
-		kind, payload := Outbound(KindReply, env.SchemaVersion, env.CorrelationID, state)
+		kind, payload := OutboundWire(KindReply, env.SchemaVersion, env.CorrelationID, state)
 		r.post(kind, payload, env.CorrelationID)
 	})
 	if !ok {

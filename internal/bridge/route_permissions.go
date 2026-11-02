@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
-	"github.com/jeffpierce/gormlin/internal/toolperm"
 )
 
 // Admin's Security panel reads the live conversation grants and revokes one.
@@ -21,7 +20,7 @@ const (
 
 // PermissionGrants is the live grant table.
 type PermissionGrants interface {
-	Grants() []toolperm.Grant
+	Grants() []seam.PermissionGrant
 	Revoke(id string) error
 }
 
@@ -32,17 +31,12 @@ func init() {
 	schemaTable[KindReply][SchemaPermissionRevoke] = struct{}{}
 }
 
-type (
-	PermissionRevokeCommand = seam.PermissionRevokeCommand
-	PermissionGrantsReply   = seam.PermissionGrantsReply
-)
-
 func (r *Router) routePermissions(env Envelope, deps Deps, log *slog.Logger) {
 	if deps.Permissions == nil || deps.Lanes == nil {
 		r.replyError(env, seam.CodeRouteUnavailable, "Permission grants are unavailable.", log)
 		return
 	}
-	var revoke PermissionRevokeCommand
+	var revoke seam.PermissionRevokeRequest
 	if env.SchemaVersion == SchemaPermissionRevoke {
 		decoder := json.NewDecoder(bytes.NewReader(env.Payload))
 		decoder.DisallowUnknownFields()
@@ -68,7 +62,7 @@ func (r *Router) routePermissions(env Envelope, deps Deps, log *slog.Logger) {
 				return
 			}
 		}
-		kind, payload := OutboundWire(KindReply, env.SchemaVersion, env.CorrelationID, PermissionGrantsReply{Grants: deps.Permissions.Grants()})
+		kind, payload := OutboundWire(KindReply, env.SchemaVersion, env.CorrelationID, seam.PermissionGrantsReply{Grants: deps.Permissions.Grants()})
 		r.post(kind, payload, env.CorrelationID)
 	})
 	if !ok {

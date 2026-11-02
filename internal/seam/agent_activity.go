@@ -34,6 +34,7 @@ type ActiveWorkItem struct {
 }
 
 // ProviderRouteWait reasons.
+// ProviderWaitReason is why a provider-route wait exists.
 type ProviderWaitReason string
 
 const (
