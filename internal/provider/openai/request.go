@@ -117,7 +117,8 @@ func encodeRequest(req seam.DispatchRequest, definitions func() []seam.ToolDefin
 	if req.Purpose == "context_compaction" {
 		defs = nil
 	} else if req.HostTools != nil {
-		defs = append(defs, req.HostTools.Definitions...)
+		advertised, _ := req.HostTools.Advertised(false)
+		defs = append(defs, advertised...)
 	} else if definitions != nil {
 		defs = append(defs, definitions()...)
 	}

@@ -14,7 +14,7 @@ import (
 const noticeHostToolsWithheld = "NOTICE-HOST-TOOLS-WITHHELD"
 
 func contextToolEstimate(job *dispatchJob) int64 {
-	return seam.EstimateToolDefinitionTokens(job.hostDefinitions)
+	return seam.EstimateToolDefinitionTokens(job.advertisedDefinitions())
 }
 
 // deliveredToolTokens is the host tool cost preparation counts for a request

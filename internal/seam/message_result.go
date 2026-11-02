@@ -35,7 +35,10 @@ type Result struct {
 	ActualBinding    *BindingCoordinate    `json:"actual_binding"`
 	ActualRouteModel *RouteModelCoordinate `json:"actual_route_model,omitempty"`
 	RequestSettings  *ModelRequestSettings `json:"request_settings,omitempty"`
-	StreamID         OpaqueID              `json:"stream_id"`
+	// DeferredTools is which tools this operation advertised: absent when the
+	// operation deferred nothing.
+	DeferredTools *DeferredToolsTurn `json:"deferred_tools,omitempty"`
+	StreamID      OpaqueID           `json:"stream_id"`
 	// LastSequence is a pointer because sequence starts at 0, so a zero value
 	// cannot also mean "no stream event was emitted".
 	LastSequence *int64   `json:"last_sequence"`
