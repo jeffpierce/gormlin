@@ -5,10 +5,8 @@ export interface ConversationSelectionSnapshot {
 }
 
 export interface ConversationSelectionSetRequest {
-  readonly command_id: string;
   readonly conversation_id: string;
   readonly attachment_id: string;
-  readonly expected_selection_revision: number;
 }
 
 export interface ConversationSelectionClient {
@@ -40,9 +38,4 @@ export async function rememberConversationSelection(
   request: ConversationSelectionSetRequest,
 ): Promise<ConversationSelectionSnapshot | null> {
   return validSnapshot(await client.conversationSelectionSet(request));
-}
-
-export function newConversationSelectionCommandID(): string {
-  if (typeof globalThis.crypto?.randomUUID !== 'function') throw new Error('crypto.randomUUID is unavailable.');
-  return globalThis.crypto.randomUUID();
 }

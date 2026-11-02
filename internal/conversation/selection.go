@@ -22,16 +22,13 @@ func (s *Store) ReadConversationSelection(ctx context.Context, endpoint seam.Sur
 func (s *Store) SetConversationSelection(ctx context.Context, command seam.ConversationSelectionCommand) (result seam.ConversationSelectionMutation, err error) {
 	defer func() {
 		if err != nil {
-			s.log.Warn("conversation selection refused", "module", "conversation", "command_id", command.CommandID, "endpoint_id", command.Endpoint.EndpointID, "conversation_id", command.ConversationID, "cause", err.Error())
+			s.log.Warn("conversation selection refused", "module", "conversation", "endpoint_id", command.Endpoint.EndpointID, "conversation_id", command.ConversationID, "cause", err.Error())
 			return
 		}
-		s.log.Info("conversation selection observed", "module", "conversation", "command_id", command.CommandID, "endpoint_id", command.Endpoint.EndpointID, "conversation_id", command.ConversationID, "selection_revision", result.Selection.Revision)
+		s.log.Info("conversation selection observed", "module", "conversation", "endpoint_id", command.Endpoint.EndpointID, "conversation_id", command.ConversationID, "selection_revision", result.Selection.Revision)
 	}()
 	if command.ConversationID == "" {
 		return result, catalogError(seam.CodeConversationMissing, "conversation_missing", "A saved selection requires an exact conversation.")
-	}
-	if command.CommandID == "" {
-		return result, catalogError(seam.CodeConversationActionConflict, "command_missing", "A conversation selection requires a command identity.")
 	}
 	if _, err = readCoordinate(ctx, command.ConversationID); err != nil {
 		return result, err
@@ -43,8 +40,7 @@ func (s *Store) SetConversationSelection(ctx context.Context, command seam.Conve
 	id := command.ConversationID
 	selection := seam.ConversationSelection{ConversationID: &id, Revision: current.Revision + 1, UpdatedAt: &now}
 	live.selections[command.Endpoint.PrincipalID] = selection
-	return seam.ConversationSelectionMutation{CommandID: command.CommandID, OperationID: seam.NewOpaqueID(), TraceID: seam.NewOpaqueID(),
-		Action: "conversation-selection-set", CreatedAt: now, Selection: selection}, nil
+	return seam.ConversationSelectionMutation{Selection: selection}, nil
 }
 
 var _ seam.ConversationSelectionStore = (*Store)(nil)
