@@ -73,7 +73,7 @@ func (s *RecallService) singlePage(ctx context.Context, view View, normalized re
 		Scope:           seam.PalaceRecallScopeSingle,
 		ScopeWarning:    RecallScopeWarningSingle,
 		SearchMethod:    local.searchMethod,
-		GateReasonCode:  local.gate.ReasonCode,
+		GateReasonCode:  seam.PalaceRecallGate(local.gate.ReasonCode),
 		AuthorityIntent: string(local.intent),
 		Profile:         profile,
 		Generations: []seam.PalaceRecallGeneration{{Database: local.database,
@@ -94,7 +94,7 @@ func (s *RecallService) singlePage(ctx context.Context, view View, normalized re
 		}
 		item := seam.PalaceRecallItem{Memory: recallSummary(s.source, memory), Database: local.database,
 			Score: candidate.FusionScore, Rank: candidate.Rank, Scope: seam.PalaceRecallScopeSingle,
-			ScopeWarning: RecallScopeWarningSingle, GateReasonCode: reasons[candidate.ID],
+			ScopeWarning: RecallScopeWarningSingle, GateReasonCode: seam.PalaceRecallGate(reasons[candidate.ID]),
 			Evidence: recallEvidence(candidate.Trace)}
 		if raw, present := bundles[candidate.ID]; present && len(raw) > 0 {
 			item.AuthorityBundle = json.RawMessage(raw)
@@ -124,7 +124,7 @@ func (s *RecallService) expandedItems(local recallLocal, reasons map[int64]strin
 		rank++
 		item := seam.PalaceRecallItem{Memory: recallSummary(s.source, memory), Database: local.database,
 			Score: expanded.Score, Rank: rank, Scope: seam.PalaceRecallScopeSingle,
-			ScopeWarning: RecallScopeWarningSingle, GateReasonCode: reasons[expanded.ID],
+			ScopeWarning: RecallScopeWarningSingle, GateReasonCode: seam.PalaceRecallGate(reasons[expanded.ID]),
 			Evidence: recallEvidence(expanded.Trace)}
 		detail := map[string]any{"origin": string(expanded.Origin), "distance": expanded.Distance,
 			"distance_penalty": expanded.DistancePenalty, "query_score": expanded.QueryScore,

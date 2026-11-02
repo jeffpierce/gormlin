@@ -31,7 +31,7 @@ func (s *Store) MutateMemory(ctx context.Context, in seam.PalaceMemoryMutation) 
 	}()
 	engine, err := s.readExistingEngineLocked(in.Database)
 	if err != nil {
-		s.memoryDiagnostic("error", in.CommandID, in.Database, in.Action, in.Memory.ID, "", "", "unavailable", err.Error())
+		s.memoryDiagnostic("error", in.CommandID, in.Database, string(in.Action), in.Memory.ID, "", "", "unavailable", err.Error())
 		return seam.PalaceMemoryReceipt{}, memoryError(seam.CodeRouteUnavailable, seam.PhaseRouting, seam.RetryExplicitPolicyOnly, "The named Palace database is unavailable.", "snapshot_unavailable")
 	}
 	if err := memoryContext(ctx); err != nil {
@@ -51,7 +51,7 @@ func (s *Store) MutateMemory(ctx context.Context, in seam.PalaceMemoryMutation) 
 	if err != nil {
 		var stale seam.TypedError
 		if errors.As(err, &stale) {
-			s.memoryDiagnostic("error", in.CommandID, in.Database, in.Action, in.Memory.ID, in.ExpectedUpdatedAt, "", "rejected", string(stale.Code))
+			s.memoryDiagnostic("error", in.CommandID, in.Database, string(in.Action), in.Memory.ID, in.ExpectedUpdatedAt, "", "rejected", string(stale.Code))
 		}
 		return seam.PalaceMemoryReceipt{}, err
 	}
@@ -60,23 +60,24 @@ func (s *Store) MutateMemory(ctx context.Context, in seam.PalaceMemoryMutation) 
 	} else {
 		delete(candidate.AutoEmbeds, result.ID)
 	}
-	receipt := memoryMutationReceipt{CommandID: in.CommandID, Database: in.Database, Action: in.Action, SavedAt: now.Format(time.RFC3339Nano), Memory: detached(result), Writer: stampPtr(writer)}
+	receipt := memoryMutationReceipt{CommandID: in.CommandID, Database: in.Database, Action: string(in.Action), SavedAt: now.Format(time.RFC3339Nano), Memory: detached(result), Writer: stampPtr(writer)}
 	if err := memoryContext(ctx); err != nil {
 		return seam.PalaceMemoryReceipt{}, err
 	}
-	frame := journalFrame{Action: in.Action, Memory: detached(result), MemoryOperator: true, CommandID: in.CommandID}
+	frame := journalFrame{Action: string(in.Action), Memory: detached(result), MemoryOperator: true, CommandID: in.CommandID}
 	if in.Action == "save" {
 		job := candidate.AutoEmbeds[result.ID]
 		frame.AutoEmbed = &job
 	}
 	if err := s.appendMemoryJournalLocked(in.Database, engine, candidate, frame); err != nil {
-		s.memoryDiagnostic("error", in.CommandID, in.Database, in.Action, result.ID, in.ExpectedUpdatedAt, "", "failed", err.Error())
+		s.memoryDiagnostic("error", in.CommandID, in.Database, string(in.Action), result.ID, in.ExpectedUpdatedAt, "", "failed", err.Error())
 		return seam.PalaceMemoryReceipt{}, memoryError(seam.CodeCommitConflict, seam.PhaseCommit, seam.RetryReconcileFirst, "The memory change could not be persisted.", "journal_append_failed")
 	}
-	s.memoryDiagnostic("info", in.CommandID, in.Database, in.Action, result.ID, in.ExpectedUpdatedAt, result.UpdatedAt.UTC().Format(time.RFC3339Nano), "applied", "journal_persisted")
-	s.writerDecision("memory_"+in.Action, in.Database, in.CommandID, writer)
+	s.memoryDiagnostic("info", in.CommandID, in.Database, string(in.Action), result.ID, in.ExpectedUpdatedAt, result.UpdatedAt.UTC().Format(time.RFC3339Nano), "applied", "journal_persisted")
+	s.writerDecision("memory_"+string(in.Action), in.Database, in.CommandID, writer)
 	out := s.memoryReceiptWire(receipt)
-	out.EmbeddingState, out.EmbeddingCause = autoEmbedReceiptState(candidate, receipt)
+	embeddingState, embeddingCause := autoEmbedReceiptState(candidate, receipt)
+	out.EmbeddingState, out.EmbeddingCause = seam.PalaceEmbeddingState(embeddingState), embeddingCause
 	wake = in.Action == "save"
 	if wake {
 		s.semanticDiagnostic("info", "palace automatic embedding admission", "action", "auto_embed_queue", "command_id", in.CommandID, "database", in.Database, "memory_id", result.ID, "updated_at", out.Memory.UpdatedAt, "outcome", "queued")
@@ -182,7 +183,7 @@ func filterEdges(edges []*Edge, id int64, target bool) []*Edge {
 }
 
 func (s *Store) memoryReceiptWire(in memoryMutationReceipt) seam.PalaceMemoryReceipt {
-	return seam.PalaceMemoryReceipt{CommandID: in.CommandID, Database: in.Database, Action: in.Action,
+	return seam.PalaceMemoryReceipt{CommandID: in.CommandID, Database: in.Database, Action: seam.PalaceMemoryAction(in.Action),
 		Memory: s.memoryToWire(detached(in.Memory)), SavedAt: in.SavedAt, WrittenBy: s.writtenBy(in.Writer)}
 }
 

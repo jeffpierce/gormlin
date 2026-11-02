@@ -31,12 +31,12 @@ import (
 
 // SchemaPalaceRecallQuery is the query and reply schema for both recall
 // actions.
-const SchemaPalaceRecallQuery = "gormlin.palace.recall.query.v1"
+const SchemaPalaceRecallQuery = seam.SchemaPalaceRecallQuery
 
 // Recall actions carried in the request body.
 const (
-	PalaceRecallActionSingle = "single"
-	PalaceRecallActionMany   = "many"
+	PalaceRecallActionSingle = seam.PalaceRecallActionSingle
+	PalaceRecallActionMany   = seam.PalaceRecallActionMany
 )
 
 // palaceRecallMaxRequestBytes bounds the payload before any decode. The query
@@ -48,12 +48,7 @@ const palaceRecallMaxRequestBytes = 64 << 10
 // palaceRecallRequest is the one wire body both actions share. Action selects
 // which seam request is built; Database and Databases are mutually exclusive
 // and the service refuses a mismatch rather than guessing.
-type palaceRecallRequest struct {
-	Action    string   `json:"action"`
-	Database  string   `json:"database,omitempty"`
-	Databases []string `json:"databases,omitempty"`
-	seam.RecallOptions
-}
+type palaceRecallRequest = seam.PalaceRecallRequest
 
 func init() {
 	schemaTable[KindQuery][SchemaPalaceRecallQuery] = struct{}{}
@@ -114,7 +109,7 @@ func (r *Router) routePalaceRecall(env Envelope, deps Deps, log *slog.Logger) {
 			r.replyError(env, code, err.Error(), log)
 			return
 		}
-		kind, payload := Outbound(KindReply, env.SchemaVersion, env.CorrelationID, body)
+		kind, payload := OutboundWire(KindReply, env.SchemaVersion, env.CorrelationID, body)
 		r.post(kind, payload, env.CorrelationID)
 	})
 	if !ok {

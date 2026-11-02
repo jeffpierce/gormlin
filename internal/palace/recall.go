@@ -192,7 +192,7 @@ func (s *RecallService) RecallSingle(ctx context.Context, in seam.PalaceRecallSi
 		return seam.PalaceRecallPage{}, err
 	}
 	page := s.singlePage(ctx, view, normalized, local, profile)
-	s.doneLog(op, in.Database, started, page.Count, page.SearchMethod, page.GateReasonCode, "completed", "")
+	s.doneLog(op, in.Database, started, page.Count, page.SearchMethod, string(page.GateReasonCode), "completed", "")
 	return page, nil
 }
 
@@ -242,7 +242,7 @@ func (s *RecallService) RecallMany(ctx context.Context, in seam.PalaceRecallMany
 		locals = append(locals, local)
 	}
 	page := s.manyPage(ctx, op, views, normalized, locals, vector, profile)
-	s.doneLog(op, "", started, page.Count, page.SearchMethod, page.GateReasonCode, "completed", "")
+	s.doneLog(op, "", started, page.Count, page.SearchMethod, string(page.GateReasonCode), "completed", "")
 	return page, nil
 }
 

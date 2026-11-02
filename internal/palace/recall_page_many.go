@@ -63,7 +63,7 @@ func (s *RecallService) manyPage(ctx context.Context, op string, views ViewSet, 
 
 	synthetic, bySynthetic := recallSyntheticIDs(locals)
 	if len(synthetic) == 0 {
-		page.GateReasonCode = RelevanceReasonRejectedEmpty
+		page.GateReasonCode = seam.PalaceRecallGate(RelevanceReasonRejectedEmpty)
 		return page
 	}
 	arms := recallGlobalArms(locals, synthetic)
@@ -73,7 +73,7 @@ func (s *RecallService) manyPage(ctx context.Context, op string, views ViewSet, 
 	log.Debug("recall_fuse", "k", RRFK, "fused", len(fused), "top_rank", recallTopRank(fused))
 	s.gateLog(log, gate)
 
-	page.GateReasonCode = gate.ReasonCode
+	page.GateReasonCode = seam.PalaceRecallGate(gate.ReasonCode)
 	accepted := gate.Candidates
 	if len(accepted) > normalized.Limit {
 		accepted = accepted[:normalized.Limit]
@@ -91,7 +91,7 @@ func (s *RecallService) manyPage(ctx context.Context, op string, views ViewSet, 
 		page.Results = append(page.Results, seam.PalaceRecallItem{Memory: recallSummary(s.source, memory),
 			Database: key.database, Score: candidate.FusionScore, Rank: candidate.Rank,
 			Scope: seam.PalaceRecallScopeMulti, ScopeWarning: RecallScopeWarningMulti,
-			GateReasonCode: reasons[candidate.ID], Evidence: recallEvidence(candidate.Trace)})
+			GateReasonCode: seam.PalaceRecallGate(reasons[candidate.ID]), Evidence: recallEvidence(candidate.Trace)})
 	}
 	page.Count = len(page.Results)
 	return page

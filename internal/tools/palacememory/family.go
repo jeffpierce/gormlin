@@ -102,7 +102,7 @@ func Handler(service seam.PalaceMemoryService) tools.RichHandler {
 			if callErr != nil {
 				return tools.ToolResult{}, serviceError(callErr)
 			}
-			return boundedJSON(mutationResult{Receipt: mutationReceipt{CommandID: receipt.CommandID, Database: receipt.Database, Action: receipt.Action, Memory: projectMutationMemory(receipt.Memory), WrittenBy: outputWriter(receipt.WrittenBy), SavedAt: receipt.SavedAt, EmbeddingState: receipt.EmbeddingState, EmbeddingCause: receipt.EmbeddingCause}, Provenance: provenance{Database: receipt.Database, MemoryID: receipt.Memory.ID, UpdatedAt: receipt.Memory.UpdatedAt, CommandID: receipt.CommandID, SavedAt: receipt.SavedAt}})
+			return boundedJSON(mutationResult{Receipt: mutationReceipt{CommandID: receipt.CommandID, Database: receipt.Database, Action: string(receipt.Action), Memory: projectMutationMemory(receipt.Memory), WrittenBy: outputWriter(receipt.WrittenBy), SavedAt: receipt.SavedAt, EmbeddingState: string(receipt.EmbeddingState), EmbeddingCause: receipt.EmbeddingCause}, Provenance: provenance{Database: receipt.Database, MemoryID: receipt.Memory.ID, UpdatedAt: receipt.Memory.UpdatedAt, CommandID: receipt.CommandID, SavedAt: receipt.SavedAt}})
 		default:
 			return tools.ToolResult{}, &Error{Code: seam.CodeProtocolUnqualified, Message: "unknown Palace memory action"}
 		}

@@ -59,12 +59,12 @@ func TestWhiffArmValuesAreTheSeamVocabulary(t *testing.T) {
 // published decision silently misses.
 func TestRelevanceGateReasonsAreTheSeamVocabulary(t *testing.T) {
 	for _, row := range []struct{ got, want string }{
-		{RelevanceReasonPassedDenseFloor, seam.PalaceRecallGatePassedDenseFloor},
-		{RelevanceReasonPassedBM25FFloor, seam.PalaceRecallGatePassedBM25FFloor},
-		{RelevanceReasonPassedExactAnchor, seam.PalaceRecallGatePassedExactAnchor},
-		{RelevanceReasonRejectedEmpty, seam.PalaceRecallGateRejectedEmpty},
-		{RelevanceReasonRejectedAllArmsWeak, seam.PalaceRecallGateRejectedAllArmsWeak},
-		{RelevanceReasonRejectedAmbiguous, seam.PalaceRecallGateRejectedAmbiguous},
+		{RelevanceReasonPassedDenseFloor, string(seam.PalaceRecallGatePassedDenseFloor)},
+		{RelevanceReasonPassedBM25FFloor, string(seam.PalaceRecallGatePassedBM25FFloor)},
+		{RelevanceReasonPassedExactAnchor, string(seam.PalaceRecallGatePassedExactAnchor)},
+		{RelevanceReasonRejectedEmpty, string(seam.PalaceRecallGateRejectedEmpty)},
+		{RelevanceReasonRejectedAllArmsWeak, string(seam.PalaceRecallGateRejectedAllArmsWeak)},
+		{RelevanceReasonRejectedAmbiguous, string(seam.PalaceRecallGateRejectedAmbiguous)},
 	} {
 		if row.got != row.want {
 			t.Errorf("gate reason %q is not seam's %q", row.got, row.want)
@@ -80,7 +80,7 @@ func TestRelevanceGateReasonsAreTheSeamVocabulary(t *testing.T) {
 		RelevanceReasonRejectedAllArmsWeak: "",
 		RelevanceReasonRejectedAmbiguous:   "",
 	} {
-		if got := seam.PalaceRecallArmOfGateReason(reason); got != want {
+		if got := seam.PalaceRecallArmOfGateReason(seam.PalaceRecallGate(reason)); got != want {
 			t.Errorf("the arm of gate reason %q = %q, want %q", reason, got, want)
 		}
 	}
@@ -92,16 +92,16 @@ func TestRelevanceGateReasonsAreTheSeamVocabulary(t *testing.T) {
 // consumer reads.
 func TestSoftRelevanceAcceptanceRulesAreTheSeamVocabulary(t *testing.T) {
 	for _, row := range []struct{ got, want string }{
-		{SoftRelRuleExactAnchor, seam.PalaceRecallGatePassedExactAnchor},
-		{SoftRelRuleDenseFloor, seam.PalaceRecallGatePassedDenseFloor},
-		{SoftRelRuleBM25FFloor, seam.PalaceRecallGatePassedBM25FFloor},
+		{string(SoftRelRuleExactAnchor), string(seam.PalaceRecallGatePassedExactAnchor)},
+		{SoftRelRuleDenseFloor, string(seam.PalaceRecallGatePassedDenseFloor)},
+		{string(SoftRelRuleBM25FFloor), string(seam.PalaceRecallGatePassedBM25FFloor)},
 	} {
 		if row.got != row.want {
 			t.Errorf("soft-relevance rule %q is not seam's %q", row.got, row.want)
 		}
 	}
 	for _, own := range []string{SoftRelRuleNoQueryEvidence, SoftRelRuleBelowQueryFloor, SoftRelRuleDelegateHard} {
-		if seam.PalaceRecallArmOfGateReason(own) != "" {
+		if seam.PalaceRecallArmOfGateReason(seam.PalaceRecallGate(own)) != "" {
 			t.Errorf("this gate's own rule %q resolves to an arm; only the three acceptance rules may", own)
 		}
 	}

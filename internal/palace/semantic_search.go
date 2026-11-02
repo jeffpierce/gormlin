@@ -59,7 +59,7 @@ func (s *Store) SearchMemories(ctx context.Context, in seam.PalaceSemanticQuery)
 	eligible, indexed, missing, incompatible := 0, 0, 0, 0
 	candidates := make([]semanticCandidate, 0, len(engine.Memories))
 	for _, pointer := range engine.Memories {
-		if pointer == nil || !archiveMatches(*pointer, archive) {
+		if pointer == nil || !archiveMatches(*pointer, string(archive)) {
 			continue
 		}
 		eligible++

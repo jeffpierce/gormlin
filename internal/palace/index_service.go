@@ -109,10 +109,10 @@ func (s *IndexService) StartIndex(ctx context.Context, in seam.PalaceIndexStart)
 			return seam.PalaceIndexRun{}, indexError(seam.CodeCommitConflict, seam.PhaseValidation, seam.RetryReconcileFirst, "Another index run is active for this database.", "index_run_active")
 		}
 	}
-	run := indexRun{RunID: runID, CommandID: in.CommandID, Database: in.Database, Archive: in.Archive, Mode: in.Mode,
+	run := indexRun{RunID: runID, CommandID: in.CommandID, Database: in.Database, Archive: string(in.Archive), Mode: string(in.Mode),
 		State: indexStateQueued, Revision: 1, Attempt: 1, Profile: profile, Config: cfg, CreatedAt: indexNow(), UpdatedAt: indexNow(), Targets: map[int64]indexTarget{}, Issues: map[int64]indexIssue{}}
 	for id, memory := range engine.Memories {
-		if memory != nil && archiveIndexMatch(*memory, in.Archive) && indexTargetEligible(*memory, in.Mode, profile) {
+		if memory != nil && archiveIndexMatch(*memory, string(in.Archive)) && indexTargetEligible(*memory, string(in.Mode), profile) {
 			run.Targets[id] = indexTarget{MemoryID: id, UpdatedAt: memory.UpdatedAt.UTC().Format(timeRFC3339Nano)}
 		}
 	}

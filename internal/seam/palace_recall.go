@@ -79,12 +79,12 @@ const (
 // (stage 8 and stage 9 of the contract); GraphTopN applies only to
 // GraphContext and defaults to 5 at depth 1 when zero.
 type RecallOptions struct {
-	Query        string `json:"query"`
-	Archive      string `json:"archive,omitempty"`
-	Limit        int    `json:"limit,omitempty"`
-	GraphExpand  bool   `json:"graph_expand,omitempty"`
-	GraphContext bool   `json:"graph_context,omitempty"`
-	GraphTopN    int    `json:"graph_top_n,omitempty"`
+	Query        string        `json:"query"`
+	Archive      PalaceArchive `json:"archive,omitempty"`
+	Limit        int           `json:"limit,omitempty"`
+	GraphExpand  bool          `json:"graph_expand,omitempty"`
+	GraphContext bool          `json:"graph_context,omitempty"`
+	GraphTopN    int           `json:"graph_top_n,omitempty"`
 }
 
 // PalaceRecallSingleRequest is the single-database call (action "single"):
@@ -141,7 +141,7 @@ type PalaceRecallItem struct {
 	Rank            int                   `json:"rank"`
 	Scope           string                `json:"scope"`
 	ScopeWarning    string                `json:"scope_warning,omitempty"`
-	GateReasonCode  string                `json:"gate_reason_code"`
+	GateReasonCode  PalaceRecallGate      `json:"gate_reason_code"`
 	Evidence        *PalaceRecallEvidence `json:"evidence,omitempty"`
 	AuthorityBundle json.RawMessage       `json:"authority_bundle,omitempty"`
 	GraphExpansion  json.RawMessage       `json:"graph_expansion,omitempty"`
@@ -155,7 +155,7 @@ type PalaceRecallPage struct {
 	Results         []PalaceRecallItem       `json:"results"`
 	Count           int                      `json:"count"`
 	SearchMethod    string                   `json:"search_method"`
-	GateReasonCode  string                   `json:"gate_reason_code"`
+	GateReasonCode  PalaceRecallGate         `json:"gate_reason_code"`
 	AuthorityIntent string                   `json:"authority_intent,omitempty"`
 	Degradation     *PalaceRecallDegradation `json:"degradation,omitempty"`
 	GraphContext    json.RawMessage          `json:"graph_context,omitempty"`

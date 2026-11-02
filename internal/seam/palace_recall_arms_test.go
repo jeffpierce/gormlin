@@ -10,7 +10,7 @@ package seam
 import "testing"
 
 func TestPalaceRecallArmOfGateReasonNamesOnlyAcceptedArms(t *testing.T) {
-	accepted := map[string]string{
+	accepted := map[PalaceRecallGate]string{
 		PalaceRecallGatePassedExactAnchor: PalaceRecallArmAnchor,
 		PalaceRecallGatePassedDenseFloor:  PalaceRecallArmDense,
 		PalaceRecallGatePassedBM25FFloor:  PalaceRecallArmLexical,
@@ -22,7 +22,7 @@ func TestPalaceRecallArmOfGateReasonNamesOnlyAcceptedArms(t *testing.T) {
 	}
 	// Every code that is not an acceptance names no arm, including the three
 	// rejections, the empty string and an unregistered value.
-	silent := []string{
+	silent := []PalaceRecallGate{
 		PalaceRecallGateRejectedEmpty,
 		PalaceRecallGateRejectedAllArmsWeak,
 		PalaceRecallGateRejectedAmbiguous,

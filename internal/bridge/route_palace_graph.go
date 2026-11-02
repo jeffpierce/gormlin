@@ -13,7 +13,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-const SchemaPalaceGraphQuery = "gormlin.palace.graph.query.v1"
+const SchemaPalaceGraphQuery = seam.SchemaPalaceGraphQuery
 
 func init() {
 	schemaTable[KindQuery][SchemaPalaceGraphQuery] = struct{}{}
@@ -86,7 +86,7 @@ func (r *Router) routePalaceGraph(env Envelope, deps Deps, log *slog.Logger) {
 		}
 		log.Info("bridge: Palace graph completed", "database", page.Database, "root_id", page.Memory.ID,
 			"direction", page.Direction, "offset", page.Offset, "limit", page.Limit, "total", page.Total)
-		kind, payload := Outbound(KindReply, env.SchemaVersion, env.CorrelationID, page)
+		kind, payload := OutboundWire(KindReply, env.SchemaVersion, env.CorrelationID, page)
 		r.post(kind, payload, env.CorrelationID)
 	})
 	if !ok {

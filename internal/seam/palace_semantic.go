@@ -34,10 +34,10 @@ type PalaceEmbedReceipt struct {
 }
 
 type PalaceSemanticQuery struct {
-	Database string `json:"database"`
-	Text     string `json:"text"`
-	Archive  string `json:"archive"`
-	Limit    int    `json:"limit"`
+	Database string        `json:"database"`
+	Text     string        `json:"text"`
+	Archive  PalaceArchive `json:"archive"`
+	Limit    int           `json:"limit"`
 }
 
 type PalaceSemanticHit struct {

@@ -15,9 +15,9 @@ import (
 )
 
 const (
-	SchemaPalaceDatabases = "gormlin.palace.databases.v1"
-	SchemaPalaceRecent    = "gormlin.palace.recent.v1"
-	SchemaPalaceSet       = "gormlin.palace.set.v1"
+	SchemaPalaceDatabases = seam.SchemaPalaceDatabases
+	SchemaPalaceRecent    = seam.SchemaPalaceRecent
+	SchemaPalaceSet       = seam.SchemaPalaceSet
 )
 
 func init() {
@@ -48,16 +48,13 @@ func (r *Router) routePalace(env Envelope, deps Deps, log *slog.Logger) {
 			var databases []seam.PalaceDatabase
 			var defaultDatabase string
 			databases, defaultDatabase, err = deps.Palace.Databases(ctx)
-			body = map[string]any{"databases": databases, "default_database": defaultDatabase}
+			body = seam.PalaceDatabasesReply{Databases: databases, DefaultDatabase: defaultDatabase}
 		case SchemaPalaceRecent:
-			var q struct {
-				Database string `json:"database"`
-				Limit    int    `json:"limit"`
-			}
+			var q seam.PalaceRecentRequest
 			if err = json.Unmarshal(env.Payload, &q); err == nil {
 				var memories []seam.PalaceMemory
 				memories, err = deps.Palace.Recent(ctx, q.Database, q.Limit)
-				body = map[string]any{"database": q.Database, "memories": memories}
+				body = seam.PalaceRecentReply{Database: q.Database, Memories: memories}
 			}
 		case SchemaPalaceSet:
 			body, err = legacyPalaceSet(ctx, env, deps, log)
@@ -69,7 +66,7 @@ func (r *Router) routePalace(env Envelope, deps Deps, log *slog.Logger) {
 			r.replyTypedError(env, err, seam.CodeRouteUnavailable, err.Error(), log)
 			return
 		}
-		kind, payload := Outbound(KindReply, env.SchemaVersion, env.CorrelationID, body)
+		kind, payload := OutboundWire(KindReply, env.SchemaVersion, env.CorrelationID, body)
 		r.post(kind, payload, env.CorrelationID)
 	})
 	if !ok {
@@ -90,10 +87,7 @@ func legacyPalaceSet(ctx context.Context, env Envelope, deps Deps, log *slog.Log
 	if deps.PalaceMemory == nil {
 		return nil, seam.TypedError{Code: seam.CodeRouteUnavailable, Message: "Memory Bank writes are unavailable."}
 	}
-	var q struct {
-		Database string            `json:"database"`
-		Memory   seam.PalaceMemory `json:"memory"`
-	}
+	var q seam.PalaceSetRequest
 	if err := decodeLegacyPalaceSet(env.Payload, &q); err != nil {
 		return nil, seam.TypedError{Code: seam.CodeProtocolUnqualified, Message: err.Error()}
 	}
@@ -111,7 +105,7 @@ func legacyPalaceSet(ctx context.Context, env Envelope, deps Deps, log *slog.Log
 	if commandID == "" {
 		return nil, seam.TypedError{Code: seam.CodeProtocolUnqualified, Message: "The Memory Bank write has no command identity."}
 	}
-	mutation := seam.PalaceMemoryMutation{CommandID: commandID, Database: database, Action: "save",
+	mutation := seam.PalaceMemoryMutation{CommandID: commandID, Database: database, Action: seam.PalaceMemorySave,
 		ExpectedUpdatedAt: q.Memory.UpdatedAt, Memory: q.Memory}
 	log.Info("bridge: legacy Memory Bank set admitted", "schema", env.SchemaVersion, "database", database,
 		"memory_id", q.Memory.ID, "command_id", commandID, "observed_version", q.Memory.UpdatedAt,

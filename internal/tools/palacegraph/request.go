@@ -68,7 +68,7 @@ func decode(raw []byte) (request, error) {
 }
 
 func (p request) query() seam.PalaceGraphQuery {
-	return seam.PalaceGraphQuery{Database: p.Database, MemoryID: p.MemoryID, Direction: p.Direction, Offset: p.Offset, Limit: p.Limit}
+	return seam.PalaceGraphQuery{Database: p.Database, MemoryID: p.MemoryID, Direction: seam.PalaceGraphDirection(p.Direction), Offset: p.Offset, Limit: p.Limit}
 }
 
 func decodeMutation(raw []byte) (mutationRequest, error) {
@@ -116,7 +116,7 @@ func decodeMutation(raw []byte) (mutationRequest, error) {
 }
 
 func (p mutationRequest) mutation() seam.PalaceGraphMutation {
-	return seam.PalaceGraphMutation{CommandID: p.CommandID, Database: p.Database, Action: p.Action, SourceID: p.SourceID, TargetID: p.TargetID, RelationType: p.RelationType, Strength: p.Strength, Bidirectional: p.Bidirectional}
+	return seam.PalaceGraphMutation{CommandID: p.CommandID, Database: p.Database, Action: seam.PalaceGraphAction(p.Action), SourceID: p.SourceID, TargetID: p.TargetID, RelationType: p.RelationType, Strength: p.Strength, Bidirectional: p.Bidirectional}
 }
 
 func invalid(message string) error {
