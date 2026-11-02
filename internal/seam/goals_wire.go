@@ -13,4 +13,9 @@ type GoalsRequest struct {
 	Command         *GoalCommand          `json:"command,omitempty"`
 	Projection      GoalReadProjection    `json:"projection,omitempty"`
 	History         *GoalHistoryReadQuery `json:"history,omitempty"`
+	// ThisConversation limits a read to goals whose current target is
+	// ConversationID; without it a read lists the standing agent's goals.
+	ThisConversation bool `json:"this_conversation,omitempty"`
+	// ExcludeCompleted leaves completed goals out of a read.
+	ExcludeCompleted bool `json:"exclude_completed,omitempty"`
 }

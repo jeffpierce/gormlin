@@ -457,6 +457,8 @@ export interface GoalsRequest {
   readonly command?: GoalCommand;
   readonly projection?: GoalReadProjection;
   readonly history?: GoalHistoryReadQuery;
+  readonly this_conversation?: boolean;
+  readonly exclude_completed?: boolean;
 }
 
 export interface PricingComponent {

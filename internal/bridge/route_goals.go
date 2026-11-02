@@ -61,8 +61,13 @@ func (r *Router) routeGoals(env Envelope, deps Deps, log *slog.Logger) {
 				r.replyError(env, seam.CodeProtocolUnqualified, "Goal page size must be 1..50.", log)
 				return
 			}
-			out, err := deps.GoalAuthority.ReadGoal(ctx, seam.GoalReadQuery{GoalID: req.GoalID, PrincipalID: endpoint.PrincipalID,
-				StandingAgentID: req.StandingAgentID, Limit: limit, Cursor: req.Cursor, Projection: req.Projection, History: req.History})
+			query := seam.GoalReadQuery{GoalID: req.GoalID, PrincipalID: endpoint.PrincipalID,
+				StandingAgentID: req.StandingAgentID, Limit: limit, Cursor: req.Cursor, Projection: req.Projection, History: req.History,
+				ExcludeCompleted: req.ExcludeCompleted}
+			if req.ThisConversation {
+				query.ConversationID = req.ConversationID
+			}
+			out, err := deps.GoalAuthority.ReadGoal(ctx, query)
 			if err != nil {
 				r.replyTypedError(env, err, seam.CodeRouteUnavailable, "Goals could not be read.", log)
 				return

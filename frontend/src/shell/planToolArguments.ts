@@ -1,4 +1,4 @@
-import type { TodoItem } from '../bridge/generated/plan.gen';
+import type { GoalStep } from '../bridge/generated/plan.gen';
 
 const object = (value: unknown): Record<string, unknown> | null => {
   if (typeof value === 'string') {
@@ -13,15 +13,17 @@ export function planTextOf(args: unknown): string | null {
   return typeof text === 'string' && text.trim() !== '' ? text : null;
 }
 
-/** The whole list a todo tool call carried, or null when the arguments are not a list. */
-export function todoItemsOf(args: unknown): readonly TodoItem[] | null {
-  const items = object(args)?.items;
-  if (!Array.isArray(items)) return null;
-  const out: TodoItem[] = [];
-  for (const item of items) {
+/** The structure a plan tool call declared: objective and ordered steps. */
+export function planStructureOf(args: unknown): { readonly objective: string; readonly steps: readonly GoalStep[] } | null {
+  const parsed = object(args);
+  const steps = parsed?.steps;
+  if (!parsed || typeof parsed.objective !== 'string' || !Array.isArray(steps)) return null;
+  const out: GoalStep[] = [];
+  for (const item of steps) {
     const row = object(item);
-    if (!row || typeof row.text !== 'string' || !['pending', 'in_progress', 'done'].includes(String(row.status))) return null;
-    out.push({ text: row.text, status: row.status as TodoItem['status'] });
+    if (!row || typeof row.text !== 'string') return null;
+    const status = typeof row.status === 'string' && ['pending', 'in_progress', 'done'].includes(row.status) ? row.status as GoalStep['status'] : 'pending';
+    out.push({ text: row.text, status });
   }
-  return out;
+  return { objective: parsed.objective, steps: out };
 }

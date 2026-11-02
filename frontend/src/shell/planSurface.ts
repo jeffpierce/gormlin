@@ -1,11 +1,13 @@
 import { createContext, useContext } from 'react';
-import type { ConversationPlanState, PlanDecided } from '../bridge/generated/plan.gen';
+import type { ConversationPlanState, GoalStep, PlanDecided } from '../bridge/generated/plan.gen';
 import type { PermissionTier, ResolvedPermissionTier } from '../bridge/permissionTierProjection';
 
 export interface PlanDecisionInput {
   readonly toolCallId: string;
   readonly decision: 'approve' | 'reject';
   readonly editedPlan?: string;
+  readonly editedObjective?: string;
+  readonly editedSteps?: readonly GoalStep[];
   readonly reason?: string;
 }
 

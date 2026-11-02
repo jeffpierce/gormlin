@@ -132,6 +132,9 @@ export function GoalsPanel({ client, coordinate, enabled }: Props) {
       constraints: draft.constraints,
       permissions: draft.permissions,
       ...(draft.budgets.length ? { budgets: draft.budgets } : {}),
+      // Editing keeps the goal's checklist as it stands; reopening starts the same list over.
+      ...(editing ? { steps: editing.spec.steps ?? [] } : view.kind === 'create' && view.prefill?.spec.steps
+        ? { steps: view.prefill.spec.steps.map((step) => ({ text: step.text, status: 'pending' as const })) } : {}),
     };
     const command: GoalCommandDraft = {
       schema_version: 'gormlin.goals.apply.v1', command_id: commandId(), action: editing ? 'revise' : 'create',

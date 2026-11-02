@@ -5,10 +5,12 @@ type Request = (kind: string, schema: string, payload: Record<string, unknown>, 
 
 /** The command the page sends. The host sets spec.target itself, so the page does not. */
 export type GoalCommandDraft = Omit<GoalCommand, 'spec'> & { readonly spec?: Omit<GoalSpec, 'target'> };
+/** allPages follows every cursor (the default); thisConversation lists only goals targeting the scope's conversation; excludeCompleted leaves finished goals out; projection 'current' skips history. */
+export interface GoalReadOptions { readonly allPages?: boolean; readonly thisConversation?: boolean; readonly excludeCompleted?: boolean; readonly projection?: 'current' | 'detail' }
 export interface GoalScope { readonly conversation_id: string; readonly standing_agent_id: string }
 
 export interface GoalsClient {
-  readGoals(scope: GoalScope, options?: { allPages?: boolean }): Promise<GoalReadReply>;
+  readGoals(scope: GoalScope, options?: GoalReadOptions): Promise<GoalReadReply>;
   applyGoal(scope: GoalScope, command: GoalCommandDraft): Promise<GoalCommandOutcome>;
 }
 
@@ -22,7 +24,9 @@ export function goalsRequests(request: Request): GoalsClient {
       let cursor: string | undefined;
       let last: GoalReadReply | undefined;
       do {
-        const result = (await request('query', SchemaGoalsRead, { ...scope, limit: 50, ...(cursor ? { cursor } : {}) }, [SchemaGoalsRead], 30_000)) as GoalReadReply;
+        const result = (await request('query', SchemaGoalsRead, { ...scope, limit: 50, ...(cursor ? { cursor } : {}),
+          ...(options.thisConversation ? { this_conversation: true } : {}), ...(options.excludeCompleted ? { exclude_completed: true } : {}),
+          ...(options.projection ? { projection: options.projection } : {}) }, [SchemaGoalsRead], 30_000)) as GoalReadReply;
         last = result;
         goals.push(...result.goals);
         cursor = result.next_cursor;

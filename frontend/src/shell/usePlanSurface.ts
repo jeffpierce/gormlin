@@ -8,14 +8,14 @@ import { approveBlockedReason, type PlanSurface } from './planSurface';
 const LIVE_REFRESH_MS = 3000;
 
 /**
- * The conversation's plan and todo facts, read from the host (they are
- * transcript lines there, so a restart shows the same cards). Re-read when the
- * transcript changes and, while an operation is live, on a bounded cadence so a
- * Codex plan update reaches the checklist. A failed background read keeps the
- * last observed state and renders nothing.
+ * The conversation's plan facts, read from the host (they are transcript lines
+ * there, so a restart shows the same cards). Re-read when the transcript
+ * changes and, while an operation is live, on a bounded cadence. A failed
+ * background read keeps the last observed state and renders nothing. The step
+ * checklist belongs to the goal an approval creates (see useActiveGoal).
  */
 export function usePlanSurface(client: HostClient, ready: boolean, conversationId: string | undefined, revision: string, live: boolean,
-  accessTier: ResolvedPermissionTier | null, defaultTier: PermissionTier | null, send: (text: string) => string | null): PlanSurface {
+  accessTier: ResolvedPermissionTier | null, defaultTier: PermissionTier | null, send: (text: string) => string | null, onDecided: () => void): PlanSurface {
   const [loaded, setLoaded] = useState<{ readonly id: string | undefined; readonly state: ConversationPlanState | null }>(
     { id: conversationId, state: null });
   const epoch = useRef(0);
@@ -45,11 +45,14 @@ export function usePlanSurface(client: HostClient, ready: boolean, conversationI
     if (input.decision === 'approve' && blocked) throw new Error(blocked);
     const moves = input.decision === 'approve' && accessTier?.tier === 'plan';
     const decided = await client.decidePlan({ conversation_id: conversationId, tool_call_id: input.toolCallId, decision: input.decision,
-      ...(input.editedPlan === undefined ? {} : { edited_plan: input.editedPlan }), ...(input.reason === undefined ? {} : { reason: input.reason }),
+      ...(input.editedPlan === undefined ? {} : { edited_plan: input.editedPlan }),
+      ...(input.editedObjective === undefined ? {} : { edited_objective: input.editedObjective }),
+      ...(input.editedSteps === undefined ? {} : { edited_steps: input.editedSteps }), ...(input.reason === undefined ? {} : { reason: input.reason }),
       config_revision: moves && accessTier ? accessTier.config_revision : null });
     await refresh();
+    onDecided();
     return decided;
-  }, [client, conversationId, accessTier, defaultTier, state?.return_tier, refresh]);
+  }, [client, conversationId, accessTier, defaultTier, state?.return_tier, refresh, onDecided]);
 
   return useMemo(() => ({ conversationId, state, accessTier, defaultTier,
     approveBlocked: approveBlockedReason(accessTier, state?.return_tier, defaultTier), decide, send }),
