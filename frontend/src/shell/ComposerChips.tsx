@@ -145,7 +145,7 @@ export function AccessChip({ permission, defaultTier, disabled, error, errorId, 
   );
 }
 
-export function BindingChipSelect({ bindings, options = [], selectedBindingId, selectedRouteModel, preferredSelection = false, preferenceReason = '', disabled, loading = false, onFocus, onChange, onOpenAdmin }: {
+export function BindingChipSelect({ bindings, options = [], selectedBindingId, selectedRouteModel, preferredSelection = false, preferenceReason = '', disabled, loading = false, onFocus, onChange, onSetDefault, onOpenAdmin }: {
   readonly bindings: readonly ComposerBinding[];
   readonly options?: readonly ComposerModelOption[];
   readonly selectedBindingId: string;
@@ -156,6 +156,7 @@ export function BindingChipSelect({ bindings, options = [], selectedBindingId, s
   readonly loading?: boolean;
   readonly onFocus?: () => void;
   readonly onChange?: (optionKey: string) => void;
+  readonly onSetDefault?: () => void;
   readonly onOpenAdmin?: () => void;
 }) {
   const selectedOption = options.find((option) => selectedRouteModel && option.routeModel
@@ -249,6 +250,8 @@ export function BindingChipSelect({ bindings, options = [], selectedBindingId, s
           {showMore ? 'Fewer models' : `More models (${olderChoices.length})`}
         </button>}
         {showMore && olderChoices.length > 0 && renderChoices(olderChoices, 'More models')}
+        {onSetDefault && selectedRouteModel && <button type="button" className="gormlinComposer__modelAdmin target-size"
+          onClick={() => { onSetDefault(); close(true); }}>Use as default for new chats</button>}
         {/* Typed model IDs are not offered (AMENDMENTS: Model picker, L09). */}
         {choices.length === 0 && <div className="gormlinComposer__modelEmpty" role="status">{loading ? 'Looking for models…' : 'No models observed'}</div>}
         {onOpenAdmin && choices.length === 0 && !loading && <button type="button" className="gormlinComposer__modelAdmin target-size" onClick={onOpenAdmin}>Set up a provider in Admin</button>}

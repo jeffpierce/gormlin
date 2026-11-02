@@ -86,7 +86,7 @@ export function ChatSurface({
   imageInput,
 }: ChatSurfaceProps) {
   const conversationId = host.activeId ?? undefined;
-  const accessMutation = useAccessTierMutation(host.client, host.activeId ?? '');
+  const accessMutation = useAccessTierMutation(host.client, host.activeId ?? '', announce);
   const retiredFailureScan = useRef<{ conversationId: string | undefined; seeded: boolean; seen: Set<string> }>({
     conversationId, seeded: false, seen: new Set()
   });
@@ -124,6 +124,20 @@ export function ChatSurface({
   const reportFocusObservation = (observation: ComposerFocusObservation): void => focusReporter.report({
     level: 'debug', event: 'shell.focus.observe', surface: 'shell', fields: { ...observation },
   });
+  const setModelDefault = (): void => {
+    if (!effectiveRouteChoice) return;
+    const choice = effectiveRouteChoice;
+    void host.client.conversationModelDefaultSet(choice).then(() => {
+      announce('polite', `Default model for new chats: ${choice.vendor_model_id}`);
+      void host.client.uiEvent({ level: 'info', event: 'composer.model_default.set', surface: 'chat', cause: 'composer_model_menu',
+        fields: { decision: 'applied', model: choice.vendor_model_id } }).catch(() => undefined);
+    }).catch((cause: unknown) => {
+      const detail = cause instanceof Error ? cause.message : 'The host did not acknowledge the change.';
+      announce('assertive', `Could not set the default model. ${detail}`);
+      void host.client.uiEvent({ level: 'warn', event: 'composer.model_default.set_failed', surface: 'chat', cause: 'config_write_failed',
+        fields: { decision: 'failed', model: choice.vendor_model_id } }).catch(() => undefined);
+    });
+  };
   const drop = useChatFileDrop((files) => {
     const capture = host.captureImageChooser();
     if (capture === null) {
@@ -179,7 +193,13 @@ export function ChatSurface({
       </div>
       <TodoChecklist items={planSurface.state?.todo ?? []} />
       <Composer
-        onSend={(text, interrupt) => host.send(text, interrupt)}
+        onSend={(text, interrupt) => {
+          if (text.trim() === '/new' && host.images.length === 0) {
+            // Conversation-start command, never message text (parity with the reference composer).
+            host.setDraft(''); runConversationAction(host.create()); announce('polite', 'New conversation'); return;
+          }
+          host.send(text, interrupt);
+        }}
         onStop={() => runConversationAction(host.inbox.stop())}
         inbox={inbox}
         modelLabel={modelChip}
@@ -191,6 +211,7 @@ export function ChatSurface({
         accessBusy={accessMutation.busy} accessError={accessMutation.error}
         noHost={host.hostState === 'no-host'}
         selectedRouteModel={effectiveRouteChoice} preferredSelection={host.modelChoiceSource === 'agent_preference'} preferenceReason={modelPicker.preferenceReason} modelSelectionReady={modelPicker.selectedReady}
+        onSetModelDefault={effectiveRouteChoice ? setModelDefault : undefined}
         onModelChange={modelPicker.choose} modelOptions={modelPicker.options} manualRoutes={modelPicker.manualRoutes} onManualModelChoice={modelPicker.chooseManual} modelPickerBusy={modelPicker.busy} modelPickerLoading={modelPicker.loading} onOpenProviderAdmin={() => openStage('admin')}
         imageOutputNotice={imageNotice}
         value={host.active?.draft ?? ''}

@@ -9,7 +9,7 @@ export interface AccessTierMutation {
 }
 
 /** Writes one conversation tier through the same revisioned authority Admin uses. */
-export function useAccessTierMutation(client: HostClient, conversationId: string): AccessTierMutation {
+export function useAccessTierMutation(client: HostClient, conversationId: string, announce: (priority: 'assertive' | 'polite', message: string) => void): AccessTierMutation {
   const [state, setState] = useState({ conversationId, busy: false, error: null as string | null });
   const epoch = useRef(0);
   useEffect(() => { epoch.current += 1; setState({ conversationId, busy: false, error: null }); }, [conversationId]);
@@ -28,6 +28,7 @@ export function useAccessTierMutation(client: HostClient, conversationId: string
           throw Object.assign(new Error(receipt.message || 'Gormlin could not save the new access tier.'),
             { code: receipt.error_code ?? 'config_not_applied' });
         }
+        if (epoch.current === startedAt) announce('polite', `Access: ${tier === null ? 'Default' : tier === 'full' ? 'Full access' : tier === 'project' ? 'Project' : 'Plan'}`);
         void client.uiEvent({ level: 'info', event: 'composer.access_tier.set', surface: 'chat',
           operation_id: receipt.command_id, conversation_id: id, cause: 'composer_access_picker',
           fields: { decision: 'applied', from: current.tier, to: tier ?? 'default', config_revision: receipt.resulting_revision ?? receipt.observed_revision } }).catch(() => undefined);
@@ -43,7 +44,7 @@ export function useAccessTierMutation(client: HostClient, conversationId: string
           fields: { decision: 'failed', from: current.tier, to: tier ?? 'default', config_revision: current.config_revision } }).catch(() => undefined);
       })
       .finally(() => { if (epoch.current === startedAt) setState((value) => ({ ...value, busy: false })); });
-  }, [client, conversationId]);
+  }, [announce, client, conversationId]);
 
   return { busy: state.conversationId === conversationId && state.busy,
     error: state.conversationId === conversationId ? state.error : null, apply };
