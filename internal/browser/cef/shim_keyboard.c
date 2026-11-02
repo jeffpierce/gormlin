@@ -83,9 +83,11 @@ static int CEF_CALLBACK on_pre_key_event(cef_keyboard_handler_t* self,
     goCefEvent(h, SHIM_EV_KEYBOARD, NULL, 0, packed);
     return 1;
   }
-  /* Tab, PageUp/PageDown, R: Ctrl and Ctrl+Shift. 1-9, F, D, H, J: Ctrl only. */
+  /* Tab, PageUp/PageDown, R: Ctrl and Ctrl+Shift. 1-9, F, D, H, J: Ctrl only.
+   * O: Ctrl+Shift only (the bookmarks list). */
   if (shim_slot_get(h)->context_kind == 1 &&
       (key == 0x09 || key == 0x21 || key == 0x22 || key == 0x52 ||
+       (shift && key == 0x4f) ||
        (!shift && ((key >= 0x31 && key <= 0x39) || key == 0x46 || key == 0x44 ||
                    key == 0x48 || key == 0x4a)))) {
     if (is_keyboard_shortcut != NULL) *is_keyboard_shortcut = 1;

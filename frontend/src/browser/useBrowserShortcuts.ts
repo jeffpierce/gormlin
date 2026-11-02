@@ -2,10 +2,12 @@ import { useEffect, useRef } from 'react';
 import type { BrowserControlAction, BrowserControlOptions } from './browserSchemas';
 import type { BrowserViewState } from './browserControl';
 import { consumeBrowserKeyboardReceipt } from './browserKeyboardState';
+import { browserHasFocus, zoomChord } from './browserFocus';
 
 export interface BrowserShortcutHandlers {
   readonly openFind: () => void;
   readonly openDownloads: () => void;
+  readonly openBookmarks: () => void;
   readonly showHistory: () => void;
 }
 
@@ -13,11 +15,6 @@ export interface BrowserShortcutProps extends BrowserShortcutHandlers {
   readonly state: BrowserViewState;
   readonly navigationDisabled: boolean;
   readonly onAction: (action: BrowserControlAction, url?: string, options?: BrowserControlOptions) => void;
-}
-
-function browserHasFocus(): boolean {
-  const active = document.activeElement;
-  return active instanceof Element && active.closest('.browser-surface, .stage__panel--browser') !== null;
 }
 
 function typingTarget(target: EventTarget | null): boolean {
@@ -31,9 +28,9 @@ function typingTarget(target: EventTarget | null): boolean {
  * handling, and it acts only while focus is inside the browser surface, so the
  * chat composer never loses a key.
  */
-export function useBrowserShortcuts({ state, navigationDisabled, onAction, openFind, openDownloads, showHistory }: BrowserShortcutProps): void {
-  const latest = useRef({ state, navigationDisabled, onAction, openFind, openDownloads, showHistory });
-  latest.current = { state, navigationDisabled, onAction, openFind, openDownloads, showHistory };
+export function useBrowserShortcuts({ state, navigationDisabled, onAction, openFind, openDownloads, openBookmarks, showHistory }: BrowserShortcutProps): void {
+  const latest = useRef({ state, navigationDisabled, onAction, openFind, openDownloads, openBookmarks, showHistory });
+  latest.current = { state, navigationDisabled, onAction, openFind, openDownloads, openBookmarks, showHistory };
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
       if (!browserHasFocus()) return;
@@ -41,6 +38,9 @@ export function useBrowserShortcuts({ state, navigationDisabled, onAction, openF
       const primary = event.ctrlKey || event.metaKey;
       const key = event.key.toLowerCase();
       const take = (): void => { event.preventDefault(); event.stopPropagation(); };
+      // Zoom with focus in the chrome is the page's zoom. The host refuses it, with a typed cause, when it cannot apply.
+      const zoom = zoomChord(event);
+      if (zoom !== null) { take(); act(`page_zoom_${zoom}`); return; }
       const tabIds = s.tabs.map((tab) => tab.id);
       const at = tabIds.indexOf(s.active_tab_id);
       const select = (index: number): void => { if (!disabled && tabIds[index] !== undefined && tabIds[index] !== s.active_tab_id) act('switch_tab', undefined, { tab_id: tabIds[index] }); };
@@ -63,7 +63,7 @@ export function useBrowserShortcuts({ state, navigationDisabled, onAction, openF
       }
       if (!event.shiftKey && /^[1-9]$/.test(key)) { take(); select(key === '9' ? tabIds.length - 1 : Number(key) - 1); return; }
       if (key === 'r') { take(); if (!disabled) act(event.shiftKey ? 'reload_hard' : 'reload'); return; }
-      if (event.shiftKey) return;
+      if (event.shiftKey) { if (key === 'o') { take(); latest.current.openBookmarks(); } return; }
       if (key === 'f') { take(); if (!disabled) latest.current.openFind(); return; }
       if (key === 'd') { take(); if (!disabled && s.url !== undefined && s.url !== 'about:blank') act('toggle_bookmark'); return; }
       if (key === 'h') { take(); latest.current.showHistory(); return; }
@@ -76,7 +76,7 @@ export function useBrowserShortcuts({ state, navigationDisabled, onAction, openF
 
 /**
  * Keyboard receipts for shortcuts pressed while the page has focus. The host
- * performs page-affecting actions itself; these three only ask for a panel.
+ * performs page-affecting actions itself; these four only ask for a panel.
  */
 export function useBrowserShortcutReceipts(state: BrowserViewState, handlers: BrowserShortcutHandlers): void {
   const shortcut = state.keyboard_shortcut;
@@ -84,10 +84,11 @@ export function useBrowserShortcutReceipts(state: BrowserViewState, handlers: Br
   latest.current = handlers;
   useEffect(() => {
     if (!shortcut || shortcut.outcome !== 'forwarded' || shortcut.target_id !== state.target_id || shortcut.generation !== state.generation) return;
-    if (shortcut.action !== 'open_find' && shortcut.action !== 'open_history' && shortcut.action !== 'open_downloads') return;
+    if (shortcut.action !== 'open_find' && shortcut.action !== 'open_history' && shortcut.action !== 'open_downloads' && shortcut.action !== 'open_bookmarks') return;
     if (!consumeBrowserKeyboardReceipt(shortcut.receipt_id)) return;
     if (shortcut.action === 'open_find') latest.current.openFind();
     else if (shortcut.action === 'open_history') latest.current.showHistory();
+    else if (shortcut.action === 'open_bookmarks') latest.current.openBookmarks();
     else latest.current.openDownloads();
   }, [shortcut?.receipt_id, shortcut?.action, shortcut?.outcome, shortcut?.target_id, shortcut?.generation, state.target_id, state.generation]);
 }

@@ -20,3 +20,18 @@
 .browser-find input { width: 200px; height: 30px; padding: 0 8px; border: 1px solid var(--color-shell-divider); border-radius: 4px; background: transparent; color: var(--color-shell-control-text); font: inherit; }
 .browser-find__count { min-width: 64px; color: var(--color-shell-grip); font-size: .75rem; text-align: center; }
 @media (forced-colors: active) { .browser-tab-menu, .browser-downloads__panel, .browser-find { border-color: CanvasText; } }
+.browser-bookmarks { position: absolute; z-index: 40; top: 112px; right: 18px; display: grid; width: 420px; max-width: calc(100vw - 32px); max-height: 420px; gap: 6px; overflow: auto; padding: 10px; border: 1px solid var(--color-shell-menu-border); border-radius: 8px; background: var(--color-shell-menu); box-shadow: 0 8px 28px rgb(0 0 0 / .35); }
+.browser-bookmarks header { display: flex; align-items: center; gap: 6px; }
+.browser-bookmarks header strong { padding: 3px 6px; color: var(--color-shell-grip); font-size: 0.625rem; letter-spacing: .12em; }
+.browser-bookmarks input { flex: 1 1 auto; min-width: 0; height: 30px; padding: 0 8px; border: 1px solid var(--color-shell-divider); border-radius: 4px; background: transparent; color: var(--color-shell-control-text); font: inherit; }
+.browser-bookmarks button { min-height: 30px; padding: 4px 10px; border: 0; border-radius: 4px; background: transparent; color: var(--color-shell-control-text); font: inherit; cursor: pointer; }
+.browser-bookmarks button:hover:not(:disabled), .browser-bookmarks button:focus-visible { background: var(--color-shell-menu-selected); }
+.browser-bookmarks button:disabled { color: var(--color-shell-grip); cursor: not-allowed; }
+.browser-bookmarks ul { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.browser-bookmarks li { display: flex; align-items: center; gap: 6px; border-radius: 6px; background: var(--color-shell-control); }
+.browser-bookmarks__open { display: grid; flex: 1 1 auto; min-width: 0; gap: 2px; text-align: left; }
+.browser-bookmarks__title, .browser-bookmarks__url { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.browser-bookmarks__title { font-size: .8125rem; }
+.browser-bookmarks__url { color: var(--color-shell-grip); font-size: .6875rem; }
+.browser-bookmarks__empty { margin: 0; padding: 0 6px; color: var(--color-shell-grip); font-size: .75rem; }
+@media (forced-colors: active) { .browser-bookmarks { border-color: CanvasText; } }

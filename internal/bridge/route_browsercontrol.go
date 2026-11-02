@@ -44,6 +44,9 @@ var browserControlActions = map[string]struct{}{
 	"take_wheel": {}, "resume_agent": {}, "allow_agent": {}, "stop_agent": {},
 	BrowserActionReloadHard: {}, BrowserActionCloseOtherTabs: {}, BrowserActionFind: {}, BrowserActionStopFind: {},
 	BrowserActionDownloadOpen: {}, BrowserActionDownloadShow: {}, BrowserActionDownloadCancel: {}, BrowserActionDownloadClear: {},
+	BrowserActionDownloadPause: {}, BrowserActionDownloadResume: {},
+	BrowserActionPageZoomIn: {}, BrowserActionPageZoomOut: {}, BrowserActionPageZoomReset: {},
+	BrowserActionBookmarkRemove: {}, BrowserActionHistoryRemove: {}, BrowserActionHistoryClear: {},
 	BrowserActionPagePermissionAllowOnce: {}, BrowserActionPagePermissionAlways: {}, BrowserActionPagePermissionBlock: {},
 	BrowserActionPagePermissionDismiss: {}, BrowserActionPagePermissionForget: {},
 }
@@ -153,8 +156,12 @@ func (r *Router) routeBrowserControl(env Envelope, deps Deps, log *slog.Logger) 
 		r.replyError(env, seam.CodeProtocolUnqualified, "browser find query is required", log)
 		return
 	}
-	if (cmd.Action == BrowserActionDownloadOpen || cmd.Action == BrowserActionDownloadShow || cmd.Action == BrowserActionDownloadCancel) && cmd.DownloadID == nil {
+	if (cmd.Action == BrowserActionDownloadOpen || cmd.Action == BrowserActionDownloadShow || cmd.Action == BrowserActionDownloadCancel || cmd.Action == BrowserActionDownloadPause || cmd.Action == BrowserActionDownloadResume) && cmd.DownloadID == nil {
 		r.replyError(env, seam.CodeProtocolUnqualified, "browser download id is required", log)
+		return
+	}
+	if (cmd.Action == BrowserActionBookmarkRemove || cmd.Action == BrowserActionHistoryRemove) && cmd.URL == "" {
+		r.replyError(env, seam.CodeProtocolUnqualified, "browser "+cmd.Action+" url is required", log)
 		return
 	}
 	if pagePermissionAction(cmd.Action) && cmd.RequestID == "" {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactElement } from 'react';
+import { useEffect, useRef, useState, type ReactElement } from 'react';
 import type { BrowserControlAction, BrowserControlOptions } from './browserSchemas';
 import { downloadStatus, type BrowserDownloadPayload } from './browserDownloadsState';
 import './BrowserPanels.css';
@@ -20,9 +20,21 @@ export function BrowserDownloads({ downloads, open, disabled, onOpenChange, onAc
   const panelRef = useRef<HTMLElement>(null);
   const running = downloads.filter((d) => d.state === 'in_progress' || d.state === 'awaiting_save_as').length;
   const finished = downloads.length - running;
+  const pausedBefore = useRef(new Map<number, boolean>());
+  const [announcement, setAnnouncement] = useState('');
+  useEffect(() => {
+    // Pause and resume are state changes the operator must be told about, even
+    // with the panel closed; byte progress is not announced.
+    for (const d of downloads) {
+      const was = pausedBefore.current.get(d.id);
+      if (was !== undefined && was !== d.paused && d.state === 'in_progress') setAnnouncement(`${d.name || 'Download'} ${d.paused ? 'paused' : 'resumed'}.`);
+    }
+    pausedBefore.current = new Map(downloads.map((d) => [d.id, d.paused]));
+  }, [downloads]);
   useEffect(() => { if (open) panelRef.current?.querySelector<HTMLElement>('button')?.focus(); }, [open]);
   const act = (action: BrowserControlAction, id: number): void => onAction(action, undefined, { download_id: id });
   return <span className="browser-downloads">
+    <span className="gormlin-visually-hidden" role="status" aria-live="polite">{announcement}</span>
     <button type="button" className="browser-chrome__icon-button target-size" aria-label={running > 0 ? `Downloads, ${running} running` : 'Downloads'}
       aria-expanded={open} aria-keyshortcuts="Control+J" title="Downloads (Ctrl+J)" onClick={() => onOpenChange(!open)}>
       <DownloadIcon />{running > 0 && <span className="browser-downloads__badge" aria-hidden="true">{running}</span>}
@@ -40,6 +52,7 @@ export function BrowserDownloads({ downloads, open, disabled, onOpenChange, onAc
           <span className="browser-downloads__actions">
             {d.state === 'complete' && <button type="button" disabled={disabled} onClick={() => act('download_open', d.id)}>Open</button>}
             {d.state === 'complete' && <button type="button" disabled={disabled} onClick={() => act('download_show', d.id)}>Show in folder</button>}
+            {d.state === 'in_progress' && <button type="button" disabled={disabled || !d.cancellable} title={d.cancellable ? undefined : 'This download cannot be paused from here'} onClick={() => act(d.paused ? 'download_resume' : 'download_pause', d.id)}>{d.paused ? 'Resume' : 'Pause'}</button>}
             {d.state === 'in_progress' && <button type="button" disabled={disabled || !d.cancellable} title={d.cancellable ? undefined : 'This download cannot be cancelled from here'} onClick={() => act('download_cancel', d.id)}>Cancel</button>}
           </span>
         </li>)}

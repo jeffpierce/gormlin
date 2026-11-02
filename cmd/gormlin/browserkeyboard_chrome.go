@@ -15,7 +15,7 @@ import (
 const keyboardActionTimeout = 10 * time.Second
 
 // chromeKeyAction maps the Chrome-on-Windows Ctrl chords (Ctrl+Tab, Ctrl+1..9,
-// Ctrl+R, Ctrl+F, Ctrl+D, Ctrl+H, Ctrl+J). The caller has already required
+// Ctrl+R, Ctrl+F, Ctrl+D, Ctrl+H, Ctrl+J, Ctrl+Shift+O). The caller has already required
 // the platform's primary modifier alone.
 func chromeKeyAction(key int64, shift bool) (string, string, bool) {
 	switch {
@@ -42,6 +42,8 @@ func chromeKeyAction(key int64, shift bool) (string, string, bool) {
 		return "H", "open_history", true
 	case key == 0x4a && !shift:
 		return "J", "open_downloads", true
+	case key == 0x4f && shift:
+		return "O", "open_bookmarks", true
 	}
 	return "", "", false
 }
@@ -72,7 +74,7 @@ func bareKeyAction(key, modifiers int64) (string, string, bool) {
 // uiOnlyShortcut actions only ask the frontend to show a panel; they touch no
 // page and need no input ownership.
 func uiOnlyShortcut(action string) bool {
-	return action == "open_history" || action == "open_downloads"
+	return action == "open_history" || action == "open_downloads" || action == "open_bookmarks"
 }
 
 func (b *browserWiring) activeTabLoading() bool {
@@ -82,9 +84,9 @@ func (b *browserWiring) activeTabLoading() bool {
 }
 
 // runChromeShortcut performs a Chrome shortcut that is not a focus, tab-create,
-// close, move or zoom action. open_find, open_history and open_downloads do
+// close, move or zoom action. open_find, open_history, open_downloads and open_bookmarks do
 // nothing here: the published keyboard receipt is what asks the frontend to
-// show the find bar, history trail or downloads panel.
+// show the find bar, history trail, downloads panel or bookmarks list.
 func (b *browserWiring) runChromeShortcut(ctx context.Context, action, tabID string, ownerRevision uint64, binding browserTargetBinding) error {
 	if uiOnlyShortcut(action) || action == "open_find" {
 		return nil

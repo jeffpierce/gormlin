@@ -3,7 +3,7 @@ export interface BrowserDownloadPayload {
   readonly id: number; readonly name: string; readonly path: string;
   readonly state: 'awaiting_save_as' | 'in_progress' | 'complete' | 'cancelled' | 'interrupted';
   readonly received_bytes: number; readonly total_bytes: number;
-  readonly cancellable: boolean; readonly interrupt_reason: number;
+  readonly cancellable: boolean; readonly paused: boolean; readonly interrupt_reason: number;
 }
 
 /** The active tab's find-in-page result; active is the 1-based current match, 0 when none. */
@@ -33,7 +33,7 @@ export function readDownloads(value: unknown): BrowserDownloadPayload[] {
     && typeof d.received_bytes === 'number' && typeof d.total_bytes === 'number' && typeof d.cancellable === 'boolean').map((d) => ({
     id: d.id as number, name: d.name as string, path: typeof d.path === 'string' ? d.path : '',
     state: d.state as BrowserDownloadPayload['state'], received_bytes: d.received_bytes as number, total_bytes: d.total_bytes as number,
-    cancellable: d.cancellable as boolean, interrupt_reason: typeof d.interrupt_reason === 'number' ? d.interrupt_reason : 0,
+    cancellable: d.cancellable as boolean, paused: d.paused === true, interrupt_reason: typeof d.interrupt_reason === 'number' ? d.interrupt_reason : 0,
   }));
 }
 
@@ -58,7 +58,8 @@ export function downloadStatus(d: BrowserDownloadPayload): string {
     case 'awaiting_save_as': return 'Choosing where to save';
     case 'in_progress': {
       const done = formatBytes(d.received_bytes);
-      return d.total_bytes > 0 ? `${done} of ${formatBytes(d.total_bytes)} (${Math.min(100, Math.floor((d.received_bytes / d.total_bytes) * 100))}%)` : done;
+      const progress = d.total_bytes > 0 ? `${done} of ${formatBytes(d.total_bytes)} (${Math.min(100, Math.floor((d.received_bytes / d.total_bytes) * 100))}%)` : done;
+      return d.paused ? `Paused, ${progress}` : progress;
     }
     case 'complete': return `Done, ${formatBytes(d.received_bytes)}`;
     case 'cancelled': return 'Cancelled';

@@ -233,10 +233,10 @@ void shim_client_init(void) {
   g_load = (cef_load_handler_t*)shim_rc_new(sizeof(cef_load_handler_t));
   g_download = (cef_download_handler_t*)shim_rc_new(sizeof(cef_download_handler_t));
   shim_keyboard_init();
-
   g_display->on_title_change = on_title_change;
   g_display->on_address_change = on_address_change;
   g_display->on_console_message = on_console_message;
+  shim_favicon_install(g_display);
   shim_popup_install(g_lifespan);
   g_lifespan->on_after_created = on_after_created;
   g_lifespan->do_close = shim_on_do_close;

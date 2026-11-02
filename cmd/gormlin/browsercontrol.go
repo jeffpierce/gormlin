@@ -13,7 +13,8 @@ func (b *browserWiring) BrowserControl(ctx context.Context, cmd bridge.BrowserCo
 	historyRead := cmd.Action == bridge.BrowserActionRetryHistory
 	answerPalace := cmd.Action == bridge.BrowserActionSaveAnswerPalace || cmd.Action == bridge.BrowserActionAnswerPalaceState
 	answerPrime := cmd.Action == bridge.BrowserActionPrepareAnswerPrime || cmd.Action == bridge.BrowserActionAnswerPrimeState
-	libraryAction := answerMetadata || historyRead || answerPalace || answerPrime
+	libraryEdit := cmd.Action == bridge.BrowserActionBookmarkRemove || cmd.Action == bridge.BrowserActionHistoryRemove || cmd.Action == bridge.BrowserActionHistoryClear
+	libraryAction := answerMetadata || historyRead || answerPalace || answerPrime || libraryEdit
 	intervention := cmd.Action == "take_wheel" || cmd.Action == "stop_agent"
 	owner := b.ownerSnapshot()
 	b.mu.Lock()
@@ -56,6 +57,9 @@ func (b *browserWiring) BrowserControl(ctx context.Context, cmd bridge.BrowserCo
 	}
 	if historyRead {
 		return b.controlHistory(ctx, cmd, result), nil
+	}
+	if libraryEdit {
+		return b.controlLibraryEdit(ctx, cmd, result), nil
 	}
 	if answerPalace {
 		return b.controlAnswerPalace(ctx, cmd, result), nil
@@ -137,7 +141,9 @@ func (b *browserWiring) BrowserControl(ctx context.Context, cmd bridge.BrowserCo
 		result.Outcome = "accepted"
 	case bridge.BrowserActionCloseOtherTabs, bridge.BrowserActionFind, bridge.BrowserActionStopFind,
 		bridge.BrowserActionDownloadOpen, bridge.BrowserActionDownloadShow,
-		bridge.BrowserActionDownloadCancel, bridge.BrowserActionDownloadClear:
+		bridge.BrowserActionDownloadCancel, bridge.BrowserActionDownloadClear,
+		bridge.BrowserActionDownloadPause, bridge.BrowserActionDownloadResume,
+		bridge.BrowserActionPageZoomIn, bridge.BrowserActionPageZoomOut, bridge.BrowserActionPageZoomReset:
 		if code, err := b.controlChrome(ctx, cmd); err != nil {
 			result.Outcome, result.ErrorCode, result.Error = "rejected", code, err.Error()
 			return result, nil

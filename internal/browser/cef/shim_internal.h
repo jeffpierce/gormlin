@@ -240,6 +240,7 @@ int shim_owner_reserve(int handle);
 void* shim_rc_new(size_t struct_size);
 void* shim_nav_rc_new(size_t api_size, size_t storage_size);
 void shim_emit_event(int handle, int kind, const cef_string_t* s, int aux);
+void shim_favicon_install(cef_display_handler_t* handler);
 
 /* shim_client_init is idempotent: the shim reuses one client (and its
  * display/life-span/load handlers) across every browser it creates. Reuse is

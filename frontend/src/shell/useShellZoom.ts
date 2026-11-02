@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import type { HostClient, HostReady } from '../bridge/client';
 import type { ShellZoomAction, ShellZoomReply } from '../bridge/nativeZoomWire';
 import { recordDiagnosticMetadata } from '../diagnostic/metadataRing';
+import { browserHasFocus, zoomChord } from '../browser/browserFocus';
 
 const STORAGE_KEY = 'gormlin.shell.zoom.v1';
 type Announce = (level: 'polite' | 'assertive', message: string) => void;
@@ -21,14 +22,6 @@ function readPreference(): { kind: 'missing' | 'valid' | 'malformed' | 'unavaila
 
 function persistLevel(level: number): void {
   window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ version: 1, level }));
-}
-
-function chordAction(event: KeyboardEvent): Exclude<ShellZoomAction, 'observe' | 'restore'> | null {
-  if (!(event.ctrlKey || event.metaKey) || event.altKey || event.getModifierState('AltGraph') || event.isComposing) return null;
-  if (event.key === '+' || event.key === '=' || event.code === 'Equal' || event.code === 'NumpadAdd') return 'in';
-  if (event.key === '-' || event.key === '_' || event.code === 'Minus' || event.code === 'NumpadSubtract') return 'out';
-  if (event.key === '0' || event.code === 'Numpad0') return 'reset';
-  return null;
 }
 
 function causeCode(error: unknown): string {
@@ -88,7 +81,9 @@ export function useShellZoom(client: Pick<HostClient, 'shellZoom'>, ready: HostR
   useEffect(() => {
     if (ready === null || typeof window === 'undefined') return;
     const onKeyDown = (event: KeyboardEvent): void => {
-      const action = chordAction(event);
+      // With focus in the browser chrome the same keys zoom the page (useBrowserShortcuts), not the app.
+      if (browserHasFocus()) return;
+      const action = zoomChord(event);
       if (action === null) return;
       event.preventDefault();
       void enqueue(action, 'keyboard').catch((error: unknown) => {
