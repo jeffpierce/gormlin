@@ -103,7 +103,7 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 		"pid", os.Getpid(), "window_owner", instance.Primary())
 	reportStaleInstanceSocket(log, instance)
 	armGoroutineDump(log, logsDir, flags.dumpGoroutinesAfterSeconds)
-	armCrashOutput(log, logsDir, sessionID, instance.Primary())
+	crashReported := armCrashOutput(log, logsDir, sessionID, instance.Primary())
 
 	// Stage: cef-gate (w5b). The gate itself already ran as main()'s FIRST
 	// statement (D4); this is its durable receipt, plus the typed
@@ -156,7 +156,7 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 	if err := ring.SeedPreviousFormatBefore(observedPath, diag.PreviousLogReadLimit, observedFormat, bootStarted); err != nil {
 		log.Warn("previous diagnostics could not be read from active log sink", "module", "cli", "cause", "previous_log_unreadable")
 	}
-	reportPreviousSession(log, observedPath, bootStarted, sessionID, instance.Primary())
+	reportPreviousSession(log, observedPath, bootStarted, sessionID, instance.Primary(), crashReported)
 	defer stopConfig()
 	usageStore := buildUsageStore(l, authority, log)
 	transcripts, err := openBootTranscriptStore(l, authority.Current().Config, profile, log)
