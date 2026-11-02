@@ -7,7 +7,7 @@ import (
 )
 
 func (r *routeRecovery) recordRecoveryFailure(id string, row providerruntime.RouteUnavailable,
-	cause, dependencyPath string, priorBlocked recoveryDependency, failure error) {
+	cause, dependencyPath string, failure error) {
 	if cause == "route_settings_invalid" {
 		// Strict local validation cannot recover until this exact route target
 		// changes. Keep the current observation without retrying identical bytes.
@@ -27,11 +27,5 @@ func (r *routeRecovery) recordRecoveryFailure(id string, row providerruntime.Rou
 	if dependencyPath == "" {
 		return
 	}
-	blocked := recoveryDependency{path: dependencyPath, generation: row.Generation,
-		cause: cause, lastFailureAt: time.Now().UTC(), failureCount: 1, err: failure}
-	if priorBlocked.path == dependencyPath && priorBlocked.generation == row.Generation {
-		blocked.failureCount += priorBlocked.failureCount
-		blocked.coalescedCount = priorBlocked.coalescedCount
-	}
-	r.blocked[id] = blocked
+	r.blocked[id] = recoveryDependency{path: dependencyPath, generation: row.Generation, cause: cause, err: failure}
 }

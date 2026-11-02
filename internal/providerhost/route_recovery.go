@@ -35,14 +35,10 @@ type routeRecovery struct {
 }
 
 type recoveryDependency struct {
-	path            string
-	generation      int
-	cause           string
-	lastFailureAt   time.Time
-	failureCount    uint64
-	coalescedCount  uint64
-	lastCoalescedAt time.Time
-	err             error
+	path       string
+	generation int
+	cause      string
+	err        error
 }
 
 func newRouteRecovery(ctx context.Context, resources *Resources, authority *config.Authority, log *slog.Logger) *routeRecovery {
@@ -87,26 +83,12 @@ func (r *routeRecovery) recover(ctx context.Context, row providerruntime.RouteUn
 	if blocked.path != "" && blocked.generation == row.Generation && !r.recoveryDependencyReady(row, blocked.path) {
 		r.mu.Lock()
 		current, exists := r.blocked[id]
-		if exists && current.path == blocked.path && current.generation == blocked.generation {
-			current.coalescedCount++
-			current.lastCoalescedAt = time.Now().UTC()
-			blocked = current
-			r.blocked[id] = current
-		} else {
-			exists = false
-		}
+		exists = exists && current.path == blocked.path && current.generation == blocked.generation
 		r.mu.Unlock()
 		if !exists {
 			return waitRecovery(ctx, r.start(row))
 		}
-		if blocked.coalescedCount == 1 || blocked.coalescedCount&(blocked.coalescedCount-1) == 0 {
-			r.log.Info("provider route recovery coalesced", "module", "providerhost",
-				"route_instance_id", id, "route_type_id", row.RouteTypeID, "generation", row.Generation,
-				"account_id", row.AccountID, "current_cause", blocked.cause,
-				"last_failure_at", blocked.lastFailureAt, "failure_count", blocked.failureCount,
-				"last_coalesced_at", blocked.lastCoalescedAt, "coalesced_request_count", blocked.coalescedCount,
-				"saved_installation", blocked.path)
-		}
+		blocked = current
 		if blocked.err != nil {
 			return blocked.err
 		}
@@ -147,7 +129,6 @@ func (r *routeRecovery) start(row providerruntime.RouteUnavailable) *recoveryAtt
 		return a
 	}
 	r.running[id] = a
-	priorBlocked := r.blocked[id]
 	r.nextID++
 	attemptID := r.nextID
 	r.workers.Add(1)
@@ -171,7 +152,7 @@ func (r *routeRecovery) start(row providerruntime.RouteUnavailable) *recoveryAtt
 			delete(r.blocked, id)
 			delete(r.invalid, id)
 		} else {
-			r.recordRecoveryFailure(id, row, cause, dependencyPath, priorBlocked, a.err)
+			r.recordRecoveryFailure(id, row, cause, dependencyPath, a.err)
 		}
 		close(a.done)
 		r.mu.Unlock()

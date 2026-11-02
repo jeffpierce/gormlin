@@ -20,14 +20,13 @@ func TestForegroundRecoveryCoalescesUntilSavedExecutableReturns(t *testing.T) {
 	ctx := context.Background()
 	executable := filepath.Join(t.TempDir(), "codex.exe")
 	authority := recoveryAuthority(executable)
-	lastFailure := time.Now().UTC().Add(-time.Minute)
 	prior := errors.New("saved Codex executable unavailable")
 	row := providerruntime.RouteUnavailable{RouteInstanceID: "route-a", AccountID: "account-a",
 		RouteTypeID: seam.OpaqueID("RT-OPENAI-SUBSCRIPTION-APPSERVER"), Generation: 4, Cause: "binary_unavailable"}
 	r := &routeRecovery{ctx: ctx, authority: authority, log: slog.New(slog.DiscardHandler),
 		running: map[string]*recoveryAttempt{}, next: map[string]time.Time{}, backoff: map[string]time.Duration{},
 		blocked: map[string]recoveryDependency{"route-a": {path: executable, generation: 4, cause: "binary_unavailable",
-			lastFailureAt: lastFailure, failureCount: 1, err: prior}}}
+			err: prior}}}
 
 	if err := r.recover(ctx, row); !errors.Is(err, prior) {
 		t.Fatalf("unchanged missing dependency error = %v, want retained cause %v", err, prior)
@@ -35,9 +34,8 @@ func TestForegroundRecoveryCoalescesUntilSavedExecutableReturns(t *testing.T) {
 	if r.nextID != 0 {
 		t.Fatalf("unchanged missing dependency started %d recovery attempts", r.nextID)
 	}
-	blocked := r.blocked["route-a"]
-	if blocked.coalescedCount != 1 || blocked.failureCount != 1 || blocked.cause != "binary_unavailable" || !blocked.lastFailureAt.Equal(lastFailure) {
-		t.Fatalf("coalesced failure state lost its cause/time/count: %+v", blocked)
+	if blocked := r.blocked["route-a"]; blocked.cause != "binary_unavailable" {
+		t.Fatalf("coalesced failure state lost its cause: %+v", blocked)
 	}
 
 	if err := os.WriteFile(executable, []byte("MZ"), 0o755); err != nil {
