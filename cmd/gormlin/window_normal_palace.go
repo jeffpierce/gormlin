@@ -141,9 +141,8 @@ func (p palaceComposition) applyDeps(deps *bridge.Deps, palace *palacestore.Stor
 	deps.PalaceGraphContext = p.surfaces.graphContext
 	deps.PalaceCrosslink = p.surfaces.crosslink
 	deps.PalaceCrosslinkMutation = p.surfaces.crosslinkOut
-	// The two similarity queries and the three backup verbs.
+	// The two similarity queries.
 	deps.PalaceSimilarity = p.similarity.service
-	deps.PalaceBackup = p.backup.backupService()
 	// The citations query (all four actions) and the bootstrap query. Both go through
 	// their accessor for the same typed-nil reason named above.
 	deps.PalaceCitations = p.citations.citationsService()
@@ -182,7 +181,6 @@ func logPalaceWiringReceipt(out palaceComposition, deps *bridge.Deps, log *slog.
 		"bootstrap_wired", out.bootstrap.bootstrapService() != nil,
 		"bootstrap_profiles_wired", out.bootstrap.profilesWired,
 		"similarity_routes_mounted", deps != nil && deps.PalaceSimilarity != nil,
-		"backup_routes_mounted", deps != nil && deps.PalaceBackup != nil,
 		"citations_routes_mounted", deps != nil && deps.PalaceCitations != nil,
 		"bootstrap_routes_mounted", deps != nil && deps.PalaceBootstrap != nil,
 		"bridge_present", deps != nil)

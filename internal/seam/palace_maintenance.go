@@ -47,12 +47,11 @@ const (
 	PalaceMaintenanceDispositionFailed      = "failed"
 )
 
-// Repair outcomes. preview is a plan with no artifact; refused names the gate that
-// held.
+// Repair outcomes. applied is a repair_subjects fill that was persisted; report
+// is prune_edges, which lists dangling rows and writes nothing.
 const (
-	PalaceMaintenanceOutcomePreview = "preview"
 	PalaceMaintenanceOutcomeApplied = "applied"
-	PalaceMaintenanceOutcomeRefused = "refused"
+	PalaceMaintenanceOutcomeReport  = "report"
 )
 
 // PalaceMaintenanceAuditFindingPageBound is the audit's page bound. Findings are
@@ -183,21 +182,13 @@ type PalaceMaintenanceAudit struct {
 	SimilarityDuplicatesOwner string `json:"similarity_duplicates_owner"`
 }
 
-// PalaceMaintenanceRepairRequest is the repair command. Four gates must agree
-// before a byte is written: dry_run explicitly false, confirm explicitly true,
-// preview_digest matching a preview this Store computed, and backup_receipt_id
-// naming a backup receipt this Store holds whose verify outcome is ok and whose set
-// covers this database at or after the preview's Generation. A caller flipping one
-// by habit, truncation or a hallucinated partial call lands on another preview.
+// PalaceMaintenanceRepairRequest is the repair command. repair_subjects fills
+// empty subjects (all of them, or only the listed ids) and persists the fill at
+// once; the audit is the read-only look beforehand. prune_edges only reports.
 type PalaceMaintenanceRepairRequest struct {
-	CommandID       string  `json:"command_id"`
-	Database        string  `json:"database"`
-	Action          string  `json:"action"`
-	DryRun          bool    `json:"dry_run"`
-	Confirm         bool    `json:"confirm"`
-	IDs             []int64 `json:"ids,omitempty"`
-	BackupReceiptID string  `json:"backup_receipt_id,omitempty"`
-	PreviewDigest   string  `json:"preview_digest,omitempty"`
+	Database string  `json:"database"`
+	Action   string  `json:"action"`
+	IDs      []int64 `json:"ids,omitempty"`
 }
 
 // PalaceMaintenanceRepairTarget is one target's disposition. ProposedSubject and
@@ -210,51 +201,29 @@ type PalaceMaintenanceRepairTarget struct {
 	ProposedSubject string `json:"proposed_subject,omitempty"`
 	ContentPreview  string `json:"content_preview,omitempty"`
 	ObservedUpdated string `json:"observed_updated_at,omitempty"`
-	Reembedded      bool   `json:"reembedded,omitempty"`
 }
 
-// PalaceMaintenanceRepairReceipt is the repair reply: a preview's frozen plan with
-// its digest and Generation, a refusal naming the gate that held, or an applied
-// write's durable receipt. Gate is the one field an operator surface reads to tell
-// a caller which of the four gates stopped the command.
+// PalaceMaintenanceRepairReceipt is the repair reply: what was filled, what was
+// skipped and why. It carries no memory body.
 type PalaceMaintenanceRepairReceipt struct {
-	CommandID string `json:"command_id"`
-	Database  string `json:"database"`
-	Action    string `json:"action"`
-	Outcome   string `json:"outcome"`
-	Gate      string `json:"gate,omitempty"`
-	Cause     string `json:"cause,omitempty"`
-
-	DryRun  bool `json:"dry_run"`
-	Confirm bool `json:"confirm"`
+	Database string `json:"database"`
+	Action   string `json:"action"`
+	Outcome  string `json:"outcome"`
 
 	Generation     PalaceMaintenanceGeneration  `json:"generation"`
 	NextGeneration *PalaceMaintenanceGeneration `json:"next_generation,omitempty"`
-	PreviewDigest  string                       `json:"preview_digest"`
 
-	// BackupReceiptID names a REAL verified backup receipt or the command did not
-	// run: a repair with no verified backup receipt refuses with cause
-	// backup_receipt_required, and a receipt that FAILED verification refuses
-	// exactly as a missing one does, because a broken recovery path that looks fine
-	// is the more dangerous of the two.
-	BackupReceiptID string `json:"backup_receipt_id,omitempty"`
-	BackupVerify    string `json:"backup_verify,omitempty"`
-
-	Planned       int `json:"planned"`
-	WouldRepair   int `json:"would_repair"`
-	Repaired      int `json:"repaired"`
-	Skipped       int `json:"skipped"`
-	Stale         int `json:"stale"`
-	ReembedFailed int `json:"reembed_failed"`
+	Planned  int `json:"planned"`
+	Repaired int `json:"repaired"`
+	Skipped  int `json:"skipped"`
+	Stale    int `json:"stale"`
 
 	Targets       []PalaceMaintenanceRepairTarget `json:"targets"`
 	DanglingEdges []PalaceMaintenanceDanglingEdge `json:"dangling_edges,omitempty"`
 
 	SavedAt string `json:"saved_at,omitempty"`
 
-	// AddOnly records ruling 14's standing restriction on the v1 repair set: until
-	// backup has a witnessed receipt, a repair writes only absent data and never
-	// overwrites or deletes. v1 never deletes and never prunes; a future prune moves
-	// rows to retired/ (ruling 17).
+	// AddOnly states the standing restriction on the repair set: it writes only
+	// absent data and never overwrites or deletes.
 	AddOnly bool `json:"add_only"`
 }

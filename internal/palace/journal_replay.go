@@ -79,20 +79,6 @@ func applyJournalFrame(snap *snapshotData, frame journalFrame) error {
 		} else {
 			delete(snap.AutoEmbeds, frame.Memory.ID)
 		}
-		if frame.Receipt == nil {
-			return errors.New("palace: memory operator journal frame lacks receipt")
-		}
-		if snap.MemoryReceipts == nil {
-			snap.MemoryReceipts = map[string]memoryMutationReceipt{}
-		}
-		key := memoryReceiptKey(*frame.Receipt)
-		if _, exists := snap.MemoryReceipts[key]; exists {
-			return errors.New("palace: journal receipt already exists before replay")
-		}
-		snap.MemoryReceipts[key] = *frame.Receipt
-		for _, evicted := range frame.EvictedReceipts {
-			delete(snap.MemoryReceipts, evicted)
-		}
 	}
 	snap.AppliedWALSequence = frame.Sequence
 	return nil

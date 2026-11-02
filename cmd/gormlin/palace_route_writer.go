@@ -64,9 +64,6 @@ func stampRouteWriters(deps *bridge.Deps) {
 	if deps.PalaceMaintenance != nil {
 		deps.PalaceMaintenance = routeMaintenanceWriter{deps.PalaceMaintenance}
 	}
-	if deps.PalaceBackup != nil {
-		deps.PalaceBackup = routeBackupWriter{deps.PalaceBackup}
-	}
 }
 
 type routeStoreWriter struct{ seam.PalaceStore }
@@ -123,18 +120,4 @@ type routeMaintenanceWriter struct{ seam.PalaceMaintenanceService }
 
 func (w routeMaintenanceWriter) RepairPalace(ctx context.Context, in seam.PalaceMaintenanceRepairRequest) (seam.PalaceMaintenanceRepairReceipt, error) {
 	return w.PalaceMaintenanceService.RepairPalace(routeWriterContext(ctx, seam.WriterKindMaintenanceRepair), in)
-}
-
-type routeBackupWriter struct{ seam.PalaceBackupService }
-
-func (w routeBackupWriter) Backup(ctx context.Context, in seam.PalaceBackupMutation) (seam.PalaceBackupReceipt, error) {
-	return w.PalaceBackupService.Backup(routeWriterContext(ctx, seam.WriterKindMemoryBankGUI), in)
-}
-
-func (w routeBackupWriter) Restore(ctx context.Context, in seam.PalaceBackupMutation) (seam.PalaceBackupReceipt, error) {
-	return w.PalaceBackupService.Restore(routeWriterContext(ctx, seam.WriterKindMemoryBankGUI), in)
-}
-
-func (w routeBackupWriter) Rehearse(ctx context.Context, in seam.PalaceBackupMutation) (seam.PalaceBackupReceipt, error) {
-	return w.PalaceBackupService.Rehearse(routeWriterContext(ctx, seam.WriterKindMemoryBankGUI), in)
 }

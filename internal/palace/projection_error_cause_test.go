@@ -203,7 +203,7 @@ func TestEveryProjectionProducerClassifiesItsOwnRefusal(t *testing.T) {
 			refuse: func(t *testing.T) error {
 				store := causeStore(t)
 				_, err := NewMaintenanceService(store, nil, nil, slog.New(slog.DiscardHandler)).
-					RepairPalace(ctx, seam.PalaceMaintenanceRepairRequest{CommandID: "r1",
+					RepairPalace(ctx, seam.PalaceMaintenanceRepairRequest{
 						Database: "main", Action: "explode"})
 				return err
 			},
@@ -215,27 +215,6 @@ func TestEveryProjectionProducerClassifiesItsOwnRefusal(t *testing.T) {
 				store := causeStore(t)
 				_, err := NewMaintenanceService(store, nil, nil, slog.New(slog.DiscardHandler)).
 					AuditPalace(ctx, seam.PalaceMaintenanceAuditQuery{})
-				return err
-			},
-		},
-		{
-			// An absent SET is backup_artifact_unreadable, not target-not-found:
-			// palace-backup.v1.md:268-270 puts "an absent or unreadable database,
-			// artifact or target" under that one cause and its closed list has no
-			// set-not-found token. backup_error_cause.go says why that is followed
-			// rather than corrected here.
-			producer: "backup (absent set)",
-			want:     seam.RefusalDependencyUnavailable,
-			refuse: func(t *testing.T) error {
-				_, err := causeStore(t).VerifyBackup(ctx, seam.PalaceBackupVerifyQuery{SetID: "no-such-set"})
-				return err
-			},
-		},
-		{
-			producer: "backup (malformed mutation)",
-			want:     seam.RefusalMalformedRequest,
-			refuse: func(t *testing.T) error {
-				_, err := causeStore(t).Backup(ctx, seam.PalaceBackupMutation{Databases: []string{"main"}, SetID: "not-a-backup-field"})
 				return err
 			},
 		},
@@ -258,19 +237,9 @@ func TestBothProjectionCauseTablesOnlyHoldRegisteredCauses(t *testing.T) {
 			t.Errorf("projectionRefusalByCause[%q] = %q, which seam does not register", cause, mapped)
 		}
 	}
-	for key, mapped := range backupRefusalByCause {
-		if mapped.Wire() != mapped {
-			t.Errorf("backupRefusalByCause[%q] = %q, which seam does not register", key, mapped)
-		}
-	}
 	for key, mapped := range projectionRefusalByCode {
 		if mapped.Wire() != mapped {
 			t.Errorf("projectionRefusalByCode[%+v] = %q, which seam does not register", key, mapped)
-		}
-	}
-	for key, mapped := range backupRefusalByCode {
-		if mapped.Wire() != mapped {
-			t.Errorf("backupRefusalByCode[%+v] = %q, which seam does not register", key, mapped)
 		}
 	}
 }

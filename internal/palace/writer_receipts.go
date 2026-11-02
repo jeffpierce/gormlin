@@ -15,7 +15,6 @@ package palace
 import (
 	"context"
 	"strconv"
-	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -67,17 +66,6 @@ func receiptPrincipal(stamp seam.WriterStamp) string {
 		return stamp.Principal
 	}
 	return "kind:" + stamp.Kind
-}
-
-// appendStampField frames a writer stamp for the backup structure digest, only
-// when one is recorded. A nil stamp appends nothing, so legacy rows keep their
-// old structure digests.
-func appendStampField(buf []byte, name string, stamp *seam.WriterStamp) []byte {
-	if stamp == nil {
-		return buf
-	}
-	return appendField(buf, name, strings.Join([]string{stamp.Kind, stamp.Principal, stamp.OperationID,
-		stamp.UsageAttemptID, stamp.Model, stamp.Route}, "\x1f"))
 }
 
 // receiptKeyFor is the one encoder of receipt keys. A nil writer is a legacy

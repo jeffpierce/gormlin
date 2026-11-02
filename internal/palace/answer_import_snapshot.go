@@ -12,15 +12,13 @@ func cloneSnapshot(in *snapshotData) *snapshotData {
 		return &snapshotData{Memories: map[int64]*Memory{}, NextID: 1,
 			OutEdges: map[int64][]*Edge{}, InEdges: map[int64][]*Edge{},
 			BrowserImports: map[string]browserAnswerImport{}, InstructionSnapshots: map[string]instructionSnapshot{},
-			MemoryReceipts: map[string]memoryMutationReceipt{}, EmbeddingReceipts: map[string]semanticEmbeddingReceipt{}, IndexRuns: map[string]indexRun{}, IndexReceipts: map[string]indexCommandReceipt{}, GraphReceipts: map[string]graphMutationReceipt{},
-			MaintenanceReceipts: map[string]maintenanceReceipt{}, AutoEmbeds: map[int64]autoEmbedJob{}}
+			EmbeddingReceipts: map[string]semanticEmbeddingReceipt{}, IndexRuns: map[string]indexRun{}, IndexReceipts: map[string]indexCommandReceipt{}, GraphReceipts: map[string]graphMutationReceipt{}, AutoEmbeds: map[int64]autoEmbedJob{}}
 	}
 	out := &snapshotData{Name: in.Name, NextID: in.NextID, GraphRevision: in.GraphRevision,
 		PersistenceLineageID: in.PersistenceLineageID, AppliedWALSequence: in.AppliedWALSequence,
 		Memories: map[int64]*Memory{}, OutEdges: map[int64][]*Edge{},
 		InEdges: map[int64][]*Edge{}, BrowserImports: map[string]browserAnswerImport{}, InstructionSnapshots: map[string]instructionSnapshot{},
-		MemoryReceipts: map[string]memoryMutationReceipt{}, EmbeddingReceipts: map[string]semanticEmbeddingReceipt{}, IndexRuns: map[string]indexRun{}, IndexReceipts: map[string]indexCommandReceipt{}, GraphReceipts: map[string]graphMutationReceipt{},
-		MaintenanceReceipts: map[string]maintenanceReceipt{}, AutoEmbeds: map[int64]autoEmbedJob{}}
+		EmbeddingReceipts: map[string]semanticEmbeddingReceipt{}, IndexRuns: map[string]indexRun{}, IndexReceipts: map[string]indexCommandReceipt{}, GraphReceipts: map[string]graphMutationReceipt{}, AutoEmbeds: map[int64]autoEmbedJob{}}
 	for id, memory := range in.Memories {
 		if memory == nil {
 			out.Memories[id] = nil
@@ -34,10 +32,6 @@ func cloneSnapshot(in *snapshotData) *snapshotData {
 	}
 	for digest, instruction := range in.InstructionSnapshots {
 		out.InstructionSnapshots[digest] = instruction
-	}
-	for commandID, receipt := range in.MemoryReceipts {
-		receipt.Memory = detached(receipt.Memory)
-		out.MemoryReceipts[commandID] = receipt
 	}
 	for commandID, receipt := range in.EmbeddingReceipts {
 		out.EmbeddingReceipts[commandID] = receipt
@@ -53,11 +47,6 @@ func cloneSnapshot(in *snapshotData) *snapshotData {
 	}
 	for commandID, receipt := range in.GraphReceipts {
 		out.GraphReceipts[commandID] = receipt
-	}
-	// The maintenance family is carried by every clone, like the four receipt
-	// maps above it (palace-projection-seam.v1.md, ruling 42).
-	for commandID, receipt := range in.MaintenanceReceipts {
-		out.MaintenanceReceipts[commandID] = receipt
 	}
 	for id, edges := range in.OutEdges {
 		out.OutEdges[id] = cloneEdges(edges)

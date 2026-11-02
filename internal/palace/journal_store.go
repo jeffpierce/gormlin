@@ -44,17 +44,21 @@ func (s *Store) ensureJournalLineageLocked(database string, engine *snapshotData
 	return nil
 }
 
+// markJournalUncertain is called where a journal write may or may not have
+// reached disk. It drops the loaded engine so the next access to the database
+// reloads snapshot and journal from disk through the same replay used at open:
+// a frame that landed is applied, a torn tail is truncated, and the database
+// stays writable. The caller still returns its own error, so the one write that
+// hit the ambiguity is reported with its cause; nothing is latched.
 func (s *Store) markJournalUncertain(database string) {
-	if s.journalUncertain == nil {
-		s.journalUncertain = make(map[string]bool)
+	delete(s.engines, database)
+	if s.log != nil {
+		s.log.Warn("palace journal outcome uncertain; engine dropped and reloaded from disk on next access",
+			"module", "palace.journal", "database", database)
 	}
-	s.journalUncertain[database] = true
 }
 
 func (s *Store) ensureJournalReadyLocked(database string, engine *snapshotData) ([]byte, journalHeader, error) {
-	if s.journalUncertain[database] {
-		return nil, journalHeader{}, errors.New("palace: journal outcome is uncertain; reopen before writing")
-	}
 	if err := s.ensureJournalLineageLocked(database, engine); err != nil {
 		return nil, journalHeader{}, err
 	}
@@ -260,9 +264,6 @@ func (s *Store) resetJournalLocked(database string, engine *snapshotData, snapsh
 }
 
 func (s *Store) checkpointJournalLocked(database string, engine *snapshotData) error {
-	if s.journalUncertain[database] {
-		return errors.New("palace: journal outcome is uncertain; reopen before checkpoint")
-	}
 	if err := s.writeSnapshotBytesLocked(database, engine); err != nil {
 		return err
 	}

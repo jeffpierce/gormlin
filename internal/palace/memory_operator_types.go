@@ -43,9 +43,6 @@ func ensureSnapshotMaps(snap *snapshotData) {
 	if snap.InstructionSnapshots == nil {
 		snap.InstructionSnapshots = map[string]instructionSnapshot{}
 	}
-	if snap.MemoryReceipts == nil {
-		snap.MemoryReceipts = map[string]memoryMutationReceipt{}
-	}
 	if snap.EmbeddingReceipts == nil {
 		snap.EmbeddingReceipts = map[string]semanticEmbeddingReceipt{}
 	}
@@ -60,15 +57,6 @@ func ensureSnapshotMaps(snap *snapshotData) {
 	}
 	if snap.GraphReceipts == nil {
 		snap.GraphReceipts = map[string]graphMutationReceipt{}
-	}
-	// MaintenanceReceipts is initialised on the same compatibility path as the
-	// four receipt maps above it, because palace-projection-seam.v1.md requires
-	// the map be "preserved by every clone and compatibility path like the
-	// memory, embedding, index and graph receipt maps beside it" (ruling 42).
-	// A snapshot written before the field existed decodes with none; this makes
-	// none an empty map, never a backfilled receipt.
-	if snap.MaintenanceReceipts == nil {
-		snap.MaintenanceReceipts = map[string]maintenanceReceipt{}
 	}
 }
 
@@ -140,9 +128,6 @@ func validateMemoryRequest(in seam.PalaceMemoryMutation) error {
 func (s *Store) readExistingEngineLocked(database string) (*snapshotData, error) {
 	if s == nil || s.catalog == nil {
 		return nil, errors.New("Palace catalog is unavailable")
-	}
-	if s.journalUncertain[database] {
-		return nil, errors.New("Palace journal outcome is uncertain; reopen before reconciliation")
 	}
 	if _, ok := s.catalog[database]; !ok {
 		return nil, errors.New("named Palace database is unavailable")

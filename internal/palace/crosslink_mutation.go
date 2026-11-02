@@ -118,8 +118,6 @@ func (s *Store) MutateCrosslink(ctx context.Context, in seam.PalaceCrosslinkMuta
 		receipt.Removed = candidate.remove(key)
 	}
 	candidate.revision = nextRevision
-	candidate.receipts[crosslinkReceiptKey(receipt)] = receipt
-	eviction := evictCrosslinkReceipts(candidate.receipts, crosslinkReceiptKey(receipt), now)
 	if err := contextErr(ctx); err != nil {
 		return seam.PalaceCrosslinkReceipt{}, err
 	}
@@ -128,7 +126,6 @@ func (s *Store) MutateCrosslink(ctx context.Context, in seam.PalaceCrosslinkMuta
 		return seam.PalaceCrosslinkReceipt{}, graphError(seam.CodeCommitConflict, seam.PhaseCommit,
 			seam.RetryReconcileFirst, "The crosslink change could not be persisted.", "catalog_save_failed")
 	}
-	s.crosslinkRetentionDiagnostic(in, eviction)
 	s.crosslinkDiagnostic(in, nextRevision, receipt.Added, receipt.Removed, "applied", "catalog_persisted", started)
 	s.writerDecision("crosslink_"+in.Action, in.SourceDB+"->"+in.TargetDB, in.CommandID, writer)
 	return s.crosslinkReceiptWire(receipt), nil

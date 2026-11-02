@@ -30,23 +30,16 @@ type journalFrame struct {
 	NextID           int64
 	GraphRevision    uint64
 	AutoEmbed        *autoEmbedJob
-	Receipt          *memoryMutationReceipt
-	EvictedReceipts  []string
 	MemoryOperator   bool
+	// CommandID is the caller-supplied id of the memory command, for log
+	// correlation only; nothing reads it back.
+	CommandID string
 }
 
 type journalArtifactMeta struct {
 	Database, LineageID                                   string
 	SnapshotDigest, WALDigest                             string
 	SnapshotSequence, WALBaseSequence, WALHighestSequence uint64
-}
-
-type journalArtifactSet struct {
-	Database            string
-	SnapshotRaw, WALRaw []byte
-	Snapshot            *snapshotData
-	Meta                journalArtifactMeta
-	Generation          Generation
 }
 
 func encodeJournalHeader(h journalHeader) ([]byte, error) {

@@ -133,17 +133,6 @@ type Deps struct {
 	// similar memories' from a snapshot that failed to load"
 	// (palace-similarity.v1.md, Failure).
 	PalaceSimilarity seam.PalaceSimilarityService
-	// PalaceBackup consumes the command gormlin.palace.backup.mutate.v1 and the
-	// queries gormlin.palace.backup.list.v1 and .verify.v1
-	// (route_palace_backup.go). It is ONE field for all five actions, unlike
-	// crosslink's two, because the contract states one authority: "The Store
-	// implements the service directly at compile time; no second writer, no
-	// alternate copier"
-	// (palace-backup.v1.md). Nil is a valid, unwired state and refuses
-	// capability-not-wired, never an empty set list — an operator reading an empty
-	// list as "no backups taken" when the truth is "this host cannot back up" would
-	// believe a recovery path exists that does not.
-	PalaceBackup seam.PalaceBackupService
 	// GoalAuthority owns durable goal state shared with the primary-agent tools.
 	GoalAuthority seam.GoalAuthority
 	// GoalEfficiency is the optional human operator authority for explicit,

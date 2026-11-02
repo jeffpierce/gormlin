@@ -13,7 +13,7 @@ package palace
 // in progress. The order is fully determined by durable fields, so two hosts
 // reading one snapshot evict the same receipts. Nothing here reads a record.
 //
-// This mirrors maintenance_receipt_retention.go's evictMaintenanceFamily
+//
 // exactly, adapted at one seam: MemoryReceipts is one map holding one family
 // (no Family field distinguishes members, unlike MaintenanceReceipts, which
 // holds several), so this walks the whole map rather than filtering by
@@ -128,3 +128,13 @@ func memoryReceiptSavedAt(receipt memoryMutationReceipt) (time.Time, bool) {
 	}
 	return saved.UTC(), true
 }
+
+const (
+	// maintenanceReceiptBound and maintenanceReceiptFloor are
+	// command-receipt-retention.v1.md's numbers: at most 256 receipts per family per
+	// database, and no receipt inside 24 hours is ever evicted. The floor wins: a
+	// family may sit above its bound, and that overflow is reported, never resolved
+	// by evicting a young receipt.
+	maintenanceReceiptBound = 256
+	maintenanceReceiptFloor = 24 * time.Hour
+)

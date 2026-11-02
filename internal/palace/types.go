@@ -146,19 +146,11 @@ type snapshotData struct {
 	InEdges              map[int64][]*Edge
 	BrowserImports       map[string]browserAnswerImport
 	InstructionSnapshots map[string]instructionSnapshot
-	MemoryReceipts       map[string]memoryMutationReceipt
 	EmbeddingReceipts    map[string]semanticEmbeddingReceipt
 	AutoEmbeds           map[int64]autoEmbedJob
 	IndexRuns            map[string]indexRun
 	IndexReceipts        map[string]indexCommandReceipt
 	GraphReceipts        map[string]graphMutationReceipt
-	// MaintenanceReceipts is the family the Store owns for the maintenance and
-	// audit commands — ruling 42 — keyed by command id and preserved by every
-	// clone and compatibility path, like the four receipt maps beside it. It is
-	// bounded by contracts/catalog/command-receipt-retention.v1.md. A snapshot
-	// written before the field existed decodes with none, and none is never
-	// backfilled into it.
-	MaintenanceReceipts map[string]maintenanceReceipt
 }
 
 type graphMutationReceipt struct {
@@ -217,14 +209,7 @@ type catalogSnapshot struct {
 	// revision lives here and never on a database's Generation (ruling 6), and
 	// the quarry's `_meta.gob` is never written.
 	//
-	// CrossReceipts is the fifth thing the "Crosslink state" section's three
-	// named fields imply rather than list: the command receipts that make a
-	// replay exact after reopen must be flushed in the same clone-flush write as the
-	// rows and the revision, and a crosslink write may not touch a per-database
-	// snapshot, so they are additive on this file too. The family is bounded by
-	// contracts/catalog/command-receipt-retention.v1.md.
 	CrossEdges        []*CrossDBEdge
 	NextCrossID       int64
 	CrosslinkRevision uint64
-	CrossReceipts     map[string]crosslinkMutationReceipt
 }

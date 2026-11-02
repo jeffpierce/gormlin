@@ -44,14 +44,6 @@ func (r *Router) routeForPalace(schema string) routeHandler {
 	// the diagnostic lane (route_palace_similarity.go).
 	case SchemaPalaceSimilarityNeighbors, SchemaPalaceSimilarityStats:
 		return r.routePalaceSimilarity
-	// Backup: the mutation is the contract's one COMMAND and rides the command lane
-	// against the Store, which is the single writer of every artifact and receipt;
-	// list and verify write nothing to either path and share the read route
-	// (route_palace_backup.go).
-	case SchemaPalaceBackupMutate:
-		return r.routePalaceBackupMutate
-	case SchemaPalaceBackupList, SchemaPalaceBackupVerify:
-		return r.routePalaceBackupRead
 	// Citations: ONE query carrying all four actions (forward, backlinks, stats,
 	// drift), because the contract names one schema and puts the action in the
 	// payload, and because they are one service method over one built projection.
