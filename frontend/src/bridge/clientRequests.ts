@@ -14,7 +14,7 @@ import { codexInstallRequests } from './codexInstallRequests';
 import { conversationRequests } from './conversationRequests';
 import { computerUseRequests } from './computerUseRequests';
 import { conversationModelChoiceRequests } from './conversationModelChoiceRequests';
-import { conversationWorkspaceRequests } from './conversationWorkspaceRequests';
+import { conversationWorkspaceRequests } from './conversationWorkspaceClient';
 import { credentialDiscoveryRequests } from './credentialDiscoveryRequests';
 import { dagRequests } from './dagRequests';
 import { globalWorkRequests } from './globalWorkRequests';

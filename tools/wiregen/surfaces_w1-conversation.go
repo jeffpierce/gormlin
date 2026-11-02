@@ -9,5 +9,12 @@ func init() {
 			Schemas: []string{"SchemaConversationArchive", "SchemaConversationUnarchive", "SchemaConversationDelete", "SchemaConversationArchived"},
 			Open:    []string{"OpaqueID"},
 		},
+		Surface{
+			Name:    "conversationWorkspace",
+			Pkg:     seamPkg,
+			Roots:   []string{"ConversationWorkspaceScope", "ConversationWorkspaceRequest", "ConversationWorkspaceReadReply", "ConversationWorkspaceSetReply"},
+			Schemas: []string{"SchemaConversationWorkspace"},
+			Open:    []string{"OpaqueID"},
+		},
 	)
 }
