@@ -107,7 +107,7 @@ func stateChanging(action string) bool {
 
 func readOnly(action string) bool {
 	switch action {
-	case "screenshot", "windows", "inspect", "status":
+	case "screenshot", "windows", "inspect", "status", "window_rect":
 		return true
 	default:
 		return false

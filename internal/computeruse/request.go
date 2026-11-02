@@ -33,7 +33,16 @@ func ValidateRequest(req Request) error {
 	if req.MaxNodes < 0 || req.MaxNodes > 600 {
 		return errors.New("max_nodes_out_of_range")
 	}
-	for _, coordinate := range []int{req.X, req.Y, req.ToX, req.ToY} {
+	if err := validateWindowGeometry(req); err != nil {
+		return err
+	}
+	coordinates := []int{req.X, req.Y, req.ToX, req.ToY}
+	if req.Action == "window_move" {
+		// A window may legitimately sit at negative screen coordinates (a
+		// monitor left of or above the primary).
+		coordinates = []int{req.ToX, req.ToY}
+	}
+	for _, coordinate := range coordinates {
 		if coordinate < 0 || coordinate > 2147483647 {
 			return errors.New("coordinate_out_of_range")
 		}

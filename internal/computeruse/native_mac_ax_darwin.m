@@ -180,3 +180,8 @@ NSDictionary *cu_mac_ax_action(NSDictionary *request, NSDictionary *window) {
     if(err==kAXErrorSuccess)effect=YES;else if(err==kAXErrorActionUnsupported||err==kAXErrorAttributeUnsupported||err==kAXErrorNotImplemented)cause=@"uia_pattern_unavailable";else cause=@"uia_action_failed";
     CFRelease(e);if(err==kAXErrorAPIDisabled)cause=@"accessibility_permission_required";NSMutableDictionary *out=[@{@"ok":@(err==kAXErrorSuccess),@"effect_possible":@(err!=kAXErrorActionUnsupported&&err!=kAXErrorAttributeUnsupported)} mutableCopy];if(cause)out[@"cause"]=cause;if(!effect)out[@"effect_possible"]=@NO;return out;
 }
+
+AXUIElementRef cu_mac_ax_window(NSDictionary *window, NSString **cause) { return axWindow(window, cause); }
+id cu_mac_ax_value(AXUIElementRef element, CFStringRef key) { return axValue(element, key); }
+BOOL cu_mac_ax_point(AXUIElementRef element, CGPoint *point) { return axPoint(element, point); }
+BOOL cu_mac_ax_size(AXUIElementRef element, CGSize *size) { return axSize(element, size); }

@@ -43,6 +43,10 @@ func ExecuteNative(req Request) Response {
 		return nativeInspect(req)
 	case "screenshot":
 		return nativeScreenshot(req.WindowID)
+	case "window_rect":
+		return nativeValidate(req.WindowID)
+	case "window_minimize", "window_maximize", "window_restore", "window_move", "window_resize":
+		return FinishWindowAction(req, nativeWindowAction(req))
 	case "invoke", "set_value", "toggle", "select", "expand", "collapse", "scroll_into_view", "focus":
 		return nativeUIA(req)
 	case "scroll":
@@ -68,7 +72,7 @@ func NativeAvailable() bool { return true }
 
 func nativeNeedsDesktop(action string) bool {
 	switch action {
-	case "windows", "inspect", "screenshot", "invoke", "set_value", "toggle", "select", "expand", "collapse", "scroll_into_view", "focus", "activate", "scroll", "move", "click", "double_click", "right_click", "drag", "type_text", "key":
+	case "windows", "inspect", "screenshot", "window_rect", "window_minimize", "window_maximize", "window_restore", "window_move", "window_resize", "invoke", "set_value", "toggle", "select", "expand", "collapse", "scroll_into_view", "focus", "activate", "scroll", "move", "click", "double_click", "right_click", "drag", "type_text", "key":
 		return true
 	default:
 		return false
@@ -241,6 +245,28 @@ func nativeInput(req Request) Response {
 	return Response{OK: true, EffectPossible: true}
 }
 
+// nativeWindowAction performs one window_* change and returns the window as
+// read back; FinishWindowAction judges it against the request.
+func nativeWindowAction(req Request) Response {
+	if req.ExpectedBounds == nil {
+		return Response{Cause: "expected_bounds_required"}
+	}
+	b := req.ExpectedBounds
+	expected := C.RECT{left: C.LONG(b.X), top: C.LONG(b.Y), right: C.LONG(b.X + b.Width), bottom: C.LONG(b.Y + b.Height)}
+	id, freeID := nativeCString(req.WindowID)
+	defer freeID()
+	action, freeAction := nativeCString(req.Action)
+	defer freeAction()
+	var after C.CUWindow
+	var possible C.int
+	cause := make([]C.char, 256)
+	if C.cu_window_manage(id, action, C.int(req.X), C.int(req.Y), C.int(req.Width), C.int(req.Height), &expected, &after, &possible, &cause[0], C.size_t(len(cause))) == 0 {
+		return Response{Cause: goString(&cause[0], "window_action_failed"), EffectPossible: possible != 0}
+	}
+	w := windowFromC(&after)
+	return Response{OK: true, EffectPossible: true, Window: &w, Truncated: after.text_truncated != 0}
+}
+
 func nativeForegroundWindow() *Window {
 	var foreground C.CUWindow
 	if C.cu_foreground_window(&foreground) == 0 {
@@ -272,7 +298,7 @@ func nativeWideText(text string) ([]uint16, string) {
 	return append(encoded, 0), ""
 }
 func windowFromC(w *C.CUWindow) Window {
-	return Window{ID: C.GoString(&w.id[0]), Title: C.GoString(&w.title[0]), App: C.GoString(&w.app[0]), ProcessID: uint32(w.pid), Bounds: Rect{X: int(w.x), Y: int(w.y), Width: int(w.width), Height: int(w.height)}}
+	return Window{State: C.GoString(&w.state[0]), ID: C.GoString(&w.id[0]), Title: C.GoString(&w.title[0]), App: C.GoString(&w.app[0]), ProcessID: uint32(w.pid), Bounds: Rect{X: int(w.x), Y: int(w.y), Width: int(w.width), Height: int(w.height)}}
 }
 func nativeCString(s string) (*C.char, func()) {
 	p := C.CString(s)
