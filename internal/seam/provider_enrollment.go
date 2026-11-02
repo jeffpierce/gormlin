@@ -1,7 +1,5 @@
 package seam
 
-const ProviderEnrollmentSchema = "gormlin.provider.enroll.v1"
-
 // ProviderEnrollment names a new account/route/source/payer explicitly. It
 // carries an environment variable name for API-key routes, never key material;
 // file-backed subscription routes use host-owned source locators. The host

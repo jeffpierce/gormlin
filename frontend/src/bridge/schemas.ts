@@ -22,7 +22,6 @@ import { ONBOARDING_WORKSPACE } from './onboardingWorkspaceRequests';
 import { CONVERSATION_WORKSPACE } from './conversationWorkspaceRequests';
 import { CONVERSATION_SELECTION, AGENT_ROUTE } from './conversationContinuityRequests'; import { HEARTBEAT_CONTROL } from './heartbeatWire';
 import { MODEL_READ, MODEL_REFRESH } from './providerModelsWire';
-import { PROVIDER_ENROLL, type ProviderEnrollmentEnvelope } from './providerEnrollmentWire';
 import type { HostBinding } from './hostBindingWire';
 import type { ExpectedBinding } from './expectedBindingWire';
 import type { UsageSummaryReply as UsageSummaryPayload } from '../usage/usageWire';
@@ -237,7 +236,7 @@ export interface DAGLogExportReply { readonly kind: 'reply'; readonly schema_ver
 export interface DAGHoldMutationReply { readonly kind: 'reply'; readonly schema_version: typeof Schema.DAGHoldMutation; readonly correlation_id: CorrelationId; readonly payload: DAGHoldMutation }
 export interface WorkerControlReply { readonly kind: 'reply'; readonly schema_version: typeof Schema.LiveControlQuery | typeof Schema.LiveControlCommand | typeof Schema.LiveControlRead | typeof Schema.LiveControlHistory; readonly correlation_id: CorrelationId; readonly payload: LiveControlReply }
 export type InboundEnvelope =
-  | MessageAcceptedEvent | MessageStreamEvent | MessageResultEvent | MessageErrorEvent | HostReadyEvent | StartupStatusEvent | ProviderEnrollmentEnvelope
+  | MessageAcceptedEvent | MessageStreamEvent | MessageResultEvent | MessageErrorEvent | HostReadyEvent | StartupStatusEvent
   | HostDiagnosticsReplyEnvelope | TranscriptLoadReply | MessageCancelReply | ShellZoomReplyEnvelope | BridgeErrorReply | BrowserStateEvent | UsageSummaryReply | UsageHistoryReplyEnvelope | BillingReportPageReply | ProviderTopologyReply | NativeCatalogReply | NativeRefreshReply | DAGSnapshotReply | DAGMutationReply | DAGLogExportReply | DAGHoldMutationReply | WorkerControlReply;
 // Checks the envelope shape and known schema; payload fields need their own validators.
 export interface BridgeParseError {
@@ -262,7 +261,7 @@ const INBOUND_SCHEMA_VALUES: ReadonlySet<string> = new Set([
   Schema.UsageHistory,
   Schema.BillingReport,
   PROVIDER_TOPOLOGY_SCHEMA,
-  MODEL_READ, MODEL_REFRESH, PROVIDER_ENROLL, ONBOARDING_API_KEY, ONBOARDING_LOCAL, ONBOARDING_WORKSPACE, CONVERSATION_WORKSPACE, CONVERSATION_SELECTION, AGENT_ROUTE, HEARTBEAT_CONTROL,
+  MODEL_READ, MODEL_REFRESH, ONBOARDING_API_KEY, ONBOARDING_LOCAL, ONBOARDING_WORKSPACE, CONVERSATION_WORKSPACE, CONVERSATION_SELECTION, AGENT_ROUTE, HEARTBEAT_CONTROL,
   Schema.ConfigRead, Schema.ConfigApply, Schema.ConfigFileStatus, Schema.RequestPolicySummary, Schema.TimePolicySummary, Schema.MoneyPolicySummary, Schema.PolicyParksRead, Schema.PolicyParkRule, Schema.RequestTargetsRead,
   Schema.MCPStatus, Schema.MCPControl, Schema.MCPCatalog,
   Schema.ConversationCatalog, Schema.ConversationNew, Schema.ConversationRename, Schema.AgentConversationNew, Schema.ConversationResume,
