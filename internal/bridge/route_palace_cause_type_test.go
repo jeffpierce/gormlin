@@ -45,7 +45,7 @@ func realPalaceCauseDeps(t *testing.T) Deps {
 	t.Cleanup(func() { _ = store.Close() })
 	return Deps{
 		Endpoint:           &seam.SurfaceEndpoint{EndpointID: "endpoint-1", PrincipalID: "principal-1", HostID: "host-1"},
-		Lanes:              NewLanes(DefaultLaneConfig(), nil),
+		Lanes:              NewLanes(nil),
 		Palace:             store,
 		PalaceGraph:        store,
 		PalaceCrosslink:    palacestore.NewCrosslinkService(store, store, slog.Default()),

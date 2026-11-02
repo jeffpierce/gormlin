@@ -18,7 +18,7 @@ func TestRouter_UnknownSchema(t *testing.T) {
 	deps := Deps{
 		Authority: &fakeAuthority{},
 		Store:     &fakeStore{},
-		Lanes:     NewLanes(LaneConfig{}, nil),
+		Lanes:     NewLanes(nil),
 	}
 	Attach(ch, deps)
 
@@ -64,7 +64,7 @@ func TestRouter_Send_OrderedThroughSink(t *testing.T) {
 	deps := Deps{
 		Authority: auth,
 		Store:     &fakeStore{},
-		Lanes:     NewLanes(LaneConfig{}, nil),
+		Lanes:     NewLanes(nil),
 	}
 	Attach(ch, deps)
 
@@ -105,7 +105,7 @@ func TestRouter_Cancel(t *testing.T) {
 	deps := Deps{
 		Authority: auth,
 		Store:     &fakeStore{},
-		Lanes:     NewLanes(LaneConfig{}, nil),
+		Lanes:     NewLanes(nil),
 	}
 	Attach(ch, deps)
 
@@ -136,7 +136,7 @@ func TestRouter_Cancel(t *testing.T) {
 
 func TestRouter_HostDiagnostics_UsesRegisteredMetrics(t *testing.T) {
 	ch := &fakePageChannel{}
-	lanes := NewLanes(LaneConfig{}, nil)
+	lanes := NewLanes(nil)
 	host := diaghost.New(diag.NewRing(), "test-session", "test.log")
 	if err := host.RegisterSection(seam.DiagnosticsMetrics, func(context.Context) (any, error) {
 		return map[string]any{"queue_depths": lanes.Depths()}, nil
@@ -181,7 +181,7 @@ func TestRouter_TranscriptLoad_NullResolvesStandingMain(t *testing.T) {
 	deps := Deps{
 		Authority: &fakeAuthority{},
 		Store:     store,
-		Lanes:     NewLanes(LaneConfig{}, nil),
+		Lanes:     NewLanes(nil),
 	}
 	Attach(ch, deps)
 
@@ -234,7 +234,7 @@ func TestRouter_CommandBacklogKeepsCancelAndDiagnosticsLive(t *testing.T) {
 			return seam.DiagnosticSnapshot{QueueDepths: map[seam.AdmissionLane]seam.QueueDepth{}}, nil
 		},
 	}
-	lanes := NewLanes(LaneConfig{}, nil)
+	lanes := NewLanes(nil)
 	host := diaghost.New(diag.NewRing(), "test-session", "test.log")
 	deps := Deps{Authority: auth, HostDiagnostics: host, Store: &fakeStore{}, Lanes: lanes}
 	Attach(ch, deps)

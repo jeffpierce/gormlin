@@ -51,7 +51,7 @@ func TestBootstrapBridgeUsesHostWorkspaceProfileAndNamedOverride(t *testing.T) {
 		t.Fatal(err)
 	}
 	post := sendQuery(t, Deps{Endpoint: &seam.SurfaceEndpoint{EndpointID: "endpoint-1",
-		PrincipalID: "principal-1", HostID: "host-1"}, Lanes: NewLanes(DefaultLaneConfig(), nil),
+		PrincipalID: "principal-1", HostID: "host-1"}, Lanes: NewLanes(nil),
 		PalaceBootstrap: palace.NewBootstrapService(store, store, nil), PalaceBootstrapWorkspaceRoot: workspaceRoot},
 		SchemaPalaceBootstrap, map[string]any{"scope": map[string]any{"about": "override-about"}})
 	response, ok := replyInner(t, post).(seam.PalaceBootstrapResponse)

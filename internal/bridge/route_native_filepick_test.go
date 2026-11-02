@@ -27,7 +27,7 @@ func (e *stubPickError) RefusalCause() seam.RefusalCause { return e.cause }
 
 func filePickDeps(t *testing.T, handler NativeFilePickHandler) (Deps, *Lanes) {
 	t.Helper()
-	lanes := NewLanes(DefaultLaneConfig(), nil)
+	lanes := NewLanes(nil)
 	return Deps{
 		Endpoint:       &seam.SurfaceEndpoint{EndpointID: "endpoint-1", PrincipalID: "principal-1", HostID: "host-1"},
 		Lanes:          lanes,

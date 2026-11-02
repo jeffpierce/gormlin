@@ -14,7 +14,7 @@ import (
 )
 
 func TestLanesAcceptBacklogAndKeepControlLanesLive(t *testing.T) {
-	lanes := NewLanes(LaneConfig{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	lanes := NewLanes(slog.New(slog.NewTextHandler(io.Discard, nil)))
 	defer lanes.Close(context.Background())
 	release := make(chan struct{})
 	var releaseOnce sync.Once
@@ -69,7 +69,7 @@ func TestLanesAcceptBacklogAndKeepControlLanesLive(t *testing.T) {
 }
 
 func TestCloseSettlesEveryAdmittedCallback(t *testing.T) {
-	lanes := NewLanes(LaneConfig{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	lanes := NewLanes(slog.New(slog.NewTextHandler(io.Discard, nil)))
 	defer lanes.Close(context.Background())
 	var settled atomic.Int32
 	const count = 40

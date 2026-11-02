@@ -76,7 +76,7 @@ func palaceMaintenanceDeps(coverage seam.PalaceIndexCoverageService,
 	maintenance seam.PalaceMaintenanceService) Deps {
 	return Deps{
 		Endpoint:            &seam.SurfaceEndpoint{EndpointID: "endpoint-1", PrincipalID: "principal-1", HostID: "host-1"},
-		Lanes:               NewLanes(DefaultLaneConfig(), nil),
+		Lanes:               NewLanes(nil),
 		PalaceIndexCoverage: coverage,
 		PalaceMaintenance:   maintenance,
 	}

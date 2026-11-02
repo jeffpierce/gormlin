@@ -17,7 +17,7 @@ func guiBindingIntent() seam.BindingIntent {
 func guiDeps(auth *fakeAuthority) Deps {
 	return Deps{Authority: auth, Store: &fakeStore{}, Endpoint: &seam.SurfaceEndpoint{
 		EndpointID: "endpoint-1", PrincipalID: "principal-1", HostID: "host-1",
-	}, Lanes: NewLanes(LaneConfig{}, nil)}
+	}, Lanes: NewLanes(nil)}
 }
 
 func TestRouterSendGUIRequiresExpectedBinding(t *testing.T) {

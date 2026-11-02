@@ -14,7 +14,7 @@ import (
 // Longer provider work does not occupy the short admission drainers, and a
 // valid command is not rejected when several such requests are already active.
 func TestRecoveryBacklogDoesNotOccupyAdmissionDrainers(t *testing.T) {
-	lanes := NewLanes(LaneConfig{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	lanes := NewLanes(slog.New(slog.NewTextHandler(io.Discard, nil)))
 	var started atomic.Int32
 	const count = 12
 	for i := 0; i < count; i++ {

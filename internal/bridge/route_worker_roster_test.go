@@ -21,7 +21,7 @@ func TestWorkerRosterStopCancelsExactAcceptedOperationDuringPreparation(t *testi
 	const origin = seam.OpaqueID("child-origin")
 	called := make(chan seam.OpaqueID, 1)
 	channel := &fakePageChannel{}
-	lanes := NewLanes(LaneConfig{}, nil)
+	lanes := NewLanes(nil)
 	defer lanes.Close(context.Background())
 	router := &Router{ch: channel, log: slog.Default()}
 	deps := Deps{

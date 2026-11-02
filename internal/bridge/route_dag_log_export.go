@@ -46,7 +46,7 @@ func (r *Router) routeDAGLogExport(env Envelope, deps Deps, log *slog.Logger) {
 				message = typed.Message
 			}
 			logRefusalContext(log, "DAG log export refused", err, seam.CodeRouteUnavailable, "command_id", command.CommandID, "run_id", command.RunID,
-				"run_revision", command.ExpectedRunRevision, "code", typedCode(err, seam.CodeRouteUnavailable),
+				"code", typedCode(err, seam.CodeRouteUnavailable),
 				"duration_ms", time.Since(started).Milliseconds())
 			r.replyTypedError(env, err, seam.CodeRouteUnavailable, message, log)
 			return

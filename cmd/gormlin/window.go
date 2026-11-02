@@ -103,7 +103,7 @@ func runWindow(ctx context.Context, d windowDeps, exitAfterSeconds int) (reason 
 		return "", err
 	}
 	defer timedTeardown(log, "startup-session", func() { _ = startup.Close() })
-	lanes := bridge.NewLanes(bridge.DefaultLaneConfig(), log)
+	lanes := bridge.NewLanes(log)
 	// The shell owns the packaged app document. BrowserHomepage belongs to its
 	// separate CEF Browser child and never replaces this shell origin.
 	initialURL := cef.ShellURL + autorunQuery(d)

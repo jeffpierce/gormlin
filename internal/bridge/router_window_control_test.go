@@ -12,7 +12,7 @@ func TestRouter_WindowControl_Success(t *testing.T) {
 	deps := Deps{
 		Authority: &fakeAuthority{},
 		Store:     &fakeStore{},
-		Lanes:     NewLanes(LaneConfig{}, nil),
+		Lanes:     NewLanes(nil),
 		WindowControl: func(action string) (string, error) {
 			if action != WindowActionMaximize {
 				t.Fatalf("handler got action %q, want %q", action, WindowActionMaximize)
@@ -52,7 +52,7 @@ func TestRouter_WindowControl_ReadStateReturnsObservationWithoutAction(t *testin
 	deps := Deps{
 		Authority: &fakeAuthority{},
 		Store:     &fakeStore{},
-		Lanes:     NewLanes(LaneConfig{}, nil),
+		Lanes:     NewLanes(nil),
 		WindowControl: func(action string) (string, error) {
 			if action != WindowActionReadState {
 				t.Fatalf("handler got action %q, want read-state", action)
@@ -85,7 +85,7 @@ func TestRouter_WindowControl_UnknownAction(t *testing.T) {
 	deps := Deps{
 		Authority: &fakeAuthority{},
 		Store:     &fakeStore{},
-		Lanes:     NewLanes(LaneConfig{}, nil),
+		Lanes:     NewLanes(nil),
 		WindowControl: func(action string) (string, error) {
 			t.Fatal("handler must not be called for an unknown action")
 			return "", nil
@@ -116,7 +116,7 @@ func TestRouter_WindowControl_HandlerError(t *testing.T) {
 	deps := Deps{
 		Authority: &fakeAuthority{},
 		Store:     &fakeStore{},
-		Lanes:     NewLanes(LaneConfig{}, nil),
+		Lanes:     NewLanes(nil),
 		WindowControl: func(action string) (string, error) {
 			return "normal", wantErr
 		},
@@ -146,7 +146,7 @@ func TestRouter_WindowControl_NotWired(t *testing.T) {
 	deps := Deps{
 		Authority: &fakeAuthority{},
 		Store:     &fakeStore{},
-		Lanes:     NewLanes(LaneConfig{}, nil),
+		Lanes:     NewLanes(nil),
 		// WindowControl deliberately left nil.
 	}
 	Attach(ch, deps)

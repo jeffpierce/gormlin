@@ -13,7 +13,7 @@ import (
 
 func TestCloseTimeoutLogsActiveRegularAndRecoveryCallbacks(t *testing.T) {
 	var logs bytes.Buffer
-	lanes := NewLanes(LaneConfig{}, slog.New(slog.NewTextHandler(&logs, nil)))
+	lanes := NewLanes(slog.New(slog.NewTextHandler(&logs, nil)))
 	release := make(chan struct{})
 	started := make(chan struct{}, 2)
 	block := func(context.Context) {
