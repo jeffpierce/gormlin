@@ -1,4 +1,4 @@
-import type { ProviderRouteWait } from './globalWorkRequests';
+import type { ProviderRouteWait } from './generated/globalWork.gen';
 
 export const WORKER_ROSTER_SCHEMA = 'gormlin.worker.roster.read.v1';
 export type WorkerRosterState = 'unavailable' | 'admitted' | 'queued' | 'running' | 'operator_wait' | 'cancelling' | 'completed' | 'failed' | 'cancelled' | 'held' | 'interrupted';

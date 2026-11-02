@@ -5,6 +5,9 @@ import (
 	"time"
 )
 
+// SchemaGlobalWork is the page's query for the host's active work.
+const SchemaGlobalWork = "gormlin.global-work.query.v1"
+
 // GlobalWorkCounts is an authoritative host snapshot of active work. Errors
 // stay absent until a bounded live error definition exists; historical rows
 // are never presented as current failures.

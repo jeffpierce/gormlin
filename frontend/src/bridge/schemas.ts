@@ -176,7 +176,7 @@ export interface HostReadyPayload {
   /** Legacy singular status. `tool_faces` is the current complete snapshot. */
   readonly tool_face?: PalaceFaceState;
   readonly tool_faces?: readonly PalaceFaceState[];
-  readonly global_work_counts?: { readonly running: number; readonly holds: number; readonly errors?: number; readonly unobserved: number; readonly as_of?: string; readonly scope?: string; readonly completeness?: string; readonly operations?: readonly import('./globalWorkRequests').ActiveConversationWork[] };
+  readonly global_work_counts?: { readonly running: number; readonly holds: number; readonly errors?: number; readonly unobserved: number; readonly as_of?: string; readonly scope?: string; readonly completeness?: string; readonly operations?: readonly import('./generated/globalWork.gen').ActiveWorkItem[] };
 }
 /** Value-only startup state emitted by the host independently of HostReady. */
 export interface StartupStatusPayload {

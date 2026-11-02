@@ -8,7 +8,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-const SchemaGlobalWork = "gormlin.global-work.query.v1"
+const SchemaGlobalWork = seam.SchemaGlobalWork
 
 func init() {
 	schemaTable[KindQuery][SchemaGlobalWork] = struct{}{}
@@ -28,7 +28,7 @@ func (r *Router) routeGlobalWork(env Envelope, deps Deps, log *slog.Logger) {
 			r.replyError(env, seam.CodeRouteUnavailable, err.Error(), log)
 			return
 		}
-		kind, payload := Outbound(KindReply, env.SchemaVersion, env.CorrelationID, value)
+		kind, payload := OutboundWire(KindReply, env.SchemaVersion, env.CorrelationID, value)
 		r.post(kind, payload, env.CorrelationID)
 	})
 	if !ok {

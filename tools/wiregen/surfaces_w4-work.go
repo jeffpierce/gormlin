@@ -64,5 +64,12 @@ func init() {
 			Schemas: []string{"HeartbeatControlSchema"},
 			Open:    []string{"OpaqueID"},
 		},
+		Surface{
+			Name:    "globalWork",
+			Pkg:     seamPkg,
+			Roots:   []string{"GlobalWorkCounts"},
+			Schemas: []string{"SchemaGlobalWork"},
+			Open:    []string{"OpaqueID"},
+		},
 	)
 }

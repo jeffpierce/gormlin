@@ -17,7 +17,7 @@ import { conversationModelChoiceRequests } from './conversationModelChoiceReques
 import { conversationWorkspaceRequests } from './conversationWorkspaceClient';
 import { credentialDiscoveryRequests } from './credentialDiscoveryRequests';
 import { dagRequests } from './dagClient';
-import { globalWorkRequests } from './globalWorkRequests';
+import { globalWorkRequests } from './globalWorkClient';
 import { heartbeatRequests } from './heartbeatClient';
 import { hostDiagnosticsRequests } from './hostDiagnosticsRequests';
 import { imageImportRequests } from './imageImportRequests';

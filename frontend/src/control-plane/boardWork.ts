@@ -1,6 +1,6 @@
 import type { ConversationCatalogEntry } from '../bridge/conversationWire';
 import type { DAGRunSummary } from '../bridge/generated/dag.gen';
-import type { ActiveConversationWork } from '../bridge/globalWorkRequests';
+import type { ActiveWorkItem } from '../bridge/generated/globalWork.gen';
 import type { HeartbeatOccurrence, HeartbeatSchedule } from '../bridge/generated/heartbeat.gen';
 import type { JobRecord } from '../bridge/generated/jobs.gen';
 import type { WorkerRosterRow } from '../bridge/workerRosterWire';
@@ -57,7 +57,7 @@ export function opState(state: string): Shown {
   }
 }
 
-export function conversationRows(ops: readonly ActiveConversationWork[], catalog: readonly ConversationCatalogEntry[], claimed: ReadonlySet<string>): BoardRow[] {
+export function conversationRows(ops: readonly ActiveWorkItem[], catalog: readonly ConversationCatalogEntry[], claimed: ReadonlySet<string>): BoardRow[] {
   return ops.filter((op) => !claimed.has(op.operation_id)).map((op) => {
     const entry = catalog.find((item) => item.conversation_id === op.conversation_id);
     const main = entry?.is_current_main === true;
