@@ -4,10 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
+	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/jeffpierce/gormlin/internal/sandbox"
 	"github.com/jeffpierce/gormlin/internal/sandbox/container"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
@@ -25,6 +26,13 @@ type Prepared struct {
 	// Container is set when the calling agent runs in a container sandbox;
 	// Spec then starts the container runtime CLI.
 	Container *container.Launch
+	// Executable and Argv are the command as the model asked for it, before the
+	// sandbox wrapped it; job records show these, Spec is what is launched.
+	Executable string
+	Argv       []string
+	// Release removes the sandbox temp folder. It is nil when nothing was
+	// created, and callers of a foreground command call it after the run.
+	Release func()
 }
 
 // Prepare resolves workspace, runtime, direct-vs-shell argv, and the
@@ -52,7 +60,9 @@ func (t *Tool) Prepare(ctx context.Context, p Params) (Prepared, error) {
 	}
 
 	// Sandbox mode switch: a container agent never reaches the host runtime table.
-	if hostEnv, _ := sandboxEnvWithNames(); t.containers != nil {
+	if t.containers != nil {
+		// The runtime CLI runs on the host with the credential-filtered environment.
+		hostEnv, _ := filterEnvironment(os.Environ())
 		if prepared, ok, err := t.prepareContainer(ctx, p, root, cwd, hostEnv); ok {
 			return prepared, err
 		}
@@ -79,26 +89,30 @@ func (t *Tool) Prepare(ctx context.Context, p Params) (Prepared, error) {
 		args = r.Argv(p.Command)
 	}
 
-	childEnv, withheldNames := sandboxEnvWithNames()
 	execution := tools.ExecutionContextFrom(ctx)
-	operationID := execution.OperationID
-	if operationID == "" {
-		operationID = seam.NewOpaqueID()
+	spec := seam.JobProcessSpec{Executable: executable, Args: args, Env: nil, Workdir: cwd}
+	var release func()
+	if t.confiner == nil {
+		spec.Env, _ = filterEnvironment(os.Environ())
+	} else {
+		if root == "" {
+			root = cwd
+		}
+		policy := t.confiner.PolicyFor(string(execution.StandingAgentID), execution.PermissionTier.Tier == seam.PermissionTierFull, root)
+		confined, err := t.confiner.Confine(policy, sandbox.Request{Executable: executable, Args: args})
+		if err != nil {
+			return Prepared{}, fmt.Errorf("exec: %w", err)
+		}
+		spec.Executable, spec.Args, spec.Env, release = confined.Executable, confined.Args, confined.Env, confined.Release
+		spec.Confinement = confined.Confinement
 	}
-	slog.InfoContext(ctx, "exec child environment credentials withheld",
-		"module", "tools.exec", "operation_id", string(operationID),
-		"decision", "withhold", "cause", "provider credential isolation",
-		"withheld_names", withheldNames, "receipt", true)
-
 	return Prepared{
-		Spec: seam.JobProcessSpec{
-			Executable: executable,
-			Args:       args,
-			Env:        childEnv,
-			Workdir:    cwd,
-		},
+		Spec:             spec,
 		RequestedRuntime: requestedRuntime,
 		Runtime:          runtimeID,
 		CWD:              cwd,
+		Executable:       executable,
+		Argv:             args,
+		Release:          release,
 	}, nil
 }

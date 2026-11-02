@@ -7,6 +7,9 @@ import (
 	"os/exec"
 	"strconv"
 	"syscall"
+
+	"github.com/jeffpierce/gormlin/internal/sandbox"
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // configureProbeProcess keeps the boot-time Git probe out of a transient
@@ -37,6 +40,20 @@ func configureProcessTree(cmd *exec.Cmd) {
 		HideWindow:    true,
 	}
 	cmd.Cancel = func() error { return killProcessTree(cmd) }
+}
+
+// confineCommand creates cmd with the declared confinement's token (set after
+// configureProcessTree); the returned func closes the token after the run.
+func confineCommand(cmd *exec.Cmd, c seam.ChildConfinement) (func(), error) {
+	if c == "" {
+		return func() {}, nil
+	}
+	token, err := sandbox.ChildToken(c)
+	if err != nil {
+		return nil, err
+	}
+	cmd.SysProcAttr.Token = syscall.Token(token)
+	return func() { token.Close() }, nil
 }
 
 func killProcessTree(cmd *exec.Cmd) error {

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jeffpierce/gormlin/internal/sandbox"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -190,7 +191,7 @@ func (s *runtimeSession) notifyCatalogChanged() {
 
 func (s *runtimeSession) clearChanged() { s.changedPending.Store(false) }
 
-func openRuntime(ctx, ownerCtx context.Context, cfg seam.MCPServerConfig, operationID seam.OpaqueID, generation, revision uint64, log *slog.Logger, changed chan<- string) (*runtimeSession, error) {
+func openRuntime(ctx, ownerCtx context.Context, cfg seam.MCPServerConfig, operationID seam.OpaqueID, generation, revision uint64, log *slog.Logger, changed chan<- string, confiner *sandbox.Confiner) (*runtimeSession, error) {
 	if err := validateConfig(cfg); err != nil {
 		return nil, err
 	}
@@ -204,7 +205,7 @@ func openRuntime(ctx, ownerCtx context.Context, cfg seam.MCPServerConfig, operat
 			session.notifyCatalogChanged()
 		}
 	}})
-	transport, resolved, command, closeTransport, err := makeTransport(ctx, cfg, obs, operationID, generation, revision, log)
+	transport, resolved, command, closeTransport, err := makeTransport(ctx, cfg, obs, operationID, generation, revision, log, confiner)
 	if err != nil {
 		stopOnPrepareCancel()
 		cancel()

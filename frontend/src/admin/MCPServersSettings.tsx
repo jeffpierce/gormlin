@@ -30,7 +30,8 @@ function configsForSave(rows: readonly Draft[]): MCPServerPatch[] {
   return rows.map((row) => {
     const common = { name: row.name, enabled: row.enabled, transport: row.transport };
     if (row.transport === 'stdio') return { ...common, command: row.command ?? '', arguments: row.argumentsText === '' ? [] : row.argumentsText.split(/\r?\n/),
-      ...(row.working_directory ? { working_directory: row.working_directory } : {}), environment_from: pairs(row.environmentFromText, 'Environment sources') };
+      ...(row.working_directory ? { working_directory: row.working_directory } : {}), environment_from: pairs(row.environmentFromText, 'Environment sources'),
+      ...(row.sandbox ? { sandbox: row.sandbox.mode === 'container' ? { mode: 'container', image: row.sandbox.image ?? '' } : { mode: 'os' } } : {}) };
     return { ...common, url: row.url ?? '', header_environment: pairs(row.headersText, 'Header sources'),
       ...(row.bearer_token_environment ? { bearer_token_environment: row.bearer_token_environment } : {}),
       ...(row.url_redacted && !row.urlEdited ? { preserve_url: true } : {}) };
@@ -129,6 +130,9 @@ export function MCPServersSettings({ client }: { readonly client: HostClient }) 
           {row.transport === 'stdio' ? <>
             <label>Command<input disabled={rowLocked} value={row.command ?? ''} onChange={(event) => change({ command: event.target.value })} /></label>
             <label>Working directory<input disabled={rowLocked} value={row.working_directory ?? ''} onChange={(event) => change({ working_directory: event.target.value })} /></label>
+            <label>Sandbox<select disabled={rowLocked} value={row.sandbox?.mode ?? 'os'} onChange={(event) => change({ sandbox: event.target.value === 'container' ? { mode: 'container', image: row.sandbox?.image ?? '' } : { mode: 'os' } })}><option value="os">OS sandbox</option><option value="container">Container</option></select></label>
+            {row.sandbox?.mode === 'container' && <label>Container image<input disabled={rowLocked} value={row.sandbox.image ?? ''} onChange={(event) => change({ sandbox: { mode: 'container', image: event.target.value } })} placeholder="node:22-alpine" /></label>}
+            <p className="mcpServers__help">{row.sandbox?.mode === 'container' ? 'Runs in the image you name (pull it first) with the working directory mounted.' : 'The server may write where it keeps its own state; Gormlin’s data folder stays unreadable to it.'}</p>
             <label className="mcpServers__wide">Arguments, one argv entry per line<textarea disabled={rowLocked} rows={3} value={row.argumentsText} onChange={(event) => change({ argumentsText: event.target.value })} /></label>
             <label className="mcpServers__wide">Environment source, target variable=host variable<textarea disabled={rowLocked} rows={3} value={row.environmentFromText} onChange={(event) => change({ environmentFromText: event.target.value })} placeholder="NODE_ENV=NODE_ENV" /></label>
             <p className="mcpServers__help">Literal environment keys preserved: {row.environment_keys.length ? row.environment_keys.join(', ') : 'none'}. Values are never returned to this editor.</p>

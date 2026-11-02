@@ -64,6 +64,20 @@ type AgentSandbox struct {
 	Image string `json:"image,omitempty"`
 }
 
+// ChildConfinement names the OS confinement a launcher applies while it creates
+// a child process. Linux and macOS wrap the executable instead and leave it
+// empty; Windows has no wrapper tool, so the launcher builds the child's token.
+type ChildConfinement string
+
+const (
+	// ConfineLowIntegrity starts the child at Low integrity: it writes only
+	// folders labeled Low and cannot read the data root (labeled No-Read-Up).
+	ConfineLowIntegrity ChildConfinement = "low_integrity"
+	// ConfineRestrictedToken starts the child with a token restricted by its
+	// own SIDs plus the Gormlin sandbox SID, which the data root denies.
+	ConfineRestrictedToken ChildConfinement = "restricted_token"
+)
+
 // EgressMode is how an agent's own network destinations are filtered.
 // Destinations the operator configured (MCP servers, provider endpoints) are
 // never filtered.

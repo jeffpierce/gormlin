@@ -128,9 +128,10 @@ func buildToolRegistry(ctx context.Context, cfg config.Config, standingID string
 	reg := tools.NewRegistry(policy)
 	tools.RegisterClock(reg)
 	resultMapper := mcpresult.Mapper{Objects: objects.Store{Root: filepath.Join(cfg.DataRoot, "objects")}}
-	execHandler := toolsexec.HandlerWithJobs(policy, table, nil, jobs, resultMapper)
+	confiner := newSandboxConfiner(authority, cfg, log)
+	execHandler := toolsexec.HandlerWithJobs(policy, table, nil, confiner, jobs, resultMapper)
 	if authority != nil {
-		execHandler = toolsexec.HandlerWithRuntimeResolver(policy, runtimeCache.resolve, nil, execContainerMode(authority, log), jobs, resultMapper)
+		execHandler = toolsexec.HandlerWithRuntimeResolver(policy, runtimeCache.resolve, nil, confiner, execContainerMode(authority, confiner, log), jobs, resultMapper)
 	}
 	reg.RegisterRich(toolsexec.Definition(), stamp(execHandler))
 	reg.RegisterRich(toolsjobs.Definition(), stamp(toolsjobs.Handler(policy, jobs, jobFiles)))

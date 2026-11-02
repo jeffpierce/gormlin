@@ -8,58 +8,24 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"sort"
 	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jeffpierce/gormlin/internal/procspawn"
+	"github.com/jeffpierce/gormlin/internal/sandbox"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-func makeTransport(ctx context.Context, cfg seam.MCPServerConfig, observer *rawObserver, operationID seam.OpaqueID, generation, revision uint64, log *slog.Logger) (mcp.Transport, string, *procspawn.Cmd, func(), error) {
+func makeTransport(ctx context.Context, cfg seam.MCPServerConfig, observer *rawObserver, operationID seam.OpaqueID, generation, revision uint64, log *slog.Logger, confiner *sandbox.Confiner) (mcp.Transport, string, *procspawn.Cmd, func(), error) {
 	switch cfg.Transport {
 	case "stdio":
 		if log == nil {
 			log = slog.Default()
 		}
-		childEnv, withheld, explicitTargets, explicitSources := resolvedEnvironment(cfg.Environment, cfg.EnvironmentFrom)
-		var resolved string
-		var command *procspawn.Cmd
-		var stopContainer func()
-		if launch, ok, err := containerLaunch(ctx, cfg, childEnv); err != nil {
-			return nil, "", nil, nil, err
-		} else if ok {
-			resolved = launch.Spec.Executable
-			command = procspawn.Command(resolved, launch.Spec.Args...)
-			stopContainer = func() {
-				if err := launch.Kill(context.Background()); err != nil {
-					log.Warn("mcp client container kill failed", "module", "mcp.client", "server", cfg.Name, "cause", err.Error())
-				}
-			}
-			defer launch.Release()
-		} else {
-			path, err := exec.LookPath(cfg.Command)
-			if err != nil {
-				return nil, "", nil, nil, errors.New("executable_not_found")
-			}
-			resolved = path
-			command = procspawn.Command(resolved, cfg.Arguments...)
-		}
-		command.Stderr = &stderrTail{}
-		command.Dir = cfg.WorkingDirectory
-		log.InfoContext(ctx, "mcp client stdio child environment credentials withheld",
-			"module", "mcp.client", "operation_id", operationID, "server", cfg.Name,
-			"generation", generation, "config_revision", revision,
-			"decision", "withhold_inherited_credentials",
-			"cause", "provider credential variables are removed unless explicitly configured for this server",
-			"withheld_names", withheld, "explicit_environment_names", explicitTargets,
-			"explicit_source_names", explicitSources, "receipt", true)
-		command.Env = childEnv
-		hideConsole(command)
-		return &observedTransport{inner: &commandTransport{command: command, stopContainer: stopContainer}, observer: observer}, resolved, command, nil, nil
+		return stdioTransport(ctx, cfg, observer, operationID, generation, revision, log, confiner)
 	case "streamable-http", "sse":
 		parsed, err := url.Parse(cfg.URL)
 		if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
@@ -85,13 +51,8 @@ func resolvedEnvironment(literals, sources map[string]string) ([]string, []strin
 	values := map[string]string{}
 	withheldFromHost := map[string]struct{}{}
 	for _, entry := range os.Environ() {
-		if at := strings.IndexByte(entry, '='); at > 0 {
-			name, value := entry[:at], entry[at+1:]
-			if credentialEnvironmentName(name) {
-				withheldFromHost[name] = struct{}{}
-				continue
-			}
-			values[name] = value
+		if at := strings.IndexByte(entry, '='); at > 0 && credentialEnvironmentName(entry[:at]) {
+			withheldFromHost[entry[:at]] = struct{}{}
 		}
 	}
 	for name, value := range literals {

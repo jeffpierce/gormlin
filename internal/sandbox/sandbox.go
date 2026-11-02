@@ -1,0 +1,225 @@
+// Package sandbox confines the child processes agents start: commands run by
+// exec and background jobs, and MCP stdio servers. It rewrites one launch
+// (executable, argv, environment) into a confined launch: a wrapper tool on
+// Linux and macOS, a declared token on Windows. The OS tier writes only the
+// workspace, a per-process temp folder and the tool cache (the full tier lifts
+// the write limit) and never reads the data root, the browser profile or the
+// OS credential stores.
+package sandbox
+
+import (
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// Confiner turns agent child launches into confined launches. Security is read
+// on every launch so an Admin edit applies to the next child.
+type Confiner struct {
+	Security func() seam.SecurityConfig
+	// DataRoot is Gormlin's data root; children never read it.
+	DataRoot string
+	// DenyRead lists further roots children never read (the browser profile).
+	DenyRead []string
+	// CacheRoot is the tool cache write-limited children use (go-build, Go
+	// modules, npm, pip). It must lie outside DataRoot.
+	CacheRoot string
+	Log       *slog.Logger
+}
+
+// Policy is the confinement for one child process.
+type Policy struct {
+	AgentID   string
+	Mode      seam.SandboxMode
+	Image     string
+	Full      bool
+	Workspace string
+}
+
+// Request is one launch to confine. ExtraEnv entries (NAME=value) are added to
+// the minimal environment; MCP servers pass their configured variables here.
+type Request struct {
+	Executable string
+	Args       []string
+	ExtraEnv   []string
+}
+
+// Confined is the launch to run instead of the Request. Confinement is set on
+// Windows, where the launcher builds the child's token from it. Release
+// removes the per-process temp folder and is safe to call more than once.
+type Confined struct {
+	Executable  string
+	Args        []string
+	Env         []string
+	Temp        string
+	Confinement seam.ChildConfinement
+	Release     func()
+}
+
+// ErrNoMechanism means this platform has no working confinement; the child is
+// refused rather than run unconfined.
+var ErrNoMechanism = errors.New("no sandbox mechanism on this platform")
+
+// Sandbox resolves agent's sandbox choice: its own entry, else the "*" entry,
+// else SandboxOS.
+func (c *Confiner) Sandbox(agent string) seam.AgentSandbox {
+	out := seam.AgentSandbox{Agent: agent, Mode: seam.SandboxOS}
+	var wildcard *seam.AgentSandbox
+	for _, s := range c.Security().Sandboxes {
+		s := s
+		switch {
+		case agent != "" && s.Agent == agent:
+			return s
+		case s.Agent == "*":
+			wildcard = &s
+		}
+	}
+	if wildcard != nil {
+		out.Mode, out.Image = wildcard.Mode, wildcard.Image
+	}
+	return out
+}
+
+// PolicyFor is agent's confinement; full is the full permission tier.
+func (c *Confiner) PolicyFor(agent string, full bool, workspace string) Policy {
+	s := c.Sandbox(agent)
+	return Policy{AgentID: agent, Mode: s.Mode, Image: s.Image, Full: full, Workspace: workspace}
+}
+
+// Confine builds the confined launch and logs its receipt. It fails with the
+// cause, logged once here, when the mode is unusable or the platform cannot
+// confine.
+func (c *Confiner) Confine(p Policy, r Request) (Confined, error) {
+	log := c.Log
+	if log == nil {
+		log = slog.Default()
+	}
+	confined, launch, w, err := c.confine(p, r)
+	if err != nil {
+		log.Warn("sandbox child refused", "module", "sandbox", "receipt", true, "agent", p.AgentID,
+			"tier", tierName(p.Full), "mode", string(p.Mode), "executable", filepath.Base(r.Executable), "cause", err.Error())
+		return Confined{}, err
+	}
+	log.Info("sandbox child started", "module", "sandbox", "receipt", true,
+		"agent", p.AgentID, "tier", tierName(p.Full), "mode", string(p.Mode), "mechanism", w.mechanism,
+		"write_roots", launch.writeRoots(), "denied_roots", len(launch.masked), "protections_set", w.changes,
+		"executable", filepath.Base(r.Executable))
+	return confined, nil
+}
+
+func (c *Confiner) confine(p Policy, r Request) (Confined, launchSpec, wrapped, error) {
+	if p.Mode == "" {
+		p.Mode = seam.SandboxOS
+	}
+	switch p.Mode {
+	case seam.SandboxOS:
+	case seam.SandboxContainer:
+		return Confined{}, launchSpec{}, wrapped{}, fmt.Errorf("sandbox: agent %q is set to container mode and no container launcher is installed", p.AgentID)
+	default:
+		return Confined{}, launchSpec{}, wrapped{}, fmt.Errorf("sandbox: agent %q has unknown sandbox mode %q", p.AgentID, p.Mode)
+	}
+	if !filepath.IsAbs(p.Workspace) {
+		return Confined{}, launchSpec{}, wrapped{}, fmt.Errorf("sandbox: workspace %q is not an absolute path", p.Workspace)
+	}
+	workspace, err := filepath.EvalSymlinks(p.Workspace)
+	if err != nil {
+		return Confined{}, launchSpec{}, wrapped{}, fmt.Errorf("sandbox: workspace: %w", err)
+	}
+	launch := launchSpec{full: p.Full, workspace: workspace, masked: c.maskedRoots()}
+	if !p.Full {
+		if launch.cache, err = c.cacheFolder(); err != nil {
+			return Confined{}, launchSpec{}, wrapped{}, err
+		}
+	}
+	temp, err := os.MkdirTemp("", "gormlin-sbx-")
+	if err != nil {
+		return Confined{}, launchSpec{}, wrapped{}, fmt.Errorf("sandbox: create temp folder: %w", err)
+	}
+	release := func() { _ = os.RemoveAll(temp) }
+	if launch.temp, err = filepath.EvalSymlinks(temp); err != nil {
+		release()
+		return Confined{}, launchSpec{}, wrapped{}, fmt.Errorf("sandbox: temp folder: %w", err)
+	}
+	if err := launch.outsideMasked(); err != nil {
+		release()
+		return Confined{}, launchSpec{}, wrapped{}, err
+	}
+	w, err := wrap(launch, r.Executable, r.Args)
+	if err != nil {
+		release()
+		return Confined{}, launchSpec{}, wrapped{}, fmt.Errorf("sandbox: %w", err)
+	}
+	env := MinimalEnv(os.Environ(), workspace, launch.temp, append(cacheEnv(launch.cache), r.ExtraEnv...))
+	return Confined{Executable: w.exe, Args: w.args, Env: env, Temp: launch.temp, Confinement: w.confinement, Release: release}, launch, w, nil
+}
+
+// cacheFolder creates the tool cache on first use.
+func (c *Confiner) cacheFolder() (string, error) {
+	if c.CacheRoot == "" || !filepath.IsAbs(c.CacheRoot) {
+		return "", fmt.Errorf("sandbox: no absolute tool cache folder is configured (%q)", c.CacheRoot)
+	}
+	if err := os.MkdirAll(c.CacheRoot, 0o700); err != nil {
+		return "", fmt.Errorf("sandbox: create tool cache folder: %w", err)
+	}
+	real, err := filepath.EvalSymlinks(c.CacheRoot)
+	if err != nil {
+		return "", fmt.Errorf("sandbox: tool cache folder: %w", err)
+	}
+	return real, nil
+}
+
+// wrapped is one platform's confined launch. changes lists the lasting folder
+// protections this launch had to put in place first (Windows).
+type wrapped struct {
+	exe         string
+	args        []string
+	mechanism   string
+	confinement seam.ChildConfinement
+	changes     []string
+}
+
+type launchSpec struct {
+	full      bool
+	workspace string
+	temp      string
+	cache     string
+	masked    []string
+}
+
+func (l launchSpec) writeRoots() []string {
+	if l.full {
+		return []string{"*"}
+	}
+	return []string{l.workspace, l.temp, l.cache}
+}
+
+// outsideMasked refuses a writable root inside a protected path: the child
+// would then read what it must not.
+func (l launchSpec) outsideMasked() error {
+	for _, root := range []string{l.workspace, l.temp, l.cache} {
+		for _, m := range l.masked {
+			if root != "" && within(m, root) {
+				return fmt.Errorf("sandbox: %q is inside the protected path %q", root, m)
+			}
+		}
+	}
+	return nil
+}
+
+func tierName(full bool) string {
+	if full {
+		return "full"
+	}
+	return "write_limited"
+}
+
+// within reports whether child is parent or lies under it.
+func within(parent, child string) bool {
+	rel, err := filepath.Rel(parent, child)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}

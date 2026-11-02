@@ -43,5 +43,7 @@ func (t *Tool) prepareContainer(ctx context.Context, p Params, workspaceRoot, cw
 	if err != nil {
 		return Prepared{}, true, fmt.Errorf("exec: %w", err)
 	}
-	return Prepared{Spec: launch.Spec, Runtime: "container:" + sandbox.Image, CWD: cwd, Container: &launch}, true, nil
+	// Job records keep the command run inside the image, not the runtime CLI.
+	return Prepared{Spec: launch.Spec, Runtime: "container:" + sandbox.Image, CWD: cwd, Container: &launch,
+		Executable: argv[0], Argv: argv[1:]}, true, nil
 }

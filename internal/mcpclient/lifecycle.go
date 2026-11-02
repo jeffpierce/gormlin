@@ -151,7 +151,7 @@ func invalidatePreparation(e *serverEntry) {
 func (m *Manager) runPreparation(p *preparation) (seam.MCPServerState, error) {
 	defer m.prepWG.Done()
 	defer func() { p.stopCaller(); p.cancel() }()
-	session, err := openRuntime(p.ctx, m.ctx, p.config, p.operationID, p.generation, p.revision, m.log, m.changed)
+	session, err := openRuntime(p.ctx, m.ctx, p.config, p.operationID, p.generation, p.revision, m.log, m.changed, m.confiner)
 	if err != nil {
 		return m.finishPreparationFailure(p, err)
 	}

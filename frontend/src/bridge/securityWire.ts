@@ -15,6 +15,8 @@ export const EGRESS_MODES: readonly EgressMode[] = ['default', 'deny_private', '
 export interface PermissionRule { readonly subject: string; readonly agent: string; readonly scope: string; readonly level: PermissionLevel }
 export interface AgentSandbox { readonly agent: string; readonly mode: SandboxMode; readonly image?: string }
 export interface AgentEgress { readonly agent: string; readonly mode: EgressMode; readonly allow?: readonly string[] }
+/** A stdio MCP server's own sandbox (internal/seam/mcp_client.go MCPSandbox); absent means os. */
+export interface MCPSandbox { readonly mode: SandboxMode; readonly image?: string }
 export interface SecurityConfig {
   readonly permissions: readonly PermissionRule[];
   readonly sandboxes: readonly AgentSandbox[];
@@ -67,6 +69,12 @@ export function parseSecurity(value: unknown): SecurityConfig {
         ...(r.allow === undefined ? {} : { allow: list(r.allow, `${label}.allow`).map((host, h) => text(host, `${label}.allow[${h}]`)) }) };
     }),
   };
+}
+
+export function parseMCPSandbox(value: unknown, label: string): MCPSandbox | undefined {
+  if (value === undefined || value === null) return undefined;
+  const r = row(value, label);
+  return { mode: oneOf(r.mode, ['os', 'container'] as const, `${label}.mode`), ...(r.image === undefined ? {} : { image: text(r.image, `${label}.image`) }) };
 }
 
 export function parseGrants(value: unknown): readonly PermissionGrant[] {

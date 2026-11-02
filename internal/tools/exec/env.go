@@ -1,7 +1,6 @@
 package exec
 
 import (
-	"os"
 	"sort"
 	"strings"
 
@@ -9,10 +8,6 @@ import (
 )
 
 var providerCredentialNames = []string{"ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "OLLAMA_API_KEY"}
-
-func sandboxEnvWithNames() ([]string, []string) {
-	return filterEnvironment(os.Environ())
-}
 
 // buildEnv strips provider credentials for exec children and boot probes.
 // Values are never returned as metadata; only sorted withheld variable names are.

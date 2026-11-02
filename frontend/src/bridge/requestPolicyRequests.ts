@@ -4,7 +4,7 @@ import type {
 } from './requestPolicyWire';
 import { moneyPolicySummaryRequest, parseMoneyLimitRule } from './moneyPolicyWire';
 import { parseComposerPermissionTier, parsePermissionTier } from './permissionTierProjection';
-import { parseSecurity } from './securityWire';
+import { parseMCPSandbox, parseSecurity } from './securityWire';
 
 type Request = (kind: string, schema: string, payload: Record<string, unknown>, replies: readonly string[], deadlineMs?: number) => Promise<unknown>;
 type JsonObject = Record<string, unknown>;
@@ -137,6 +137,7 @@ const mcpServerView = (value: unknown, label: string): MCPServerView => {
   const args = strings('arguments'); const environmentFrom = stringMap(row.environment_from, `${label}.environment_from`);
   const headers = stringMap(row.header_environment, `${label}.header_environment`);
   if (row.url_redacted !== undefined && typeof row.url_redacted !== 'boolean') throw new Error(`Malformed ${label}.url_redacted.`);
+  const sandbox = parseMCPSandbox(row.sandbox, `${label}.sandbox`);
   return {
     name: text(row.name, `${label}.name`), enabled: row.enabled, transport,
     ...(row.command === undefined ? {} : { command: text(row.command, `${label}.command`) }),
@@ -146,6 +147,7 @@ const mcpServerView = (value: unknown, label: string): MCPServerView => {
     ...(environmentFrom === undefined ? {} : { environment_from: environmentFrom }),
     ...(headers === undefined ? {} : { header_environment: headers }),
     ...(row.bearer_token_environment === undefined ? {} : { bearer_token_environment: text(row.bearer_token_environment, `${label}.bearer_token_environment`) }),
+    ...(sandbox === undefined ? {} : { sandbox }),
     environment_keys: environmentKeys,
     url_redacted: row.url_redacted === true,
   };

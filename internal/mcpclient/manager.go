@@ -7,11 +7,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/sandbox"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // NewManager creates the one host-owned manager for configured remote servers.
-func NewManager(ctx context.Context, log *slog.Logger) *Manager {
+func NewManager(ctx context.Context, log *slog.Logger, confiner *sandbox.Confiner) *Manager {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -19,7 +20,7 @@ func NewManager(ctx context.Context, log *slog.Logger) *Manager {
 	if log == nil {
 		log = slog.New(slog.NewTextHandler(discardWriter{}, nil))
 	}
-	m := &Manager{ctx: managerCtx, cancel: cancel, log: log, servers: map[string]*serverEntry{}, changed: make(chan string, 64)}
+	m := &Manager{ctx: managerCtx, cancel: cancel, log: log, servers: map[string]*serverEntry{}, changed: make(chan string, 64), confiner: confiner}
 	m.sessions = map[*runtimeSession]struct{}{}
 	m.loopDone = make(chan struct{})
 	go m.refreshLoop()
@@ -43,6 +44,7 @@ type Manager struct {
 	loopDone  chan struct{}
 	sessions  map[*runtimeSession]struct{}
 	closeErr  error
+	confiner  *sandbox.Confiner
 }
 
 type serverEntry struct {

@@ -25,7 +25,7 @@ func TestCatalogUsesRawPublicListRequestAgainstOwnedToolFace(t *testing.T) {
 	defer listening.Stop()
 	server := struct{ URL string }{URL: "http://" + listening.Address}
 
-	manager := NewManager(context.Background(), nil)
+	manager := NewManager(context.Background(), nil, nil)
 	defer manager.Close()
 	cfg := seam.MCPServerConfig{Name: "owned-fixture", Enabled: true, Transport: "streamable-http", URL: server.URL}
 	if err := manager.ApplyConfig(context.Background(), []seam.MCPServerConfig{cfg}, 1); err != nil {
