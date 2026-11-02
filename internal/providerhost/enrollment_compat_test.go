@@ -76,3 +76,34 @@ func TestCompatConnectRefusesPlainHTTPOffLoopbackAndBadPriceSource(t *testing.T)
 		t.Errorf("loopback http was refused: %v", err)
 	}
 }
+
+// The enrolled graph for a compat account is a valid provider graph: route
+// settings validate, the credential class is registered, the payer lane is the
+// route type's metered lane and the stored key source is the protected kind.
+func TestCompatEnrollmentBuildsValidGraphWithMeteredLane(t *testing.T) {
+	r := compatEnrollment(t, &seam.CompatConnect{BaseURL: "https://api.fireworks.ai/inference/v1", HostKind: compatdialect.KindFireworks,
+		DisplayName: "Fireworks", PriceSource: compatdialect.PriceUnpriced})
+	if err := ValidateProviderRouteEnrollment(r); err != nil {
+		t.Fatal(err)
+	}
+	route, ok := enrollmentRouteForRequest(routeEnrollmentLegacy(r))
+	if !ok || !route.protectedAPI || route.sourceKind != "openai-compat.protected-api-key.v1" {
+		t.Fatalf("compat route resolved source policy %+v ok=%v", route, ok)
+	}
+	desired := providerconfig.Desired{SchemaVersion: providerconfig.SchemaVersion}
+	if err := appendRouteEnrollmentEntities(&desired, route, routeEnrollmentLegacy(r)); err != nil {
+		t.Fatal(err)
+	}
+	if report := desired.Validate(providerconfig.DefaultRegistry()); !report.Valid() {
+		t.Fatalf("compat graph invalid: errors=%+v holds=%+v", report.Errors, report.Holds)
+	}
+	if len(desired.BillingLanes) != 1 || desired.BillingLanes[0].IntendedClass != providerconfig.BillingMeteredAPI {
+		t.Fatalf("compat payer lane = %+v, want metered-api", desired.BillingLanes)
+	}
+	if desired.Vendors[0].ID != providerconfig.VendorOpenAICompat {
+		t.Fatalf("vendor = %q", desired.Vendors[0].ID)
+	}
+	if string(desired.Routes[0].Settings) != string(r.RouteSettings) {
+		t.Fatal("the route stored settings other than the validated record")
+	}
+}
