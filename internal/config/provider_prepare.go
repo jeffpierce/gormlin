@@ -70,9 +70,6 @@ func (a *Authority) prepareProviderChange(ctx context.Context, expected uint64, 
 	if err != nil {
 		return nil, err
 	}
-	if err := a.validateBindingIdentityHistory(ctx, snapshot.Config); err != nil {
-		return nil, err
-	}
 	if control == nil {
 		snapshot.Revision = expected + 1
 	}
@@ -88,9 +85,6 @@ func (a *Authority) ApplyPreparedProvider(ctx context.Context, candidate *Prepar
 	a.writeMu.Lock()
 	defer a.writeMu.Unlock()
 	if err := a.checkRevision(candidate.expected); err != nil {
-		return 0, err
-	}
-	if err := a.validateBindingIdentityHistory(ctx, candidate.next.Config); err != nil {
 		return 0, err
 	}
 	if err := a.publishLocked(candidate.next, ""); err != nil {
