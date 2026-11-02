@@ -22,10 +22,8 @@
  * stateFor, never a narration and never a sentence about what a control will not
  * do.
  */
-import type { APIKeyProvider } from '../bridge/onboardingAPIKeyWire';
-import type {
-  CredentialSourceKind, CredentialSourceProvider, DiscoveredCredentialSource,
-} from '../bridge/credentialDiscoveryWire';
+import type { APIKeyProvider } from '../bridge/generated/providers.gen';
+import type { CredentialSourceKind, CredentialSourceProvider, DiscoveredCredentialSource } from '../bridge/generated/providers.gen';
 import type { ProviderKeyGuidanceId } from './providerKeyGuidance';
 
 export type ProviderRouteId =

@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import type { HostClient, HostReady } from '../bridge/client';
 import { chatBindingsFromTopology } from '../bridge/providerCatalog';
-import type { ProviderTopologyPayload } from '../bridge/providerAdminWire';
+import type { ProviderTopology } from '../bridge/generated/providers.gen';
 import type { ProviderTopologyObservation } from '../admin/providerTopologyObservation';
 import { subscribeProviderModelInvalidation } from '../bridge/providerModelInvalidationEvents';
 
-type InFlight = { readonly source: string; readonly generation: number; readonly promise: Promise<ProviderTopologyPayload> };
+type InFlight = { readonly source: string; readonly generation: number; readonly promise: Promise<ProviderTopology> };
 const topologyErrorText = (cause: unknown): string => cause instanceof Error ? cause.message : 'Provider topology could not be read.';
 const chatErrorText = (cause: unknown): string => cause instanceof Error ? cause.message : 'Chat models could not be verified. The earlier catalog is retained.';
 // The host being ready is the only activation; there is one host per shell.
@@ -13,16 +13,16 @@ const identityOf = (ready: HostReady | null) => ready === null ? null : 'host';
 
 export function useChatModelCatalog(client: HostClient, ready: HostReady | null, setReady: Dispatch<SetStateAction<HostReady | null>>) {
   const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null), [revision, setRevision] = useState<number | null>(null);
-  const [topologyView, setTopologyView] = useState<ProviderTopologyPayload | null>(null), [topologyBusy, setTopologyBusy] = useState(false);
+  const [topologyView, setTopologyView] = useState<ProviderTopology | null>(null), [topologyBusy, setTopologyBusy] = useState(false);
   const [topologyError, setTopologyError] = useState<string | null>(null), [topologyStale, setTopologyStale] = useState(false), [observedAt, setObservedAt] = useState<string | null>(null);
   const readyRef = useRef(ready), sourceRef = useRef<string | null>(null), generation = useRef(0);
   const mounted = useRef(false), clientRef = useRef(client);
   const observedClient = useRef<HostClient | null>(null);
-  const inFlight = useRef<InFlight | null>(null), topologyViewRef = useRef<ProviderTopologyPayload | null>(null);
+  const inFlight = useRef<InFlight | null>(null), topologyViewRef = useRef<ProviderTopology | null>(null);
   readyRef.current = ready; topologyViewRef.current = topologyView; clientRef.current = client;
   const source = identityOf(ready);
 
-  const readTopology = useCallback((coalesce: boolean): Promise<ProviderTopologyPayload> => {
+  const readTopology = useCallback((coalesce: boolean): Promise<ProviderTopology> => {
     const currentSource = sourceRef.current, currentGeneration = generation.current;
     if (!mounted.current || currentSource === null || identityOf(readyRef.current) !== currentSource || clientRef.current !== client)
       return Promise.reject(new Error('Wait for the host before reading provider topology.'));

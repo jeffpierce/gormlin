@@ -1,4 +1,5 @@
-import { codexInstallActive, type CodexInstallClient, type CodexInstallObservation } from '../bridge/codexInstallWire';
+import { codexInstallActive, type CodexInstallClient } from '../bridge/codexInstallClient';
+import { type CodexInstallObservation } from '../bridge/generated/providers.gen';
 import type { UIEventInput, UISurface } from '../bridge/uiEventWire';
 import { setupCause } from './setupDiagnostics';
 

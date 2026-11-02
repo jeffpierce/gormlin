@@ -1,4 +1,4 @@
-import type { PlanCreditProjection } from '../bridge/planCreditWire';
+import type { PlanCreditProjection } from '../bridge/generated/providers.gen';
 import { compareMoneyDecimals, isFiniteMoneyDecimal } from '../bridge/moneyPolicyWire';
 import { Progress } from '../primitives/progress/Progress';
 import { OLLAMA_RATE_PROVENANCE } from './usageOllamaProvenance';
@@ -6,7 +6,7 @@ import { planCreditMoneyText, planCreditPercent, planCreditReasonText } from './
 import './planCredit.css';
 
 const planLabel: Record<PlanCreditProjection['plan'], string> = {
-  pro: 'Pro', max: 'Max', team: 'Team', custom: 'Custom',
+  free: 'Free', pro: 'Pro', max: 'Max', team: 'Team', custom: 'Custom',
 };
 
 function subtractMoney(left: string, right: string): string {

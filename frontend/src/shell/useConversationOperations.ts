@@ -5,7 +5,7 @@ import { frameFromEnvelope, mergeControllerFrames, scopeForOperation, scopeOf } 
 import type { ConversationJournal } from './useConversationJournal';
 import { typedErrorOf, typedErrorRow } from './transcriptModel';
 import { restoredBindingHold } from './conversationBindingSelection';
-import { expectedBindingOf } from '../bridge/expectedBindingWire';
+import { expectedBindingOf } from '../bridge/expectedBindingOf';
 import type { BrowserAnswerPrimePreparation, BrowserAnswerPrimeState } from '../browser/browserAnswerPrimeWire';
 import { mergeNoticeHistory, noticeFromRow } from './conversationNotices';
 

@@ -12,7 +12,7 @@ import type { FlatEnvelope, Transport } from './transport';
 import type { OperationTracker } from './sequence';
 import type { HostReadyPayload } from './schemas';
 import type { ConversationScope } from './conversationWire';
-import type { ExpectedBinding } from './expectedBindingWire';
+import type { BindingIntent } from './generated/expectedBinding.gen';
 import type { RefusalCause } from './refusalCause';
 import type { BrowserAnswerForward } from '../browser/browserAnswerPrimeWire';
 import type { RouteModelChoice } from './routeModelChoiceWire';
@@ -39,7 +39,7 @@ export type SendInput = {
   readonly config_revision?: string | number | null;
   /** Explicit controller scope. The boot-only fallback uses legacy ready coordinates. */
   readonly scope?: ConversationScope; readonly browser_answer_forward?: BrowserAnswerForward;
-} & ({ readonly model_binding_id: string; readonly expected_binding: ExpectedBinding; readonly route_model?: never }
+} & ({ readonly model_binding_id: string; readonly expected_binding: BindingIntent; readonly route_model?: never }
   | { readonly route_model: RouteModelChoice; readonly model_binding_id?: never; readonly expected_binding?: never });
 /**
  * cause_type is the host's own closed classification of a refusal

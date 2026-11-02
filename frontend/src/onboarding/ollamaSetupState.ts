@@ -1,12 +1,12 @@
 import type { HostClient } from '../bridge/client';
-import type { LocalModelsReply, LocalModelSetupState } from '../bridge/onboardingLocalWire';
+import type { LocalModelSnapshot, LocalModelSetupState } from '../bridge/generated/onboardingLocal.gen';
 import type { UIEventInput } from '../bridge/uiEventWire';
 import { setupCause } from './setupDiagnostics';
 
 type Client = Pick<HostClient, 'readOllamaEmbeddingSetup' | 'startOllamaEmbeddingSetup' | 'cancelOnboardingLocalModel'>;
-export interface OllamaSetupView { readonly reply?: LocalModelsReply; readonly reading: boolean; readonly error: string; readonly version: number }
+export interface OllamaSetupView { readonly reply?: LocalModelSnapshot; readonly reading: boolean; readonly error: string; readonly version: number }
 export const ollamaSetupReady = (state: LocalModelSetupState | undefined): boolean => state?.daemon_state === 'reachable' && state.embedding_state === 'present' && Boolean(state.digest);
-export const ollamaSetupRunning = (reply?: LocalModelsReply): boolean => reply?.operation?.kind === 'embedding_setup' && ['queued', 'running'].includes(reply.operation.status);
+export const ollamaSetupRunning = (reply?: LocalModelSnapshot): boolean => reply?.operation?.kind === 'embedding_setup' && ['queued', 'running'].includes(reply.operation.status);
 export function ollamaSetupAction(state: LocalModelSetupState | undefined): 'install' | 'pull' | 'start' | undefined {
   if (!state || ollamaSetupReady(state)) return undefined;
   if (state.install_state === 'missing' && state.install_available && state.endpoint_scope === 'local') return 'install';
@@ -19,7 +19,7 @@ export function ollamaSetupContinueLabel(action: ReturnType<typeof ollamaSetupAc
 }
 /** Host operation ownership survives panel changes; the renderer only observes. */
 export class OllamaSetupOwner {
-  private reply?: LocalModelsReply;
+  private reply?: LocalModelSnapshot;
   private operationID?: string;
   private busy = false;
   private refresh = false;
@@ -42,7 +42,7 @@ export class OllamaSetupOwner {
     this.timer = setTimeout(() => { this.timer = undefined; this.read(); }, delay);
   }
   read(): void { this.refresh = true; this.clear(); void this.observe(); }
-  private received(reply: LocalModelsReply): void {
+  private received(reply: LocalModelSnapshot): void {
     if (reply.operation_error === 'operation_not_found') { this.operationID = undefined; this.refresh = true; }
     this.reply = reply; this.error = ''; this.version += 1; this.delay = 750;
     if (reply.operation?.kind === 'embedding_setup') this.operationID = reply.operation.operation_id;

@@ -1,9 +1,9 @@
 /** One route setup session shared by Admin and onboarding. Connect enrolls through the canonical host authority. */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { ProviderTopologyPayload } from '../bridge/providerAdminWire';
-import { validProviderRouteEnrollment, type ProviderRouteEnrollment } from '../bridge/providerRouteEnrollmentRequests';
-import type { DiscoveredCredentialSource } from '../bridge/credentialDiscoveryWire';
+import type { ProviderTopology } from '../bridge/generated/providers.gen';
+import { type ProviderRouteEnrollment } from '../bridge/generated/providers.gen';
+import type { DiscoveredCredentialSource } from '../bridge/generated/providers.gen';
 import { refusalPresentation } from '../bridge/refusalCause';
 import { useOnboardingAPIKeys, type OnboardingAPIKeyController } from '../onboarding/useOnboardingAPIKeys';
 import { apiKeyMetadata } from '../onboarding/apiKeyMetadata';
@@ -26,7 +26,7 @@ const pickedCodexSource = (path: string, installationPath: string): DiscoveredCr
     source_id: `codex:user-picked:${installationPath}`, provider: 'codex', kind: 'codex-executable',
     label: path, state: 'found', endpoint: path, installation_path: installationPath, provenance: 'user-picked'
 });
-export function useAddAccount(client: HostClient, active: boolean, revision: number, taken: readonly string[], refreshTopology: () => Promise<ProviderTopologyPayload>, freshSetup = false, existing: ProviderTopologyPayload | null = null) {
+export function useAddAccount(client: HostClient, active: boolean, revision: number, taken: readonly string[], refreshTopology: () => Promise<ProviderTopology>, freshSetup = false, existing: ProviderTopology | null = null) {
     const [routeId, setRouteId] = useState<ProviderRouteId>(DEFAULT_PROVIDER_ROUTE);
     const [keyChoice, setKeyChoice] = useState<KeyChoice>('found');
     const [picked, setPicked] = useState<DiscoveredCredentialSource | null>(null);
@@ -182,10 +182,6 @@ export function useAddAccount(client: HostClient, active: boolean, revision: num
                     credential_source_id: crypto.randomUUID(), credential_reference_id: crypto.randomUUID(),
                     base_url: derived.baseUrl, environment_name: derived.environmentName, local_only: derived.localOnly
                 };
-                if (!validProviderRouteEnrollment(request)) {
-                    fail('Route request is invalid; nothing was sent.');
-                    return null;
-                }
                 sourceIntent.current = request;
                 const epoch = lifetime.current;
                 let delay = 250, landed = false;

@@ -3,7 +3,7 @@ import type { HostClient, HostReady } from '../bridge/client';
 import type { ProviderTopologyObservation } from './providerTopologyObservation';
 import type { ConfigView } from '../bridge/requestPolicyWire';
 import type { ConversationCatalogReply } from '../bridge/conversationWire';
-import type { ProviderTopologyCredential, ProviderTopologyPayload } from '../bridge/providerAdminWire';
+import type { ProviderTopologyCredential, ProviderTopology } from '../bridge/generated/providers.gen';
 import { currentProviderTopology } from '../bridge/providerCatalog';
 import { StatusIndicator } from '../primitives/status-indicator/StatusIndicator';
 import { stateFor } from '../state-vocab';
@@ -50,7 +50,7 @@ function Notice({ children }: { readonly children: string }) {
   return <p className="adminRuntime__notice">{children}</p>;
 }
 
-function topologyStateIndicator(value: ProviderTopologyPayload['runtime_state']) {
+function topologyStateIndicator(value: ProviderTopology['runtime_state']) {
   if (value === 'active') return stateFor('healthy');
   if (value === 'held') return stateFor('holding');
   if (value === 'closed') return stateFor('cancelled');
@@ -126,7 +126,7 @@ interface CredentialRow {
 
 // One row per credential the host actually reports; nothing here is asked of
 // the operator, and no field is shown unless the topology observed it.
-function credentialRow(credential: ProviderTopologyCredential, view: ProviderTopologyPayload, current: boolean): CredentialRow {
+function credentialRow(credential: ProviderTopologyCredential, view: ProviderTopology, current: boolean): CredentialRow {
   const account = view.accounts.find((item) => item.account_id === credential.account_id);
   const route = view.routes.find((item) => item.credential_reference_id === credential.credential_reference_id);
   const routes=view.routes.filter(item=>item.credential_reference_id===credential.credential_reference_id);
@@ -150,7 +150,7 @@ function credentialRow(credential: ProviderTopologyCredential, view: ProviderTop
 
 // Credentials and Providers ask the same account question through one form.
 function CredentialsAddAccountArea({ client, revision, taken, adding, view, refreshTopology, onDone }: {
-  readonly client: HostClient; readonly view: ProviderTopologyPayload | null;
+  readonly client: HostClient; readonly view: ProviderTopology | null;
   readonly revision: number; readonly taken: readonly string[]; readonly adding: boolean;
   readonly refreshTopology: ProviderTopologyObservation['refresh']; readonly onDone: () => void;
 }) {

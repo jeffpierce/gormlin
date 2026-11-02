@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { WorkspaceCommand, WorkspaceScope } from '../bridge/conversationWorkspaceClient';
 import type { ConversationWorkspace } from '../bridge/generated/conversationWorkspace.gen';
-import type { WorkspaceSnapshot } from '../bridge/onboardingWorkspaceRequests';
+import type { WorkspaceSnapshot } from '../bridge/generated/onboardingWorkspace.gen';
 import { typedErrorOf } from './transcriptModel';
 
 interface Intent { scope: WorkspaceScope; revision: number; picker?: string; command?: WorkspaceCommand }

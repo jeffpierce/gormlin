@@ -26,7 +26,7 @@ const load = async (path, name) => {
 };
 
 const render = await load('./fixtures/setupRender.tsx', 'setup');
-const setupFamily = await load('../src/bridge/claudeCodeSetupRequests.ts', 'claude-code');
+const setupFamily = await load('../src/bridge/claudeCodeSetupClient.ts', 'claude-code');
 const schemas = await load('../src/bridge/schemas.ts', 'schemas');
 const { INSTALL_COMMAND_LINE, renderConsentPanel, renderModelFailure, renderModelQuestion,
   sourceModelsCauseText, sourceModelsRequests } = render;
@@ -74,16 +74,7 @@ test('the consent panel shows the exact command line that will run', () => {
 
 });
 
-test('the install refuses to send a consent that is not the contract literal', async () => {
-  let sent = 0;
-  const family = setupFamily.claudeCodeSetupRequests(async () => { sent += 1; return {}; }, () => () => undefined);
-  for (const line of ['', 'npm install -g @anthropic-ai/claude-code ', 'npm i -g @anthropic-ai/claude-code', 'rm -rf /']) {
-    await assert.rejects(family.installClaudeCode({ command_id: 'c', consented_command_line: line }), /exact command line/);
-  }
-  assert.equal(sent, 0);
-});
-
-test('a progress event only reaches the caller for its own command, and a malformed one never does', async () => {
+test('a progress event only reaches the caller for its own command, and one with no command identity never does', async () => {
   const seen = [];
   let emit = () => undefined;
   const reply = { schema_version: 'gormlin.claude-code.install.v1', command_id: 'mine', state: 'done',

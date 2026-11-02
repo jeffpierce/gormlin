@@ -15,15 +15,16 @@ import { ASK_USER } from './askUserWire';
 import { PERMISSION } from './securityWire';
 import { WEBMCP } from './webmcpWire';
 import { PLAN } from './planWire';
-import { PROVIDER_TOPOLOGY_SCHEMA, type ProviderTopologyPayload } from './providerAdminWire';
-import { ONBOARDING_API_KEY } from './onboardingAPIKeyWire';
-import { ONBOARDING_LOCAL } from './onboardingLocalWire';
-import { ONBOARDING_WORKSPACE } from './onboardingWorkspaceRequests';
+import {
+  ClaudeCodeInstallSchema, ClaudeCodeSignInSchema, CodexInstallSchema, CredentialDiscoverySchema, OnboardingAPIKeySchema,
+  ProviderModelsReadSchema, ProviderModelsRefreshSchema, ProviderTopologySchema, SourceModelsSchema, type ProviderTopology,
+} from './generated/providers.gen';
+import { OnboardingLocalModelsSchema } from './generated/onboardingLocal.gen';
+import { OnboardingWorkspaceSchema } from './generated/onboardingWorkspace.gen';
 import { SchemaConversationWorkspace as CONVERSATION_WORKSPACE } from './generated/conversationWorkspace.gen';
 import { SchemaConversationSelection as CONVERSATION_SELECTION, SchemaAgentRoute as AGENT_ROUTE } from './generated/conversationContinuity.gen'; import { HEARTBEAT_CONTROL } from './heartbeatWire';
-import { MODEL_READ, MODEL_REFRESH } from './providerModelsWire';
 import type { HostBinding } from './hostBindingWire';
-import type { ExpectedBinding } from './expectedBindingWire';
+import type { BindingIntent } from './generated/expectedBinding.gen';
 import type { UsageSummaryReply as UsageSummaryPayload } from '../usage/usageWire';
 import type { BillingReportPage } from '../usage/billingWire';
 import type { UsageHistoryReply as UsageHistoryPayload } from '../usage/usageHistoryWire';
@@ -102,7 +103,7 @@ export interface SendCommandPayload {
   readonly standing_agent_id: string; readonly conversation_id: ConversationId;
   readonly conversation_head_id: HeadId; readonly expected_conversation_generation: number;
   readonly message_id: string; readonly message_generation: number;
-  readonly model_binding_id: ModelBindingId; readonly execution_mode: ExecutionMode; readonly expected_binding: ExpectedBinding;
+  readonly model_binding_id: ModelBindingId; readonly execution_mode: ExecutionMode; readonly expected_binding: BindingIntent;
   readonly attachment_id?: string; readonly attachment_revision?: number;
   readonly input: unknown; readonly stream: boolean; readonly client_capabilities: ClientCapabilities;
 }
@@ -223,7 +224,7 @@ export interface BridgeErrorReply { readonly kind: 'reply'; readonly schema_vers
 export interface UsageSummaryReply { readonly kind: 'reply'; readonly schema_version: typeof Schema.UsageSummary; readonly correlation_id: CorrelationId; readonly payload: UsageSummaryPayload }
 export interface UsageHistoryReplyEnvelope { readonly kind: 'reply'; readonly schema_version: typeof Schema.UsageHistory; readonly correlation_id: CorrelationId; readonly payload: UsageHistoryPayload }
 export interface BillingReportPageReply { readonly kind: 'reply'; readonly schema_version: typeof Schema.BillingReport; readonly correlation_id: CorrelationId; readonly payload: BillingReportPage }
-export interface ProviderTopologyReply { readonly kind: 'reply'; readonly schema_version: typeof PROVIDER_TOPOLOGY_SCHEMA; readonly correlation_id: CorrelationId; readonly payload: ProviderTopologyPayload }
+export interface ProviderTopologyReply { readonly kind: 'reply'; readonly schema_version: typeof ProviderTopologySchema; readonly correlation_id: CorrelationId; readonly payload: ProviderTopology }
 export interface NativeCatalogReply { readonly kind: 'reply'; readonly schema_version: typeof Schema.NativeCatalog; readonly correlation_id: CorrelationId; readonly payload: NativeCatalogOffer }
 export interface NativeRefreshReply { readonly kind: 'reply'; readonly schema_version: typeof Schema.NativeRefresh; readonly correlation_id: CorrelationId; readonly payload: NativeCatalogMutationReply }
 export interface DAGSnapshotReply { readonly kind: 'reply'; readonly schema_version: typeof Schema.DAGSnapshot; readonly correlation_id: CorrelationId; readonly payload: DAGSnapshot }
@@ -256,8 +257,8 @@ const INBOUND_SCHEMA_VALUES: ReadonlySet<string> = new Set([
   Schema.UsageSummary,
   Schema.UsageHistory,
   Schema.BillingReport,
-  PROVIDER_TOPOLOGY_SCHEMA,
-  MODEL_READ, MODEL_REFRESH, ONBOARDING_API_KEY, ONBOARDING_LOCAL, ONBOARDING_WORKSPACE, CONVERSATION_WORKSPACE, CONVERSATION_SELECTION, AGENT_ROUTE, HEARTBEAT_CONTROL,
+  ProviderTopologySchema,
+  ProviderModelsReadSchema, ProviderModelsRefreshSchema, OnboardingAPIKeySchema, OnboardingLocalModelsSchema, OnboardingWorkspaceSchema, CONVERSATION_WORKSPACE, CONVERSATION_SELECTION, AGENT_ROUTE, HEARTBEAT_CONTROL,
   Schema.ConfigRead, Schema.ConfigApply, Schema.ConfigFileStatus, Schema.RequestPolicySummary, Schema.TimePolicySummary, Schema.MoneyPolicySummary, Schema.PolicyParksRead, Schema.PolicyParkRule, Schema.RequestTargetsRead,
   Schema.MCPStatus, Schema.MCPControl, Schema.MCPCatalog,
   Schema.ConversationCatalog, Schema.ConversationNew, Schema.ConversationRename, Schema.AgentConversationNew, Schema.ConversationResume,
@@ -272,8 +273,8 @@ const INBOUND_SCHEMA_VALUES: ReadonlySet<string> = new Set([
   Schema.TeamsRead, Schema.TeamsSend, Schema.TeamsMarkRead, Schema.TeamsRecover,
   Schema.TeamsChannelsList, Schema.TeamsChannelsManage,
   Schema.AlertsRead, Schema.AlertsApply,
-  Schema.CredentialDiscovery, Schema.SourceModels, Schema.NativeFilePick,
-  Schema.CodexInstall, Schema.ClaudeCodeInstall, Schema.ClaudeCodeSignIn,
+  CredentialDiscoverySchema, SourceModelsSchema, Schema.NativeFilePick,
+  CodexInstallSchema, ClaudeCodeInstallSchema, ClaudeCodeSignInSchema,
   Schema.PalaceDatabases, Schema.PalaceDatabaseCreate, Schema.PalaceRecent, Schema.PalaceSet,
   SchemaPalaceMemoryQuery, SchemaPalaceMemoryGet, SchemaPalaceMemoryMutate, Schema.PalaceGraphQuery, Schema.PalaceGraphMutate, SchemaPalaceSemanticEmbed, SchemaPalaceSemanticSearch, SchemaPalaceIndexStart, SchemaPalaceIndexStatus, SchemaPalaceIndexControl,
   Schema.PalaceRecallQuery,

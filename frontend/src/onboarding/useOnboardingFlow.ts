@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { HostClient, HostReady } from '../bridge/client';
-import type { ProviderTopologyPayload } from '../bridge/providerAdminWire';
+import type { ProviderTopology } from '../bridge/generated/providers.gen';
 import type { ProviderTopologyObservation } from '../admin/providerTopologyObservation';
 import type { RouteModelChoice } from '../bridge/routeModelChoiceWire';
 import { useAddAccount } from '../admin/useAddAccount';
@@ -16,7 +16,7 @@ export function useOnboardingFlow(client: HostClient, topology: ProviderTopology
   modelDefault: ModelDefaultController) {
   const [step, setStep] = useState<OnboardingStep>('provider');
   const [connected, setConnected] = useState<Connected | null>(null);
-  const [ownTopology, setOwnTopology] = useState<ProviderTopologyPayload | null>(null);
+  const [ownTopology, setOwnTopology] = useState<ProviderTopology | null>(null);
   const [reuse, setReuse] = useState(false);
   const [modelId, setModelId] = useState('');
   const [mode, setMode] = useState<RouteModelChoice['execution_mode']>('ordinary');

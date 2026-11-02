@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { LocalModelOperation } from '../bridge/onboardingLocalWire';
+import type { LocalModelOperation } from '../bridge/generated/onboardingLocal.gen';
 import { adminErrorText } from './adminErrorText';
 
 const POLL_MS = 1000;

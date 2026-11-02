@@ -1,8 +1,9 @@
-import type { EnrollmentRoute, ProviderEnrollment, ProviderEnrollmentDraft } from '../bridge/providerEnrollmentWire';
-import type { ProviderTopologyPayload } from '../bridge/providerAdminWire';
-import type { ProviderRouteEnrollment } from '../bridge/providerRouteEnrollmentRequests';
-import type { CredentialDiscoveryCause, CredentialSourceKind, CredentialSourceProvider, CredentialSourceState, DiscoveredCredentialSource, } from '../bridge/credentialDiscoveryWire';
-import type { SourceModelsCause, SourceModelsRequest } from '../bridge/sourceModelsWire';
+import type { EnrollmentRoute } from '../bridge/enrollmentRoute';
+import type { ProviderEnrollment } from '../bridge/generated/providers.gen';
+import type { ProviderTopology } from '../bridge/generated/providers.gen';
+import type { ProviderRouteEnrollment } from '../bridge/generated/providers.gen';
+import type { CredentialDiscoveryCause, CredentialSourceKind, CredentialSourceProvider, CredentialSourceState, DiscoveredCredentialSource } from '../bridge/generated/providers.gen';
+import type { SourceModelsCause, SourceModelsRequest } from '../bridge/generated/providers.gen';
 import { causeTypeOf, refusalPresentation } from '../bridge/refusalCause';
 import { stateFor, type PresentationState } from '../state-vocab';
 import { routeKind } from './providerAccounts';
@@ -131,7 +132,7 @@ const enrollmentRouteIDs: Readonly<Record<string, string>> = {
     'anthropic.api.messages': 'RT-ANTHROPIC-API-MESSAGES', 'openai.api.http': 'RT-OPENAI-API-HTTP',
 };
 /** Exact committed desired identity recognizes enrollment even without a current resource. */
-export function observedRouteEnrollment(view: ProviderTopologyPayload, request: ProviderRouteEnrollment): boolean {
+export function observedRouteEnrollment(view: ProviderTopology, request: ProviderRouteEnrollment): boolean {
     const route = view.routes.find((row) => row.route_instance_id === request.route_instance_id);
     return view.accounts.some((row) => row.account_id === request.account_id)
         && view.billing_lanes.some((row) => row.billing_lane_id === request.billing_lane_id)
@@ -141,6 +142,10 @@ export function observedRouteEnrollment(view: ProviderTopologyPayload, request: 
         && route.billing_lane_id === request.billing_lane_id && route.credential_reference_id === request.credential_reference_id
         && route.execution_modes.length === 1 && route.execution_modes[0] === request.execution_mode;
 }
+/** The fields the Add-account form fills in; ids and the command identity are minted at enrol time. */
+export type ProviderEnrollmentDraft = Omit<ProviderEnrollment, 'command_id' | 'account_id' | 'billing_lane_id'
+  | 'route_instance_id' | 'credential_source_id' | 'credential_reference_id' | 'model_binding_id'>;
+
 export function buildEnrollDraft(provider: ProviderChoice, derived: DerivedRoute, name: string, revision: number, vendorModelId: string): ProviderEnrollmentDraft {
     return {
         expected_revision: revision, route_type_id: derived.route, base_url: derived.baseUrl,

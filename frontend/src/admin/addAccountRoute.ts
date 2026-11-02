@@ -25,7 +25,7 @@
  * subscription route declares none (its credential is the Claude Code sign-in
  * file, read at use), so it can no longer resolve to 'anthropic' at all.
  */
-import type { APIKeyProvider } from '../bridge/onboardingAPIKeyWire';
+import type { APIKeyProvider } from '../bridge/generated/providers.gen';
 import type { RouteScreen } from '../onboarding/providerRouteScreen';
 import type { ProviderRoute } from '../providers/providerRoutes';
 import { PROVIDERS, type ProviderChoice } from './providerAddAccount';

@@ -9,7 +9,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { DiscoveredCredentialSource } from '../bridge/credentialDiscoveryWire';
+import type { DiscoveredCredentialSource } from '../bridge/generated/providers.gen';
 import { causeTypeOf, refusalPresentation } from '../bridge/refusalCause';
 
 export interface RouteDiscovery {

@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import { COMPAT_PRESETS, compatProblem, type CompatConnect, type CompatHostKind, type CompatPriceSource } from '../bridge/compatConnect';
-import type { OnboardingAPIKeyReply } from '../bridge/onboardingAPIKeyWire';
+import type { APIKeyConnectReply } from '../bridge/generated/providers.gen';
 import { apiKeyMetadata } from '../onboarding/apiKeyMetadata';
 import { useOnboardingAPIKeys } from '../onboarding/useOnboardingAPIKeys';
 import { connectionCancelLine } from '../bridge/providerConnectionCancel';
@@ -29,7 +29,7 @@ export function useCompatConnect(client: HostClient, refreshTopology: () => Prom
   const apiKeys = useOnboardingAPIKeys(client.connectOnboardingAPIKey, false, client.cancelOnboardingAPIKey);
   const [values, setValues] = useState<CompatFormValues>(() => fromPreset('openrouter'));
   const [failure, setFailure] = useState<string | null>(null);
-  const [success, setSuccess] = useState<OnboardingAPIKeyReply | null>(null);
+  const [success, setSuccess] = useState<APIKeyConnectReply | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const key = apiKeys.value(PROVIDER);
   const status = apiKeys.status(PROVIDER);
