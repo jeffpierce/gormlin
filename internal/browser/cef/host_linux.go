@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"runtime"
 	"sync"
@@ -145,7 +146,7 @@ func Start(ctx context.Context, opts Options) (*Host, error) {
 			"shell_cache_path", opts.ShellCachePath,
 			"remote_debugging_port", 0, "window_owner", "cef_views",
 			"profile_store", profileStore.Store, "profile_store_cause", profileStore.Cause,
-			"process_switches", callhomeSwitches())
+			"process_switches", callhomeSwitches(), "net_log", os.Getenv(EnvNetLog))
 		ready <- nil
 	})
 	if err != nil {

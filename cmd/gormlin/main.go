@@ -28,6 +28,7 @@ type cliFlags struct {
 	dataRoot                   string
 	adoptProfileFrom           string
 	browserMockKeychain        bool
+	netLog                     string
 	dataRootFromProfile        bool
 	debug                      string
 	debugSet                   bool
@@ -134,6 +135,10 @@ func run(args []string, stdout, stderr io.Writer, gate Gate, gateErr error) int 
 		return exitUsage
 	}
 	if err := applyBrowserKeychainFlag(flags); err != nil {
+		fmt.Fprintf(stderr, "gormlin: %v\n", err)
+		return exitUsage
+	}
+	if err := applyNetLogFlag(flags); err != nil {
 		fmt.Fprintf(stderr, "gormlin: %v\n", err)
 		return exitUsage
 	}

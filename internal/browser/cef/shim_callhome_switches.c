@@ -1,5 +1,8 @@
 //go:build windows || darwin || linux
 
+#include <stdlib.h>
+#include <string.h>
+
 #include "shim_internal.h"
 #include "shim_process_switches.h"
 
@@ -91,9 +94,37 @@ static int widen_existing(struct _cef_command_line_t* command_line,
   return n;
 }
 
+/* --net-log=FILE (GORMLIN_BROWSER_NET_LOG, set by the CLI before CEF starts):
+ * Chromium's --log-net-log in the browser process, default capture mode, so
+ * anyone can reproduce the no-call-home measurement on the real app. */
+static void apply_net_log(struct _cef_command_line_t* command_line) {
+  char path[1024];
+  unsigned short wn[32], wv[1024];
+  cef_string_t sw, value, type;
+  int n, m;
+#if defined(_WIN32)
+  DWORD got = GetEnvironmentVariableA("GORMLIN_BROWSER_NET_LOG", path, (DWORD)sizeof(path));
+  if (got == 0 || got >= sizeof(path)) return;
+#else
+  const char* env = getenv("GORMLIN_BROWSER_NET_LOG");
+  if (env == NULL || env[0] == 0 || strlen(env) >= sizeof(path)) return;
+  strcpy(path, env);
+#endif
+  /* Only the browser process (no --type) logs; helpers ignore the switch. */
+  n = widen("type", wn, 32);
+  shim_set_str(&type, wn, n);
+  if (command_line->has_switch != NULL && command_line->has_switch(command_line, &type)) return;
+  n = widen("log-net-log", wn, 32);
+  shim_set_str(&sw, wn, n);
+  m = widen(path, wv, 1024);
+  shim_set_str(&value, wv, m);
+  command_line->append_switch_with_value(command_line, &sw, &value);
+}
+
 void shim_apply_callhome_switches(struct _cef_command_line_t* command_line) {
   int i;
   if (command_line == NULL) return;
+  apply_net_log(command_line);
   for (i = 0; i < k_callhome_switch_count; i++) {
     unsigned short wn[64], wv[1024];
     cef_string_t sw, value;

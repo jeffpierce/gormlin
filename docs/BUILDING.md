@@ -136,3 +136,32 @@ file path) restores one. Work recorded after that copy is set aside under
 lines written after the copy; nothing there is deleted. If the copy cannot be
 made, the upgrade is refused and the alert says how much free space it needs;
 `--upgrade-ledger-without-backup` lets that one start upgrade without a copy.
+
+## Measuring the browser's own network traffic (`--net-log`)
+
+Ship rule: the bundled Chromium makes no request of its own to Google, Chromium
+or any vendor service. Only requests a page, the operator or an agent started
+may leave the machine. `--net-log=<absolute file>` lets anyone check that on
+the real app. It passes Chromium's `--log-net-log=<file>` (default capture mode,
+no response bytes) to CEF for that session only, and the `cef.host.start`
+receipt names the file in its `net_log` field. A relative path is refused:
+`--net-log must be an absolute file path (for example --net-log=C:\logs\net.json)`
+(`/tmp/net.json` on macOS and Linux). The file's folder must already exist.
+
+Recipe, on any OS:
+
+1. Launch on a throwaway data root so no profile is reused:
+   `gormlin --data-root <empty dir> --net-log=<abs dir>/net.json`
+2. Leave it idle on the home page for 10 minutes. Do not browse.
+3. Quit from the menu, so Chromium closes the NetLog cleanly.
+4. `node tools/cef/netlog_hosts.mjs <abs dir>/net.json <empty dir>`
+
+The report lists every URL request, DNS lookup and socket connect with counts,
+then the folders Chromium created under the root. The expected result is no
+host except the loopback-only `gormlin-blocked://none` component-updater stub
+(it fails before any DNS or socket) and `wpad:80` lookups (system proxy
+auto-detect, answered by the local resolver). Anything else is a regression;
+`node tools/cef/netlog_hosts.mjs <file> --trace <url substring>` prints the
+events of one request. The switch list that produces this result is
+`internal/browser/cef/shim_callhome_switches.c`, named in the receipt's
+`process_switches` field.
