@@ -5,6 +5,7 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/billing"
 	"github.com/jeffpierce/gormlin/internal/bridge"
+	"github.com/jeffpierce/gormlin/internal/dag"
 	"github.com/jeffpierce/gormlin/internal/dagcontrol"
 	"github.com/jeffpierce/gormlin/internal/discord"
 	"github.com/jeffpierce/gormlin/internal/goalruntime"
@@ -24,6 +25,7 @@ import (
 type windowNormal struct {
 	facePermissions  *toolface.FacePermissions
 	dag              *dagcontrol.Service
+	dagStore         *dag.Store
 	work             *workexecution.Executor
 	goals            *goalruntime.Runtime
 	pricing          *pricingHost

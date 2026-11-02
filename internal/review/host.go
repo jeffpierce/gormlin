@@ -224,6 +224,8 @@ func (h *Host) execute(task string, proposal Proposal) {
 		if receipt.Commit != "" {
 			state, proposalState = "interrupted", "interrupted"
 		}
+	} else if proposal.Worktree != nil {
+		state, proposalState, cause = settleWorktree(ctx, h.log, proposal, &receipt)
 	}
 	// Retain the result even if window shutdown cancelled the Git operation.
 	raw, _ := json.Marshal(receipt)

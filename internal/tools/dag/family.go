@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/conversation"
@@ -19,6 +20,7 @@ type Config struct {
 	Control           seam.DAGControl
 	Endpoint          seam.SurfaceEndpoint
 	ReadConfig        func(context.Context) (config.Snapshot, error)
+	Reports           seam.DAGWorkerReports
 	QualifyRouteModel func(context.Context, seam.ConfigRevision, seam.RouteModelIntent) (seam.RouteModelCoordinate, seam.UsageBindingMetadata, *seam.TypedError)
 }
 
@@ -45,6 +47,11 @@ func Handler(cfg Config) tools.RichHandler {
 			reply, err = submit(ctx, cfg, call, p, actor, accepted)
 		case "status":
 			reply, err = cfg.Control.QueryDAG(ctx, seam.DAGQuery{Endpoint: cfg.Endpoint, RunID: p.RunID, BeforeSequence: p.BeforeSequence, Limit: p.Limit})
+		case "log_completed", "log_suggested":
+			if cfg.Reports == nil {
+				return tools.ToolResult{}, errors.New("Jobs system worker-report authority unavailable")
+			}
+			reply, err = cfg.Reports.LogWorkerReport(ctx, actor, strings.TrimPrefix(p.Action, "log_"), p.Text)
 		default:
 			reply, err = cfg.Control.ControlDAG(ctx, seam.DAGTaskCommand{Endpoint: cfg.Endpoint, CommandID: commandID(actor),
 				Action: p.Action, RunID: p.RunID, TaskID: p.TaskID, ExpectedAttemptID: p.ExpectedAttemptID, ExpectedRunRevision: p.ExpectedRunRevision})

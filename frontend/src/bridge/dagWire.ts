@@ -1,3 +1,4 @@
+import type { DAGWorkerReport, DAGWorktree } from './dagWorkerWire';
 import type { RouteModelChoice } from './routeModelChoiceWire';
 import type { StandingAgentRefusal } from './requestPolicyWire';
 
@@ -105,6 +106,7 @@ export interface DAGAttemptSnapshot {
   readonly config_revision: number; readonly operation_id?: string; readonly results: readonly DAGResultRef[];
   readonly dependencies: readonly DAGDependencyRef[]; readonly cancel_requested: boolean; readonly cancel_response?: string;
   readonly reason?: string; readonly created_at: string; readonly native_abandon_retry?: DAGNativeAbandonRetryReceipt; readonly ordinary_orphan_retry?: DAGOrdinaryOrphanRetryReceipt;
+  readonly worktree?: DAGWorktree; readonly reports?: readonly DAGWorkerReport[];
 }
 export interface DAGTaskSnapshot {
   readonly task_id: string; readonly spec: DAGTaskSpec; readonly state: DAGTaskState; readonly reason?: string;
