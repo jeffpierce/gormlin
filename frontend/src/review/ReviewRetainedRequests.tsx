@@ -6,7 +6,7 @@ import { useReviewControlFlight } from './useReviewControlFlight';
 import './review.css';
 
 const ACTION_LABEL: Record<ReviewJournalAction, string> = {
-  approve: 'Approve change', request_changes: 'Request changes', open_editor: 'Open in editor', revert: 'Revert this change',
+  approve: 'Approve change', request_changes: 'Request changes', reject: 'Reject change', open_editor: 'Open in editor', revert: 'Revert this change',
   reconcile: 'Reconcile landing', repair_index: 'Synchronize approved index entries', reconcile_revert: 'Reconcile revert', repair_revert: 'Complete retained inverse',
 };
 
@@ -17,7 +17,7 @@ function receiptState(entry: ReviewJournalEntry): PresentationState {
   if (state === 'interrupted') return stateFor('interrupted');
   if (state === 'partial') return stateFor('holding');
   if (state === 'failed') return stateFor('failed');
-  if (state === 'completed' || state === 'launched' || state === 'reconciled') return stateFor('completed');
+  if (state === 'completed' || state === 'rejected' || state === 'launched' || state === 'reconciled') return stateFor('completed');
   if (state === 'queued' || state === 'ref_pending') return stateFor('pending');
   return stateFor('running'); // running, launching, reconciling, repairing_index, repairing_revert
 }

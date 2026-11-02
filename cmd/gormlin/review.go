@@ -5,6 +5,7 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/dag"
+	"github.com/jeffpierce/gormlin/internal/gitworktree"
 	"github.com/jeffpierce/gormlin/internal/review"
 	"github.com/jeffpierce/gormlin/internal/runartifacts"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -21,6 +22,15 @@ func (w *windowStartup) composeReview(ctx context.Context, d windowDeps, workers
 	storeAuthority.SetConversationStore(w.store)
 	storeAuthority.SetWorktreeResolver(workers)
 	workers.SetWorktreeOfferer(storeAuthority)
+	// A rejected worker changeset frees its worktree; the branch stays for the record.
+	if err := storeAuthority.SetRejectedProposalHook(func(ctx context.Context, p review.Proposal) error {
+		if p.Worktree == nil {
+			return nil
+		}
+		return gitworktree.Remove(ctx, w.log, p.Worktree.Repo, p.Worktree.Path)
+	}); err != nil {
+		return nil, nil, err
+	}
 	storeAuthority.SetTaskTitleReader(workers)
 	store := storeAuthority.UseAgentNames(d.configAuthority)
 	artifacts := runartifacts.NewStore(d.homes, *w.objects, workers, func() runartifacts.EditorConfig {

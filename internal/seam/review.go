@@ -17,6 +17,8 @@ type ReviewCommand struct {
 	Feedback   string   `json:"feedback,omitempty"`
 	Path       string   `json:"path,omitempty"`
 	LocationID string   `json:"location_id,omitempty"`
+	// Reason is the operator's optional note on a "reject" action.
+	Reason string `json:"reason,omitempty"`
 }
 type ReviewActionReceipt struct {
 	RepositoryResults []ReviewRepositoryResult `json:"repository_results,omitempty"`

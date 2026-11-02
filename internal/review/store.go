@@ -24,6 +24,7 @@ type Store struct {
 	agentNames    AgentNameReader
 	runCatalog    RunReviewCatalog
 	worktrees     seam.WorktreeResolver
+	rejectedHook  RejectedProposalHook
 	log           *slog.Logger
 }
 

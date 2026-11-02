@@ -13,7 +13,8 @@ type browserTabState struct {
 	LoadError                          string
 	Loading                            bool
 	Pinned                             bool
-	FaviconURL                         string
+	FaviconURL                         string // fetched image as a data: URL, "" until fetched
+	faviconSource                      string // the page-reported icon address FaviconURL came from
 	NativeBrowserID                    int
 	historyEntryID, pendingHistoryKind string
 	pendingHistoryRequest              uint64
