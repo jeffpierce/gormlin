@@ -109,6 +109,15 @@ func toolRefusalCause(result tools.ToolResult) string {
 	return ""
 }
 
+// appendRefusalCause adds cause_type to a failed tool's receipt attrs when the
+// reply carries a typed refusal.
+func appendRefusalCause(attrs []any, result tools.ToolResult) []any {
+	if refusal := toolRefusalCause(result); refusal != "" {
+		return append(attrs, "cause_type", refusal)
+	}
+	return attrs
+}
+
 func execFailure(result tools.ToolResult) (execFailureFields, bool) {
 	for _, block := range result.Blocks {
 		if block.Type != tools.BlockTypeJSON || len(block.Data) == 0 {
