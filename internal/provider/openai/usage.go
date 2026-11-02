@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -94,9 +95,9 @@ func usageObservation(usage *seam.Usage, requestID string, complete bool, reason
 	}
 	observation := seam.UsageObservation{Source: source + ".usage", Scope: "request_cumulative", ProviderRequestID: requestID, ObservedAt: time.Now().UTC(), EvidenceClass: "vendor_asserted", Reason: reason}
 	if usage != nil {
-		var facts map[string]int64
-		if len(usage.Facts) > 0 && json.Unmarshal(usage.Facts, &facts) != nil {
-			return observation, fmt.Errorf("openai: usage facts are invalid")
+		facts, err := counterFacts(usage.Facts)
+		if err != nil {
+			return observation, err
 		}
 		observation.ObservedServiceTier = seam.BoundedObservedServiceTier(usage.ObservedServiceTier)
 		read := func(name string) *int64 {
@@ -128,4 +129,26 @@ func withObservedServiceTier(usage *seam.Usage, source, tier string) *seam.Usage
 	}
 	usage.ObservedServiceTier = tier
 	return usage
+}
+
+// counterFacts reads the integer counters out of a usage facts object. Facts
+// that are not counters (a host-reported cost is a decimal) are kept in the raw
+// facts and skipped here; a counter that is not an integer is still invalid.
+func counterFacts(raw json.RawMessage) (map[string]int64, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	var numbers map[string]json.Number
+	if json.Unmarshal(raw, &numbers) != nil {
+		return nil, fmt.Errorf("openai: usage facts are invalid")
+	}
+	facts := make(map[string]int64, len(numbers))
+	for name, number := range numbers {
+		if value, err := number.Int64(); err == nil {
+			facts[name] = value
+		} else if !strings.HasPrefix(name, "host_reported_") {
+			return nil, fmt.Errorf("openai: usage facts are invalid")
+		}
+	}
+	return facts, nil
 }
