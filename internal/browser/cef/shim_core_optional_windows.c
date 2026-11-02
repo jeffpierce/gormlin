@@ -28,4 +28,8 @@ void shim_core_load_optional(HMODULE m) {
       GetProcAddress(m, "cef_string_list_append");
   p_cef_string_list_free = (fp_string_list_free_t)(void*)
       GetProcAddress(m, "cef_string_list_free");
+  p_cef_string_list_size = (fp_string_list_size_t)(void*)
+      GetProcAddress(m, "cef_string_list_size");
+  p_cef_string_list_value = (fp_string_list_value_t)(void*)
+      GetProcAddress(m, "cef_string_list_value");
 }

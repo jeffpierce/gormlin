@@ -58,6 +58,7 @@ func (h *Host) waitRequestContexts(parent context.Context) error {
 				"receipt", true, "content_ready", true, "shell_ready", true,
 				"password_reauth", reauth, "password_reauth_cause", reauthCause,
 				"wait_ms", time.Since(started).Milliseconds())
+			h.settleChromiumAtStart()
 			return nil
 		}
 		select {

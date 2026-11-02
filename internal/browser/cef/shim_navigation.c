@@ -67,9 +67,9 @@ static int browser_id(cef_browser_t* browser) {
              : -1;
 }
 
-static int on_before_browse(cef_request_handler_t* self, cef_browser_t* browser,
-                            cef_frame_t* frame, cef_request_t* request,
-                            int user_gesture, int is_redirect) {
+static int CEF_CALLBACK on_before_browse(cef_request_handler_t* self,
+    cef_browser_t* browser, cef_frame_t* frame, cef_request_t* request,
+    int user_gesture, int is_redirect) {
   unsigned short frame_id[NAV_TEXT_CAP], url[NAV_TEXT_CAP];
   int frame_len, url_len, trunc_frame = 0, trunc_url = 0;
   uint64_t request_id = 0;
@@ -97,6 +97,7 @@ static int on_before_browse(cef_request_handler_t* self, cef_browser_t* browser,
     return 1;
   }
   shim_shell_navigation(handle); /* retire the prior renderer generation */
+  shim_page_permission_navigation(bid); /* the next document gets no Allow-once grant */
   if (request->get_identifier != NULL) request_id = request->get_identifier(request);
   if (request->get_transition_type != NULL)
     transition = (int)request->get_transition_type(request);
@@ -144,7 +145,7 @@ static void CEF_CALLBACK on_resource_load_complete(
               h->url_len, h->truncated);
 }
 
-static cef_resource_request_handler_t* CEF_CALLBACK get_resource_request_handler(
+static cef_resource_request_handler_t* CEF_CALLBACK request_get_resource(
     cef_request_handler_t* self, cef_browser_t* browser, cef_frame_t* frame,
     cef_request_t* request, int is_navigation, int is_download,
     const cef_string_t* request_initiator, int* disable_default_handling) {
@@ -180,20 +181,6 @@ static cef_resource_request_handler_t* CEF_CALLBACK get_resource_request_handler
   return &h->handler;
 }
 
-static cef_resource_request_handler_t* CEF_CALLBACK request_get_resource(
-    cef_request_handler_t* self, cef_browser_t* browser, cef_frame_t* frame,
-    cef_request_t* request, int is_navigation, int is_download,
-    const cef_string_t* request_initiator, int* disable_default_handling) {
-  return get_resource_request_handler(self, browser, frame, request,
-                                      is_navigation, is_download,
-                                      request_initiator, disable_default_handling);
-}
-static int CEF_CALLBACK request_before_browse(
-    cef_request_handler_t* self, cef_browser_t* browser, cef_frame_t* frame,
-    cef_request_t* request, int user_gesture, int is_redirect) {
-  return on_before_browse(self, browser, frame, request, user_gesture,
-                          is_redirect);
-}
 
 static void CEF_CALLBACK on_frame_created(cef_frame_handler_t* self,
                                           cef_browser_t* browser,
@@ -292,7 +279,7 @@ void shim_native_navigation_install(cef_client_t* client) {
   if (g_request == NULL) {
     g_request = (cef_request_handler_t*)shim_rc_new(sizeof(*g_request));
     if (g_request != NULL) {
-      g_request->on_before_browse = request_before_browse;
+      g_request->on_before_browse = on_before_browse;
       g_request->get_resource_request_handler = request_get_resource;
       g_request->on_document_available_in_main_frame =
           on_document_available_in_main_frame;

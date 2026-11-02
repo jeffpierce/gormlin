@@ -7,6 +7,7 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/bridge"
 	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
+	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/shell"
 )
@@ -29,13 +30,14 @@ type openPopup struct {
 
 // pageAccessState is the page-permission prompts and popups of this run,
 // guarded by browserWiring.mu. The stored decisions live in the config
-// authority (settings.json), reached through the three func fields.
+// authority (settings.json), reached through config, current and subscribe.
 type pageAccessState struct {
 	prompts []pendingPagePrompt
 	popups  []openPopup
 
-	config  seam.ConfigControl
-	current func() ([]seam.PagePermissionRule, uint64)
+	config    seam.ConfigControl
+	current   func() ([]seam.PagePermissionRule, uint64)
+	subscribe func(name string, fn func(config.Snapshot) error) func()
 }
 
 // canonicalPageOrigin reduces CEF's requesting origin to scheme://host[:port].
