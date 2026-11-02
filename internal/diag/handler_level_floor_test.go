@@ -130,13 +130,14 @@ func TestReceiptsAndWarningsIgnoreBothTheFloorAndTheSelection(t *testing.T) {
 	h.SetModules(nil)
 	logger := slog.New(h)
 
+	logger.Info("info receipt", AttrModule, "unselected", AttrReceipt, true)
 	logger.Debug("debug receipt", AttrModule, "unselected", AttrReceipt, true)
 	logger.Warn("warning", AttrModule, "unselected")
 	logger.Error("error", AttrModule, "unselected")
 	logger.Info("ordinary", AttrModule, "unselected")
 
 	got := messagesOf(sink.snapshot())
-	if len(got) != 3 || got[0] != "debug receipt" || got[1] != "warning" || got[2] != "error" {
-		t.Fatalf("records = %v, want [debug receipt warning error]", got)
+	if len(got) != 3 || got[0] != "info receipt" || got[1] != "warning" || got[2] != "error" {
+		t.Fatalf("records = %v, want [info receipt warning error]", got)
 	}
 }

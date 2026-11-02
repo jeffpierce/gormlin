@@ -20,8 +20,9 @@ func openLiveConfig(ctx context.Context, db *homes.Homes, seed config.Config, fl
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	authority.SubscribeConsumer("debug-selection", func(snapshot config.Snapshot) error { return applyDebugSelection(log, handler, snapshot) })
-	authority.SubscribeConsumer("logging-level", func(snapshot config.Snapshot) error { return applyLoggingLevel(log, handler, snapshot) })
+	debugApplied, levelApplied := &lastApplied{}, &lastApplied{}
+	authority.SubscribeConsumer("debug-selection", func(snapshot config.Snapshot) error { return applyDebugSelection(log, handler, snapshot, debugApplied) })
+	authority.SubscribeConsumer("logging-level", func(snapshot config.Snapshot) error { return applyLoggingLevel(log, handler, snapshot, levelApplied) })
 	if len(logging) != 0 && logging[0].slot != nil && logging[0].diagnostics != nil {
 		consumer := logging[0]
 		authority.SubscribeConsumer("logging-file-sink", func(snapshot config.Snapshot) error {

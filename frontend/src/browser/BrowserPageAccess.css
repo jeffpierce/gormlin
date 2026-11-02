@@ -1,12 +1,13 @@
-.browser-page-access { position: absolute; z-index: 40; top: 112px; left: 18px; display: grid; width: 420px; max-width: calc(100vw - 36px); gap: 6px; padding: 10px; border: 1px solid var(--color-shell-menu-border); border-radius: 8px; background: var(--color-shell-menu); box-shadow: 0 8px 28px rgb(0 0 0 / .35); color: var(--color-shell-control-text); }
+/* In flow under the toolbar: the page below moves down instead of being covered. */
+.browser-page-access { display: grid; gap: 6px; max-height: 45vh; padding: 6px 10px; overflow-y: auto; border-top: 1px solid var(--color-shell-menu-border); border-bottom: 1px solid var(--color-shell-menu-border); background: var(--color-shell-menu); color: var(--color-shell-control-text); }
 .browser-page-access p { margin: 0; font-size: .8125rem; line-height: 1.4; overflow-wrap: anywhere; }
-.browser-page-access__prompt { display: grid; gap: 6px; padding: 8px; border-radius: 6px; background: var(--color-shell-control); }
+.browser-page-access__prompt { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 6px 8px; border-radius: 6px; background: var(--color-shell-control); }
 .browser-page-access__actions { display: flex; flex-wrap: wrap; gap: 4px; }
 .browser-page-access button { min-height: 30px; padding: 4px 10px; border: 0; border-radius: 4px; background: var(--color-shell-menu-selected); color: inherit; font: inherit; cursor: pointer; }
 .browser-page-access button:hover:not(:disabled), .browser-page-access button:focus-visible { outline: 1px solid var(--color-shell-grip); }
 .browser-page-access button:disabled { color: var(--color-shell-grip); cursor: not-allowed; }
 .browser-page-access__note { color: var(--color-shell-grip); font-size: .6875rem; }
-.browser-page-access__rules summary { color: var(--color-shell-grip); font-size: .6875rem; cursor: pointer; }
+.browser-page-access__rules header { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: .75rem; }
 .browser-page-access__rules ul { display: grid; gap: 4px; margin: 6px 0 0; padding: 0; list-style: none; }
 .browser-page-access__rules li { display: flex; align-items: center; gap: 8px; font-size: .75rem; }
 .browser-page-access__rules li span { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

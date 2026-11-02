@@ -71,6 +71,16 @@ export function parseSecurity(value: unknown): SecurityConfig {
   };
 }
 
+/** One stored decision for a web page's permission request (origin and permission name, "allow" or "block"). */
+export interface PagePermissionRule { readonly origin: string; readonly permission: string; readonly decision: string }
+
+export function parsePagePermissions(value: unknown): readonly PagePermissionRule[] {
+  return list(value ?? [], 'config.page_permissions').map((item, i) => {
+    const label = `config.page_permissions[${i}]`; const r = row(item, label);
+    return { origin: text(r.origin, `${label}.origin`), permission: text(r.permission, `${label}.permission`), decision: text(r.decision, `${label}.decision`) };
+  });
+}
+
 export function parseMCPSandbox(value: unknown, label: string): MCPSandbox | undefined {
   if (value === undefined || value === null) return undefined;
   const r = row(value, label);
