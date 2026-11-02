@@ -82,7 +82,8 @@ func FamilyDefinition() tools.ToolDefinition {
 			"read_page returns document_ready_state from the same DOM evaluation as URL/title/content, carrying the page's own value (bounded) when it is outside loading, interactive, complete, and unavailable when it cannot be read. Its host_snapshot is a separate, non-atomic host observation; document association remains not_correlated. " +
 			"read_page text selects a readable main/article when found, otherwise the body. Elements format preserves its content array and also returns readable_text for noninteractive status/receipt text. Both formats include content_scope and same-evaluation viewport offsets. Reads are instantaneous observations: document_ready_state complete does not confirm an input effect or a pending HTTP response. Read again to observe asynchronous results. truncated reports output, walk, or visibility limits encountered during the read, not completeness of every page region. " +
 			"limits.root_candidate_scan_limited reports only the root-selection heuristic. read_accessibility_tree returns Chromium-computed main-frame roles, names, and states. " +
-			"audit_accessibility runs bundled axe-core; measure_contrast reads computed CSS for a selector.",
+			"audit_accessibility runs bundled axe-core; measure_contrast reads computed CSS for a selector. " +
+			"Interactive and root runs drive the operator's visible browser. A spawned child or DAG worker drives an invisible one-page browser of its own with a fresh profile (no operator logins or tabs), released when its run ends; there new_tab, read_accessibility_tree, audit_accessibility and measure_contrast are unavailable.",
 		InputSchema: []byte(browserSchema),
 	}
 }

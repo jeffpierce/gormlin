@@ -40,10 +40,22 @@ type FetchSession struct {
 // native layer verifies its request context is neither profile's and is held
 // in memory; otherwise the browser is closed and the cause returned.
 func (h *Host) OpenFetchBrowser(ctx context.Context, url string) (*FetchSession, error) {
+	return h.openWindowless(ctx, url, false)
+}
+
+// openWindowless creates the shared windowless, in-memory-context browser. An
+// agent browser (headless browsing) additionally keeps its frame and takes
+// input; a web_fetch browser does neither.
+func (h *Host) openWindowless(ctx context.Context, url string, agent bool) (*FetchSession, error) {
 	var s *FetchSession
 	err := h.DoContext(ctx, func() error {
 		u := utf16Units(url)
-		handle := C.shim_create_fetch_browser(u16ptr(u), C.int(len(u)))
+		var handle C.int
+		if agent {
+			handle = C.shim_create_agent_browser(u16ptr(u), C.int(len(u)))
+		} else {
+			handle = C.shim_create_fetch_browser(u16ptr(u), C.int(len(u)))
+		}
 		runtime.KeepAlive(u)
 		if handle == 0 {
 			return fmt.Errorf("cef: create fetch browser failed: cause=%s", C.GoString(C.shim_creation_error()))
@@ -57,7 +69,7 @@ func (h *Host) OpenFetchBrowser(ctx context.Context, url string) (*FetchSession,
 	if err != nil {
 		return nil, err
 	}
-	h.log.Info("cef.fetch.opened", "module", moduleBrowser, "handle", s.handle)
+	h.log.Info("cef.fetch.opened", "module", moduleBrowser, "handle", s.handle, "agent", agent)
 	return s, nil
 }
 
@@ -65,9 +77,10 @@ func (h *Host) OpenFetchBrowser(ctx context.Context, url string) (*FetchSession,
 func (s *FetchSession) Events() <-chan Event { return s.events }
 
 // Eval runs expression in the page's main frame and returns its string result
-// with the renderer context that executed it.
-func (s *FetchSession) Eval(ctx context.Context, expression string) (string, ReadContext, error) {
-	res, err := s.host.ReadContextEval(ctx, s.handle, nil, expression)
+// with the renderer context that executed it. A non-nil expected pins the
+// evaluation to that renderer context; a successor context is refused.
+func (s *FetchSession) Eval(ctx context.Context, expected *ReadContext, expression string) (string, ReadContext, error) {
+	res, err := s.host.ReadContextEval(ctx, s.handle, expected, expression)
 	return res.Value, res.Context, err
 }
 

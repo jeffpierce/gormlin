@@ -74,6 +74,10 @@ func (d cefDOM) Snapshot(ctx context.Context) ([]browsertools.SnapshotElement, e
 	if err != nil {
 		return nil, err
 	}
+	return snapshotElements(page), nil
+}
+
+func snapshotElements(page dom.PageRead) []browsertools.SnapshotElement {
 	out := make([]browsertools.SnapshotElement, len(page.Elements))
 	for i, el := range page.Elements {
 		out[i] = browsertools.SnapshotElement{
@@ -82,7 +86,7 @@ func (d cefDOM) Snapshot(ctx context.Context) ([]browsertools.SnapshotElement, e
 			Visible: el.Visible,
 		}
 	}
-	return out, nil
+	return out
 }
 
 func (d cefDOM) Text(ctx context.Context) (string, error) {
@@ -91,7 +95,12 @@ func (d cefDOM) Text(ctx context.Context) (string, error) {
 }
 
 func (d cefDOM) ResolveTarget(ctx context.Context, selector string) (browsertools.Target, error) {
-	target, err := dom.NativeResolveTarget(ctx, d.hostAdapter.nativeRead, selector)
+	return resolveTarget(ctx, d.hostAdapter.nativeRead, selector)
+}
+
+// resolveTarget measures selector through read, the surface's native evaluator.
+func resolveTarget(ctx context.Context, read dom.NativeEvaluator, selector string) (browsertools.Target, error) {
+	target, err := dom.NativeResolveTarget(ctx, read, selector)
 	if err != nil {
 		return browsertools.Target{}, err
 	}
@@ -106,6 +115,10 @@ func (d cefDOM) ResolveTarget(ctx context.Context, selector string) (browsertool
 // ReadTargetValue refuses to measure a successor V8 context. It verifies only
 // this readback's context; CEF host-input delivery itself remains unfenced.
 func (d cefDOM) ReadTargetValue(ctx context.Context, target browsertools.Target, selector string) (browsertools.TargetReadback, error) {
+	return readTargetValue(ctx, d.hostAdapter.nativeRead, target, selector)
+}
+
+func readTargetValue(ctx context.Context, read dom.NativeEvaluator, target browsertools.Target, selector string) (browsertools.TargetReadback, error) {
 	if !target.Context.Valid() {
 		return browsertools.TargetReadback{}, &cef.ReadError{Code: "invalid_request"}
 	}
@@ -115,7 +128,7 @@ if(!el)return JSON.stringify({error:"target_missing"});
 var value=String(el.value==null?"":el.value);
 return JSON.stringify({value:value.slice(0,20000),truncated:value.length>20000,
 url:String(location.href).slice(0,4096),title:String(document.title).slice(0,512)});})()`
-	value, executionContext, err := d.hostAdapter.nativeRead(ctx, &target.Context, expression)
+	value, executionContext, err := read(ctx, &target.Context, expression)
 	if err != nil {
 		return browsertools.TargetReadback{}, err
 	}

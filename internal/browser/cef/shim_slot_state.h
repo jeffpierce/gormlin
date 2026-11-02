@@ -26,6 +26,10 @@ typedef struct shim_slot_t {
   int zoom_observed;
   double zoom_observed_level;
   unsigned long long zoom_epoch;
+  /* Headless agent browsers only (context_kind 4): the last painted frame. */
+  unsigned char* agent_frame;
+  int agent_frame_w, agent_frame_h;
+  unsigned long long agent_frame_seq;
   struct shim_slot_t* next; /* table-private; use handle iteration */
 } shim_slot_t;
 

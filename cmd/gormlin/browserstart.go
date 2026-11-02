@@ -113,8 +113,15 @@ func (b *browserWiring) Start(ctx context.Context, reg *tools.Registry, dataRoot
 		return err
 	}
 	origin := tools.Origin{Kind: "local-gui", ID: standingID}
+	// Spawned children and DAG workers browse in an invisible browser of their
+	// own (headless_pool.go); everything else drives the operator's browser.
+	headless := newHeadlessBrowsers(host, b, family.Objects, b.log)
 	reg.RegisterRich(browsertools.FamilyDefinition(), func(callCtx context.Context, call tools.ToolCall) (tools.ToolResult, error) {
-		return family.Dispatch(tools.WithOriginFallback(callCtx, origin), call)
+		callCtx = tools.WithOriginFallback(callCtx, origin)
+		if usesHeadlessBrowser(tools.ExecutionContextFrom(callCtx)) {
+			return headless.Dispatch(callCtx, call)
+		}
+		return family.Dispatch(callCtx, call)
 	})
 	// web_fetch loads pages in its own windowless browser on this same CEF host
 	// (isolated in-memory profile); it registers wherever the browser engine does.

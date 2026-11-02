@@ -1,0 +1,45 @@
+package main
+
+import (
+	"context"
+
+	"github.com/jeffpierce/gormlin/internal/browser/dom"
+	"github.com/jeffpierce/gormlin/internal/seam"
+	browsertools "github.com/jeffpierce/gormlin/internal/tools/browser"
+)
+
+// headlessDOM reads and measures the headless page through the same shared
+// injected-DOM readers as the visible browser, so both surfaces return
+// identical snapshot, text and target shapes. It deliberately lacks the
+// accessibility-tree, axe and contrast readers: those need the visible page's
+// native accessibility registration, and the family reports them unavailable.
+type headlessDOM struct{ surface *headlessSurface }
+
+func (d headlessDOM) ReadPage(ctx context.Context, format string, expected *seam.BrowserReadContext) (dom.PageRead, error) {
+	return dom.NativeReadPage(ctx, d.surface.nativeRead, format, expected)
+}
+
+func (d headlessDOM) Snapshot(ctx context.Context) ([]browsertools.SnapshotElement, error) {
+	page, err := d.ReadPage(ctx, "elements", nil)
+	if err != nil {
+		return nil, err
+	}
+	return snapshotElements(page), nil
+}
+
+func (d headlessDOM) Text(ctx context.Context) (string, error) {
+	page, err := d.ReadPage(ctx, "text", nil)
+	return page.Text, err
+}
+
+func (d headlessDOM) ResolveTarget(ctx context.Context, selector string) (browsertools.Target, error) {
+	return resolveTarget(ctx, d.surface.nativeRead, selector)
+}
+
+func (d headlessDOM) ReadTargetValue(ctx context.Context, target browsertools.Target, selector string) (browsertools.TargetReadback, error) {
+	return readTargetValue(ctx, d.surface.nativeRead, target, selector)
+}
+
+func (d headlessDOM) ReadViewport(ctx context.Context, expected *seam.BrowserReadContext) (dom.ViewportRead, error) {
+	return dom.NativeReadViewport(ctx, d.surface.nativeRead, expected)
+}
