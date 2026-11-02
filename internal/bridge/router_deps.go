@@ -23,37 +23,39 @@ import (
 // Deps is everything Attach needs to wire routing. Every field is read-only
 // after Attach returns; Router does not mutate any of them.
 type Deps struct {
-	AskUser                    *askuser.Service
-	Permissions                PermissionGrants
-	Containers                 ContainerRuntime
-	WebMCP                     seam.WebMCPOperator
-	Plan                       *plan.Service
-	ComputerUse                *computeruse.Service
-	MCPGateway                 seam.MCPGateway
-	CodexInstall               seam.CodexInstaller
-	LiveControls               seam.LiveWorkerControl
-	DAG                        seam.DAGControl
-	DAGLogs                    seam.DAGLogExporter
-	DAGHolds                   seam.DAGHoldControl
-	Jobs                       seam.CommandJobs
-	JobFiles                   JobFileLifecycle // archive, unarchive, delete of job files (route_job_files.go)
-	ImageImport                ImageImportHandler
-	Config                     seam.ConfigControl
-	RequestTargets             seam.RequestTargetsReader
-	ProviderAdmin              seam.ProviderAdminReader
-	ModelAdmin                 seam.ProviderModelAdmin
-	AccountAdmin               seam.ProviderAccountAdmin
-	AccountSignIn              seam.ProviderAccountSignInLauncher
-	EnrollmentAdmin            seam.ProviderEnrollmentAdmin
-	RouteEnrollmentAdmin       seam.ProviderRouteEnrollmentAdmin
-	ModelDiscovery             ModelDiscovery
-	Policy                     seam.RequestPolicyReader
-	TimePolicy                 seam.TimePolicyReader
-	MoneyPolicy                seam.MoneyPolicyReader
-	PolicyParks                seam.PolicyParkReader
-	PolicyParkRulings          seam.PolicyParkRulingAuthority
-	Orphans                    seam.OrphanRecovery
-	Conversations              seam.ConversationCatalogStore
+	AskUser              *askuser.Service
+	Permissions          PermissionGrants
+	Containers           ContainerRuntime
+	WebMCP               seam.WebMCPOperator
+	Plan                 *plan.Service
+	ComputerUse          *computeruse.Service
+	MCPGateway           seam.MCPGateway
+	CodexInstall         seam.CodexInstaller
+	LiveControls         seam.LiveWorkerControl
+	DAG                  seam.DAGControl
+	DAGLogs              seam.DAGLogExporter
+	DAGHolds             seam.DAGHoldControl
+	Jobs                 seam.CommandJobs
+	JobFiles             JobFileLifecycle // archive, unarchive, delete of job files (route_job_files.go)
+	ImageImport          ImageImportHandler
+	Config               seam.ConfigControl
+	RequestTargets       seam.RequestTargetsReader
+	ProviderAdmin        seam.ProviderAdminReader
+	ModelAdmin           seam.ProviderModelAdmin
+	AccountAdmin         seam.ProviderAccountAdmin
+	AccountSignIn        seam.ProviderAccountSignInLauncher
+	EnrollmentAdmin      seam.ProviderEnrollmentAdmin
+	RouteEnrollmentAdmin seam.ProviderRouteEnrollmentAdmin
+	ModelDiscovery       ModelDiscovery
+	Policy               seam.RequestPolicyReader
+	TimePolicy           seam.TimePolicyReader
+	MoneyPolicy          seam.MoneyPolicyReader
+	PolicyParks          seam.PolicyParkReader
+	PolicyParkRulings    seam.PolicyParkRulingAuthority
+	Orphans              seam.OrphanRecovery
+	Conversations        seam.ConversationCatalogStore
+	// AgentLifecycle retires and restores standing agents (route_agent_lifecycle.go).
+	AgentLifecycle             seam.StandingAgentLifecycle
 	ConversationPreferences    seam.ConversationAgentPreferenceReader
 	GlobalWork                 seam.GlobalWorkReader
 	WorkerRoster               seam.WorkerRosterReader

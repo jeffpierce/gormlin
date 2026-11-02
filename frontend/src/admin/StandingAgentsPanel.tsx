@@ -8,6 +8,7 @@ import { stateFor } from '../state-vocab';
 import { HeartbeatPanel } from './HeartbeatPanel';
 import { AGENT_LAYERS, AGENTS_DATABASE, commandId, writeAgentDefFields, type AgentLayer } from './agentEntries';
 import { BLANK_RUNTIME, readAgentRuntime, runtimeProblem, type AgentRuntimeDraft } from './agentRuntime';
+import type { RetiredAgent } from '../bridge/agentLifecycleRequests';
 import { listAgentEntries } from './agentEntryList';
 import { StandingAgentRuntime } from './StandingAgentRuntime';
 import type { PalaceMemorySummary } from '../bridge/palaceWire';
@@ -40,6 +41,7 @@ export function StandingAgentsPanel({ client, topology, onNewAgentConversation, 
   const [entries, setEntries] = useState<Entries>(blankEntries);
   const [runtime, setRuntime] = useState<AgentRuntimeDraft>(BLANK_RUNTIME);
   const [choices, setChoices] = useState<Record<AgentLayer, readonly PalaceMemorySummary[]>>({ soul: [], role: [], agent_instructions: [] });
+  const [retired, setRetired] = useState<readonly RetiredAgent[]>([]);
   const [busy, setBusy] = useState(false);
   const [touched, setTouched] = useState(false);
   useEffect(() => { onUnsavedChange?.(touched); return () => onUnsavedChange?.(false); }, [touched, onUnsavedChange]);
@@ -69,6 +71,7 @@ export function StandingAgentsPanel({ client, topology, onNewAgentConversation, 
     try {
       const next = await client.readConfig(); setConfig(next);
       setChoices(await listAgentEntries(client));
+      setRetired(await client.agentRetired());
       const id = preferredId ?? selectedId;
       await choose(next.standing_agents.find((a) => a.standing_agent_id === id)
         ?? next.standing_agents.find((a) => a.standing_agent_id === PRIME_ID) ?? next.standing_agents[0]);
@@ -119,15 +122,24 @@ export function StandingAgentsPanel({ client, topology, onNewAgentConversation, 
     finally { setBusy(false); }
   };
   const retire = async () => {
-    if (!selected || !agentDef || selected.standing_agent_id === PRIME_ID) return;
-    if (!window.confirm(`Archive ${selected.display_name}? Its soul, role and instruction entries stay in the Palace; only the agent definition is archived.`)) return;
-    setBusy(true); setError(null); setStatus(`Archiving ${selected.standing_agent_id}…`);
+    if (!selected || selected.standing_agent_id === PRIME_ID) return;
+    if (!window.confirm(`Retire ${selected.display_name}? Its agent_def, soul, role and instruction entries are archived and it leaves the roster. You can restore it from the Retired list.`)) return;
+    const retiringId = selected.standing_agent_id;
+    setBusy(true); setError(null); setStatus(`Retiring ${retiringId}…`);
     try {
-      await client.palaceMemoryMutate({ command_id: commandId('archive'), database: AGENTS_DATABASE, action: 'save', expected_updated_at: agentDef.updated_at, memory: { ...agentDef, archived: true } });
-      const archivedId = selected.standing_agent_id;
+      const receipt = await client.agentRetire(retiringId);
       await load(PRIME_ID);
-      setStatus(`Archived ${archivedId}. It no longer starts or takes new turns.`);
-    } catch (reason) { setError(`Not archived: ${message(reason)}`); setStatus(null); }
+      setStatus(`Retired ${retiringId}: archived entries ${receipt.entries.map((n) => `#${n}`).join(', ')}. Restore it from the Retired list.`);
+    } catch (reason) { setError(`Not retired: ${message(reason)}`); setStatus(null); }
+    finally { setBusy(false); }
+  };
+  const restore = async (agentId: string) => {
+    setBusy(true); setError(null); setStatus(`Restoring ${agentId}…`);
+    try {
+      const receipt = await client.agentRestore(agentId);
+      await load(agentId);
+      setStatus(`Restored ${agentId}: unarchived entries ${receipt.entries.map((n) => `#${n}`).join(', ')}.`);
+    } catch (reason) { setError(`Not restored: ${message(reason)}`); setStatus(null); }
     finally { setBusy(false); }
   };
   const canStart = !busy && selected?.enabled && onNewAgentConversation;
@@ -155,6 +167,13 @@ export function StandingAgentsPanel({ client, topology, onNewAgentConversation, 
           <span><strong>{refusal.standing_agent_id}</strong><small>{refusal.cause}</small></span>
         </div>)}
         <button type="button" className="standingAgents__new" onClick={newAgent} disabled={busy}>New agent</button>
+        {retired.length > 0 && <div className="standingAgents__retired" aria-label="Retired agents">
+          <small>Retired</small>
+          {retired.map((agent) => <div className="standingAgents__refusal" key={agent.standing_agent_id}>
+            <span><strong>{agent.display_name}</strong><small>{agent.standing_agent_id} · agent_def #{agent.agent_def_entry}</small></span>
+            <button type="button" disabled={busy} onClick={() => void restore(agent.standing_agent_id)}>Restore</button>
+          </div>)}
+        </div>}
       </div>
       <div className="standingAgents__detail"><form className="standingAgents__form" onSubmit={(event) => { event.preventDefault(); void save(); }}>
         {isNew && <label><span>Agent id</span><input value={idDraft} onChange={(event) => { setIdDraft(event.target.value); setTouched(true); }} disabled={busy} maxLength={128} placeholder="agent:name:main" /></label>}
@@ -176,7 +195,7 @@ export function StandingAgentsPanel({ client, topology, onNewAgentConversation, 
           <button type="submit" disabled={busy}>Save</button>
           <button type="button" onClick={() => void load(selectedId)} disabled={busy}>Reload agents</button>
           <button type="button" onClick={() => void startConversation()} disabled={!canStart}>New conversation</button>
-          {selected && !isNew && <button type="button" onClick={() => void retire()} disabled={busy || selected.standing_agent_id === PRIME_ID} title={selected.standing_agent_id === PRIME_ID ? 'The primary agent cannot be archived.' : undefined}>Archive agent</button>}
+          {selected && !isNew && <button type="button" onClick={() => void retire()} disabled={busy || selected.standing_agent_id === PRIME_ID} title={selected.standing_agent_id === PRIME_ID ? 'The primary agent cannot be retired.' : undefined}>Retire agent</button>}
         </div>
       </form>{selected && <HeartbeatPanel key={selected.standing_agent_id} client={client} agentID={selected.standing_agent_id} topology={topology} />}</div>
     </div>}

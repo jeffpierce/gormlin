@@ -30,6 +30,8 @@ func (r *Router) routeForMessage(schema string) routeHandler {
 		return r.routeConversationModelChoice
 	case SchemaConversationSelection, SchemaAgentRoute, SchemaConversationWindowState:
 		return r.routeAgentContinuity
+	case SchemaAgentRetire, SchemaAgentRestore, SchemaAgentRetired:
+		return r.routeAgentLifecycle
 	case SchemaGoalsRead, SchemaGoalsApply:
 		return r.routeGoals
 	case SchemaGoalEfficiencyRubric, SchemaGoalEfficiencyAcceptance, SchemaGoalEfficiencyAssess, SchemaGoalEfficiencyHistory:
