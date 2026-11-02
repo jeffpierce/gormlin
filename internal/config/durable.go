@@ -143,6 +143,9 @@ func decodeStoredConfig(raw []byte) (Config, string, bool, error) {
 		return Config{}, "", false, configError(seam.CodePolicyUnavailable, "snapshot_invalid", "The saved configuration cannot be read.")
 	}
 	envUpgrade := openMCPEnvironment(cfg.MCPServers)
+	if openWebSearchKey(&cfg) {
+		envUpgrade = true
+	}
 	migratedFace, err := migrateStoredPalaceToolFaces(raw, &cfg)
 	if err != nil {
 		return Config{}, "", false, configError(seam.CodePolicyUnavailable, "snapshot_invalid", "The saved configuration cannot be read.")
@@ -161,6 +164,7 @@ func (a *Authority) persistLocked(cfg Config) error {
 		return configError(seam.CodeConfigInvalid, "provider_state_persistence_hold", "Provider state uses a route descriptor that is not registered for durable configuration.")
 	}
 	sealMCPEnvironment(stored.MCPServers)
+	sealWebSearchKey(&stored)
 	if err := a.homes.Settings.Write(settingsSection, stored); err != nil {
 		a.log.Error("configuration persist failed", "module", "config", "revision", a.revision, "cause", err.Error())
 		return err

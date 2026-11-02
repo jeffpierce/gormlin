@@ -73,6 +73,8 @@ export interface ProviderRoute {
    */
   readonly envNames?: readonly string[];
   readonly enrollment: ProviderRouteEnrollment;
+  /** The small cost-hint chip beside the provider question (Jeff, 2026-09-24 21:48). */
+  readonly cost: { readonly kind: 'local' | 'subscription' | 'metered'; readonly text: string };
   /**
    * Mandatory wherever a paste field appears: where to get the key, a link to
    * that page, and what a real key looks like. Present exactly on the routes
@@ -96,18 +98,21 @@ export interface ProviderRoute {
  */
 export const PROVIDER_ROUTES: readonly ProviderRoute[] = [
   {
+    cost: { kind: 'subscription', text: 'Uses your Claude plan' },
     id: 'claude-subscription', label: 'Claude subscription', discoveryProvider: 'anthropic',
     kinds: ['claude-signin-file'], enrollment: 'discovered-source',
     found: 'Claude sign-in found',
     missing: 'Claude sign-in not found',
   },
   {
+    cost: { kind: 'metered', text: 'Billed per token' },
     id: 'claude-api', label: 'Claude API', discoveryProvider: 'anthropic',
     kinds: ['env'], envNames: ['ANTHROPIC_API_KEY'], enrollment: 'pasted-key', keyGuidance: 'anthropic', apiKeyProvider: 'anthropic',
     found: 'Key found in your environment',
     missing: 'No Claude key found on this machine',
   },
   {
+    cost: { kind: 'subscription', text: 'Uses your ChatGPT plan' },
     id: 'openai-codex', label: 'OpenAI Codex', discoveryProvider: 'codex',
     kinds: ['codex-executable'], enrollment: 'discovered-source',
     found: 'Codex found',
@@ -115,30 +120,35 @@ export const PROVIDER_ROUTES: readonly ProviderRoute[] = [
     link: { label: 'Get Codex', url: 'https://github.com/openai/codex' },
   },
   {
+    cost: { kind: 'metered', text: 'Billed per token' },
     id: 'openai-api', label: 'OpenAI API', discoveryProvider: 'openai',
     kinds: ['env'], envNames: ['OPENAI_API_KEY'], enrollment: 'pasted-key', keyGuidance: 'openai', apiKeyProvider: 'openai',
     found: 'Key found in your environment',
     missing: 'No OpenAI key found on this machine',
   },
   {
+    cost: { kind: 'metered', text: 'Billed per token' },
     id: 'gemini-api', label: 'Gemini API', discoveryProvider: 'gemini',
     kinds: ['env'], envNames: ['GEMINI_API_KEY', 'GOOGLE_API_KEY'], enrollment: 'pasted-key', keyGuidance: 'gemini', apiKeyProvider: 'gemini',
     found: 'Key found in your environment',
     missing: 'No Gemini key found on this machine',
   },
   {
+    cost: { kind: 'subscription', text: 'Uses your Ollama plan' },
     id: 'ollama-cloud', label: 'Ollama Cloud', discoveryProvider: 'ollama',
     kinds: ['env'], envNames: ['OLLAMA_API_KEY'], enrollment: 'pasted-key', keyGuidance: 'ollama', apiKeyProvider: 'ollama',
     found: 'Key found in your environment',
     missing: 'No Ollama Cloud key found on this machine',
   },
   {
+    cost: { kind: 'subscription', text: 'Uses your Ollama plan' },
     id: 'ollama-signed-in', label: 'Ollama Cloud (signed in)', discoveryProvider: 'ollama',
     kinds: ['ollama-signed-in'], enrollment: 'discovered-source',
     found: 'Signed in with Ollama',
     missing: 'Ollama sign-in not found',
   },
   {
+    cost: { kind: 'local', text: 'Free, runs on this computer' },
     id: 'ollama-local', label: 'Ollama (local)', discoveryProvider: 'ollama',
     kinds: ['ollama-local'], enrollment: 'discovered-source',
     found: 'Ollama is running',

@@ -233,6 +233,12 @@ func applyPatch(c Config, cmd seam.ConfigApplyCommand) (Config, error) {
 	if general := cmd.Patch.General; general != nil && general.MemoryEmbeddingTimeout != nil {
 		c.MemoryEmbeddingTimeout = *general.MemoryEmbeddingTimeout
 	}
+	if general := cmd.Patch.General; general != nil && general.WebSearchBraveKey != nil {
+		if err := validateWebSearchKey(*general.WebSearchBraveKey); err != nil {
+			return Config{}, err
+		}
+		c.WebSearchBraveKey = *general.WebSearchBraveKey
+	}
 	if rule := cmd.Patch.RequestLimit; rule != nil {
 		if err := validateAuthoredRequestLimit(c, *rule); err != nil {
 			return Config{}, err

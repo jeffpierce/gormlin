@@ -1,6 +1,7 @@
 package config
 
 import (
+	"os"
 	"path/filepath"
 
 	"github.com/jeffpierce/gormlin/internal/appdata"
@@ -21,6 +22,16 @@ type InitialSeedOptions struct {
 	ProfileRelocation   *ProfileRelocation
 }
 
+// envDirOr resolves a vendor CLI's directory the way that CLI does: the named
+// environment variable when set, otherwise the home-relative default. The seed
+// is read once; a profile that already saved a path keeps it.
+func envDirOr(name, fallback string) string {
+	if dir := os.Getenv(name); dir != "" {
+		return dir
+	}
+	return fallback
+}
+
 // PathDefaults does not read embedded provider catalogs or resolve models.
 func PathDefaults() Config {
 	home := userHomeDir()
@@ -30,8 +41,8 @@ func PathDefaults() Config {
 	}
 	contextCompaction := seam.DefaultContextCompactionSettings()
 	return Config{DataRoot: root,
-		ShellUDF: filepath.Join(root, "shell-udf"), CodexHome: filepath.Join(home, ".codex"),
-		ClaudeCredentialsPath:   filepath.Join(home, ".claude", ".credentials.json"),
+		ShellUDF: filepath.Join(root, "shell-udf"), CodexHome: envDirOr("CODEX_HOME", filepath.Join(home, ".codex")),
+		ClaudeCredentialsPath:   filepath.Join(envDirOr("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude")), ".credentials.json"),
 		MemoryDatabaseDirectory: filepath.Join(root, "memory"), MemoryDefaultDatabase: defaultMemoryDatabase,
 		MemoryEmbeddingOllamaURL: defaultMemoryEmbeddingOllamaURL, MemoryEmbeddingModel: defaultMemoryEmbeddingModel,
 		MemoryEmbeddingKeepAlive: defaultMemoryEmbeddingKeepAlive, MemoryEmbeddingTimeout: defaultMemoryEmbeddingTimeout,

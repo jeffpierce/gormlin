@@ -72,7 +72,9 @@ type GeneralSettings struct {
 	MemoryEmbeddingModel             string                    `json:"memory_embedding_model"`
 	MemoryEmbeddingKeepAlive         string                    `json:"memory_embedding_keep_alive"`
 	MemoryEmbeddingTimeout           int                       `json:"memory_embedding_timeout"`
-	ContextCompaction                ContextCompactionSettings `json:"context_compaction"`
+	// WebSearchBraveKeyConfigured reports that a Brave key is stored; the key itself is never in the view.
+	WebSearchBraveKeyConfigured bool                      `json:"web_search_brave_key_configured"`
+	ContextCompaction           ContextCompactionSettings `json:"context_compaction"`
 	// FullInputWindowAccounts is projected read-only from the provider graph:
 	// the accounts whose operator opted into a model's full documented input
 	// window past its long-context price tier (Admin > Providers). It rides
@@ -85,33 +87,35 @@ type GeneralSettings struct {
 }
 
 type GeneralPatch struct {
-	DefaultPermissionTier            *PermissionTier            `json:"default_permission_tier,omitempty"`
-	ShowThinkingByDefault            *bool                      `json:"show_thinking_by_default,omitempty"`
-	BrowserSidebarCollapsedByDefault *bool                      `json:"browser_sidebar_collapsed_by_default,omitempty"`
-	BrowserSearchURLPrefix           *string                    `json:"browser_search_url_prefix,omitempty"`
-	BrowserSidebarWidth              *int                       `json:"browser_sidebar_width,omitempty"`
-	WorkspaceRoot                    *string                    `json:"workspace_root,omitempty"`
-	BrowserHomepage                  *string                    `json:"browser_homepage,omitempty"`
-	LoggingLevel                     *string                    `json:"logging_level,omitempty"`
-	LoggingFormat                    *string                    `json:"logging_format,omitempty"`
-	LoggingFilePath                  *string                    `json:"logging_file_path,omitempty"`
-	LoggingRetentionBudgetBytes      *int64                     `json:"logging_retention_budget_bytes,omitempty"`
-	SessionMode                      *string                    `json:"session_mode,omitempty"`
-	Onboarding                       *string                    `json:"onboarding,omitempty"`
-	PageAccessibilityPolicy          *string                    `json:"page_accessibility_policy,omitempty"`
-	MaxTokens                        *int64                     `json:"max_tokens,omitempty"`
-	SessionBudgetTokens              *int64                     `json:"session_budget_tokens,omitempty"`
-	ThinkingLevel                    *string                    `json:"thinking_level,omitempty"`
-	Temperature                      *float64                   `json:"temperature,omitempty"`
-	EditorExecutable                 *string                    `json:"editor_executable,omitempty"`
-	EditorArguments                  *[]string                  `json:"editor_arguments,omitempty"`
-	MemoryDatabaseDirectory          *string                    `json:"memory_database_directory,omitempty"`
-	MemoryDefaultDatabase            *string                    `json:"memory_default_database,omitempty"`
-	MemoryEmbeddingOllamaURL         *string                    `json:"memory_embedding_ollama_url,omitempty"`
-	MemoryEmbeddingModel             *string                    `json:"memory_embedding_model,omitempty"`
-	MemoryEmbeddingKeepAlive         *string                    `json:"memory_embedding_keep_alive,omitempty"`
-	MemoryEmbeddingTimeout           *int                       `json:"memory_embedding_timeout,omitempty"`
-	ContextCompaction                *ContextCompactionSettings `json:"context_compaction,omitempty"`
+	DefaultPermissionTier            *PermissionTier `json:"default_permission_tier,omitempty"`
+	ShowThinkingByDefault            *bool           `json:"show_thinking_by_default,omitempty"`
+	BrowserSidebarCollapsedByDefault *bool           `json:"browser_sidebar_collapsed_by_default,omitempty"`
+	BrowserSearchURLPrefix           *string         `json:"browser_search_url_prefix,omitempty"`
+	BrowserSidebarWidth              *int            `json:"browser_sidebar_width,omitempty"`
+	WorkspaceRoot                    *string         `json:"workspace_root,omitempty"`
+	BrowserHomepage                  *string         `json:"browser_homepage,omitempty"`
+	LoggingLevel                     *string         `json:"logging_level,omitempty"`
+	LoggingFormat                    *string         `json:"logging_format,omitempty"`
+	LoggingFilePath                  *string         `json:"logging_file_path,omitempty"`
+	LoggingRetentionBudgetBytes      *int64          `json:"logging_retention_budget_bytes,omitempty"`
+	SessionMode                      *string         `json:"session_mode,omitempty"`
+	Onboarding                       *string         `json:"onboarding,omitempty"`
+	PageAccessibilityPolicy          *string         `json:"page_accessibility_policy,omitempty"`
+	MaxTokens                        *int64          `json:"max_tokens,omitempty"`
+	SessionBudgetTokens              *int64          `json:"session_budget_tokens,omitempty"`
+	ThinkingLevel                    *string         `json:"thinking_level,omitempty"`
+	Temperature                      *float64        `json:"temperature,omitempty"`
+	EditorExecutable                 *string         `json:"editor_executable,omitempty"`
+	EditorArguments                  *[]string       `json:"editor_arguments,omitempty"`
+	MemoryDatabaseDirectory          *string         `json:"memory_database_directory,omitempty"`
+	MemoryDefaultDatabase            *string         `json:"memory_default_database,omitempty"`
+	MemoryEmbeddingOllamaURL         *string         `json:"memory_embedding_ollama_url,omitempty"`
+	MemoryEmbeddingModel             *string         `json:"memory_embedding_model,omitempty"`
+	MemoryEmbeddingKeepAlive         *string         `json:"memory_embedding_keep_alive,omitempty"`
+	MemoryEmbeddingTimeout           *int            `json:"memory_embedding_timeout,omitempty"`
+	// WebSearchBraveKey is write-only; an empty string clears the stored key.
+	WebSearchBraveKey *string                    `json:"web_search_brave_key,omitempty"`
+	ContextCompaction *ContextCompactionSettings `json:"context_compaction,omitempty"`
 }
 
 // ConfigView exposes only the implemented, non-secret control surface.

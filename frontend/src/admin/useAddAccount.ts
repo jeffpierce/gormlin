@@ -14,6 +14,7 @@ import { useRouteDiscovery } from '../onboarding/useRouteDiscovery';
 import { DEFAULT_PROVIDER_ROUTE, providerRoute, type ProviderRouteId, } from '../providers/providerRoutes';
 import { providerChoiceForRoute, routeKeyProvider } from './addAccountRoute';
 import { codexAccountCount, codexSignInLine, effectiveScreen, sourceInUse, type KeyChoice } from './addAccountExisting';
+import { useOllamaEndpoint } from './ollamaEndpoint';
 import { routeForSource, defaultAccountName, enrollmentFailureLine, enrollmentFailureState, observedRouteEnrollment, } from './providerAddAccount';
 import { routeKind } from './providerAccounts';
 import { connectionCancelLine } from '../bridge/providerConnectionCancel';
@@ -73,7 +74,10 @@ export function useAddAccount(client: HostClient, active: boolean, revision: num
     const baseScreen: RouteScreen = useMemo(() => sources ? routeScreen(route, sources)
         : discovery.failure !== null ? unreadableScreen(discovery.failure) : loadingScreen(), [discovery.failure, route, sources]);
     const inUseBy = sourceInUse(existing, baseScreen.source);
-    const screen = useMemo(() => effectiveScreen(baseScreen, routeId, keyChoice, inUseBy), [baseScreen, routeId, keyChoice, inUseBy]);
+    const chosenScreen = useMemo(() => effectiveScreen(baseScreen, routeId, keyChoice, inUseBy), [baseScreen, routeId, keyChoice, inUseBy]);
+    const endpoint = useOllamaEndpoint(routeId, active, chosenScreen);
+    const screen = endpoint.screen;
+    const setOllamaEndpoint = useCallback((value: string) => { sourceIntent.current = undefined; endpoint.setText(value); }, [endpoint.setText]);
     // The one place a paste field resolves to an api-key provider. A route that
     // declares none - the Claude subscription route - can never reach one.
     const keyProvider = routeKeyProvider(route, screen);
@@ -163,7 +167,7 @@ export function useAddAccount(client: HostClient, active: boolean, revision: num
                     return null;
                 }
                 const choice = providerChoiceForRoute(route);
-                const name = defaultAccountName(choice.label, routeKind(derived.route) || choice.label, taken);
+                const name = defaultAccountName(choice.label, routeKind(derived.route) || choice.label, taken, endpoint.labelSuffix);
                 const request: ProviderRouteEnrollment = sourceIntent.current ?? {
                     command_id: crypto.randomUUID(),
                     route_type_id: derived.route, execution_mode: derived.executionMode ?? 'ordinary',
@@ -256,7 +260,7 @@ export function useAddAccount(client: HostClient, active: boolean, revision: num
                 setConnecting(false);
         }
         return null;
-    }, [apiKeys, canConnect, client, connecting, fail, keyProvider, refreshTopology, route, screen.source, taken]);
+    }, [apiKeys, canConnect, client, connecting, fail, keyProvider, refreshTopology, route, screen.source, taken, endpoint.labelSuffix]);
     const cancelConnect = useCallback(async () => {
         if (cancelPending)
             return;
@@ -287,13 +291,10 @@ export function useAddAccount(client: HostClient, active: boolean, revision: num
         }
     }, [apiKeys, cancelPending, client, fail, keyProvider]);
     return {
-        route, setRoute, screen, discoveryReading: discovery.reading,
-        setup, codexInstall, runSetupCommand, recheck,
-        apiKeyProvider: keyProvider, keyGuidance: route.keyGuidance, apiKeys, keyChoice, setKeyChoice,
+        route, setRoute, screen, discoveryReading: discovery.reading, setup, codexInstall, runSetupCommand, recheck, apiKeyProvider: keyProvider, keyGuidance: route.keyGuidance, apiKeys, keyChoice, setKeyChoice,
         keyChoiceOffered: Boolean(baseScreen.alternativePaste && !inUseBy), codexSignInLine: codexSignInLine(codexAccountCount(existing)),
-        canConnect, connecting, connectError, connectErrorState, connect, cancelConnect, cancelPending,
-        connectHold: null as string | null,
-        filePickPending, filePickError, pickFile,
+        canConnect, connecting, connectError, connectErrorState, connect, cancelConnect, cancelPending, connectHold: null as string | null,
+        filePickPending, filePickError, pickFile, ollamaEndpoint: endpoint.text, ollamaEndpointOffered: endpoint.offered, setOllamaEndpoint,
     };
 }
 export type AddAccountController = ReturnType<typeof useAddAccount>;

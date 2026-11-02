@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useCallback, useRef, useState, type ReactNode } from 'react';
 import type { HostClient, HostReady } from '../bridge/client';
 import type { ComposerBinding, ComposerOperation } from '../shell/composerTypes';
 import type { RouteModelChoice } from '../shell/routeModelChoice';
@@ -15,6 +15,8 @@ import { DAGHolds } from '../dag/DAGHolds';
 import { DAGStopDiagnostics } from '../control-plane/DAGStopDiagnostics';
 import '../control-plane/DAGStopDiagnostics.css';
 import './adminSections.css';
+import { sectionMatches } from './adminSearchIndex';
+import { useAdminSearchFocus } from './useAdminSearchFocus';
 import type { ProviderTopologyObservation } from './providerTopologyObservation';
 import { GeneralPanel } from './GeneralPanel';
 import { CredentialsAdminPanel, IntegrationsAdminPanel, MemoryBankAdminPanel, SessionsAdminPanel, ToolsAdminPanel } from './AdminRuntimePanels';
@@ -87,19 +89,28 @@ export function AdminView({ displayControls, client, memoryBank, memorySemantic,
   const providerCount = topology.view?.accounts.length;
   const diagnosticsState = useRecentProblems(client, activeSection === 'diagnostics');
   const diagnosticsCount = diagnosticsState.unseen;
-  const visibleSections = sections.filter((item) => item.label.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
+  const visibleSections = sections.filter((item) => sectionMatches(item.label, item.id, query));
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const [searchRequest, setSearchRequest] = useState<{ query: string; id: number } | null>(null);
+  const searchAnnouncement = useAdminSearchFocus(bodyRef, activeSection, searchRequest);
+  // A panel reports whether it holds edits it has not saved; the rail badges that section.
+  const [unsaved, setUnsaved] = useState<Readonly<Partial<Record<AdminSection, boolean>>>>({});
+  const onGeneralUnsaved = useCallback((value: boolean) => setUnsaved((current) => current.general === value ? current : { ...current, general: value }), []);
+  const onAgentsUnsaved = useCallback((value: boolean) => setUnsaved((current) => current.agents === value ? current : { ...current, agents: value }), []);
+  const openSection = (id: AdminSection) => { setActiveSection(id); setSearchRequest(query.trim() === '' ? null : { query, id: (searchRequest?.id ?? 0) + 1 }); };
   return <div className="adminView">
     <aside className="adminView__rail" aria-label="Admin sections">
-      <div className="adminView__search"><label htmlFor="admin-section-search">Search settings</label><div className="adminView__searchBox"><svg aria-hidden="true" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.4" /><path d="M10.4 10.4 14 14" /></svg><input id="admin-section-search" type="search" value={query} placeholder="Search settings" onChange={(event) => setQuery(event.target.value)} /></div></div>
+      <div className="adminView__search"><label htmlFor="admin-section-search">Search settings</label><div className="adminView__searchBox"><svg aria-hidden="true" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.4" /><path d="M10.4 10.4 14 14" /></svg><input id="admin-section-search" type="search" value={query} placeholder="Search settings" onChange={(event) => setQuery(event.target.value)} /></div><p className="adminView__srOnly" role="status">{query.trim() === '' ? '' : `${visibleSections.length} of ${sections.length} sections match`}</p></div>
       <nav className="adminView__nav">
-        {visibleSections.map((item) => { const badge = item.id === 'providers' && providerCount !== undefined ? String(providerCount) : item.id === 'diagnostics' && diagnosticsCount > 0 ? String(diagnosticsCount) : undefined; return <button key={item.id} id={`admin-section-${item.id}`} type="button" aria-current={activeSection === item.id ? 'page' : undefined} className={activeSection === item.id ? 'adminView__navButton adminView__navButton--selected' : 'adminView__navButton'} onClick={() => setActiveSection(item.id)}><span>{item.label}</span>{badge ? <span aria-label={item.id === 'diagnostics' ? `${badge} unseen errors` : undefined} className={item.id === 'diagnostics' ? 'adminView__badge adminView__badge--error' : 'adminView__badge'}>{item.id === 'diagnostics' ? `${badge} ERR` : badge}</span> : null}</button>; })}
+        {visibleSections.map((item) => { const badge = item.id === 'providers' && providerCount !== undefined ? String(providerCount) : item.id === 'diagnostics' && diagnosticsCount > 0 ? String(diagnosticsCount) : undefined; return <button key={item.id} id={`admin-section-${item.id}`} type="button" aria-current={activeSection === item.id ? 'page' : undefined} className={activeSection === item.id ? 'adminView__navButton adminView__navButton--selected' : 'adminView__navButton'} onClick={() => openSection(item.id)}><span>{item.label}</span>{unsaved[item.id] ? <span className="adminView__unsaved" role="img" aria-label="Unsaved changes" /> : null}{badge ? <span aria-label={item.id === 'diagnostics' ? `${badge} unseen errors` : undefined} className={item.id === 'diagnostics' ? 'adminView__badge adminView__badge--error' : 'adminView__badge'}>{item.id === 'diagnostics' ? `${badge} ERR` : badge}</span> : null}</button>; })}
       </nav>
     </aside>
     <main className="adminView__main">
-      <div className="adminView__body">
-        {activeSection === 'general' && <GeneralPanel client={client} displayControls={displayControls} headerAction={onOpenSetup && <div className="adminView__sectionAction"><button type="button" onClick={onOpenSetup}>Open setup wizard</button></div>} />}
+      <div className="adminView__body" ref={bodyRef}>
+        <p className="adminView__srOnly" role="status">{searchAnnouncement}</p>
+        {activeSection === 'general' && <GeneralPanel onUnsavedChange={onGeneralUnsaved} client={client} displayControls={displayControls} headerAction={onOpenSetup && <div className="adminView__sectionAction"><button type="button" onClick={onOpenSetup}>Open setup wizard</button></div>} />}
         {activeSection === 'providers' && <section className="adminView__section" aria-labelledby="admin-providers-heading"><header className="adminView__pageHeader"><h1 id="admin-providers-heading">Providers</h1></header><ProviderAccountsPanel client={client} observation={topology} /></section>}
-        {activeSection === 'agents' && <section className="adminView__section" aria-labelledby="admin-agents-heading"><header className="adminView__pageHeader"><h1 id="admin-agents-heading">Agents</h1><p>Manage standing agent identities and instructions.</p></header><StandingAgentsPanel client={client} topology={topology} onNewAgentConversation={onNewAgentConversation} /></section>}
+        {activeSection === 'agents' && <section className="adminView__section" aria-labelledby="admin-agents-heading"><header className="adminView__pageHeader"><h1 id="admin-agents-heading">Agents</h1><p>Manage standing agent identities and instructions.</p></header><StandingAgentsPanel onUnsavedChange={onAgentsUnsaved} client={client} topology={topology} onNewAgentConversation={onNewAgentConversation} /></section>}
         {activeSection === 'teamsChannels' && teamsChannels}
         {activeSection === 'usage' && <section className="adminView__section" aria-labelledby="admin-usage-heading"><header className="adminView__pageHeader"><h1 id="admin-usage-heading">Usage &amp; limits</h1><p>Review configured request ceilings and observed account attribution.</p></header>{onOpenUsage && <div className="adminView__sectionAction"><button type="button" onClick={onOpenUsage}>Open usage details</button></div>}<RequestPolicyPanel client={client} /><PricingPanel client={client} /></section>}
         {activeSection === 'alerts' && <AlertsCeilingsSurface client={client} notifications={alerts} activation={alertActivation} onOpenEvent={onOpenAlertEvent} active={activeSection === 'alerts'} onOpenUsage={onOpenUsage} />}

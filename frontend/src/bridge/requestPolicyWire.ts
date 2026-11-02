@@ -130,7 +130,7 @@ export interface GeneralSettings {
   readonly memory_embedding_ollama_url: string;
   readonly memory_embedding_model: string;
   readonly memory_embedding_keep_alive: string;
-  readonly memory_embedding_timeout: number;
+  readonly memory_embedding_timeout: number; readonly web_search_brave_key_configured: boolean;
   readonly context_compaction: ContextCompactionSettings;
 }
 
@@ -159,7 +159,7 @@ export interface GeneralPatch {
   readonly memory_embedding_ollama_url?: string;
   readonly memory_embedding_model?: string;
   readonly memory_embedding_keep_alive?: string;
-  readonly memory_embedding_timeout?: number;
+  readonly memory_embedding_timeout?: number; readonly web_search_brave_key?: string;
   readonly context_compaction?: ContextCompactionSettings;
 }
 
