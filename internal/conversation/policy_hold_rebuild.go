@@ -221,7 +221,7 @@ func (s *Store) closeStoppedHold(ctx context.Context, files *TranscriptFiles, co
 		if err != nil {
 			return err
 		}
-		if _, err = files.AppendResult(ctx, conversationID, string(h.op), adm.Generation, digestID(string(payload)), payload, nil, nil); err != nil {
+		if _, err = files.AppendResult(ctx, conversationID, string(h.op), adm.Generation, payload, nil, nil); err != nil {
 			return err
 		}
 	}

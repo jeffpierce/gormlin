@@ -78,7 +78,7 @@ func (f *TranscriptFiles) settleConversationAdmissions(ctx context.Context, conv
 		if err != nil {
 			return settled, err
 		}
-		if _, err = f.AppendResult(ctx, conversationID, op, adm.Generation, digestID(string(payload)), payload, nil, nil); err != nil {
+		if _, err = f.AppendResult(ctx, conversationID, op, adm.Generation, payload, nil, nil); err != nil {
 			return settled, err
 		}
 		settled++

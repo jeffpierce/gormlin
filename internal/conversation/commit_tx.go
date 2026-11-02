@@ -62,7 +62,7 @@ func commitPairCore(ctx context.Context, req CommitRequest) (CommitResult, error
 	}
 	newHeadID := newUUID()
 	if len(req.Result) > 0 {
-		prior, _, found, findErr := files.FindResult(ctx, req.ConversationID, req.OperationID, newGeneration)
+		prior, found, findErr := files.FindResult(ctx, req.ConversationID, req.OperationID, newGeneration)
 		if findErr != nil {
 			return result, fmt.Errorf("find retry terminal transcript body: %w", findErr)
 		}
