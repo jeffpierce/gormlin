@@ -59,7 +59,8 @@ func (h *Host) Shutdown(ctx context.Context) error {
 	closeHandle := func(handle Handle) error {
 		if err := h.Close(ctx, handle); err != nil {
 			h.log.Error("cef.shutdown.close_failed", "module", moduleBrowser, "receipt", true,
-				"handle", handle, "error", err, "cef_shutdown_called", false)
+				"handle", handle, "error", err, "cef_shutdown_called", false,
+				"cause", "page_close_not_completed_operator_declined_or_prompt_open", "effect", "quit_cancelled")
 			return fmt.Errorf("cef: before-close receipt missing for handle %d: %w", handle, err)
 		}
 		return nil

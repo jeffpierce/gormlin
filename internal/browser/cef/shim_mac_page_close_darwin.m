@@ -10,7 +10,6 @@
  *   on_window_destroyed (view and window refs released here); then shutdown.
  * remove_child_view on a Chrome BrowserView crashes libcef: never called. */
 #define PAGE_REGISTRY_MAX 256
-#define FORCE_CLOSE_AFTER_MS 3000
 static shim_mac_page_window_t* g_pages[PAGE_REGISTRY_MAX];
 
 int shim_mac_page_registry_add(shim_mac_page_window_t* pw) {
@@ -63,6 +62,25 @@ static void CEF_CALLBACK win_created(cef_window_delegate_t* self, cef_window_t* 
   shim_mac_page_window_bind((shim_mac_page_window_t*)self, window);
 }
 
+/* The close is accepted: hide the window (kept alive) and stop presenting. */
+static void begin_closing(shim_mac_page_window_t* pw, const char* source) {
+  shim_mac_content_t* r = shim_mac_content_get(pw->handle);
+  if (pw->closing) return;
+  pw->closing = 1;
+  pw->pending = 0;
+  if (!r || r->incarnation != pw->incarnation) return;
+  r->closing = 1;
+  r->visible = 0;
+  r->owner_active = 0;
+  shim_mac_cursor_remove(r);
+  shim_mac_page_detach(r, "detach_close");
+  shim_mac_page_receipt_record("close_begin", r, source);
+}
+
+/* try_close_browser answers 0 while the page prompt (Leave site?) waits for the
+ * operator. The tab stays visible and usable: Stay changes nothing, Leave
+ * closes the browser, which closes this window from on_browser_destroyed.
+ * Nothing here forces a close. */
 static int CEF_CALLBACK win_can_close(cef_window_delegate_t* self, cef_window_t* window) {
   shim_mac_page_window_t* pw = (shim_mac_page_window_t*)self;
   int ok = 1;
@@ -76,8 +94,13 @@ static int CEF_CALLBACK win_can_close(cef_window_delegate_t* self, cef_window_t*
     }
     browser->base.release(&browser->base);
   }
-  shim_mac_page_receipt("can_close", pw->handle, 0, pw->window_id, 0, 0, 0, 0,
-                        ok ? "try_close_browser=1" : "try_close_browser=0_waiting_for_page");
+  if (ok) {
+    begin_closing(pw, "close_accepted");
+  } else {
+    pw->pending = 1;
+    shim_mac_page_receipt("close_pending_operator", pw->handle, 0, pw->window_id, 0, 0, 0, 0,
+                          "page_prompt_open_awaiting_stay_or_leave");
+  }
   return ok;
 }
 
@@ -125,19 +148,22 @@ void shim_mac_page_window_install(shim_mac_page_window_t* pw) {
   pw->api.on_window_destroyed = win_destroyed;
 }
 
-/* Last resort for a page whose unload handler never lets try_close_browser
- * succeed, so quit cannot hang. Logged at WARN with the cause. */
-static void arm_force_close(shim_mac_page_window_t* pw) {
-  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, FORCE_CLOSE_AFTER_MS * NSEC_PER_MSEC),
-      dispatch_get_main_queue(), ^{
-    if (!shim_mac_page_registry_has(pw) || pw->destroyed || !pw->view) return;
-    cef_browser_t* browser = pw->view->get_browser(pw->view);
-    cef_browser_host_t* host = browser ? browser->get_host(browser) : NULL;
-    shim_mac_page_receipt("force_close", pw->handle, 0, pw->window_id, 0, 0, 0, 0,
-        "warn:window_still_open_after_close_request_forcing_browser_close");
-    if (host) { host->close_browser(host, 1); host->base.release(&host->base); }
-    if (browser) browser->base.release(&browser->base);
-  });
+static void close_native_window(shim_mac_page_window_t* pw) {
+  cef_window_t* window = pw->window;
+  if (!window) return;
+  window->base.base.base.add_ref(&window->base.base.base);
+  if (!window->is_closed(window)) window->close(window);
+  window->base.base.base.release(&window->base.base.base);
+}
+
+/* The page browser is gone (Leave, or the page closed itself): finish the
+ * window close in cefclient order. Called from the view delegate. */
+void shim_mac_page_window_browser_gone(int handle) {
+  shim_mac_content_t* r = shim_mac_content_get(handle);
+  shim_mac_page_window_t* pw = r ? (shim_mac_page_window_t*)r->pw : NULL;
+  if (!pw || pw->closing) return;
+  shim_mac_page_receipt_record("browser_gone", r, pw->pending ? "operator_chose_leave" : "page_closed");
+  close_native_window(pw);
 }
 
 void shim_mac_page_window_request_close(int handle, const char* source) {
@@ -145,7 +171,7 @@ void shim_mac_page_window_request_close(int handle, const char* source) {
   shim_mac_page_window_t* pw = r ? (shim_mac_page_window_t*)r->pw : NULL;
   if (!r) return;
   if (!pw || !pw->window) {
-    /* No Views window to close (creation never completed): close the browser. */
+    /* No Views window exists (creation never completed): close the browser. */
     cef_browser_t* browser = shim_table_get(handle);
     cef_browser_host_t* host = browser ? browser->get_host(browser) : NULL;
     shim_mac_page_receipt_record("close_without_window", r, source);
@@ -153,18 +179,11 @@ void shim_mac_page_window_request_close(int handle, const char* source) {
     return;
   }
   if (pw->closing) return;
-  pw->closing = 1;
-  r->closing = 1;
-  r->visible = 0;
-  r->owner_active = 0;
-  shim_mac_cursor_remove(r);
-  shim_mac_page_detach(r, "detach_close");
-  shim_mac_page_receipt_record("close_begin", r, source);
-  cef_window_t* window = pw->window;
-  window->base.base.base.add_ref(&window->base.base.base);
-  if (!window->is_closed(window)) window->close(window);
-  window->base.base.base.release(&window->base.base.base);
-  if (shim_mac_page_registry_has(pw) && !pw->destroyed) arm_force_close(pw);
+  if (pw->pending)
+    shim_mac_page_receipt_record("close_declined", r,
+        "earlier_close_not_completed_operator_chose_stay_or_prompt_still_open");
+  shim_mac_page_receipt_record("close_requested", r, source);
+  close_native_window(pw);
 }
 
 void shim_mac_content_before_close(int handle) {
@@ -174,3 +193,11 @@ void shim_mac_content_before_close(int handle) {
   shim_mac_content_forget(handle);
 }
 
+
+/* Handles of windows not yet destroyed (for the bounded shutdown wait). */
+int shim_mac_page_live_handles(int* out, int cap) {
+  int n = 0;
+  for (int i = 0; i < PAGE_REGISTRY_MAX && n < cap; ++i)
+    if (g_pages[i]) out[n++] = g_pages[i]->handle;
+  return n;
+}

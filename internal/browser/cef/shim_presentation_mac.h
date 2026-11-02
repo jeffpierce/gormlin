@@ -99,6 +99,8 @@ void shim_mac_cursor_remove(shim_mac_content_t* record);
 int shim_mac_page_window_sync(shim_mac_content_t* record); /* frame + mask */
 void shim_mac_page_window_order(shim_mac_content_t* record, int want);
 void shim_mac_page_window_request_close(int handle, const char* source);
+void shim_mac_page_window_browser_gone(int handle);
+int shim_mac_page_live_handles(int* out, int cap);
 int shim_mac_page_windows_live(void);
 int shim_mac_page_window_is_key(void);
 void shim_mac_page_window_make_key(int handle);

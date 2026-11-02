@@ -48,7 +48,7 @@ static void CEF_CALLBACK view_browser_destroyed(cef_browser_view_delegate_t* sel
   if (!browser) return;
   int handle = shim_table_find_by_browser_id(browser->get_identifier(browser));
   shim_mac_content_t* r = handle ? shim_mac_content_get(handle) : NULL;
-  if (r && !r->closing) shim_mac_page_window_request_close(handle, "browser_destroyed");
+  if (r) shim_mac_page_window_browser_gone(handle);
 }
 
 static int CEF_CALLBACK view_popup_created(cef_browser_view_delegate_t* self,

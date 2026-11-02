@@ -5,6 +5,7 @@ package cef
 /*
 #include "shim.h"
 int shim_mac_page_windows_live(void);
+int shim_mac_page_live_handles(int* out, int cap);
 */
 import "C"
 
@@ -55,9 +56,19 @@ func (h *Host) waitPageWindowsDestroyed(ctx context.Context) error {
 			return nil
 		}
 		if time.Now().After(deadline) {
-			h.log.Error("cef.shutdown.page_windows_pending", "module", moduleBrowser,
-				"receipt", true, "live_windows", live, "cause", "on_window_destroyed_not_received",
-				"cef_shutdown_called", false)
+			var raw [64]C.int
+			var handles []int
+			_ = h.Do(func() error {
+				n := int(C.shim_mac_page_live_handles(&raw[0], C.int(len(raw))))
+				for i := 0; i < n; i++ {
+					handles = append(handles, int(raw[i]))
+				}
+				return nil
+			})
+			h.log.Warn("cef.shutdown.page_windows_pending", "module", moduleBrowser,
+				"receipt", true, "live_windows", live, "handles", handles,
+				"cause", "on_window_destroyed_not_received_after_accepted_close",
+				"effect", "windows_left_alone_native_shutdown_not_started")
 			return fmt.Errorf("cef: %d page windows still alive before CEF shutdown", live)
 		}
 		select {

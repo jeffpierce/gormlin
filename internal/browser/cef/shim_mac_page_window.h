@@ -10,7 +10,7 @@
  * registry below is what deferred work checks. */
 typedef struct shim_mac_page_window_t {
   cef_window_delegate_t api;
-  int handle, closing, destroyed, force;
+  int handle, closing, destroyed, pending;
   uint64_t incarnation;
   long window_id;
   int init_w, init_h;
