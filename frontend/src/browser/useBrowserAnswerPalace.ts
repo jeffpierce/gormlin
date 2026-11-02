@@ -16,10 +16,6 @@ interface PalaceArgs {
   readonly browser: BrowserControlApi;
   readonly ensureReference: (tab: BrowserAnswerTab) => Promise<boolean>;
 }
-function trusted(value: BrowserAnswerPalacePayload): BrowserAnswerPalacePayload {
-  return value.state === 'saved' && value.receipt === undefined
-    ? { ...value, state: 'pending', error: value.error || 'Palace verification receipt was not observed.' } : value;
-}
 function complete(tab: BrowserAnswerTab): boolean {
   return ['completed', 'succeeded', 'success'].includes(tab.state.trim().toLowerCase()) && tab.operationId !== '';
 }
@@ -52,7 +48,7 @@ export function useBrowserAnswerPalace({ activeAnswerId, tabs, browser, ensureRe
         || stateRef.current.generation !== generation || current?.operationId !== tab.operationId || current?.conversationId !== tab.conversationId) return;
       const result = readAnswerPalace(reply.answer_palace);
       if (result !== null && result.answer_id === tab.answerId && result.source.operation_id === tab.operationId && result.source.conversation_id === tab.conversationId) {
-        setResults((previous) => new Map(previous).set(tab.answerId, trusted(result)));
+        setResults((previous) => new Map(previous).set(tab.answerId, result));
         setErrors((previous) => { const next = new Map(previous); next.delete(tab.answerId); return next; });
       } else setErrors((previous) => new Map(previous).set(tab.answerId, reply.error ?? reply.error_code ?? 'Palace state could not be read.'));
     }).catch((cause: unknown) => {
@@ -80,7 +76,7 @@ export function useBrowserAnswerPalace({ activeAnswerId, tabs, browser, ensureRe
           || stateRef.current.generation !== generation || current?.operationId !== tab.operationId || current?.conversationId !== tab.conversationId) return false;
         const result = readAnswerPalace(reply.answer_palace);
         if (result !== null && result.answer_id === tab.answerId && result.source.operation_id === tab.operationId && result.source.conversation_id === tab.conversationId) {
-          const observed = trusted(result); setResults((previous) => new Map(previous).set(tab.answerId, observed));
+          setResults((previous) => new Map(previous).set(tab.answerId, result));
           if (observed.state === 'failed' || observed.state === 'unavailable') setErrors((previous) => new Map(previous).set(tab.answerId, observed.error || 'Palace could not save this answer.'));
           else setErrors((previous) => { const next = new Map(previous); next.delete(tab.answerId); return next; });
           return observed.state === 'saved' && observed.receipt !== undefined;
