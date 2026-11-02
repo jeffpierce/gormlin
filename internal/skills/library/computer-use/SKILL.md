@@ -1,6 +1,6 @@
 ---
 name: computer-use
-description: "Use the computer_use tool to operate desktop apps semantically (windows, inspect, invoke, set_value) with screenshots and pointer actions only as fallback, including batch rules and what to do after a stop. Load before any desktop control."
+description: "Use the computer_use tool to operate desktop apps semantically (windows, inspect, invoke, set_value) with screenshots and pointer actions only as fallback, including window rect/minimize/maximize/restore/move/resize, batch rules and what to do after a stop. Load before any desktop control."
 ---
 # computer_use
 
@@ -13,6 +13,13 @@ Only agents on the configured holder list may use it, and the project and plan t
 4. Fall back to `move`, `click`, `double_click`, `right_click`, `drag`, `type_text`, `key` only when no semantic control exists. Pointer x/y are window-local from the screenshot's top-left; map image coordinates with the reported `image_to_action_scale`. Images are capped at 1568 px.
 5. `set_value` for exact literals; `type_text` for typing (line breaks are Shift+Enter); `key` with `ENTER` to submit.
 6. `stop` when finished.
+
+## Windows
+`window_rect` reads a window's state (normal, minimized, maximized) and outer screen bounds. `window_minimize`, `window_maximize`, `window_restore`, `window_move` (`x`, `y`: new top-left in screen coordinates, may be negative on multi-monitor setups) and `window_resize` (`width`, `height`: new outer size) change it.
+- Each needs `window_id` and `observation_id`, is a single action (never in a batch), and returns `requested` beside `window` (the actual state read back) plus a fresh `observation_id`; earlier observations are stale after it.
+- A window that ends elsewhere fails with `window_state_refused` or `window_geometry_refused`; fixed-size or button-less windows fail with `window_not_resizable`, `window_not_minimizable` or `window_not_maximizable`.
+- Move and resize need a normal window: on `window_minimized` or `window_maximized`, `window_restore` first.
+- Gormlin's own windows are never targeted.
 
 ## Batch
 `action: "batch"` with `actions` (1 to 20). Envelope `window_id` / `observation_id` apply to steps that omit them. Each step runs once; the first failure stops the batch. Never retry a failed batch blindly.

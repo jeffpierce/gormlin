@@ -1,6 +1,6 @@
 ---
 name: jobs-dag
-description: "Use dag (spec_submit, status, cancel, retry, stop_run) for multi-step work with dependencies, jobs for retained background exec commands, and subagent for single independent helpers. Load before submitting or monitoring a job."
+description: "Use dag (spec_submit, status, cancel, retry, stop_run, and log_completed / log_suggested from inside a task) for multi-step work with dependencies, jobs for retained background exec commands, and subagent for single independent helpers. Load before submitting or monitoring a job."
 ---
 # Jobs: dag, jobs, subagent
 
@@ -16,6 +16,8 @@ Three different things; do not mix them up.
 - The submit reply is a receipt, not completion. Poll `status` with `run_id` (omit `run_id` to list recent runs) and read the actual task results.
 - `cancel` and `retry` need `run_id`, `task_id`, and `expected_attempt_id` from the latest `status`. `retry` works only after a source-backed failed or cancelled outcome. `stop_run` needs `run_id` and `expected_run_revision`. Stale expected ids are refused; re-read status.
 - The plan and project tiers refuse `spec_submit` with `ERR-TOOL-TIER-DENIED` and the reason.
+- As a worker inside a task, record what you finished with `log_completed` and what you suggest next with `log_suggested`. Each takes `text` (up to 4096 bytes, at most 32 per attempt); the host identifies you from the call, so do not pass a run or task id. They appear in `status` under your attempt's `reports`.
+- When the run workspace is a git repository, each worker attempt edits in its own git worktree and branch off the run's base commit; `status` shows it as the attempt's `worktree`. At task end the branch is offered as the task's one review changeset; approving it merges it onto the base branch. A conflict is `ERR-REVIEW-CONFLICT` naming the files: nothing is merged and the worktree stays. A dependent task starts from the base commit too, so it sees upstream results, not upstream file edits.
 
 ## jobs
 Actions: `list`, `status`, `output`, `cancel`, `archive`, `unarchive`, `delete`, `archived`. `status`, `output` and `cancel` need `job_id` and `job_attempt_id`. `output` takes a byte `cursor` (start 0) and `max_bytes`; output arrives as base64 parts with explicit gaps, so never treat a gap as empty. `archive`, `unarchive` and `delete` take `job_id` only; a running or held job is refused with the reason, so stop it first. `delete` is permanent. `ERR-JOBS-UNAVAILABLE` and `ERR-JOB-ORIGIN-MISSING` mean the host cannot answer; report them.
