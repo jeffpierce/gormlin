@@ -4,7 +4,7 @@ import type {
 } from './requestPolicyWire';
 import { moneyPolicySummaryRequest, parseMoneyLimitRule } from './moneyPolicyWire';
 import { parseComposerPermissionTier, parsePermissionTier } from './permissionTierProjection';
-import { parseMCPSandbox, parseSecurity } from './securityWire';
+import { parseMCPSandbox, parsePagePermissions, parseSecurity } from './securityWire';
 
 type Request = (kind: string, schema: string, payload: Record<string, unknown>, replies: readonly string[], deadlineMs?: number) => Promise<unknown>;
 type JsonObject = Record<string, unknown>;
@@ -206,7 +206,7 @@ const parseConfig = (value: unknown): ConfigView => {
         databases: Object.fromEntries(Object.entries(databases).map(([name, value]) => [name, level(value, `${label}.access.databases.${name}`)])) } };
   });
   return {
-    security: parseSecurity(row.security), composer: { send_hold_ms: holdMS }, composer_permission_tier: parseComposerPermissionTier(row.composer_permission_tier),
+    security: parseSecurity(row.security), page_permissions: parsePagePermissions(row.page_permissions), composer: { send_hold_ms: holdMS }, composer_permission_tier: parseComposerPermissionTier(row.composer_permission_tier),
     exec_runtimes,
     ...(row.exec_runtime_state === undefined || row.exec_runtime_state === null ? {} : { exec_runtime_state: execRuntimeSnapshot(row.exec_runtime_state) }),
     revision: integer(row.revision, 'config.revision'), rules: row.rules.map((item, index) => rule(item, `config.rules[${index}]`)),
