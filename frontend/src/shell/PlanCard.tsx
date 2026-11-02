@@ -20,6 +20,7 @@ function Decided({ record }: { readonly record: PlanRecord }) {
     <p className="planCard__state" role="status">{STATE_WORD[record.state]}{record.edited_plan ? ' (edited)' : ''}</p>
     {record.state === 'rejected' && record.reason ? <p className="planCard__reason"><strong>Reason:</strong> {record.reason}</p> : null}
     {record.state === 'approved' && record.goal_id ? <p className="planCard__note">A goal was created from this plan; its steps are in the goal panel above the composer.</p> : null}
+    {record.state === 'approved' && record.replaced?.length ? <p className="planCard__note">Replaced goal: {record.replaced.map((old) => old.objective).join('; ')} (stopped).</p> : null}
     {record.state === 'approved' && record.goal_error ? <p className="planCard__error" role="alert">The plan is approved but its goal could not be created: {record.goal_error}</p> : null}
   </>;
 }
@@ -80,6 +81,7 @@ export function PlanCard({ toolCallId, planText, declared }: { readonly toolCall
       </>}
     {record && !open ? <Decided record={record} /> : null}
     {!record && surface ? <p className="planCard__state" role="status">This plan has no saved decision state yet.</p> : null}
+    {open && surface?.replacesGoal ? <p className="planCard__note" role="status">Approving this plan replaces the current goal "{surface.replacesGoal}": that goal is stopped and the new one takes its place.</p> : null}
     {surface?.approveBlocked && open ? <p className="planCard__note">{surface.approveBlocked}</p> : null}
     {mode === 'reject' && <div className="planCard__field">
       <label htmlFor={reasonId}>Why are you rejecting this plan? The agent will read it.</label>

@@ -15,7 +15,7 @@ const LIVE_REFRESH_MS = 3000;
  * checklist belongs to the goal an approval creates (see useActiveGoal).
  */
 export function usePlanSurface(client: HostClient, ready: boolean, conversationId: string | undefined, revision: string, live: boolean,
-  accessTier: ResolvedPermissionTier | null, defaultTier: PermissionTier | null, send: (text: string) => string | null, onDecided: () => void): PlanSurface {
+  accessTier: ResolvedPermissionTier | null, defaultTier: PermissionTier | null, send: (text: string) => string | null, onDecided: () => void, replacesGoal: string | null): PlanSurface {
   const [loaded, setLoaded] = useState<{ readonly id: string | undefined; readonly state: ConversationPlanState | null }>(
     { id: conversationId, state: null });
   const epoch = useRef(0);
@@ -55,6 +55,6 @@ export function usePlanSurface(client: HostClient, ready: boolean, conversationI
   }, [client, conversationId, accessTier, defaultTier, state?.return_tier, refresh, onDecided]);
 
   return useMemo(() => ({ conversationId, state, accessTier, defaultTier,
-    approveBlocked: approveBlockedReason(accessTier, state?.return_tier, defaultTier), decide, send }),
-  [conversationId, state, accessTier, defaultTier, decide, send]);
+    approveBlocked: approveBlockedReason(accessTier, state?.return_tier, defaultTier), replacesGoal, decide, send }),
+  [conversationId, state, accessTier, defaultTier, replacesGoal, decide, send]);
 }

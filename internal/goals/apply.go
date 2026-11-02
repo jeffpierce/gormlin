@@ -74,7 +74,7 @@ func (s *Store) ApplyGoal(ctx context.Context, command seam.GoalCommand, caller 
 		State: g.body.State, Action: command.Action, Actor: caller.Actor, SourceOperation: caller.SourceOperationID,
 		SourceConversation: caller.SourceConversationID, SourceHumanMessage: caller.SourceHumanMessageID,
 		ObservedGoalRevision: command.GoalRevision, CreatedAt: now, OperationRefs: refs, Cancellation: "not_requested",
-		Completion: command.Completion, Blocker: command.Blocker}
+		Completion: command.Completion, Blocker: command.Blocker, Reason: command.Reason}
 	if command.Action == seam.GoalStop {
 		receipt.Cancellation = "cancellation_dispatch_pending"
 		receipt.ChildOriginRefs = append([]seam.GoalChildOriginReference(nil), caller.ChildOriginRefs...)
@@ -106,6 +106,11 @@ func (s *Store) newGoal(command seam.GoalCommand, caller seam.GoalCommandContext
 	spec := *command.Spec
 	if err := validateSpec(spec, caller.PrincipalID); err != nil {
 		return nil, err
+	}
+	if caller.Actor == seam.GoalActorPrimaryAgent {
+		if err := s.refuseSecondGoal(spec); err != nil {
+			return nil, err
+		}
 	}
 	normalizeSpecTarget(&spec, caller.PrincipalID)
 	original := spec.Target.Original

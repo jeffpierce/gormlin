@@ -60,3 +60,34 @@ func TestStepsProgressReviseAndPersist(t *testing.T) {
 		t.Fatalf("steps after reopen: %+v", got)
 	}
 }
+
+// An agent may not start a second goal on a conversation that has a live one;
+// once that goal is stopped (with a reason kept on the receipt) it may.
+func TestAgentCreateRefusedWhileGoalLive(t *testing.T) {
+	ctx := context.Background()
+	h, err := homes.Open(t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := NewStore(h, nil, nil)
+	coord := seam.ConversationCoordinate{ConversationID: "c1", StandingAgentID: "a1", HeadID: "h1"}
+	operator := seam.GoalCommandContext{Actor: seam.GoalActorOperator, PrincipalID: "p1", DirectHumanRequest: true}
+	agent := seam.GoalCommandContext{Actor: seam.GoalActorPrimaryAgent, PrincipalID: "p1", SourceOperationID: "op1", DirectHumanRequest: true, SourceHumanMessageID: "m1"}
+	spec := seam.GoalSpec{Objective: "first", Target: seam.GoalTarget{StandingAgentID: "a1", Original: coord}}
+	first, err := store.ApplyGoal(ctx, seam.GoalCommand{SchemaVersion: seam.SchemaGoalsApply, CommandID: "k1", Action: seam.GoalCreate, Spec: &spec}, operator)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := seam.GoalCommand{SchemaVersion: seam.SchemaGoalsApply, CommandID: "k2", Action: seam.GoalCreate, Spec: &spec}
+	if _, err := store.ApplyGoal(ctx, second, agent); err == nil || !strings.Contains(err.Error(), string(first.GoalID)) {
+		t.Fatalf("want a refusal naming %s, got %v", first.GoalID, err)
+	}
+	stopped, err := store.ApplyGoal(ctx, seam.GoalCommand{SchemaVersion: seam.SchemaGoalsApply, CommandID: "k3", Action: seam.GoalStop, GoalID: first.GoalID,
+		GoalRevision: first.Revision, Reason: "superseded by plan t1; new goal g2"}, operator)
+	if err != nil || stopped.Reason == "" {
+		t.Fatalf("stop receipt %+v err %v", stopped, err)
+	}
+	if _, err := store.ApplyGoal(ctx, second, agent); err != nil {
+		t.Fatalf("create after stop: %v", err)
+	}
+}

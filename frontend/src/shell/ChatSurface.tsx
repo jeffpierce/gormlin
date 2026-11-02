@@ -106,7 +106,7 @@ export function ChatSurface({
   const liveOperation = (host.active?.liveOperations.length ?? 0) > 0;
   const activeGoal = useActiveGoal(host.client, Boolean(host.ready), host.active?.coordinate ?? null, transcriptContentRevision, liveOperation);
   const planSurface = usePlanSurface(host.client, Boolean(host.ready), conversationId, transcriptContentRevision,
-    liveOperation, accessTier ?? null, defaultPermissionTier ?? null, (text) => host.send(text, false), activeGoal.refresh);
+    liveOperation, accessTier ?? null, defaultPermissionTier ?? null, (text) => host.send(text, false), activeGoal.refresh, activeGoal.goal?.spec.objective ?? null);
   const chatTabs = host.tabs;
   const focusReporter = useMemo(() => createUIEventReporter((event) => host.client.uiEvent(event)), [host.client]);
   useEffect(() => () => focusReporter.dispose(), [focusReporter]);

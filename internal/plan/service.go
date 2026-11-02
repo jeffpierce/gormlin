@@ -72,6 +72,7 @@ func (s *Service) folded(ctx context.Context, conversationID string) ([]Record, 
 		}
 		r.EditedObjective, r.EditedSteps = line.EditedObjective, line.EditedSteps
 		r.GoalID, r.GoalError = line.GoalID, line.GoalError
+		r.Replaced = line.Replaced
 	}
 	if len(out) > MaxPlansShown {
 		out, more = out[len(out)-MaxPlansShown:], true

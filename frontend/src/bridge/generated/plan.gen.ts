@@ -48,6 +48,7 @@ export interface PlanRecord {
   readonly edited_objective?: string;
   readonly edited_steps?: readonly GoalStep[];
   readonly goal_id?: string;
+  readonly replaced?: readonly ReplacedGoal[];
   readonly goal_error?: string;
 }
 
@@ -55,4 +56,9 @@ export type PlanRecordState = 'proposed' | 'approved' | 'rejected' | 'superseded
 
 export interface PlanStateRequest {
   readonly conversation_id: string;
+}
+
+export interface ReplacedGoal {
+  readonly goal_id: string;
+  readonly objective: string;
 }

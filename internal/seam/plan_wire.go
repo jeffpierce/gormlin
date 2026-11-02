@@ -17,6 +17,12 @@ const (
 	PlanSuperseded PlanRecordState = "superseded"
 )
 
+// ReplacedGoal is an earlier goal that an approved plan stopped.
+type ReplacedGoal struct {
+	GoalID    string `json:"goal_id"`
+	Objective string `json:"objective"`
+}
+
 // PlanDecisionKind is the operator's ruling on a proposed plan.
 type PlanDecisionKind string
 
@@ -47,8 +53,10 @@ type PlanRecord struct {
 	EditedObjective string     `json:"edited_objective,omitempty"`
 	EditedSteps     []GoalStep `json:"edited_steps,omitempty"`
 	// GoalID is the goal an approval created; GoalError is why it could not.
-	GoalID    string `json:"goal_id,omitempty"`
-	GoalError string `json:"goal_error,omitempty"`
+	GoalID string `json:"goal_id,omitempty"`
+	// Replaced lists the earlier goals of the conversation this approval stopped.
+	Replaced  []ReplacedGoal `json:"replaced,omitempty"`
+	GoalError string         `json:"goal_error,omitempty"`
 }
 
 // ConversationPlanState is everything one conversation read returns to the

@@ -73,9 +73,9 @@ type goalRecorder struct {
 	got []GoalFromPlan
 }
 
-func (g *goalRecorder) CreateGoal(_ context.Context, in GoalFromPlan) (string, error) {
+func (g *goalRecorder) CreateGoal(_ context.Context, in GoalFromPlan) (GoalCreated, error) {
 	g.got = append(g.got, in)
-	return "goal-1", nil
+	return GoalCreated{GoalID: "goal-1", Replaced: []seam.ReplacedGoal{{GoalID: "goal-0", Objective: "older"}}}, nil
 }
 
 func TestApproveCreatesOneGoalFromEditedSteps(t *testing.T) {
@@ -92,7 +92,7 @@ func TestApproveCreatesOneGoalFromEditedSteps(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(goals.got) != 1 || len(goals.got[0].Steps) != 3 || goals.got[0].Objective != "Ship it" || out.Record.GoalID != "goal-1" ||
-		!strings.Contains(out.Message, "goal-1") || !strings.Contains(out.Message, "two, edited") {
+		!strings.Contains(out.Message, "goal-1") || !strings.Contains(out.Message, "goal-0") || !strings.Contains(out.Message, "two, edited") {
 		t.Fatalf("goal %+v record %+v message %q", goals.got, out.Record, out.Message)
 	}
 	if _, err := s.Decide(ctx, DecideInput{ConversationID: "c", ToolCallID: "t1", Decision: DecisionApprove}, nil, goals); err == nil || len(goals.got) != 1 {

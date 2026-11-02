@@ -62,10 +62,11 @@ type planLine struct {
 	Objective string          `json:"objective,omitempty"`
 	Steps     []seam.GoalStep `json:"steps,omitempty"`
 	// The operator's accepted values when they differ from the proposal.
-	EditedObjective string          `json:"edited_objective,omitempty"`
-	EditedSteps     []seam.GoalStep `json:"edited_steps,omitempty"`
-	GoalID          string          `json:"goal_id,omitempty"`
-	GoalError       string          `json:"goal_error,omitempty"`
+	EditedObjective string              `json:"edited_objective,omitempty"`
+	EditedSteps     []seam.GoalStep     `json:"edited_steps,omitempty"`
+	Replaced        []seam.ReplacedGoal `json:"replaced,omitempty"`
+	GoalID          string              `json:"goal_id,omitempty"`
+	GoalError       string              `json:"goal_error,omitempty"`
 }
 
 // returnLine remembers the explicit tier the conversation had before Plan.

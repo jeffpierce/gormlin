@@ -84,6 +84,9 @@ type GoalCommand struct {
 	Progress      *GoalProgress   `json:"progress,omitempty"`
 	Blocker       *GoalBlocker    `json:"blocker,omitempty"`
 	Completion    *GoalCompletion `json:"completion,omitempty"`
+	// Reason says why a stop was issued when the host, not the operator's own
+	// click, issued it (a superseding plan). It is kept on the receipt.
+	Reason string `json:"reason,omitempty"`
 }
 
 // GoalCommandContext is created by host ingress; payloads cannot assert it.
@@ -143,6 +146,7 @@ type GoalReceipt struct {
 	ChildOriginRefs      []GoalChildOriginReference `json:"child_origin_refs,omitempty"`
 	Cancellation         string                     `json:"cancellation_observation"`
 	Completion           *GoalCompletion            `json:"completion,omitempty"`
+	Reason               string                     `json:"reason,omitempty"`
 	Blocker              *GoalBlocker               `json:"blocker,omitempty"`
 }
 

@@ -29,7 +29,14 @@ type GoalFromPlan struct {
 // through the goal owner and returns the goal id. The create command id is
 // derived from the plan tool call, so a repeat names the same command.
 type GoalMaker interface {
-	CreateGoal(ctx context.Context, in GoalFromPlan) (goalID string, err error)
+	CreateGoal(ctx context.Context, in GoalFromPlan) (GoalCreated, error)
+}
+
+// GoalCreated is the new goal and the earlier goals of the conversation that
+// it replaced (each stopped through the goal owner's stop command).
+type GoalCreated struct {
+	GoalID   string
+	Replaced []seam.ReplacedGoal
 }
 
 // Decide settles one proposed plan. On Approve with a ConfigRevision the tier
@@ -116,6 +123,7 @@ func (s *Service) Decide(ctx context.Context, in DecideInput, tiers TierSetter, 
 	}
 	rec.State, rec.At, rec.EditedPlan, rec.Reason = seam.PlanRecordState(line.State), line.At, line.EditedPlan, line.Reason
 	rec.EditedObjective, rec.EditedSteps, rec.GoalID, rec.GoalError = line.EditedObjective, line.EditedSteps, line.GoalID, line.GoalError
+	rec.Replaced = line.Replaced
 	s.log.Info("plan decided", "conversation_id", in.ConversationID, "tool_call_id", in.ToolCallID,
 		"state", line.State, "edited", line.EditedPlan != "", "edited_objective", line.EditedObjective != "", "edited_steps", line.EditedSteps != nil,
 		"goal_id", line.GoalID, "tier_moved", line.State == StateApproved && in.ConfigRevision != nil)
@@ -135,11 +143,12 @@ func (s *Service) makeGoal(ctx context.Context, in DecideInput, rec *Record, lin
 	}
 	if goals == nil {
 		line.GoalError = "no goal owner is attached"
-	} else if id, err := goals.CreateGoal(ctx, GoalFromPlan{ConversationID: in.ConversationID, ToolCallID: in.ToolCallID,
+	} else if created, err := goals.CreateGoal(ctx, GoalFromPlan{ConversationID: in.ConversationID, ToolCallID: in.ToolCallID,
 		Objective: objective, PlanText: text, Steps: steps}); err != nil {
-		line.GoalError = err.Error()
+		// A created goal whose predecessor could not be stopped is still reported.
+		line.GoalID, line.Replaced, line.GoalError = created.GoalID, created.Replaced, err.Error()
 	} else {
-		line.GoalID = id
+		line.GoalID, line.Replaced = created.GoalID, created.Replaced
 	}
 	if line.GoalError != "" {
 		s.log.Warn("plan approved but its goal was not created", "conversation_id", in.ConversationID, "tool_call_id", in.ToolCallID, "cause", line.GoalError)
@@ -169,6 +178,9 @@ func goalNote(r Record) string {
 	if r.State != StateApproved {
 		return ""
 	}
+	if r.GoalID != "" && r.GoalError != "" {
+		return "\n\nGormlin created goal " + r.GoalID + " from this plan, but: " + r.GoalError + ". Tell the operator."
+	}
 	if r.GoalID == "" {
 		return "\n\nNo goal could be created from this plan (" + r.GoalError + "); tell the operator."
 	}
@@ -180,6 +192,9 @@ func goalNote(r Record) string {
 	fmt.Fprintf(&b, "\n\nGormlin created goal %s from this plan. Its steps are the todo list:", r.GoalID)
 	for i, st := range steps {
 		fmt.Fprintf(&b, "\n%d. [%s] %s", i+1, st.Status, st.Text)
+	}
+	for _, old := range r.Replaced {
+		fmt.Fprintf(&b, "\nThis approval replaced your earlier goal %s (%q): it was stopped, and the new goal is the conversation's only active goal.", old.GoalID, old.Objective)
 	}
 	b.WriteString("\nMark steps with jobs goal_progress (step_updates by position plus a summary); change the list with jobs goal_revise (steps). All steps done does not complete the goal: finish with jobs goal_complete and a result summary.")
 	return b.String()
