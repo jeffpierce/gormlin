@@ -5,7 +5,7 @@
 // both the Layout and the host hook can share it without a cycle.
 
 import type { TranscriptChronology, TranscriptMessage, TranscriptTextSegment } from './Transcript';
-import type { ConversationNotice } from '../bridge/conversationNoticeRequests';
+import type { ConversationNotice } from '../bridge/generated/conversationNotice.gen';
 import { typedFailureDetails, type TypedFailureCause, type TypedFailureReferences } from './typedFailureDetails';
 import { artifactImageSrc, contentText, originalResultRef, resultBlocks, resultMetadata, structuredResultContent } from './transcriptToolResultParsing';
 import type { ToolResultArtifactRef, ToolResultBlock } from './transcriptToolResultTypes';

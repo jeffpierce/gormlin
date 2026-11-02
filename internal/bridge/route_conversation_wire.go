@@ -8,6 +8,8 @@ var conversationWireSchemas = map[string]struct{}{
 	SchemaConversationUnarchive: {},
 	SchemaConversationDelete:    {},
 	SchemaConversationArchived:  {},
+	SchemaNoticeRecord:          {},
+	SchemaNoticeList:            {},
 }
 
 func conversationOutbound(schema, correlationID string, body any) (string, any) {

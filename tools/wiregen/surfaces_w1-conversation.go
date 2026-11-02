@@ -16,5 +16,12 @@ func init() {
 			Schemas: []string{"SchemaConversationWorkspace"},
 			Open:    []string{"OpaqueID"},
 		},
+		Surface{
+			Name:    "conversationNotice",
+			Pkg:     seamPkg,
+			Roots:   []string{"ConversationNoticeRecordRequest", "ConversationNoticeListRequest", "ConversationNoticeRecordReply", "ConversationNoticeListReply"},
+			Schemas: []string{"SchemaNoticeRecord", "SchemaNoticeList"},
+			Open:    []string{"OpaqueID"},
+		},
 	)
 }

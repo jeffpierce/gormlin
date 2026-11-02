@@ -1,7 +1,7 @@
 import { Schema } from './schemas';
 import { conversationContinuityRequests } from './conversationContinuityRequests';
 import { conversationInboxRequests } from './conversationInboxRequests';
-import { conversationNoticeRequests } from './conversationNoticeRequests';
+import { conversationNoticeRequests } from './conversationNoticeClient';
 import { conversationBranchRequests } from './conversationBranchRequests';
 import { conversationArchiveRequests } from './conversationArchiveClient';
 import { agentLifecycleRequests } from './agentLifecycleRequests';
