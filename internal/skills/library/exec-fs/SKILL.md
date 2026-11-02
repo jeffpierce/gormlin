@@ -1,0 +1,23 @@
+---
+name: exec-fs
+description: "Use exec (foreground and background commands) and fs (read, write, edit, list, search, delete, move) correctly: hash-guarded edits, sandbox and egress refusals, background job receipts, and their typed errors. Load before shell or file work."
+---
+# exec and fs
+
+## fs: one `action` per call
+`read`, `write`, `edit`, `list`, `search`, `delete`, `move`. Relative paths resolve against the workspace root.
+- `read` returns line ranges (`offset` default 0, `limit` default 2000) and the whole-file SHA-256 `hash`. Text up to 10 MiB, and PDF text (`pages`, e.g. `2-5`); scanned PDFs with no text layer are refused, other binaries fail `ERR-TOOL-BINARY`.
+- `edit` requires the current `hash` and `edits[]` of `search` / optional `replace`. Each search must match exactly once. A missing or repeated match names its edit number and writes nothing. After any write or edit use the new hash from the reply.
+- `write` replaces or creates; `overwrite:false` creates only; `append:true` appends. `hash` guards replacement. A stale hash fails `ERR-TOOL-HASH-MISMATCH`: re-read, never guess.
+- `list` needs `pattern` (glob), sorted newest first, no cursor. `search` needs a case-sensitive regex `pattern`. Both report examined / complete / omitted counts; read them before saying "none found".
+- `delete` of a directory needs `recursive:true`. `move` has `copy` and `overwrite` flags, both default false.
+- Errors: `ERR-TOOL-UNKNOWN` bad arguments, `ERR-TOOL-PATH` bad or out-of-bounds path, `ERR-TOOL-DENIED` refused by policy.
+
+## exec
+`command` is script text run by the default runtime (Windows: pwsh; macOS/Linux: POSIX sh). Do not wrap it in another `pwsh -Command`. To run an executable directly put it in `command` and a nonempty `args` array; `runtime` is then ignored. Set `workdir` when needed.
+- Foreground: 30 s default, `timeout_seconds` to change; ends sooner on host cancellation (`ERR-TOOL-TIMEOUT`, `ERR-TOOL-CANCELLED`).
+- `background:true` admits a retained job with no deadline (`timeout_seconds` is unsupported). The receipt means admitted, not running and not succeeded. Report the real state from the `jobs` tool: `status` and `output` need both `job_id` and `job_attempt_id`; `cancel` is a request, so check status afterwards.
+- Tiers: plan allows reads only; project allows exec only with cwd inside the workspace and writes only inside it; full allows everything. Denials are `ERR-TOOL-TIER-DENIED` with the reason.
+- Sandbox: agents run under the OS sandbox or a container. An agent whose egress mode is not `default` (`deny_private` or `allowlist`) cannot run commands under the OS sandbox; exec refuses and does not run the command, naming the fix (egress to default or sandbox to container in Admin). Do not retry; tell the operator.
+- `ERR-TOOL-RUNTIME-UNRESOLVED`: the requested runtime is not available on this host; pick another or use `args`.
+- Output may be redacted for secrets; do not try to defeat that.
