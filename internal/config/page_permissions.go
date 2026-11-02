@@ -86,3 +86,19 @@ func clonePagePermissions(rules []seam.PagePermissionRule) []seam.PagePermission
 	}
 	return append([]seam.PagePermissionRule{}, rules...)
 }
+
+// logPagePermissionApplied names the origin and permission a set or forget
+// receipt changed; the origin is not a secret and no page content is logged.
+func (a *Authority) logPagePermissionApplied(cmd seam.ConfigApplyCommand, receipt seam.ConfigApplyReceipt) {
+	edit := cmd.Patch.PagePermission
+	if edit == nil || receipt.Outcome != "applied" || receipt.ResultingRevision == nil {
+		return
+	}
+	action, decision := "forget", "cleared"
+	if edit.Decision != "" {
+		action, decision = "set", edit.Decision
+	}
+	a.log.Info("page permission "+action, "receipt", true, "module", "config", "operation_id", cmd.CommandID,
+		"origin", strings.ToLower(strings.TrimSuffix(strings.TrimSpace(edit.Origin), "/")), "permission", edit.Permission, "decision", decision,
+		"config_revision", *receipt.ResultingRevision, "cause", "operator_configuration_edit")
+}

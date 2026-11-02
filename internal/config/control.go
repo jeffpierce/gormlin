@@ -49,6 +49,7 @@ func (a *Authority) ApplyConfig(ctx context.Context, cmd seam.ConfigApplyCommand
 		receipt, err := delegate(ctx, cloneControlCommand(cmd))
 		if err == nil {
 			a.logPlanCreditSet(cmd, receipt)
+			a.logPagePermissionApplied(cmd, receipt)
 		}
 		return receipt, err
 	}
@@ -70,6 +71,7 @@ func (a *Authority) ApplyConfig(ctx context.Context, cmd seam.ConfigApplyCommand
 	a.logControlCommit(receipt)
 	a.logSecurityApplied(cmd, receipt)
 	a.logPlanCreditSet(cmd, receipt)
+	a.logPagePermissionApplied(cmd, receipt)
 	// Once per applied edit, after the commit: the prepared view of the list.
 	if next, ok := prepared.Snapshot(); ok {
 		a.logPalaceToolFacesApplied(receipt, prepared.facesBefore, next.Config.PalaceToolFaces)

@@ -1,4 +1,5 @@
 import type { ShellToolCall } from './transcriptModel';
+import { failedToolAction, failureWord } from './toolFailureVerb';
 import { describeToolAction, describeToolFailure, describeToolResult } from './toolResultFacts';
 import { isHostCancelledTool } from './toolCancellationFacts';
 import { withoutUntrustedFrames } from './untrustedFrameText';
@@ -101,7 +102,7 @@ export function toolResultPresentation(call: LiveCall): { summary: string; still
         : describeToolResult(call.name, call.arguments, failure, call.resultMetadata).text : '';
     const body = resultBodySummary(call);
     if (call.name === 'fs' && action.startsWith('Write failed')) return { summary: `${action} · ${describeToolFailure(failure)}`, stillRunning: false, observedStatus: status };
-    return { summary: `${action} · failed: ${remote || describeToolFailure(failure)}${body ? ` · ${body}` : ''}`, stillRunning: false, observedStatus: status };
+    return { summary: `${failedToolAction(call.name, action)} · ${failureWord(failure)}: ${remote || describeToolFailure(failure)}${body ? ` · ${body}` : ''}`, stillRunning: false, observedStatus: status };
   }
   if (call.name === 'fs' && action.startsWith('Wrote ')) return { summary: action, stillRunning: false, observedStatus: status };
   // Browser blocks preserve machine-readable Data separately from the model's
