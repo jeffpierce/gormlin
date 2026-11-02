@@ -2,12 +2,10 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
-	"runtime"
 
 	"github.com/jeffpierce/gormlin/internal/appdata"
 	"github.com/jeffpierce/gormlin/internal/config"
@@ -29,15 +27,9 @@ func prepareBootProfile(ctx context.Context, flags cliFlags, log *slog.Logger) (
 			return profile, err
 		}
 	}
+	// A profile is copied only from an explicit --adopt-profile-from; nothing is
+	// probed for on a default launch.
 	source := flags.adoptProfileFrom
-	explicitSource := source != ""
-	if !explicitSource && flags.dataRoot == "" {
-		var err error
-		source, err = legacyLaunchProfile()
-		if err != nil {
-			return profile, err
-		}
-	}
 	if source == "" {
 		return profile, nil
 	}
@@ -46,9 +38,6 @@ func prepareBootProfile(ctx context.Context, flags cliFlags, log *slog.Logger) (
 		return profile, fmt.Errorf("resolve profile copy source: %w", err)
 	}
 	info, err := os.Stat(source)
-	if errors.Is(err, os.ErrNotExist) && !explicitSource {
-		return profile, nil
-	}
 	if err != nil {
 		return profile, fmt.Errorf("inspect profile copy source: %w", err)
 	}
@@ -62,33 +51,12 @@ func prepareBootProfile(ctx context.Context, flags cliFlags, log *slog.Logger) (
 		return profile, fmt.Errorf("copy existing profile: %w", err)
 	}
 	log.Info("profile adoption observed", "module", "config", "receipt", true,
-		"outcome", receipt.Outcome, "cause", receipt.RecoveryCause, "source", receipt.SourceRoot,
+		"outcome", receipt.Outcome, "source", receipt.SourceRoot,
 		"target", receipt.TargetRoot, "files", receipt.FileCount,
-		"bytes", receipt.ByteCount, "tree_sha256", receipt.TreeSHA256)
-	if receipt.Outcome == "copied" || receipt.Outcome == "recovered_interrupted_target" || receipt.Outcome == "recovered_published_copy" {
+		"bytes", receipt.ByteCount)
+	if receipt.Outcome == "copied" || receipt.Outcome == "recovered_interrupted_target" {
 		profile.options.ProfileRelocation = &config.ProfileRelocation{OwnerIdentity: "gormlin.boot.profile.v1",
 			SourceRoot: receipt.SourceRoot, TargetRoot: receipt.TargetRoot, AdoptionReceipt: receipt}
 	}
 	return profile, nil
-}
-
-func legacyLaunchProfile() (string, error) {
-	if runtime.GOOS != "windows" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return "", fmt.Errorf("resolve legacy profile home: %w", err)
-		}
-		return filepath.Join(home, ".gormlin-clean"), nil
-	}
-	executable, err := os.Executable()
-	if err != nil {
-		return "", fmt.Errorf("resolve legacy launcher location: %w", err)
-	}
-	// run-gormlin.cmd and dist/gormlin.exe share one checkout root. Never
-	// search sibling repositories or substitute an unrelated user profile.
-	checkout := filepath.Dir(filepath.Dir(executable))
-	if filepath.Base(filepath.Dir(executable)) != "dist" {
-		return "", nil
-	}
-	return filepath.Join(checkout, ".tmp", "cef-shell-ui-r99"), nil
 }

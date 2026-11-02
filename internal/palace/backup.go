@@ -1,155 +1,125 @@
 package palace
 
-// backup.go — Store's implementation of seam.PalaceBackupService: the
-// commands gormlin.palace.backup.mutate.v1 (backup, restore, rehearse) and
-// the queries gormlin.palace.backup.list.v1 and .verify.v1
-// (contracts/catalog/palace-backup.v1.md). The Store is the only writer;
-// there is no second copier. W-native, not ported (see backup_structure.go for
-// this subsystem's one named exception to "no file here is a port").
+// backup.go - the Store's seam.PalaceBackupService. A backup is a copy of the Palace
+// data directory: every file under it (snapshots, journals, the catalog) except the
+// backups/ directory itself, copied while the Store lock is held so no write is
+// half-applied in the copy. The copy is built in a .partial directory and renamed
+// into place, so a backup directory that exists is a complete one.
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sort"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+const backupDirName = "backups"
+
 var _ seam.PalaceBackupService = (*Store)(nil)
 
-// Backup copies the named databases' current durable bytes plus the catalog
-// into one new set, verifies each by reload, and records the set.
-func (s *Store) Backup(ctx context.Context, in seam.PalaceBackupMutation) (seam.PalaceBackupReceipt, error) {
-	in.Action = "backup"
-	in.CommandID = backupCommandID(in.CommandID)
+// Backup copies the Palace data directory into backups/<UTC stamp>/.
+func (s *Store) Backup(ctx context.Context) (seam.PalaceBackupResult, error) {
+	started := time.Now()
 	writer := s.writerStamp(ctx, "Backup")
-	if err := validBackupMutation(in); err != nil {
-		return seam.PalaceBackupReceipt{}, err
+	if err := ctx.Err(); err != nil {
+		return seam.PalaceBackupResult{}, err
 	}
-	databases, err := normalizedDatabases(in.Databases)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	stamp := started.UTC().Format("20060102T150405.000Z")
+	final := filepath.Join(s.dir, backupDirName, stamp)
+	partial := final + ".partial"
+	if _, err := os.Stat(final); err == nil {
+		return seam.PalaceBackupResult{}, fmt.Errorf("palace backup: %s already exists", final)
+	}
+	if err := os.RemoveAll(partial); err != nil {
+		return seam.PalaceBackupResult{}, fmt.Errorf("palace backup: clear leftover %s: %w", partial, err)
+	}
+	files, bytes, err := s.copyDataRootLocked(ctx, partial)
+	if err == nil {
+		err = os.Rename(partial, final)
+	}
 	if err != nil {
-		return seam.PalaceBackupReceipt{}, err
+		_ = os.RemoveAll(partial)
+		s.log.Warn("palace backup failed", "module", "palace.backup", "target", final, "files", files,
+			"writer_kind", writer.Kind, "operation_id", writer.OperationID, "error", err)
+		return seam.PalaceBackupResult{}, fmt.Errorf("palace backup: %w", err)
 	}
-	return s.backupV2(ctx, in, writer, databases)
+	s.log.Info("palace backup", "module", "palace.backup", "target", final, "files", files, "bytes", bytes,
+		"writer_kind", writer.Kind, "operation_id", writer.OperationID, "elapsed_ms", time.Since(started).Milliseconds())
+	return seam.PalaceBackupResult{Path: final, Files: files, Bytes: bytes, SavedAt: time.Now().UTC().Format(time.RFC3339Nano)}, nil
 }
 
-// Restore reconstructs a named set into an empty target directory. v1 is
-// rehearsal-only (ruling 15): the live store is never opened for writing.
-func (s *Store) Restore(ctx context.Context, in seam.PalaceBackupMutation) (seam.PalaceBackupReceipt, error) {
-	in.Action = "restore"
-	in.CommandID = backupCommandID(in.CommandID)
-	if err := validBackupMutation(in); err != nil {
-		return seam.PalaceBackupReceipt{}, err
+// BackupDatabases lists the catalogued databases, which is what a backup copies.
+func (s *Store) BackupDatabases(_ context.Context) ([]string, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	names := make([]string, 0, len(s.catalog))
+	for name := range s.catalog {
+		names = append(names, name)
 	}
-	source, found, err := s.backupSetBySetID(in.SetID)
-	if err != nil {
-		return seam.PalaceBackupReceipt{}, backupUnreadableError("the Palace backup set is unreadable")
-	}
-	if !found {
-		return seam.PalaceBackupReceipt{}, backupSetNotFoundError(in.SetID)
-	}
-	result, err := s.restoreSetInto(source, in.TargetDir)
-	if err != nil {
-		return seam.PalaceBackupReceipt{}, err
-	}
-	receipt := backupReceipt{CommandID: in.CommandID, Action: "restore", SetID: source.SetID,
-		FormatVersion: source.FormatVersion, ManifestDigest: source.ManifestDigest,
-		Databases: source.Databases, Artifacts: source.Artifacts, ByteDigest: result.byteDigest, StructureDigest: result.structureDigest,
-		Counts: result.counts, VerifyOK: result.ok, VerifyCause: result.cause, MismatchKeys: result.mismatchKeys,
-		FirstDiffMemoryID: result.firstDiffMemoryID, FirstDiffEdge: result.firstDiffEdge, TargetPath: in.TargetDir, SavedAt: backupNow()}
-	s.backupDiagnostic("info", "palace_restore", receipt, ternary(result.ok, "ok", "mismatch"), result.cause)
-	return backupReceiptToWire(receipt), nil
+	sort.Strings(names)
+	return names, nil
 }
 
-// Rehearse backs up the named (current) databases and reconstructs that set
-// twice, to prove the structure digest is stable across two independent
-// reconstructions.
-func (s *Store) Rehearse(ctx context.Context, in seam.PalaceBackupMutation) (seam.PalaceBackupReceipt, error) {
-	in.Action = "rehearse"
-	in.CommandID = backupCommandID(in.CommandID)
-	writer := s.writerStamp(ctx, "Rehearse")
-	if err := validBackupMutation(in); err != nil {
-		return seam.PalaceBackupReceipt{}, err
-	}
-	databases, err := normalizedDatabases(in.Databases)
-	if err != nil {
-		return seam.PalaceBackupReceipt{}, err
-	}
-	return s.rehearseV2(ctx, in, writer, databases)
-}
-
-// ListBackups reports every set directory under backups/. Each set is read
-// and verified as it is listed, so LastVerifyOK is the outcome of that read.
-func (s *Store) ListBackups(_ context.Context, in seam.PalaceBackupListQuery) (seam.PalaceBackupListResult, error) {
-	all, err := s.backupSetAll()
-	if err != nil {
-		return seam.PalaceBackupListResult{}, backupUnreadableError("the Palace backup sets are unreadable")
-	}
-	out := make([]seam.PalaceBackupSetSummary, 0, len(all))
-	for _, receipt := range all {
-		if in.Database != "" && !receiptNamesDatabase(receipt, in.Database) {
-			continue
+func (s *Store) copyDataRootLocked(ctx context.Context, target string) (int, int64, error) {
+	var files int
+	var total int64
+	err := filepath.WalkDir(s.dir, func(path string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
 		}
-		out = append(out, backupSummaryToWire(receipt))
-	}
-	return seam.PalaceBackupListResult{Sets: out}, nil
-}
-
-// VerifyBackup reads a set's directory, decodes every artifact against the
-// manifest and reports the digests it computes; it writes nothing.
-func (s *Store) VerifyBackup(_ context.Context, in seam.PalaceBackupVerifyQuery) (seam.PalaceBackupVerifyResult, error) {
-	if err := requireSetID(in.SetID); err != nil {
-		return seam.PalaceBackupVerifyResult{}, err
-	}
-	receipt, found, err := s.backupSetBySetID(in.SetID)
-	if err != nil {
-		return seam.PalaceBackupVerifyResult{}, backupUnreadableError("the Palace backup set is unreadable")
-	}
-	if !found {
-		return seam.PalaceBackupVerifyResult{}, backupSetNotFoundError(in.SetID)
-	}
-	ok, cause := receipt.VerifyOK, receipt.VerifyCause
-	databases := make([]string, 0, len(receipt.Databases))
-	for _, db := range receipt.Databases {
-		databases = append(databases, db.Database)
-	}
-	s.backupDiagnostic("info", "palace_backup_verify", receipt, ternary(ok, "ok", "refused"), cause)
-	return seam.PalaceBackupVerifyResult{SetID: receipt.SetID, Databases: databases, ByteDigest: receipt.ByteDigest,
-		StructureDigest: receipt.StructureDigest, Counts: countsToWire(receipt.Counts), OK: ok, Cause: cause,
-		VerifiedAt: backupNow()}, nil
-}
-
-func receiptNamesDatabase(receipt backupReceipt, database string) bool {
-	for _, db := range receipt.Databases {
-		if db.Database == database {
-			return true
+		if err := ctx.Err(); err != nil {
+			return err
 		}
-	}
-	return false
+		rel, err := filepath.Rel(s.dir, path)
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() && rel == backupDirName {
+			return filepath.SkipDir
+		}
+		dst := filepath.Join(target, rel)
+		if entry.IsDir() {
+			return os.MkdirAll(dst, 0o755)
+		}
+		if !entry.Type().IsRegular() {
+			return fmt.Errorf("%s is not a regular file", path)
+		}
+		n, err := copyFileSynced(path, dst)
+		files++
+		total += n
+		return err
+	})
+	return files, total, err
 }
 
-func ternary(cond bool, a, b string) string {
-	if cond {
-		return a
+func copyFileSynced(src, dst string) (int64, error) {
+	in, err := os.Open(src)
+	if err != nil {
+		return 0, err
 	}
-	return b
-}
-
-func (s *Store) backupDiagnostic(level, op string, receipt backupReceipt, outcome, cause string) {
-	if s == nil || s.log == nil {
-		return
+	defer in.Close()
+	out, err := os.Create(dst)
+	if err != nil {
+		return 0, err
 	}
-	args := []any{"module", "palace.backup", "operation", op, "command_id", receipt.CommandID, "set_id", receipt.SetID,
-		"action", receipt.Action, "databases", len(receipt.Databases), "byte_digest", shortDigest(receipt.ByteDigest),
-		"structure_digest", shortDigest(receipt.StructureDigest), "outcome", outcome, "cause", cause}
-	if level == "warn" {
-		s.log.Warn("palace backup", args...)
-		return
+	n, copyErr := io.Copy(out, in)
+	if copyErr == nil {
+		copyErr = out.Sync()
 	}
-	s.log.Info("palace backup", args...)
-}
-
-func shortDigest(digest string) string {
-	if len(digest) > 8 {
-		return digest[:8]
+	if closeErr := out.Close(); copyErr == nil {
+		copyErr = closeErr
 	}
-	return digest
+	if copyErr != nil {
+		return n, errors.Join(fmt.Errorf("copy %s", src), copyErr)
+	}
+	return n, nil
 }

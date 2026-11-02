@@ -166,10 +166,10 @@ func TestGeneratedLegacyCatalogFixtureMatchesTheCheckedInBytes(t *testing.T) {
 
 	regenerate := "; regenerate it with `go test ./internal/palace/ -run Fixture -update-palace-fixture`"
 	if got.DefaultDatabase != want.DefaultDatabase || got.NextCrossID != want.NextCrossID ||
-		got.CrosslinkRevision != want.CrosslinkRevision || len(got.CrossReceipts) != 0 {
-		t.Fatalf("%s header = {default %q, next %d, revision %d, receipts %d}, want {%q, %d, %d, 0}%s",
+		got.CrosslinkRevision != want.CrosslinkRevision {
+		t.Fatalf("%s header = {default %q, next %d, revision %d}, want {%q, %d, %d}%s",
 			LegacyCatalogFixturePath, got.DefaultDatabase, got.NextCrossID, got.CrosslinkRevision,
-			len(got.CrossReceipts), want.DefaultDatabase, want.NextCrossID, want.CrosslinkRevision, regenerate)
+			want.DefaultDatabase, want.NextCrossID, want.CrosslinkRevision, regenerate)
 	}
 	if len(got.Databases) != len(want.Databases) {
 		t.Fatalf("%s carries %d databases, want %d%s", LegacyCatalogFixturePath,

@@ -22,10 +22,9 @@ type Options struct {
 // Receipt reports path and integrity metadata without profile contents.
 // Adoption copies the data root folder and nothing else.
 type Receipt struct {
-	Outcome       string
-	RecoveryCause string
-	SourceRoot    string
-	TargetRoot    string
+	Outcome    string
+	SourceRoot string
+	TargetRoot string
 	// RelocationRoots are the source roots whose owned paths may still be
 	// present in the copied settings.
 	RelocationRoots []string

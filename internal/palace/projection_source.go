@@ -170,9 +170,6 @@ func (s *Store) readPublishedArtifactsLocked(database string) ([]byte, []byte, e
 	if err != nil {
 		return nil, nil, err
 	}
-	if len(snapshot) > backupMaxArtifactBytes || len(wal) > backupMaxArtifactBytes {
-		return nil, nil, backupBoundError()
-	}
 	return snapshot, wal, nil
 }
 

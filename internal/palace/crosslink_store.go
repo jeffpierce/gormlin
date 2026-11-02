@@ -39,7 +39,6 @@ type crosslinkState struct {
 	edges    []*CrossDBEdge
 	nextID   int64
 	revision uint64
-	receipts map[string]crosslinkMutationReceipt
 	// imported is the classify-on-read report from the adoption that produced
 	// this state, or nil for a store that opened with no crosslink bytes. It is
 	// NOT durable state and is deliberately absent from
@@ -52,8 +51,7 @@ type crosslinkState struct {
 // newCrosslinkState is the empty state a store with no crosslink bytes has:
 // no rows, the first assignable provenance handle, revision 0, no receipts.
 func newCrosslinkState() *crosslinkState {
-	return &crosslinkState{edges: make([]*CrossDBEdge, 0), nextID: 1,
-		receipts: map[string]crosslinkMutationReceipt{}}
+	return &crosslinkState{edges: make([]*CrossDBEdge, 0), nextID: 1}
 }
 
 // adoptCrosslinkCatalog normalizes what gob decoded from the catalog file. An
@@ -78,9 +76,6 @@ func adoptCrosslinkCatalog(snap catalogSnapshot, path string) (*crosslinkState, 
 	state := newCrosslinkState()
 	state.revision = snap.CrosslinkRevision
 	state.edges, state.nextID = adoptCrosslinkRowsOnRead(snap.CrossEdges, snap.NextCrossID, &report)
-	for commandID, receipt := range snap.CrossReceipts {
-		state.receipts[commandID] = receipt
-	}
 	state.imported = &report
 	return state, report
 }
@@ -92,13 +87,9 @@ func (c *crosslinkState) clone() *crosslinkState {
 		return newCrosslinkState()
 	}
 	out := &crosslinkState{edges: make([]*CrossDBEdge, 0, len(c.edges)), nextID: c.nextID,
-		revision: c.revision, receipts: make(map[string]crosslinkMutationReceipt, len(c.receipts)),
-		imported: c.imported}
+		revision: c.revision, imported: c.imported}
 	for _, edge := range c.edges {
 		out.edges = append(out.edges, edge.clone())
-	}
-	for commandID, receipt := range c.receipts {
-		out.receipts[commandID] = receipt
 	}
 	return out
 }
@@ -172,12 +163,12 @@ func (c *crosslinkState) nextRevision() (uint64, error) {
 // crosslinkCatalogFields is what the catalog writer encodes. It reads the state
 // and never mutates it, so the one catalog writer in store.go stays the only
 // path that turns this state into bytes.
-func (c *crosslinkState) crosslinkCatalogFields() ([]*CrossDBEdge, int64, uint64, map[string]crosslinkMutationReceipt) {
+func (c *crosslinkState) crosslinkCatalogFields() ([]*CrossDBEdge, int64, uint64) {
 	if c == nil {
 		empty := newCrosslinkState()
-		return empty.edges, empty.nextID, empty.revision, empty.receipts
+		return empty.edges, empty.nextID, empty.revision
 	}
-	return c.edges, c.nextID, c.revision, c.receipts
+	return c.edges, c.nextID, c.revision
 }
 
 // CrosslinkRowSource is what the crosslink read path needs from the byte owner:

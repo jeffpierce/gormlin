@@ -135,25 +135,3 @@ func (s *Store) crosslinkDiagnostic(in seam.PalaceCrosslinkMutation, result uint
 	}
 	s.log.Warn("palace crosslink mutation", args...)
 }
-
-// crosslinkRetentionDiagnostic reports the receipt family's population before
-// and after, how many were evicted, the oldest retained instant, and an
-// overflow that the 24-hour floor deliberately left in place — the observation
-// contracts/catalog/command-receipt-retention.v1.md requires. Command ids of
-// evicted receipts are not listed; the population facts are.
-func (s *Store) crosslinkRetentionDiagnostic(in seam.PalaceCrosslinkMutation, outcome crosslinkEvictionOutcome) {
-	if s == nil || s.log == nil || (outcome.evicted == 0 && !outcome.overflow) {
-		return
-	}
-	args := []any{"module", string(seam.ModulePalaceCrosslink), "operation", "crosslink_receipt_retention",
-		"family", crosslinkReceiptFamily, "command_id", in.CommandID,
-		"population_before", outcome.populationBefore, "population_after", outcome.populationAfter,
-		"evicted", outcome.evicted, "inside_floor", outcome.insideFloor,
-		"oldest_retained", outcome.oldestRetained, "bound", crosslinkReceiptBound,
-		"overflow", outcome.overflow}
-	if outcome.overflow {
-		s.log.Warn("palace crosslink receipt retention", args...)
-		return
-	}
-	s.log.Info("palace crosslink receipt retention", args...)
-}

@@ -28,13 +28,13 @@ func describeAudit(p auditRequest) (seam.PalaceAccessRequest, error) {
 }
 
 func describeRepair(p repairRequest) (seam.PalaceAccessRequest, error) {
-	if p.Action != actionRepair || p.DryRun == nil || p.Confirm == nil {
+	if p.Action != actionRepair {
 		return seam.PalaceAccessRequest{}, invalid("unknown Palace maintenance action")
 	}
 	in := p.request()
-	class := seam.PalaceAccessClassRead
-	if !in.DryRun && in.Confirm {
-		class = seam.PalaceAccessClassWrite
+	class := seam.PalaceAccessClassWrite
+	if in.Action == seam.PalaceMaintenanceActionPruneEdges {
+		class = seam.PalaceAccessClassRead
 	}
 	return seam.PalaceAccessRequest{Family: FamilyName, Action: p.Action, Class: class,
 		Databases: []string{in.Database}}, nil

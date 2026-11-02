@@ -28,8 +28,8 @@ type accNoService struct{ seam.PalaceMaintenanceService }
 
 func TestEveryActionAsksTheGateBeforeTheServiceRuns(t *testing.T) {
 	read, write := seam.PalaceAccessClassRead, seam.PalaceAccessClassWrite
-	repair := func(dry, confirm string) string {
-		return `{"action":"repair","DATABASE":"prime","command_id":"c","repair_action":"repair_subjects","dry_run":` + dry + `,"confirm":` + confirm + `}`
+	repair := func(action string) string {
+		return `{"action":"repair","DATABASE":"prime","repair_action":"` + action + `"}`
 	}
 	req := func(action string, class seam.PalaceAccessClass) seam.PalaceAccessRequest {
 		return seam.PalaceAccessRequest{Family: FamilyName, Action: action, Class: class, Databases: []string{"prime"}}
@@ -39,9 +39,8 @@ func TestEveryActionAsksTheGateBeforeTheServiceRuns(t *testing.T) {
 		want       seam.PalaceAccessRequest
 	}{
 		{"audit", `{"action":"audit","database":"prime"}`, req("audit", read)},
-		{"repair preview (dry_run true)", repair("true", "true"), req("repair", read)},
-		{"repair preview (confirm false)", repair("false", "false"), req("repair", read)},
-		{"repair that would apply", repair("false", "true"), req("repair", write)},
+		{"repair_subjects writes", repair("repair_subjects"), req("repair", write)},
+		{"prune_edges only reports", repair("prune_edges"), req("repair", read)},
 	}
 	for _, c := range cases {
 		gate := &accGate{err: errors.New("ERR-PALACE-ACCESS: refused")}
