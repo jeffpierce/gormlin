@@ -1,8 +1,8 @@
 {
   "schema": "gormlin-cef-pin-v1",
-  "cefVersion": "154.0.34+g14c5a08",
-  "chromiumVersion": "154.0.8037.98",
-  "apiVersion": 15400,
+  "cefVersion": "156.0.15+gcf671c0",
+  "chromiumVersion": "156.0.8078.80",
+  "apiVersion": 15600,
   "sdkCacheRoots": {
     "windows-x64": "%LOCALAPPDATA%/Gormlin/cef-sdk",
     "macos-arm64": "$HOME/Library/Caches/Gormlin/cef-sdk",
@@ -10,13 +10,13 @@
   },
   "platforms": {
     "windows-x64": {
-      "artifact": "cef_binary_154.0.34+g14c5a08+chromium-154.0.8037.98_windows64_minimal",
-      "archive": "cef_binary_154.0.34+g14c5a08+chromium-154.0.8037.98_windows64_minimal.tar.bz2",
-      "url": "https://cef-builds.spotifycdn.com/cef_binary_154.0.34%2Bg14c5a08%2Bchromium-154.0.8037.98_windows64_minimal.tar.bz2",
-      "archiveBytes": 172752666,
+      "artifact": "cef_binary_156.0.15+gcf671c0+chromium-156.0.8078.80_windows64_minimal",
+      "archive": "cef_binary_156.0.15+gcf671c0+chromium-156.0.8078.80_windows64_minimal.tar.bz2",
+      "url": "https://cef-builds.spotifycdn.com/cef_binary_156.0.15%2Bgcf671c0%2Bchromium-156.0.8078.80_windows64_minimal.tar.bz2",
+      "archiveBytes": 174836914,
       "checksums": {
-        "sha1": "be54bbaf3222191dec59ffd9c9ec7e8a7f44a26d",
-        "sha256": "c81c34d048d87276f4a18f0b000206710a1709bb67dd658948b87100e1a538da"
+        "sha1": "b690e035689ee20ba9d2500ac8953815bc7ed46a",
+        "sha256": "371efdf09dce30569d9a0880727be79fea96ab5ba6f7be533c9332bb0790385a"
       },
       "notices": {
         "license": {
@@ -26,20 +26,20 @@
         },
         "credits": {
           "path": "CREDITS.html",
-          "bytes": 8834537,
-          "sha256": "eb5a0b6300c58bb8316a66b3e935d55b1456f8f1cf225c979b03d42afa878c4b"
+          "bytes": 5398776,
+          "sha256": "13cbdb584882d6f8a356e46db986f86b660fe1a357e2ab05d4e6a37aec437e69"
         }
       }
     },
     "macos-arm64": {
-      "artifact": "cef_binary_154.0.34+g14c5a08+chromium-154.0.8037.98_macosarm64_minimal",
-      "archive": "cef_binary_154.0.34+g14c5a08+chromium-154.0.8037.98_macosarm64_minimal.tar.bz2",
-      "url": "https://cef-builds.spotifycdn.com/cef_binary_154.0.34%2Bg14c5a08%2Bchromium-154.0.8037.98_macosarm64_minimal.tar.bz2",
-      "archiveBytes": 132210884,
+      "artifact": "cef_binary_156.0.15+gcf671c0+chromium-156.0.8078.80_macosarm64_minimal",
+      "archive": "cef_binary_156.0.15+gcf671c0+chromium-156.0.8078.80_macosarm64_minimal.tar.bz2",
+      "url": "https://cef-builds.spotifycdn.com/cef_binary_156.0.15%2Bgcf671c0%2Bchromium-156.0.8078.80_macosarm64_minimal.tar.bz2",
+      "archiveBytes": 135024501,
       "minimumOS": "13.0",
       "checksums": {
-        "sha1": "b7081f6609e5edccf07be96b5d7977329fbe1bdf",
-        "sha256": "b7efb24bcce34b94e836a9f545005aea210e08abdf4ee1483ea03b8daf93f080"
+        "sha1": "bcdd1877edb300b0fb91d8f71c0b14aae256cd0f",
+        "sha256": "a27f1d856e84047657ed2a14caf355fb04480c4fe1963f04249a8a3184af1c30"
       },
       "notices": {
         "license": {
@@ -49,19 +49,19 @@
         },
         "credits": {
           "path": "CREDITS.html",
-          "bytes": 8679939,
-          "sha256": "3714c02897a1e3bf73fc6273017ce611b01a621d796ec73e52acf83893b44270"
+          "bytes": 5299626,
+          "sha256": "8de6e17eb43cce00aea049179433608219423bb2bf41d34c6e651015a88e6d6a"
         }
       }
     },
     "linux-x64": {
-      "artifact": "cef_binary_154.0.34+g14c5a08+chromium-154.0.8037.98_linux64_minimal",
-      "archive": "cef_binary_154.0.34+g14c5a08+chromium-154.0.8037.98_linux64_minimal.tar.bz2",
-      "url": "https://cef-builds.spotifycdn.com/cef_binary_154.0.34%2Bg14c5a08%2Bchromium-154.0.8037.98_linux64_minimal.tar.bz2",
-      "archiveBytes": 326489962,
+      "artifact": "cef_binary_156.0.15+gcf671c0+chromium-156.0.8078.80_linux64_minimal",
+      "archive": "cef_binary_156.0.15+gcf671c0+chromium-156.0.8078.80_linux64_minimal.tar.bz2",
+      "url": "https://cef-builds.spotifycdn.com/cef_binary_156.0.15%2Bgcf671c0%2Bchromium-156.0.8078.80_linux64_minimal.tar.bz2",
+      "archiveBytes": 333318600,
       "checksums": {
-        "sha1": "15c91ad767097217b2e82ba8b933fe30b134be69",
-        "sha256": "e87e2c76304372dd28b899ceb6efa4b353f52700594ddc358a8237ec07ec6492"
+        "sha1": "09235427222e026a4f34399742df27c5d98a4f8a",
+        "sha256": "6873f975bb047316680ea1839980ed5bd4c33c8cd4ce45761c94211856605388"
       },
       "notices": {
         "license": {
@@ -71,8 +71,8 @@
         },
         "credits": {
           "path": "CREDITS.html",
-          "bytes": 8679939,
-          "sha256": "3714c02897a1e3bf73fc6273017ce611b01a621d796ec73e52acf83893b44270"
+          "bytes": 5299626,
+          "sha256": "8de6e17eb43cce00aea049179433608219423bb2bf41d34c6e651015a88e6d6a"
         }
       }
     }
