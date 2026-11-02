@@ -79,9 +79,8 @@ export interface PolicyParkClient {
 export function policyParkRequests(request: Request): PolicyParkClient {
   return {
     async readPolicyParks(after) {
-      const command_id = crypto.randomUUID(), trace_id = crypto.randomUUID();
-      const reply = obj(await request('query', Schema.PolicyParksRead, { schema_version: Schema.PolicyParksRead, command_id, trace_id, ...(after ? { after } : {}), limit: 32 }, [Schema.PolicyParksRead], 30_000), 'policy_parks.reply');
-      if (reply.schema_version !== Schema.PolicyParksRead || reply.command_id !== command_id || reply.trace_id !== trace_id) throw new Error('The policy park reply did not match its read request.');
+      const reply = obj(await request('query', Schema.PolicyParksRead, { schema_version: Schema.PolicyParksRead, ...(after ? { after } : {}), limit: 32 }, [Schema.PolicyParksRead], 30_000), 'policy_parks.reply');
+      if (reply.schema_version !== Schema.PolicyParksRead) throw new Error('The policy park reply had the wrong schema.');
       return page(reply.page);
     },
     async rulePolicyPark(command) {
