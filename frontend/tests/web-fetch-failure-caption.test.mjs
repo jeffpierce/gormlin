@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { build } from 'vite';
+
+const built = await build({ configFile: false, logLevel: 'silent', build: { write: false, minify: false,
+  lib: { entry: fileURLToPath(new URL('../src/shell/toolResultPresentation.ts', import.meta.url)), formats: ['es'], fileName: 'tool-caption' } } });
+const chunk = (Array.isArray(built) ? built : [built]).flatMap((output) => output.output).find((item) => item.type === 'chunk' && item.isEntry);
+const { toolResultPresentation } = await import('data:text/javascript;base64,' + Buffer.from(chunk.code).toString('base64'));
+
+const fetchCall = { kind: 'live-tool-call', toolCallId: 'toolu_fetch', name: 'web_fetch', arguments: { url: 'https://example.com/' }, status: 'error' };
+
+test('a refused web_fetch does not claim a fetch happened', () => {
+  const refused = toolResultPresentation({ ...fetchCall, result: 'ERR-WEB-FETCH-EGRESS: egress denied: 10.0.0.1 is private' }).summary;
+  assert.match(refused, /^Could not fetch a page · refused: /);
+  const failed = toolResultPresentation({ ...fetchCall, result: 'ERR-WEB-FETCH-TIMEOUT: timed out' }).summary;
+  assert.match(failed, /^Could not fetch a page · failed: /);
+});
