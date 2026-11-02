@@ -2,7 +2,8 @@ import type { ReactNode } from 'react';
 import type { BrowserControlAction, BrowserControlOptions } from './browserSchemas';
 import type { BrowserViewState } from './browserControl';
 import type { BrowserAnswerState } from './useBrowserAnswer';
-import { AnswerIcon, TabIcon } from './browserChromeIcons';
+import { AnswerIcon } from './browserChromeIcons';
+import { TabIcon } from './BrowserTabIcon';
 
 export interface BrowserTabItem {
   readonly id: string; readonly label: string; readonly ariaLabel: string; readonly icon: ReactNode; readonly width: number;
@@ -19,7 +20,7 @@ export function buildTabItems(
   return [...state.tabs.map((tab) => ({
     id: `page:${tab.id}`, label: tab.title || 'New tab',
     ariaLabel: tab.loading ? `${tab.title || 'New tab'}, loading` : tab.title || 'New tab',
-    icon: <TabIcon loading={tab.loading} />,
+    icon: <TabIcon loading={tab.loading} faviconURL={tab.favicon_url} />,
     width: tab.pinned ? 44 : tab.id === state.active_tab_id ? 180 : 140, pinned: tab.pinned,
     onClose: tab.pinned ? undefined : () => onAction('close_tab', undefined, { tab_id: tab.id }),
     onContextMenu: (anchor: { readonly x: number; readonly y: number }) => openTabMenu(anchor, tab.id),

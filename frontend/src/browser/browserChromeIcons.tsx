@@ -1,6 +1,5 @@
 import type { ReactElement } from 'react';
 
-export function TabIcon({ loading }: { readonly loading: boolean }): ReactElement { return loading ? <span className="browser-chrome__spinner" aria-hidden="true" /> : <svg className="browser-chrome__globe" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5.5" /><path d="M1.8 7h10.4M7 1.5c1.6 1.5 1.6 9.5 0 11M7 1.5c-1.6 1.6-1.6 9.5 0 11" /></svg>; }
 export function CloseIcon(): ReactElement { return <svg viewBox="0 0 14 14" aria-hidden="true"><path d="m3 3 8 8M11 3l-8 8" /></svg>; }
 export function PlusIcon(): ReactElement { return <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M7 2v10M2 7h10" /></svg>; }
 export function ArrowIcon({ direction }: { readonly direction: 'back' | 'forward' }): ReactElement { return <svg viewBox="0 0 16 16" aria-hidden="true"><path d={direction === 'back' ? 'm10 3-5 5 5 5' : 'm6 3 5 5-5 5'} /></svg>; }

@@ -2,11 +2,7 @@ import { useEffect, type RefObject } from 'react';
 import type { BrowserControlAction, BrowserControlOptions } from './browserSchemas';
 import type { BrowserViewState } from './browserControl';
 import type { BrowserAnswerState } from './useBrowserAnswer';
-
-function browserHasFocus(): boolean {
-  const active = document.activeElement;
-  return active instanceof Element && active.closest('.browser-surface, .stage__panel--browser') !== null;
-}
+import { browserHasFocus } from './browserFocus';
 
 export interface BrowserChromeKeysInput {
   readonly state: BrowserViewState; readonly answer: BrowserAnswerState | null | undefined; readonly answerSelected: boolean;
