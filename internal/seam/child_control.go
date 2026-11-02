@@ -15,6 +15,7 @@ type ChildCreateCommand struct {
 	RouteModel             *RouteModelCoordinate   `json:"route_model,omitempty"`
 	ExpectedConfigRevision uint64                  `json:"expected_config_revision"`
 	Title                  string                  `json:"title"`
+	Effort                 string                  `json:"effort,omitempty"`
 	Input                  Content                 `json:"input"`
 	Upstream               *UpstreamWorkCoordinate `json:"upstream,omitempty"`
 	OriginalAttachment     *AttachmentCoordinate   `json:"-"`

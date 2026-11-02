@@ -17,6 +17,7 @@ type task struct {
 	RouteModel      *seam.RouteModelIntent `json:"route_model"`
 	Instructions    string                 `json:"instructions"`
 	DependsOn       []string               `json:"depends_on"`
+	Effort          string                 `json:"effort"`
 }
 
 type params struct {

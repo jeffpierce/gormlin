@@ -107,7 +107,7 @@ func (s *Store) planTaskAdmission(ctx context.Context, producer *conversation.Wo
 	plan.Command = seam.ChildCreateCommand{CommandID: seam.NewOpaqueID(), ProducerRevision: producerRevision,
 		Source: parent, Destination: parent, ChildStandingAgentID: task.Spec.StandingAgentID,
 		Binding: binding, RouteModel: routeModel, ExpectedConfigRevision: currentRevision,
-		Title: task.Spec.Title, Input: input, OriginalAttachment: nil,
+		Title: task.Spec.Title, Effort: task.Spec.Effort, Input: input, OriginalAttachment: nil,
 		Upstream: &seam.UpstreamWorkCoordinate{RunID: run.RunID, TaskID: taskID, AttemptID: seam.NewOpaqueID()}}
 	return plan, nil
 }

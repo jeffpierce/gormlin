@@ -23,7 +23,7 @@ func submit(ctx context.Context, cfg Config, call tools.ToolCall, p params, acto
 		cmd.ParentBindingID = accepted.SelectedBinding.ModelBindingID
 	}
 	for _, task := range p.Tasks {
-		spec := seam.DAGTaskSpec{Key: task.Key, Title: task.Title, StandingAgentID: task.StandingAgentID, Instructions: task.Instructions, DependsOn: task.DependsOn}
+		spec := seam.DAGTaskSpec{Key: task.Key, Title: task.Title, StandingAgentID: task.StandingAgentID, Instructions: task.Instructions, DependsOn: task.DependsOn, Effort: task.Effort}
 		if spec.Title == "" {
 			spec.Title = task.Key
 		}

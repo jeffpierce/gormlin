@@ -21,6 +21,9 @@ type DAGTaskSpec struct {
 	RouteModel      *RouteModelCoordinate `json:"route_model,omitempty"`
 	Instructions    string                `json:"instructions"`
 	DependsOn       []string              `json:"depends_on"`
+	// Effort is the native effort/thinking token for this task's worker; empty
+	// inherits the agent and Admin defaults.
+	Effort string `json:"effort,omitempty"`
 }
 type DAGDefinition struct {
 	Title string        `json:"title"`
