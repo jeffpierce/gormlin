@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"sort"
+	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -16,11 +17,17 @@ type Skill = seam.SkillDefinition
 type Diagnostic = seam.SkillDiagnostic
 type Catalog = seam.SkillCatalog
 
-// Scan reads exact SKILL.md files from configured roots. Later roots replace
+// Scan returns the bundled skills plus the exact SKILL.md files from configured
+// roots; configured skills replace a bundled one of the same name. Later roots replace
 // earlier skills with the same name; traversal and result order are stable.
 func Scan(ctx context.Context, roots []string) (Catalog, error) {
 	catalog := Catalog{Skills: []Skill{}}
 	selected := make(map[string]Skill)
+	bundled, bundledDiagnostics := bundledSkills()
+	catalog.Diagnostics = append(catalog.Diagnostics, bundledDiagnostics...)
+	for _, skill := range bundled {
+		selected[skill.Name] = skill
+	}
 	for _, root := range roots {
 		if err := ctx.Err(); err != nil {
 			return catalog, err
@@ -32,6 +39,9 @@ func Scan(ctx context.Context, roots []string) (Catalog, error) {
 		}
 		for _, skill := range skills {
 			if previous, exists := selected[skill.Name]; exists {
+				if strings.HasPrefix(previous.Path, BundledPrefix) {
+					logBundledOverride(ctx, previous, skill)
+				}
 				catalog.Diagnostics = append(catalog.Diagnostics, Diagnostic{
 					Path: previous.Path, Code: "shadowed_skill", Cause: "A later configured root supplied a skill with the same name.",
 				})
