@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { LiveControlClient } from '../bridge/liveControlWire';
+import type { LiveControlClient } from '../bridge/liveControlClient';
 import LiveWorkerControls from './LiveWorkerControls';
 
 // Read capabilities only after the operator opens the controls. Keep the

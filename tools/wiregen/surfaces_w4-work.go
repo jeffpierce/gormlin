@@ -71,5 +71,12 @@ func init() {
 			Schemas: []string{"SchemaGlobalWork"},
 			Open:    []string{"OpaqueID"},
 		},
+		Surface{
+			Name:    "liveControl",
+			Pkg:     seamPkg,
+			Roots:   []string{"LiveControlRequest", "LiveControlReply"},
+			Schemas: []string{"SchemaLiveControlQuery", "SchemaLiveControlCommand", "SchemaLiveControlRead", "SchemaLiveControlHistory"},
+			Open:    []string{"OpaqueID"},
+		},
 	)
 }

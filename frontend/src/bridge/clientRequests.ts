@@ -23,7 +23,7 @@ import { hostDiagnosticsRequests } from './hostDiagnosticsRequests';
 import { imageImportRequests } from './imageImportRequests';
 import { jobsRequests } from './jobsClient';
 import { jobFilesRequests } from './jobFilesClient';
-import { liveControlRequests } from './liveControlRequests';
+import { liveControlRequests } from './liveControlClient';
 import { mcpClientRequests } from './mcpClientRequests';
 import { nativeCatalogRequests } from './nativeCatalogRequests';
 import { nativeFilePickRequests } from './nativeFilePickRequests';
