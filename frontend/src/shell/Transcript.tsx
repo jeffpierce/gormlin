@@ -15,7 +15,7 @@ import { compactStoppedMessages } from './transcriptPresentation';
 import { StatusIndicator } from '../primitives/status-indicator';
 import { stateFor } from '../state-vocab';
 import { PendingInboxStatuses, type InboxComposerControl } from './PendingInbox';
-import type { TurnRoute } from '../bridge/turnRouteRequests';
+import type { TurnRoute } from '../bridge/generated/turnRoute.gen';
 import { TurnRouteLabel, firstAssistantPerOperation } from './TurnRouteLabel';
 import { TranscriptMessageActions, type TranscriptBranchRequest } from './TranscriptMessageActions';
 import { TranscriptWaitingRow } from './TranscriptWaitingRow';

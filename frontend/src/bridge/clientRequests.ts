@@ -36,7 +36,7 @@ import { palaceRequests } from './palaceRequests';
 import { providerAdminRequests } from './providerAdminRequests';
 import { providerModelsRequests } from './providerModelsRequests';
 import { providerAccountRequests } from './providerAccountRequests';
-import { turnRouteRequests } from './turnRouteRequests';
+import { turnRouteRequests } from './turnRouteClient';
 import { pricingRequests } from '../pricing/pricingRequests';
 import { recoveryRequests } from './recoveryRequests';
 import { requestPolicyRequests } from './requestPolicyRequests';

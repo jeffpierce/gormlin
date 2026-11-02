@@ -37,5 +37,12 @@ func init() {
 			Schemas: []string{"SchemaContextStatus"},
 			Open:    []string{"OpaqueID"},
 		},
+		Surface{
+			Name:    "turnRoute",
+			Pkg:     seamPkg,
+			Roots:   []string{"TurnRouteQuery", "TurnRouteReply"},
+			Schemas: []string{"SchemaConversationTurnRoutes"},
+			Open:    []string{"OpaqueID"},
+		},
 	)
 }

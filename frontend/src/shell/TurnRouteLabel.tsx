@@ -1,4 +1,4 @@
-import type { TurnRoute } from '../bridge/turnRouteRequests';
+import type { TurnRoute } from '../bridge/generated/turnRoute.gen';
 import { AllowanceNotice, AllowancePill } from './AllowancePill';
 import './TurnRouteLabel.css';
 
