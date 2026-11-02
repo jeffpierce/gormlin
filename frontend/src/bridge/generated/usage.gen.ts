@@ -493,6 +493,7 @@ export interface RouteModelCoordinate {
   readonly execution_mode: ExecutionMode;
   readonly observation_id: string;
   readonly explicit_unverified?: boolean;
+  readonly pool_id?: string;
   readonly capabilities?: ModelCapabilities;
   readonly observation_at: string;
   readonly observation_provenance?: RouteModelObservationProvenance;
@@ -511,6 +512,7 @@ export interface RouteModelIntent {
   readonly execution_mode: ExecutionMode;
   readonly observation_id: string;
   readonly explicit_unverified?: boolean;
+  readonly pool_id?: string;
 }
 
 export type RouteModelObservationProvenance = 'retained' | 'unavailable';

@@ -108,6 +108,8 @@ type Deps struct {
 	// GoalEfficiency is the optional human operator authority for explicit,
 	// versioned goal comparisons. It does not create or allocate usage evidence.
 	GoalEfficiency seam.GoalEfficiencyAuthority
+	// RoutePools is Admin's list/save/delete of named route pools.
+	RoutePools RoutePoolAdmin
 	// DiscordAdmin reads and applies the operator-bound Discord integration.
 	// Its endpoint is always the host-stamped endpoint below.
 	DiscordAdmin seam.DiscordAdminAuthority

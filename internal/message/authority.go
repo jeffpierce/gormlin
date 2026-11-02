@@ -131,6 +131,7 @@ type Authority struct {
 	mediaObjects             GeneratedMediaWriter
 	readConfigRevision       func(context.Context) (seam.ConfigRevision, error)
 	readAdmissionConfig      func(context.Context) (seam.ConfigRevision, seam.GeneralSettings, error)
+	routePools               RoutePoolSource
 	readRouteModelChoice     func(context.Context, seam.ConfigRevision, seam.RouteModelIntent) (seam.RouteModelCoordinate, seam.UsageBindingMetadata, *seam.TypedError)
 	recordModelUnavailable   func(context.Context, seam.OpaqueID, seam.RouteModelCoordinate, int, string) error
 	recordModelAccepted      func(context.Context, seam.OpaqueID, seam.RouteModelCoordinate) error
@@ -214,6 +215,7 @@ func New(cfg Config) *Authority {
 		readConfigRevision:       cfg.ReadConfigRevision,
 		readAdmissionConfig:      cfg.ReadAdmissionConfig,
 		readRouteModelChoice:     cfg.ReadRouteModelChoice,
+		routePools:               cfg.RoutePools,
 		recordModelUnavailable:   cfg.RecordModelUnavailable,
 		recordModelAccepted:      cfg.RecordModelAccepted,
 		explainMissingBinding:    cfg.ExplainMissingBinding,
@@ -292,9 +294,6 @@ func (a *Authority) Counts() map[seam.Outcome]int {
 }
 
 func (a *Authority) logWith(operationID, traceID seam.OpaqueID) *slog.Logger {
-	return a.log.With(
-		seam.LogKeyModule, string(seam.ModuleMessage),
-		seam.LogKeyOperationID, string(operationID),
-		seam.LogKeyTraceID, string(traceID),
-	)
+	return a.log.With(seam.LogKeyModule, string(seam.ModuleMessage),
+		seam.LogKeyOperationID, string(operationID), seam.LogKeyTraceID, string(traceID))
 }

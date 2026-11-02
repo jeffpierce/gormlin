@@ -18,7 +18,9 @@ export function noticeFromRow(item: ConversationController, row: ShellMessage): 
 // context window is a failed row that stays readable instead of collapsing to
 // "Earlier error" once the turn commits.
 const CONTEXT_COMPACTED = new Set(['context_compacted_to_fit', 'context_compacted_retry_stopped',
-  'context_compacted_retry_paused', 'context_compacted_retry_failed']);
+  'context_compacted_retry_paused', 'context_compacted_retry_failed',
+  // Route-pool lines (internal/message/route_pool_report.go): the turn's route label and each fallback use.
+  'route_pool_choice', 'route_pool_fallback']);
 function hostContextNoticeRow(notice: ConversationNotice): ShellMessage | null {
   if (notice.code === 'context_window_reached') return outcomeRow('failed', notice.message);
   return CONTEXT_COMPACTED.has(notice.code) ? outcomeRow('completed', notice.message) : null;

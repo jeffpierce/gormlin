@@ -1,0 +1,135 @@
+package routing
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"sync"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// Section is the settings.json section API (settingsfile.File satisfies it).
+type Section interface {
+	Read(section string, v any) (bool, error)
+	Write(section string, v any) error
+}
+
+const sectionName = "route_pools"
+
+type document struct {
+	Pools []Pool `json:"pools"`
+}
+
+// Store keeps pools in the route_pools section of settings.json. One mutex
+// serializes read-modify-write so two Admin edits never lose each other.
+type Store struct {
+	sec Section
+	log *slog.Logger
+	mu  sync.Mutex
+}
+
+func NewStore(sec Section, log *slog.Logger) *Store {
+	if log == nil {
+		log = slog.Default()
+	}
+	return &Store{sec: sec, log: log.With(seam.LogKeyModule, string(seam.ModuleRouting))}
+}
+
+func (s *Store) load() ([]Pool, error) {
+	var doc document
+	if _, err := s.sec.Read(sectionName, &doc); err != nil {
+		return nil, fmt.Errorf("read route pools: %w", err)
+	}
+	return doc.Pools, nil
+}
+
+// List returns every pool in saved order.
+func (s *Store) List(context.Context) ([]Pool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.load()
+}
+
+// Get returns one pool; ok is false when no pool has the ID.
+func (s *Store) Get(_ context.Context, id string) (Pool, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	pools, err := s.load()
+	if err != nil {
+		return Pool{}, false, err
+	}
+	for _, p := range pools {
+		if p.ID == id {
+			return p, true, nil
+		}
+	}
+	return Pool{}, false, nil
+}
+
+// Save creates (empty ID) or replaces a pool after validating it. Names are
+// unique so a chip label names exactly one pool.
+func (s *Store) Save(_ context.Context, pool Pool) (Pool, error) {
+	if err := pool.Validate(); err != nil {
+		return Pool{}, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	pools, err := s.load()
+	if err != nil {
+		return Pool{}, err
+	}
+	created := pool.ID == ""
+	if created {
+		pool.ID = "pool-" + string(seam.NewOpaqueID())
+	}
+	replaced := false
+	for i, p := range pools {
+		if p.Name == pool.Name && p.ID != pool.ID {
+			return Pool{}, fmt.Errorf("another pool is already named %q", pool.Name)
+		}
+		if p.ID == pool.ID {
+			pools[i], replaced = pool, true
+		}
+	}
+	if !replaced {
+		if !created {
+			return Pool{}, fmt.Errorf("pool %q does not exist", pool.ID)
+		}
+		if len(pools) >= MaxPools {
+			return Pool{}, fmt.Errorf("at most %d pools are allowed", MaxPools)
+		}
+		pools = append(pools, pool)
+	}
+	if err := s.sec.Write(sectionName, document{Pools: pools}); err != nil {
+		return Pool{}, fmt.Errorf("write route pools: %w", err)
+	}
+	s.log.Info("routing: pool saved", "receipt", true, "pool_id", pool.ID, "pool", pool.Name,
+		"members", len(pool.Members), "on_failure", pool.OnFailure, "created", created)
+	return pool, nil
+}
+
+// Delete removes a pool. Choices that still name it fail at the next send with
+// a typed pool_missing cause; they are never silently repointed.
+func (s *Store) Delete(_ context.Context, id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	pools, err := s.load()
+	if err != nil {
+		return err
+	}
+	kept := pools[:0:0]
+	for _, p := range pools {
+		if p.ID != id {
+			kept = append(kept, p)
+		}
+	}
+	if len(kept) == len(pools) {
+		return fmt.Errorf("pool %q does not exist", id)
+	}
+	if err := s.sec.Write(sectionName, document{Pools: kept}); err != nil {
+		return fmt.Errorf("write route pools: %w", err)
+	}
+	s.log.Info("routing: pool deleted", "receipt", true, "pool_id", id)
+	return nil
+}

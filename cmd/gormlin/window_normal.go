@@ -48,7 +48,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 		topology = providerhost.NewAdminReader(d.configAuthority, w.providers, w.log)
 		inventory = w.providers.ModelDiscovery
 	}
-	preferences := conversationModelPreferences{config: d.configAuthority, store: w.store}
+	preferences := conversationModelPreferences{config: d.configAuthority, store: w.store, pools: composeRoutePools(d, w.log)}
 	if w.providers != nil {
 		preferences.inventory = w.providers.ModelDiscovery
 	}
@@ -123,7 +123,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 		adapters, resolvers = buildProviderRegistries(d.cfg, w.registry, w.log)
 	}
 	questions, secretInput := composeAskUser(w.registry)
-	planService := composePlan(w.registry, d.configAuthority, w.log)
+	planService, pools := composePlan(w.registry, d.configAuthority, w.log), composeRoutePools(d, w.log)
 	cfg := message.Config{
 		PolicyParks:               true,
 		SecretInput:               secretInput,
@@ -131,7 +131,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 		WorkspaceRoot:             d.workspaceRoot,
 		ForegroundJobs:            w.jobs, Jobs: w.jobs,
 		ImageObjects: w.objects, MediaObjects: w.objects,
-		StandingAgents: d.configAuthority,
+		StandingAgents: d.configAuthority, RoutePools: pools,
 		GoalExecutions: goalHost, GoalContinuations: goalHost, GoalUsage: goalHost, Goals: goalHost,
 		OnGoalTerminal:     goalTerminalObserver(w.ctx, w.store, goalHost, d.configAuthority.Read),
 		ReadSkillCatalog:   skillCatalogReader(d.configAuthority),
@@ -254,8 +254,8 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 		WorkerRoster:            w.store,
 		WorkerRosterStop:        w.store,
 		ContextCheckpointStatus: w.store, NativeContextStatus: w.store, ContextRollovers: w.store,
-		GoalAuthority: goalHost,
-		Pricing:       prices, Billing: normal.billing,
+		GoalAuthority: goalHost, RoutePools: pools,
+		Pricing: prices, Billing: normal.billing,
 		Valuation:              usagevaluation.New(usageStore, prices, usagevaluation.DefaultComparisonTier),
 		SubscriptionComparison: economics.subscription,
 		GoalEfficiency:         economics.efficiency,

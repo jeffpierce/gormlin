@@ -42,7 +42,7 @@ import { ShellLayoutControls } from './ShellLayoutControls';
 import { useConversationWorkspaceDialog } from './useConversationWorkspaceDialog';
 import { ConfigFileNotice } from './ConfigFileNotice';
 import { ShellClipboardEffect } from './ShellClipboardEffect';
-import { useComposerModelOptions } from './useComposerModelOptions';
+import { useComposerModelPicker } from './useComposerModelPicker';
 import { useShellZoom } from './useShellZoom';
 import { useTextSizing } from './textPreferences';
 import './textSizing.css';
@@ -61,7 +61,7 @@ export function Layout() {
   const host = useConversationControllers({ announce, browser: browser.state });
   useShellZoom(host.client, host.ready, announce);
   const webmcp = useWebMCPState(host.client, Boolean(host.ready));
-  const modelPicker = useComposerModelOptions(host.client, host.providerTopology, host.providerTopology.refresh, host.selectedRouteModel, host.selectRouteModel, host.activeId, host.active?.coordinate.standing_agent_id ?? null, false);
+  const modelPicker = useComposerModelPicker(host.client, host.providerTopology, host.providerTopology.refresh, host.selectedRouteModel, host.selectRouteModel, host.activeId, host.active?.coordinate.standing_agent_id ?? null, false);
   const effectiveRouteChoice = host.selectedRouteModel;
   // Usage may use newer evidence for the same exact semantic choice; this
   // projection never writes back to the persisted composer selection.
