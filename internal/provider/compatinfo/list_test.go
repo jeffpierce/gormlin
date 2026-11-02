@@ -101,13 +101,13 @@ func TestListFireworksAndOllama(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := got.Models[0]
-	if *m.InputTokenLimit != 131072 || !*m.Capabilities.ToolCalling || m.CreatedAt == nil || m.RemoteHost == "" {
-		t.Fatalf("fireworks: %+v %+v", m, m.Capabilities)
+	if m.InputTokenLimit != nil || m.Capabilities != nil || m.CreatedAt == nil || m.RemoteHost == "" {
+		t.Fatalf("fireworks fields beyond the generic row must stay unknown (docs do not describe them): %+v %+v", m, m.Capabilities)
 	}
 	ol := serve(t, func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"object":"list","data":[{"id":"gpt-oss:120b","object":"model","created":1754000000,"owned_by":"library"}]}`))
 	})
-	got, err = ListModels(context.Background(), ol.Client(), settingsFor(ol, "ollama-cloud", "unpriced"), fakeCred{})
+	got, err = ListModels(context.Background(), ol.Client(), settingsFor(ol, "custom", "unpriced"), fakeCred{})
 	if err != nil || len(got.Models) != 1 || got.Models[0].Capabilities != nil || got.Models[0].CreatedAt == nil {
 		t.Fatalf("ollama: %v %+v", err, got)
 	}

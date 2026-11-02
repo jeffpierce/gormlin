@@ -14,16 +14,22 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// listedModel is the union of the generic OpenAI row and the richer fields the
-// three first hosts add. Every extra is optional; absence means unknown.
+// listedModel is the generic OpenAI row plus the richer fields OpenRouter
+// documents (https://openrouter.ai/docs/api-reference/models/get-models).
+// Every extra is optional; absence means unknown.
+//
+// Fireworks is deliberately NOT mapped beyond the generic row. Its docs
+// (https://docs.fireworks.ai/api-reference/list-models, checked 2026-11-02)
+// describe only the native GET /v1/accounts/{account_id}/models, whose fields
+// are camelCase (contextLength, supportsTools, supportsImageInput, createTime).
+// They do not describe the OpenAI-compatible GET /inference/v1/models row, so
+// no Fireworks-specific field is read from it and those facts stay unknown.
 type listedModel struct {
 	ID                  string          `json:"id"`
 	Name                string          `json:"name"`
 	Created             json.RawMessage `json:"created"`
 	ContextLength       json.RawMessage `json:"context_length"`
 	SupportedParameters *[]string       `json:"supported_parameters"`
-	SupportsTools       *bool           `json:"supports_tools"`       // Fireworks
-	SupportsImageInput  *bool           `json:"supports_image_input"` // Fireworks
 	Architecture        *struct {
 		InputModalities []string `json:"input_modalities"`
 	} `json:"architecture"`
@@ -72,20 +78,20 @@ func buildModel(row listedModel, settings providerconfig.CompatSettings, host st
 		t := time.Unix(*secs, 0).UTC()
 		m.CreatedAt = &t
 	}
+	if settings.HostKind != compatdialect.KindOpenRouter {
+		// Only OpenRouter documents richer listing fields; elsewhere they stay unknown.
+		return m
+	}
 	m.InputTokenLimit = positiveInt(row.ContextLength)
 	caps := &seam.ModelCapabilities{}
 	if row.Architecture != nil && len(row.Architecture.InputModalities) > 0 {
 		caps.InputModalities = cleanStrings(row.Architecture.InputModalities)
-	} else if row.SupportsImageInput != nil && *row.SupportsImageInput {
-		caps.InputModalities = []string{"text", "image"}
 	}
 	if row.SupportedParameters != nil {
 		caps.ToolCalling = boolPtr(contains(*row.SupportedParameters, "tools"))
 		if contains(*row.SupportedParameters, "reasoning") || contains(*row.SupportedParameters, "include_reasoning") {
 			caps.Reasoning = boolPtr(true)
 		}
-	} else if row.SupportsTools != nil {
-		caps.ToolCalling = boolPtr(*row.SupportsTools)
 	}
 	if row.TopProvider != nil {
 		caps.OutputTokenLimit = positiveInt(row.TopProvider.MaxCompletionTokens)
