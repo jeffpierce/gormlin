@@ -42,7 +42,7 @@ func (r *Router) routeUsageHistory(env Envelope, deps Deps, log *slog.Logger) {
 		log.Info("usage history reply", "module", "usage", "operation_id", env.CorrelationID, "days", reply.Days,
 			"requests", reply.Requests, "unpriced", reply.Unpriced, "budget_tokens", reply.BudgetTokens,
 			"sessions", reply.SessionsTotal, "duration_ms", time.Since(started).Milliseconds())
-		kind, payload := Outbound(KindReply, seam.SchemaUsageHistory, env.CorrelationID, reply)
+		kind, payload := OutboundWire(KindReply, seam.SchemaUsageHistory, env.CorrelationID, reply)
 		r.post(kind, payload, env.CorrelationID)
 	})
 	if !ok {

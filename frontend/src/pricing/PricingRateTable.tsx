@@ -1,5 +1,5 @@
 import { useState, type ReactElement } from 'react';
-import type { PricingSnapshot } from './pricingWire';
+import type { PricingSnapshot } from '../bridge/generated/pricing.gen';
 
 const shown = (value: string | number | undefined): string => value === undefined || value === '' ? 'unavailable' : String(value);
 const RATE_PAGE_SIZE = 50;

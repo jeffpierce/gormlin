@@ -38,7 +38,7 @@ func (r *Router) routeBillingReport(env Envelope, deps Deps, log *slog.Logger) {
 			"source_digest", reply.Report.SourceDigest, "rows", len(reply.Rows),
 			"retained_rows", reply.Report.RowCount, "has_next_page", reply.NextCursor != "",
 			"duration_ms", time.Since(started).Milliseconds())
-		kind, payload := Outbound(KindReply, seam.SchemaBillingReport, env.CorrelationID, reply)
+		kind, payload := OutboundWire(KindReply, seam.SchemaBillingReport, env.CorrelationID, reply)
 		r.post(kind, payload, env.CorrelationID)
 	})
 	if !ok {

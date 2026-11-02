@@ -1,5 +1,5 @@
-import type { UsageGroup } from './usageWire';
-import type { UsagePlanCredit } from '../bridge/planCreditWire';
+import type { UsageGroup } from '../bridge/generated/usage.gen';
+import type { UsagePlanCredit } from '../bridge/generated/usage.gen';
 import { UsageGroupCost, type UsageCostSource } from './UsageGroupCost';
 import { PlanCreditDisplay } from './PlanCreditDisplay';
 import { planCreditReasonText } from './planCreditText';

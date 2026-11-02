@@ -1,24 +1,23 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { POLICY_PARK_RULE, type PolicyParkAction, type PolicyParkRuleCommand, type PolicyParkView, type PolicyTimeLimitRule } from '../bridge/policyParkWire';
-import type { RequestLimitRule } from '../bridge/requestPolicyWire';
-import type { MoneyLimitRule } from '../bridge/requestPolicyWire';
-import { compareMoneyDecimals, isFiniteMoneyDecimal } from '../bridge/moneyPolicyWire';
+import { SchemaPolicyParkRule, type MoneyLimitRule, type PolicyParkAction, type PolicyParkRuleRequest, type PolicyParkView, type RequestLimitRule, type TimeLimitRule } from '../bridge/generated/policyPark.gen';
+import { compareMoneyDecimals, isFiniteMoneyDecimal } from '../bridge/moneyDecimal';
 import type { PolicyParkController } from './usePolicyParks';
 import './PolicyParkCard.css';
 
-type Candidate = { readonly key: string; readonly label: string; readonly current: number; readonly kind: 'count' | 'time'; readonly rule: RequestLimitRule | PolicyTimeLimitRule; readonly revision: number | string }
-  | { readonly key: string; readonly label: string; readonly current: string; readonly kind: 'money'; readonly rule: MoneyLimitRule; readonly revision: number | string };
+type Candidate = { readonly key: string; readonly label: string; readonly current: number; readonly kind: 'count' | 'time'; readonly rule: RequestLimitRule | TimeLimitRule; readonly revision: number | string | null }
+  | { readonly key: string; readonly label: string; readonly current: string; readonly kind: 'money'; readonly rule: MoneyLimitRule; readonly revision: number | string | null };
 const candidatesFor = (park: PolicyParkView): Candidate[] => [
   ...(park.request_policy?.outcome === 'held' && park.request_policy.rule?.enabled ? [{ key: 'count', label: 'Request count', current: park.request_policy.rule.request_limit, kind: 'count' as const, rule: park.request_policy.rule, revision: park.request_policy.config_revision }] : []),
   ...(park.time_policy?.outcome === 'held' && park.time_policy.rule?.enabled ? [{ key: 'time', label: 'Elapsed time', current: park.time_policy.rule.limit_milliseconds, kind: 'time' as const, rule: park.time_policy.rule, revision: park.time_policy.config_revision }] : []),
   ...(park.money_policy?.outcome === 'held' && park.money_policy.rule?.enabled ? [{ key: 'money', label: `Estimated API cost · ${park.money_policy.rule.currency}`, current: park.money_policy.rule.limit_amount, kind: 'money' as const, rule: park.money_policy.rule, revision: park.money_policy.config_revision }] : []),
 ];
-const sameRevision = (value: number | string): number | undefined => {
+const sameRevision = (value: number | string | null): number | undefined => {
+  if (value === null) return undefined;
   const parsed = typeof value === 'number' ? value : Number(value);
   return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : undefined;
 };
-const commandFor = (park: PolicyParkView, action: PolicyParkAction, raise?: PolicyParkRuleCommand['raise'], revision?: number | string): PolicyParkRuleCommand => ({
-  schema_version: POLICY_PARK_RULE, command_id: crypto.randomUUID(), park_id: park.park_id, action,
+const commandFor = (park: PolicyParkView, action: PolicyParkAction, raise?: PolicyParkRuleRequest['raise'], revision?: number | string | null): PolicyParkRuleRequest => ({
+  schema_version: SchemaPolicyParkRule, command_id: crypto.randomUUID(), park_id: park.park_id, action,
   ...(raise ? { raise } : {}), ...(revision === undefined || sameRevision(revision) === undefined ? {} : { observed_config_revision: sameRevision(revision) }),
 });
 const stateLabel = (state: string): string => ({ parked: 'Parked', ready: 'Ready', resuming: 'Resuming', cancel_requested: 'Cancel requested' }[state] ?? state.replace(/_/g, ' '));
@@ -64,14 +63,14 @@ function PolicyParkCard({ park, controller, focused, onFocused }: { readonly par
   const validRaise = selected?.kind === 'money'
     ? isFiniteMoneyDecimal(draft) && compareMoneyDecimals(draft, selected.current) > 0
     : Boolean(selected && numericCurrentValue !== undefined && numericValue !== undefined && Number.isFinite(numericValue) && numericValue > numericCurrentValue && (selected.kind === 'count' ? Number.isSafeInteger(numericValue) : Number.isSafeInteger(Math.round(numericValue * 1000)) && Math.round(numericValue * 1000) > selected.current));
-  const rule = (action: PolicyParkAction, raise?: PolicyParkRuleCommand['raise'], revision?: number | string) => {
+  const rule = (action: PolicyParkAction, raise?: PolicyParkRuleRequest['raise'], revision?: number | string | null) => {
     if (!locked) controller.rule(park, commandFor(park, action, raise, revision));
   };
   const raise = () => {
     if (!selected || !validRaise) return;
     const update = selected.kind === 'count'
       ? { request_limit: { ...(selected.rule as RequestLimitRule), request_limit: numericValue! } }
-      : selected.kind === 'time' ? { time_limit: { ...(selected.rule as PolicyTimeLimitRule), limit_milliseconds: Math.round(numericValue! * 1000) } }
+      : selected.kind === 'time' ? { time_limit: { ...(selected.rule as TimeLimitRule), limit_milliseconds: Math.round(numericValue! * 1000) } }
         : { money_limit: { ...(selected.rule as MoneyLimitRule), limit_amount: draft } };
     rule('raise', update, selected.revision);
   };
@@ -79,8 +78,8 @@ function PolicyParkCard({ park, controller, focused, onFocused }: { readonly par
     ? park.money_policy?.summary ? `${park.money_policy.summary.complete ? '' : 'at least '}${park.money_policy.summary.amount ?? park.money_policy.summary.valued_subtotal} ${selected.rule.currency} estimated API cost` : 'Estimated API cost unavailable'
     : selected?.kind === 'count'
     ? typeof park.request_policy?.occupied_before === 'number' ? `${park.request_policy.occupied_before.toLocaleString()} requests observed` : 'Request measure unavailable'
-    : selected && typeof park.time_policy?.elapsed_milliseconds === 'number' && Number.isFinite(park.time_policy.elapsed_milliseconds)
-      ? `${(park.time_policy.elapsed_milliseconds / 1000).toLocaleString()} seconds observed` : 'Elapsed measure unavailable';
+    : selected && typeof park.time_policy?.summary?.elapsed_milliseconds === 'number' && Number.isFinite(park.time_policy.summary.elapsed_milliseconds)
+      ? `${(park.time_policy.summary.elapsed_milliseconds / 1000).toLocaleString()} seconds observed` : 'Elapsed measure unavailable';
   const ceiling = selected?.kind === 'money' ? `${selected.current} ${selected.rule.currency}` : selected?.kind === 'count' ? `${selected.current.toLocaleString()} requests` : selected ? `${(selected.current / 1000).toLocaleString()} seconds` : 'limit unavailable';
   const raiseLabel = selected?.kind === 'money' ? `estimated API cost in ${selected.rule.currency}` : selected?.kind === 'count' ? 'request limit' : 'time limit in seconds';
   const model = selected?.rule.scope.vendor_model_id || selected?.label || 'Policy limit';

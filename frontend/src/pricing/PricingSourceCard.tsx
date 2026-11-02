@@ -1,6 +1,6 @@
 import type { ReactElement } from 'react';
-import type { PricingStatus, PricingVendor } from './pricingWire';
-import { pricingVendorName } from './pricingWire';
+import type { PricingStatus, PricingVendor } from '../bridge/generated/pricing.gen';
+import { pricingVendorName } from './pricingClient';
 
 const when = (value: string | undefined): string => value ? new Date(value).toLocaleString() : 'unavailable';
 const shown = (value: string | undefined): string => value || 'unavailable';

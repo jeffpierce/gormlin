@@ -13,24 +13,10 @@ import (
 )
 
 const (
-	SchemaPricingRefresh     = "gormlin.pricing.refresh.v1"
-	SchemaPricingRecalculate = "gormlin.pricing.recalculate.v1"
+	SchemaPricingRefresh     = seam.SchemaPricingRefresh
+	SchemaPricingRecalculate = seam.SchemaPricingRecalculate
 	pricingReadLimit         = 16 << 20
 )
-
-type pricingReadRequest struct {
-	Action     string        `json:"action"`
-	VendorID   string        `json:"vendor_id,omitempty"`
-	SnapshotID seam.OpaqueID `json:"snapshot_id,omitempty"`
-	EstimateID seam.OpaqueID `json:"estimate_id,omitempty"`
-	Limit      int           `json:"limit,omitempty"`
-	Cursor     string        `json:"cursor,omitempty"`
-}
-
-type pricingRecalculateRequest struct {
-	EstimateID seam.OpaqueID `json:"estimate_id"`
-	SnapshotID seam.OpaqueID `json:"snapshot_id"`
-}
 
 func init() {
 	schemaTable[KindQuery][seam.SchemaPricingStatus] = struct{}{}
@@ -61,14 +47,12 @@ func (r *Router) routePricing(env Envelope, deps Deps, log *slog.Logger) {
 			r.replyError(env, CodeBridgeUnknownSchema, "Pricing refresh accepts command messages only.", log)
 			return
 		}
-		var request struct {
-			VendorID string `json:"vendor_id"`
-		}
-		if !decodePricing(env.Payload, &request) || !pricingVendor(request.VendorID) {
+		var request seam.PricingRefreshRequest
+		if !decodePricing(env.Payload, &request) || !seam.ValidPricingVendor(request.VendorID) {
 			r.replyError(env, seam.CodeProtocolUnqualified, "Pricing refresh requires vendor_id openai, anthropic, gemini or ollama.", log)
 			return
 		}
-		r.runPricingCommand(env, deps, log, func(ctx context.Context) (any, error) { return deps.Pricing.Refresh(ctx, request.VendorID) })
+		r.runPricingCommand(env, deps, log, func(ctx context.Context) (any, error) { return deps.Pricing.Refresh(ctx, string(request.VendorID)) })
 		return
 	}
 	if env.SchemaVersion == SchemaPricingRecalculate {
@@ -76,7 +60,7 @@ func (r *Router) routePricing(env Envelope, deps Deps, log *slog.Logger) {
 			r.replyError(env, CodeBridgeUnknownSchema, "Pricing recalculation accepts command messages only.", log)
 			return
 		}
-		var request pricingRecalculateRequest
+		var request seam.PricingRecalculateRequest
 		if !decodePricing(env.Payload, &request) || request.EstimateID == "" || request.SnapshotID == "" {
 			r.replyError(env, seam.CodeProtocolUnqualified, "Pricing recalculation requires an exact retained estimate and snapshot ID.", log)
 			return
@@ -90,14 +74,14 @@ func (r *Router) routePricing(env Envelope, deps Deps, log *slog.Logger) {
 		r.replyError(env, CodeBridgeUnknownSchema, "Pricing inspection accepts query messages only.", log)
 		return
 	}
-	var request pricingReadRequest
+	var request seam.PricingReadRequest
 	if !decodePricing(env.Payload, &request) {
 		r.replyError(env, seam.CodeProtocolUnqualified, "Malformed pricing inspection request.", log)
 		return
 	}
 	switch request.Action {
-	case "snapshots":
-		if !pricingVendor(request.VendorID) || request.Limit < 0 || request.Limit > 100 || len(request.Cursor) > 2048 {
+	case seam.PricingReadSnapshots:
+		if !seam.ValidPricingVendor(request.VendorID) || request.Limit < 0 || request.Limit > 100 || len(request.Cursor) > 2048 {
 			r.replyError(env, seam.CodeProtocolUnqualified, "Snapshot history requires a supported vendor, a page size up to 100, and a bounded cursor.", log)
 			return
 		}
@@ -108,16 +92,16 @@ func (r *Router) routePricing(env Envelope, deps Deps, log *slog.Logger) {
 		}
 		r.runPricingRead(env, deps, log, func(ctx context.Context) (any, error) {
 			return reader.SnapshotMetadata(ctx, seam.PricingSnapshotMetadataQuery{
-				VendorID: request.VendorID, Limit: request.Limit, Cursor: request.Cursor,
+				VendorID: string(request.VendorID), Limit: request.Limit, Cursor: request.Cursor,
 			})
 		})
-	case "snapshot":
+	case seam.PricingReadSnapshot:
 		if request.SnapshotID == "" {
 			r.replyError(env, seam.CodeProtocolUnqualified, "Snapshot inspection requires an exact snapshot ID.", log)
 			return
 		}
 		r.runPricingRead(env, deps, log, func(ctx context.Context) (any, error) { return deps.Pricing.Snapshot(ctx, request.SnapshotID) })
-	case "estimate":
+	case seam.PricingReadEstimate:
 		if request.EstimateID == "" {
 			r.replyError(env, seam.CodeProtocolUnqualified, "Estimate inspection requires an exact retained estimate ID.", log)
 			return
@@ -170,7 +154,7 @@ func (r *Router) postPricing(env Envelope, result any, log *slog.Logger) {
 		r.replyError(env, seam.CodeRouteUnavailable, "Published pricing result exceeded the bridge delivery limit.", log)
 		return
 	}
-	kind, payload := Outbound(KindReply, env.SchemaVersion, env.CorrelationID, result)
+	kind, payload := OutboundWire(KindReply, env.SchemaVersion, env.CorrelationID, result)
 	r.post(kind, payload, env.CorrelationID)
 }
 
@@ -181,8 +165,4 @@ func decodePricing(raw json.RawMessage, target any) bool {
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	return decoder.Decode(target) == nil && decoder.Decode(&struct{}{}) == io.EOF
-}
-
-func pricingVendor(value string) bool {
-	return value == "openai" || value == "anthropic" || value == "gemini" || value == "ollama"
 }

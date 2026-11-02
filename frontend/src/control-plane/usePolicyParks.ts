@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { PolicyParkPage, PolicyParkRuleCommand, PolicyParkRulingReceipt, PolicyParkView } from '../bridge/policyParkWire';
+import type { PolicyParkPage, PolicyParkRuleRequest, PolicyParkRulingReceipt, PolicyParkView } from '../bridge/generated/policyPark.gen';
 
 export interface PolicyParkController {
   readonly page: PolicyParkPage | null;
@@ -9,11 +9,11 @@ export interface PolicyParkController {
   readonly error: string | null;
   readonly mutationError: string | null;
   readonly busy: boolean;
-  readonly retained: { readonly command: PolicyParkRuleCommand; readonly park: PolicyParkView } | null;
+  readonly retained: { readonly command: PolicyParkRuleRequest; readonly park: PolicyParkView } | null;
   readonly refresh: () => void;
   readonly more: () => void;
   readonly first: () => void;
-  readonly rule: (park: PolicyParkView, command: PolicyParkRuleCommand) => void;
+  readonly rule: (park: PolicyParkView, command: PolicyParkRuleRequest) => void;
   readonly retry: () => void;
 }
 const message = (cause: unknown): string => {
@@ -55,7 +55,7 @@ export function usePolicyParks(client: HostClient, active: boolean): PolicyParkC
     inspectRef.current(); const timer = window.setInterval(() => inspectRef.current(), 2000);
     return () => { window.clearInterval(timer); epoch.current += 1; };
   }, [active, after, client]);
-  const rule = useCallback(async (park: PolicyParkView, command: PolicyParkRuleCommand, replay = false) => {
+  const rule = useCallback(async (park: PolicyParkView, command: PolicyParkRuleRequest, replay = false) => {
     if (!active || mutating.current || (!replay && retained !== null)) return;
     mutating.current = true; epoch.current += 1; setBusy(true); setMutationError(null);
     if (!replay) setRetained({ command, park });

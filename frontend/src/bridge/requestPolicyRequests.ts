@@ -3,7 +3,8 @@ import { Schema } from './schemas';
 import type {
   ConfigAccount, ConfigApplyReceipt, ConfigView, ContextCompactionSettings, ExecRuntimeSnapshot, MCPServerView, PalaceAccessLevel, PalaceProfile, PalaceProfileRoles, PalaceToolFaceConfig, RequestLimitRule, RequestLimitScope, RequestPolicyClient, RequestPolicySummary, RequestTargetsView, StandingAgentDefinition, StandingAgentRefusal, TimeLimitRule, TimePolicySummary,
 } from './requestPolicyWire';
-import { moneyPolicySummaryRequest, parseMoneyLimitRule } from './moneyPolicyWire';
+import { moneyPolicySummaryRequest } from './moneyPolicyClient';
+import { parseMoneyLimitRule } from './moneyLimitRuleParse';
 import { parseComposerPermissionTier, parsePermissionTier } from './permissionTierProjection';
 import { parseMCPSandbox, parsePagePermissions, parseSecurity } from './securityWire';
 
@@ -288,7 +289,7 @@ export function requestPolicyRequests(request: Request): RequestPolicyClient {
       if (!sameScope(reply.scope, payload.scope) || Date.parse(reply.window_start) !== start || Date.parse(reply.window_end) !== end) throw new Error('The elapsed-time summary reply does not match the requested scope or UTC window.');
       return reply;
     },
-    moneyPolicySummary: (payload) => moneyPolicySummaryRequest(request, Schema.MoneyPolicySummary, payload),
+    moneyPolicySummary: (payload) => moneyPolicySummaryRequest(request, payload),
   };
 }
 export { scope as parseRequestLimitScope, rule as parseRequestLimitRule, timeRule as parseTimeLimitRule, parseSummary as parseRequestPolicySummary, parseTimeSummary as parseTimePolicySummary };

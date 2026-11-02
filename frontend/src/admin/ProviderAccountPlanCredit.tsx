@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { ProviderTopologyAccount } from '../bridge/providerAdminWire';
 import type { OllamaPlanCreditPlan } from '../bridge/planCreditWire';
-import { isFiniteMoneyDecimal } from '../bridge/moneyPolicyWire';
+import { isFiniteMoneyDecimal } from '../bridge/moneyDecimal';
 import { adminErrorText } from './adminErrorText';
 import './providerPlanCredit.css';
 

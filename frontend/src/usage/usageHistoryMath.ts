@@ -1,4 +1,4 @@
-import type { UsageHistoryDay } from './usageHistoryWire';
+import type { UsageHistoryDay } from '../bridge/generated/usage.gen';
 
 /** Rounds a maximum up to 1, 2, 2.5, 5 or 10 times a power of ten so axis ticks read cleanly. */
 export function niceMax(value: number): number {

@@ -1,7 +1,7 @@
 import type { ReactElement } from 'react';
-import type { PricingEstimate } from '../pricing/pricingWire';
-import type { UsageValuationReply } from './usageWire';
-import type { UsageWindowValuation } from './usageWindowValuationWire';
+import type { PricingEstimate } from '../bridge/generated/pricing.gen';
+import type { UsageValuationReply } from '../bridge/generated/usage.gen';
+import type { UsageWindowValuation } from '../bridge/generated/usage.gen';
 import { unpricedSummary } from './usagePartialCounts';
 import { componentQuantity } from '../pricing/componentQuantity';
 import { hasOllamaEstimate, OLLAMA_RATE_PROVENANCE } from './usageOllamaProvenance';

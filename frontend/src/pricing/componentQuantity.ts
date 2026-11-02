@@ -1,4 +1,4 @@
-import type { PricingComponent } from './pricingWire';
+import type { PricingComponent } from '../bridge/generated/pricing.gen';
 
 /** "1 image at 0.053 each" for a per-item component, else its token count. */
 export function componentQuantity(component: PricingComponent): string {

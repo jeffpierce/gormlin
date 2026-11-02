@@ -24,9 +24,6 @@ import { SchemaConversationSelection as CONVERSATION_SELECTION, SchemaAgentRoute
 import { MODEL_READ, MODEL_REFRESH } from './providerModelsWire';
 import type { HostBinding } from './hostBindingWire';
 import type { ExpectedBinding } from './expectedBindingWire';
-import type { UsageSummaryReply as UsageSummaryPayload } from '../usage/usageWire';
-import type { BillingReportPage } from '../usage/billingWire';
-import type { UsageHistoryReply as UsageHistoryPayload } from '../usage/usageHistoryWire';
 import type { DAGHoldMutation } from './dagWire';
 import type { LiveControlReply } from './liveControlWire';
 import { SchemaPalaceIndexControl, SchemaPalaceIndexStart, SchemaPalaceIndexStatus, SchemaPalaceMemoryGet, SchemaPalaceMemoryMutate, SchemaPalaceMemoryQuery, SchemaPalaceSemanticEmbed, SchemaPalaceSemanticSearch } from './generated/palace.gen';
@@ -220,9 +217,6 @@ export interface TranscriptLoadReply { readonly kind: 'reply'; readonly schema_v
 export interface MessageCancelReply { readonly kind: 'reply'; readonly schema_version: typeof Schema.MessageCancel; readonly correlation_id: CorrelationId; readonly payload: MessageCancelReplyPayload }
 export interface ShellZoomReplyEnvelope { readonly kind: 'reply'; readonly schema_version: typeof Schema.ShellZoom; readonly correlation_id: CorrelationId; readonly payload: ShellZoomReply }
 export interface BridgeErrorReply { readonly kind: 'reply'; readonly schema_version: typeof Schema.BridgeError; readonly correlation_id: CorrelationId; readonly payload: BridgeErrorPayload }
-export interface UsageSummaryReply { readonly kind: 'reply'; readonly schema_version: typeof Schema.UsageSummary; readonly correlation_id: CorrelationId; readonly payload: UsageSummaryPayload }
-export interface UsageHistoryReplyEnvelope { readonly kind: 'reply'; readonly schema_version: typeof Schema.UsageHistory; readonly correlation_id: CorrelationId; readonly payload: UsageHistoryPayload }
-export interface BillingReportPageReply { readonly kind: 'reply'; readonly schema_version: typeof Schema.BillingReport; readonly correlation_id: CorrelationId; readonly payload: BillingReportPage }
 export interface ProviderTopologyReply { readonly kind: 'reply'; readonly schema_version: typeof PROVIDER_TOPOLOGY_SCHEMA; readonly correlation_id: CorrelationId; readonly payload: ProviderTopologyPayload }
 export interface NativeCatalogReply { readonly kind: 'reply'; readonly schema_version: typeof Schema.NativeCatalog; readonly correlation_id: CorrelationId; readonly payload: NativeCatalogOffer }
 export interface NativeRefreshReply { readonly kind: 'reply'; readonly schema_version: typeof Schema.NativeRefresh; readonly correlation_id: CorrelationId; readonly payload: NativeCatalogMutationReply }
@@ -233,7 +227,7 @@ export interface DAGHoldMutationReply { readonly kind: 'reply'; readonly schema_
 export interface WorkerControlReply { readonly kind: 'reply'; readonly schema_version: typeof Schema.LiveControlQuery | typeof Schema.LiveControlCommand | typeof Schema.LiveControlRead | typeof Schema.LiveControlHistory; readonly correlation_id: CorrelationId; readonly payload: LiveControlReply }
 export type InboundEnvelope =
   | MessageAcceptedEvent | MessageStreamEvent | MessageResultEvent | MessageErrorEvent | HostReadyEvent | StartupStatusEvent
-  | HostDiagnosticsReplyEnvelope | TranscriptLoadReply | MessageCancelReply | ShellZoomReplyEnvelope | BridgeErrorReply | BrowserStateEvent | UsageSummaryReply | UsageHistoryReplyEnvelope | BillingReportPageReply | ProviderTopologyReply | NativeCatalogReply | NativeRefreshReply | DAGSnapshotReply | DAGMutationReply | DAGLogExportReply | DAGHoldMutationReply | WorkerControlReply;
+  | HostDiagnosticsReplyEnvelope | TranscriptLoadReply | MessageCancelReply | ShellZoomReplyEnvelope | BridgeErrorReply | BrowserStateEvent | ProviderTopologyReply | NativeCatalogReply | NativeRefreshReply | DAGSnapshotReply | DAGMutationReply | DAGLogExportReply | DAGHoldMutationReply | WorkerControlReply;
 // Checks the envelope shape and known schema; payload fields need their own validators.
 export interface BridgeParseError {
   readonly ok: false;

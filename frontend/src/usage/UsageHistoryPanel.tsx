@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactElement } from 'react';
-import type { UsageHistoryClient, UsageHistoryDays, UsageHistoryReply } from './usageHistoryWire';
+import type { UsageHistoryClient, UsageHistoryDays } from './usageHistoryClient';
+import type { UsageHistoryReply } from '../bridge/generated/usage.gen';
 import { UsageHistoryChart, HistoryLegend } from './UsageHistoryChart';
 import { SessionBudgetTable } from './SessionBudgetTable';
 import { defaultCurrency, dayCost, fullNumber, moneyText, totalsOf } from './usageHistoryMath';

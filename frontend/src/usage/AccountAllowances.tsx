@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import type { AccountAllowance } from './usageWire';
+import type { AccountAllowance } from '../bridge/generated/usage.gen';
 import { allowanceSummary } from '../shell/AllowancePill';
 
 /*

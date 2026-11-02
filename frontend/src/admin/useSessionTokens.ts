@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { UsageHistoryReply, UsageSessionBudget } from '../usage/usageHistoryWire';
+import type { UsageHistoryReply, UsageSessionBudget } from '../bridge/generated/usage.gen';
 import { adminErrorText } from './adminErrorText';
 
 export interface SessionTokens {

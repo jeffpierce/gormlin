@@ -60,6 +60,8 @@ func (m *mapper) expr(t types.Type, where string) (string, error) {
 			switch obj.Pkg().Path() + "." + obj.Name() {
 			case "time.Time":
 				return "string", nil
+			case "github.com/jeffpierce/gormlin/internal/seam.ConfigRevision":
+				return "string | number | null", nil
 			case "encoding/json.RawMessage":
 				return "unknown", nil
 			}

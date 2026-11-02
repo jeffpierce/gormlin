@@ -1,5 +1,5 @@
-import type { UsageSummaryClient } from '../usage/usageRequests';
-import type { UsageSummaryReply } from '../usage/usageWire';
+import type { UsageSummaryClient } from '../usage/usageClient';
+import type { UsageSummaryView } from '../usage/usageClient';
 
 export interface JobsUsageScope {
   readonly conversationId: string;
@@ -9,7 +9,7 @@ export interface JobsUsageScope {
 }
 export interface JobsUsageReading {
   readonly scope: string;
-  readonly reply: UsageSummaryReply | null;
+  readonly reply: UsageSummaryView | null;
   readonly error: string | null;
   readonly loading: boolean;
 }
