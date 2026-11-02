@@ -36,6 +36,5 @@ int shim_page_permission_mirror(const unsigned short* origin, int origin_len,
 
 /* kind 1 content, 2 shell. apply_light sets the light web default first.
  * Returns the cef_color_variant_t mode read back, -1 without a context. */
-int shim_page_color_scheme(int kind, int apply_light);
 
 #endif

@@ -97,7 +97,7 @@ static int CEF_CALLBACK on_before_popup(
   int as_tab = popup_as_tab(handle, target_disposition, no_js, target_url);
   unsigned int frame_error = 0;
   (void)self; (void)frame; (void)target_frame_name;
-  (void)client; (void)settings; (void)extra_info;
+  (void)client; (void)extra_info;
   /* aux: popup id (20 bits), gesture, no_javascript_access, as_tab, disposition. */
   int aux = (popup_id & 0xfffff) | ((user_gesture ? 1 : 0) << 20) | (no_js << 21) |
             (as_tab << 22) | (((int)target_disposition & 0x3f) << 23);
@@ -117,6 +117,7 @@ static int CEF_CALLBACK on_before_popup(
     return 1;
   }
   shim_popup_request_note(opener, handle, popup_id, target_url);
+  if (settings != NULL) settings->background_color = 0xFFFFFFFF; /* web default canvas */
   return 0;
 }
 

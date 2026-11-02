@@ -93,6 +93,9 @@ static int create_browser(void* parent_hwnd, int x, int y, int w, int h,
   wi.bounds.height = h;
   memset(&bs, 0, sizeof(bs));
   bs.size = sizeof(bs);
+  /* Web content gets the web default white canvas; the dark profile scheme
+   * painted pages without a CSS background dark gray (fh50-17). */
+  if (kind == 1) bs.background_color = 0xFFFFFFFF;
   shim_set_str(&u, url, url_len);
   /* CEF consumes one call ref; keep our permanent references alive. */
   client = shim_client();

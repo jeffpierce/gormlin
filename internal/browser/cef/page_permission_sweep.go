@@ -13,35 +13,11 @@ import (
 	"time"
 )
 
-var colorVariantNames = map[int]string{-1: "context_unavailable", 0: "system", 1: "light", 2: "dark"}
-
 // settleChromiumAtStart runs once both request contexts are ready and before
-// any page browser exists: page color scheme, permission mapping, sweep.
+// any page browser exists: permission mapping, then the sweep.
 func (h *Host) settleChromiumAtStart() {
-	h.applyPageColorScheme()
 	h.logPagePermissionMapping()
 	h.sweepChromiumPagePermissions()
-}
-
-// applyPageColorScheme gives web pages the light web default; a page with no
-// CSS background showed the dark Chrome theme. The shell keeps its scheme.
-func (h *Host) applyPageColorScheme() {
-	var page, shell C.int
-	err := h.Do(func() error {
-		page = C.shim_page_color_scheme(1, 1)
-		shell = C.shim_page_color_scheme(2, 0)
-		return nil
-	})
-	args := []any{"module", moduleBrowser, "receipt", true, "want", "light",
-		"page_mode", colorVariantNames[int(page)], "shell_mode", colorVariantNames[int(shell)]}
-	if err != nil || page != 1 {
-		if err != nil {
-			args = append(args, "error", err.Error())
-		}
-		h.log.Warn("cef.page_color_scheme", args...)
-		return
-	}
-	h.log.Info("cef.page_color_scheme", args...)
 }
 
 // logPagePermissionMapping records which Chromium content setting each

@@ -142,11 +142,3 @@ int shim_page_permission_sweep(int index, shim_pp_sweep_t* out) {
   }
   return 1;
 }
-
-int shim_page_color_scheme(int kind, int apply_light) {
-  cef_request_context_t* ctx = shim_context_for_kind(kind);
-  if (ctx == NULL || ctx->get_chrome_color_scheme_mode == NULL) return -1;
-  if (apply_light && ctx->set_chrome_color_scheme != NULL)
-    ctx->set_chrome_color_scheme(ctx, CEF_COLOR_VARIANT_LIGHT, 0);
-  return (int)ctx->get_chrome_color_scheme_mode(ctx);
-}
