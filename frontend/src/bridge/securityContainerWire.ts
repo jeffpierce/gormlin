@@ -28,8 +28,8 @@ export function parseContainerRuntime(value: unknown): ContainerRuntimeState {
   return { runtime: field(r, 'runtime'), path: field(r, 'path'), version: field(r, 'version'), available: r.available, cause: field(r, 'cause') };
 }
 
-/** The refusal a container launch makes for an egress mode it cannot enforce; Admin shows it on the agent's row. */
+/** The refusal exec and background jobs make for an egress mode neither a container nor the OS sandbox can enforce; Admin shows it on the agent's row. */
 export function containerEgressConflict(sandbox: AgentSandbox | undefined, egress: AgentEgress | undefined): string | null {
-  if (sandbox?.mode !== 'container' || egress === undefined || egress.mode === 'default') return null;
-  return `a container cannot enforce ${egress.mode}`;
+  if (egress === undefined || egress.mode === 'default') return null;
+  return sandbox?.mode === 'container' ? `a container cannot enforce ${egress.mode}` : `the OS sandbox cannot enforce ${egress.mode}; the agent's commands and jobs are refused`;
 }
