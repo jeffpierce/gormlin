@@ -35,6 +35,9 @@ func generate(s Surface, pkg *types.Package) (string, error) {
 
 func build(s Surface, pkg *types.Package) (*built, error) {
 	m := newMapper(s.Open)
+	for _, u := range s.Unions {
+		m.unions[u.Field] = u
+	}
 	for _, root := range s.Roots {
 		obj, ok := pkg.Scope().Lookup(root).(*types.TypeName)
 		if !ok {
@@ -61,6 +64,9 @@ func build(s Surface, pkg *types.Package) (*built, error) {
 			}
 			m.decls[tn.Name()] = "export type " + tn.Name() + " = " + strings.Join(quoted, " | ") + ";\n"
 		}
+	}
+	for n, text := range m.extra {
+		m.decls[n] = text
 	}
 	var sc strings.Builder
 	for _, c := range s.Schemas {
@@ -180,6 +186,11 @@ func (m *mapper) structDecl(tn *types.TypeName, st *types.Struct) (string, error
 		if err != nil {
 			return "", err
 		}
+		if u, ok := m.unions[tn.Name()+"."+f.name]; ok {
+			if ts, err = m.union(tn, u); err != nil {
+				return "", err
+			}
+		}
 		if f.asString {
 			ts = "string"
 		}
@@ -191,4 +202,23 @@ func (m *mapper) structDecl(tn *types.TypeName, st *types.Struct) (string, error
 	}
 	b.WriteString("}\n")
 	return b.String(), nil
+}
+
+// union registers the alias declaration for u and returns its name. Members
+// are looked up in the package that owns the field's struct.
+func (m *mapper) union(owner *types.TypeName, u Union) (string, error) {
+	var b strings.Builder
+	b.WriteString("export type " + u.Name + " =\n")
+	for _, name := range u.Members {
+		obj, ok := owner.Pkg().Scope().Lookup(name).(*types.TypeName)
+		if !ok {
+			return "", fmt.Errorf("wiregen: union %s: member %s not found in %s", u.Name, name, owner.Pkg().Path())
+		}
+		if _, err := m.expr(obj.Type(), u.Name+"."+name); err != nil {
+			return "", err
+		}
+		b.WriteString("  | " + name + "\n")
+	}
+	m.extra[u.Name] = strings.TrimRight(b.String(), "\n") + ";\n"
+	return u.Name, nil
 }

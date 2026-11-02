@@ -2,8 +2,8 @@
 // Source: github.com/jeffpierce/gormlin/internal/seam (roots: ConfigView, ConfigReadQuery, ConfigApplyCommand, ConfigApplyReceipt, RequestTargetsView, RequestPolicyQuery, RequestPolicySummary, TimePolicySummary, FaceState).
 // Committed so tsc works without Go; `npm run build` regenerates it.
 
-import type { AgentEgress, AgentSandbox, BillingSourceConfig, Code, ConfigApplyReceipt, ContextCompactionSettings, EgressMode, ExecutionMode, FaceState, MCPSandbox, MoneyLimitRule, PagePermissionRule, PalaceAccessLevel, PalaceFaceAccess, PermissionLevel, PermissionRule, RequestLimitRule, RequestLimitScope, RequestPolicySummary, RequestTarget, SandboxMode, SecurityConfig, StandingAgentRefusal, TimeLimitRule, TimePolicyGap, TimePolicySummary } from './common.gen';
-export type { AgentEgress, AgentSandbox, BillingSourceConfig, Code, ConfigApplyReceipt, ContextCompactionSettings, EgressMode, ExecutionMode, FaceState, MCPSandbox, MoneyLimitRule, PagePermissionRule, PalaceAccessLevel, PalaceFaceAccess, PermissionLevel, PermissionRule, RequestLimitRule, RequestLimitScope, RequestPolicySummary, RequestTarget, SandboxMode, SecurityConfig, StandingAgentRefusal, TimeLimitRule, TimePolicyGap, TimePolicySummary };
+import type { AgentEgress, AgentSandbox, BillingSourceConfig, Code, ConfigApplyReceipt, ContextCompactionSettings, EgressMode, ExecutionMode, FaceState, MCPSandbox, MoneyLimitRule, PagePermissionRule, PalaceAccessLevel, PalaceFaceAccess, PermissionLevel, PermissionRule, PermissionTier, PermissionTierSource, RequestLimitRule, RequestLimitScope, RequestPolicySummary, RequestTarget, ResolvedPermissionTier, SandboxMode, SecurityConfig, StandingAgentRefusal, TimeLimitRule, TimePolicyGap, TimePolicySummary } from './common.gen';
+export type { AgentEgress, AgentSandbox, BillingSourceConfig, Code, ConfigApplyReceipt, ContextCompactionSettings, EgressMode, ExecutionMode, FaceState, MCPSandbox, MoneyLimitRule, PagePermissionRule, PalaceAccessLevel, PalaceFaceAccess, PermissionLevel, PermissionRule, PermissionTier, PermissionTierSource, RequestLimitRule, RequestLimitScope, RequestPolicySummary, RequestTarget, ResolvedPermissionTier, SandboxMode, SecurityConfig, StandingAgentRefusal, TimeLimitRule, TimePolicyGap, TimePolicySummary };
 
 export const SchemaConfigRead = "gormlin.config.read.v1";
 export const SchemaConfigApply = "gormlin.config.apply.v1";
@@ -292,10 +292,6 @@ export interface PalaceSimilarityPolicy {
   readonly require_reciprocal: boolean;
 }
 
-export type PermissionTier = 'plan' | 'project' | 'full';
-
-export type PermissionTierSource = 'conversation' | 'standing_agent' | 'admin_default';
-
 export type PlanCreditSelection = '' | 'free' | 'pro' | 'max' | 'team' | 'custom';
 
 export interface RequestPolicyQuery {
@@ -309,12 +305,6 @@ export interface RequestTargetsView {
   readonly targets: readonly RequestTarget[];
   readonly completeness: string;
   readonly reason?: string;
-}
-
-export interface ResolvedPermissionTier {
-  readonly tier: PermissionTier;
-  readonly source: PermissionTierSource;
-  readonly config_revision: string | number | null;
 }
 
 export interface StandingAgentDefinition {

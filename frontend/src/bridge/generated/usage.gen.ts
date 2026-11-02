@@ -2,8 +2,8 @@
 // Source: github.com/jeffpierce/gormlin/internal/seam (roots: UsageSummaryRequest, UsageSummaryReply, UsageHistoryRequest, UsageHistoryReply, BillingReportQuery, BillingReportPage, SubscriptionChargeRecordRequest, SubscriptionChargeEvidence, SubscriptionChargeHistoryRequest, SubscriptionChargeHistoryReply, SubscriptionPeriodCompareRequest, SubscriptionPeriodComparisonReply).
 // Committed so tsc works without Go; `npm run build` regenerates it.
 
-import type { Allowance, AllowanceOverage, AllowanceWindow, BillingSourceConfig, BindingCoordinate, Code, ContextCompactionSettings, ContextOverflow, ExecutionMode, FallbackDisposition, ModelCapabilities, ModelCapabilitySupport, ModelEffortBasis, ModelEffortCapability, ModelThinkingCapability, ModelThinkingValue, ModelThinkingValueType, MoneyLimitRule, MoneyPolicyDecision, MoneyPolicyEstimateReference, MoneyPolicyGap, MoneyPolicySummary, NativeCatalogSnapshot, NativeHomeAffinity, NativeStandingInstructionState, Phase, PlanCreditCoverage, PlanCreditPlan, PlanCreditProjection, PlanCreditState, PolicyParkAction, Presentation, PricingComponent, PricingEstimate, ProviderSession, RefusalCause, RequestLimitRule, RequestLimitScope, RequestPolicyDecision, ResumptionDisposition, Retryability, RouteModelCoordinate, RouteModelIntent, RouteModelObservationProvenance, TimeLimitRule, TimePolicyDecision, TimePolicyGap, TimePolicySummary, ToolCatalogFingerprint, TypedError, UnderlyingCause, UsageAttemptValuation, UsageCounters } from './common.gen';
-export type { Allowance, AllowanceOverage, AllowanceWindow, BillingSourceConfig, BindingCoordinate, Code, ContextCompactionSettings, ContextOverflow, ExecutionMode, FallbackDisposition, ModelCapabilities, ModelCapabilitySupport, ModelEffortBasis, ModelEffortCapability, ModelThinkingCapability, ModelThinkingValue, ModelThinkingValueType, MoneyLimitRule, MoneyPolicyDecision, MoneyPolicyEstimateReference, MoneyPolicyGap, MoneyPolicySummary, NativeCatalogSnapshot, NativeHomeAffinity, NativeStandingInstructionState, Phase, PlanCreditCoverage, PlanCreditPlan, PlanCreditProjection, PlanCreditState, PolicyParkAction, Presentation, PricingComponent, PricingEstimate, ProviderSession, RefusalCause, RequestLimitRule, RequestLimitScope, RequestPolicyDecision, ResumptionDisposition, Retryability, RouteModelCoordinate, RouteModelIntent, RouteModelObservationProvenance, TimeLimitRule, TimePolicyDecision, TimePolicyGap, TimePolicySummary, ToolCatalogFingerprint, TypedError, UnderlyingCause, UsageAttemptValuation, UsageCounters };
+import type { Allowance, AllowanceOverage, AllowanceWindow, BillingSourceConfig, BindingCoordinate, Code, ContextCompactionSettings, ContextOverflow, ExecutionMode, FallbackDisposition, ModelCapabilities, ModelCapabilitySupport, ModelEffortBasis, ModelEffortCapability, ModelThinkingCapability, ModelThinkingValue, ModelThinkingValueType, MoneyLimitRule, MoneyPolicyDecision, MoneyPolicyEstimateReference, MoneyPolicyGap, MoneyPolicySummary, NativeCatalogRefreshRef, NativeCatalogSnapshot, NativeHomeAffinity, NativeStandingInstructionState, Phase, PlanCreditCoverage, PlanCreditPlan, PlanCreditProjection, PlanCreditState, PolicyParkAction, Presentation, PricingComponent, PricingEstimate, ProviderSession, RefusalCause, RequestLimitRule, RequestLimitScope, RequestPolicyDecision, ResumptionDisposition, Retryability, RouteModelCoordinate, RouteModelIntent, RouteModelObservationProvenance, TimeLimitRule, TimePolicyDecision, TimePolicyGap, TimePolicySummary, ToolCatalogFingerprint, TypedError, UnderlyingCause, UsageAttemptValuation, UsageBindingMetadata, UsageCounters } from './common.gen';
+export type { Allowance, AllowanceOverage, AllowanceWindow, BillingSourceConfig, BindingCoordinate, Code, ContextCompactionSettings, ContextOverflow, ExecutionMode, FallbackDisposition, ModelCapabilities, ModelCapabilitySupport, ModelEffortBasis, ModelEffortCapability, ModelThinkingCapability, ModelThinkingValue, ModelThinkingValueType, MoneyLimitRule, MoneyPolicyDecision, MoneyPolicyEstimateReference, MoneyPolicyGap, MoneyPolicySummary, NativeCatalogRefreshRef, NativeCatalogSnapshot, NativeHomeAffinity, NativeStandingInstructionState, Phase, PlanCreditCoverage, PlanCreditPlan, PlanCreditProjection, PlanCreditState, PolicyParkAction, Presentation, PricingComponent, PricingEstimate, ProviderSession, RefusalCause, RequestLimitRule, RequestLimitScope, RequestPolicyDecision, ResumptionDisposition, Retryability, RouteModelCoordinate, RouteModelIntent, RouteModelObservationProvenance, TimeLimitRule, TimePolicyDecision, TimePolicyGap, TimePolicySummary, ToolCatalogFingerprint, TypedError, UnderlyingCause, UsageAttemptValuation, UsageBindingMetadata, UsageCounters };
 
 export const SchemaUsageSummary = "gormlin.usage.summary.v1";
 export const SchemaUsageHistory = "gormlin.usage.history.v1";
@@ -135,16 +135,6 @@ export interface ContinuationDecision {
   readonly session?: ProviderSession;
   readonly native_abandon_receipt_id?: string;
   readonly recovery_event_id?: string;
-}
-
-export interface NativeCatalogRefreshRef {
-  readonly command_id: string;
-  readonly receipt_id: string;
-  readonly source_receipt_id: string;
-  readonly source_session_id: string;
-  readonly head_id: string;
-  readonly generation: number;
-  readonly snapshot: NativeCatalogSnapshot;
 }
 
 export interface PolicyAdmissionAuthorization {
@@ -322,14 +312,6 @@ export interface UsageAttribution {
   readonly source_receipt_id: string;
   readonly provider_session: ProviderSession | null;
   readonly admitted_at: string;
-}
-
-export interface UsageBindingMetadata {
-  readonly vendor_id: string;
-  readonly account_label: string;
-  readonly billing_lane_id: string;
-  readonly intended_class: string;
-  readonly configured_auth_source: string;
 }
 
 export interface UsageBucket {

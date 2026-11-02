@@ -13,44 +13,41 @@ import (
 	"fmt"
 	"log/slog"
 
+	"github.com/jeffpierce/gormlin/internal/hostwire"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// WindowControlAction is one of the titlebar's window-state observations/actions.
-// Declared as a plain string set (not an enum reused from internal/shell) so
-// this package names its own wire vocabulary and never imports the shell
-// package just to spell five words.
-//
-// WindowActionBeginMove is retained for a page-initiated drag request on the
-// frameless Windows CEF window. CEF's native window owns the move loop.
+// The window control wire types live in internal/hostwire, where tools/wiregen
+// generates the page types from them.
+type (
+	WindowControlAction = hostwire.WindowControlAction
+	WindowObservedState = hostwire.WindowObservedState
+	WindowControlEvent  = hostwire.WindowControlEvent
+	WindowControlReply  = hostwire.WindowControlReply
+)
+
 const (
-	WindowActionReadState = "read-state"
-	WindowActionMinimize  = "minimize"
-	WindowActionMaximize  = "maximize"
-	WindowActionRestore   = "restore"
-	WindowActionClose     = "close"
-	WindowActionBeginMove = "begin-move"
+	WindowActionReadState = hostwire.WindowActionReadState
+	WindowActionMinimize  = hostwire.WindowActionMinimize
+	WindowActionMaximize  = hostwire.WindowActionMaximize
+	WindowActionRestore   = hostwire.WindowActionRestore
+	WindowActionClose     = hostwire.WindowActionClose
+	WindowActionBeginMove = hostwire.WindowActionBeginMove
 )
 
 // windowControlActions is the admitted action vocabulary for decode-time
 // validation, kept as a set literal beside the constants above so adding a verb
 // touches exactly one place. internal/bridge/route_startup.go's held gate
 // validates against this same map, so the drag is available during a startup
-// hold too — which held-startup-repair.v1.md:9 requires, since native window
+// hold too, which held-startup-repair.v1.md:9 requires, since native window
 // controls are in the held allowlist.
-var windowControlActions = map[string]struct{}{
+var windowControlActions = map[WindowControlAction]struct{}{
 	WindowActionReadState: {},
 	WindowActionMinimize:  {},
 	WindowActionMaximize:  {},
 	WindowActionRestore:   {},
 	WindowActionClose:     {},
 	WindowActionBeginMove: {},
-}
-
-// WindowControlEvent is one decoded gormlin.window.control.v1 command
-// payload.
-type WindowControlEvent struct {
-	Action string `json:"action"`
 }
 
 // routeWindowControl handles one gormlin.window.control.v1 command. Admitted
@@ -66,7 +63,7 @@ func (r *Router) routeWindowControl(env Envelope, deps Deps, log *slog.Logger) {
 		return
 	}
 	if _, known := windowControlActions[cmd.Action]; !known {
-		r.replyError(env, seam.CodeProtocolUnqualified, "unknown window control action: "+cmd.Action, log)
+		r.replyError(env, seam.CodeProtocolUnqualified, "unknown window control action: "+string(cmd.Action), log)
 		return
 	}
 	log.Info("bridge: window.control received", "action", cmd.Action)
@@ -80,7 +77,7 @@ func (r *Router) routeWindowControl(env Envelope, deps Deps, log *slog.Logger) {
 	log.Info("bridge: route", "lane", seam.LaneCommand)
 	ok, rej := deps.Lanes.Submit(seam.LaneCommand, env.CorrelationID, func(ctx context.Context) {
 		log.Info("bridge: window.control attempted", "action", cmd.Action)
-		observed, err := deps.WindowControl(cmd.Action)
+		observed, err := deps.WindowControl(string(cmd.Action))
 		// Report what Windows returned, not what was asked: this log fires
 		// whether or not the action succeeded, since dispatchWindowState
 		// (internal/shell) always reads the HWND back after acting.
@@ -98,9 +95,9 @@ func (r *Router) routeWindowControl(env Envelope, deps Deps, log *slog.Logger) {
 			log.Info("bridge: window.control terminal", "action", cmd.Action, "observed_state", observed)
 			return
 		}
-		kind, out := Outbound(KindReply, SchemaWindowControl, env.CorrelationID, map[string]any{
-			"action":         cmd.Action,
-			"observed_state": observed,
+		kind, out := OutboundWire(KindReply, SchemaWindowControl, env.CorrelationID, WindowControlReply{
+			Action:        cmd.Action,
+			ObservedState: WindowObservedState(observed),
 		})
 		log.Info("bridge: reply", "schema", SchemaWindowControl)
 		r.post(kind, out, env.CorrelationID)

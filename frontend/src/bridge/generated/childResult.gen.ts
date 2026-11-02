@@ -2,8 +2,8 @@
 // Source: github.com/jeffpierce/gormlin/internal/seam (roots: ChildResultReadRequest, ChildResultObservation, ChildResultNavigation, ChildResultCaptureRefusalPage).
 // Committed so tsc works without Go; `npm run build` regenerates it.
 
-import type { AssistantReportReference, BindingCoordinate, ChildResultSource, Code, Content, ContentBlock, ContentBlockType, ContextOverflow, ConversationCoordinate, ExecutionMode, FallbackDisposition, FrameCoordinate, GeneratedMedia, GeneratedMediaFailure, ModelCapabilities, ModelCapabilitySupport, ModelEffortBasis, ModelEffortCapability, ModelThinkingCapability, ModelThinkingValue, ModelThinkingValueType, Outcome, Phase, Presentation, ProviderPartState, RefusalCause, ResumptionDisposition, Retryability, RouteModelCoordinate, RouteModelObservationProvenance, ToolCall, ToolCallIDSource, ToolResult, ToolResultArtifactRef, TypedError, UnderlyingCause, UpstreamWorkCoordinate, WakeAdmission, WorkBindingIntent, WorkProducerIdentity } from './common.gen';
-export type { AssistantReportReference, BindingCoordinate, ChildResultSource, Code, Content, ContentBlock, ContentBlockType, ContextOverflow, ConversationCoordinate, ExecutionMode, FallbackDisposition, FrameCoordinate, GeneratedMedia, GeneratedMediaFailure, ModelCapabilities, ModelCapabilitySupport, ModelEffortBasis, ModelEffortCapability, ModelThinkingCapability, ModelThinkingValue, ModelThinkingValueType, Outcome, Phase, Presentation, ProviderPartState, RefusalCause, ResumptionDisposition, Retryability, RouteModelCoordinate, RouteModelObservationProvenance, ToolCall, ToolCallIDSource, ToolResult, ToolResultArtifactRef, TypedError, UnderlyingCause, UpstreamWorkCoordinate, WakeAdmission, WorkBindingIntent, WorkProducerIdentity };
+import type { AssistantReportReference, BindingCoordinate, ChildResultObservation, ChildResultSource, Code, Content, ContentBlock, ContentBlockType, ContextOverflow, ConversationCoordinate, ExecutionMode, FallbackDisposition, FrameCoordinate, GeneratedMedia, GeneratedMediaFailure, Hold, ModelCapabilities, ModelCapabilitySupport, ModelEffortBasis, ModelEffortCapability, ModelThinkingCapability, ModelThinkingValue, ModelThinkingValueType, Outcome, Phase, Presentation, ProviderPartState, RefusalCause, ResumptionDisposition, Retryability, RouteModelCoordinate, RouteModelObservationProvenance, ToolCall, ToolCallIDSource, ToolResult, ToolResultArtifactRef, TypedError, UnderlyingCause, UpstreamWorkCoordinate, WakeAdmission, WorkBindingIntent, WorkProducerIdentity } from './common.gen';
+export type { AssistantReportReference, BindingCoordinate, ChildResultObservation, ChildResultSource, Code, Content, ContentBlock, ContentBlockType, ContextOverflow, ConversationCoordinate, ExecutionMode, FallbackDisposition, FrameCoordinate, GeneratedMedia, GeneratedMediaFailure, Hold, ModelCapabilities, ModelCapabilitySupport, ModelEffortBasis, ModelEffortCapability, ModelThinkingCapability, ModelThinkingValue, ModelThinkingValueType, Outcome, Phase, Presentation, ProviderPartState, RefusalCause, ResumptionDisposition, Retryability, RouteModelCoordinate, RouteModelObservationProvenance, ToolCall, ToolCallIDSource, ToolResult, ToolResultArtifactRef, TypedError, UnderlyingCause, UpstreamWorkCoordinate, WakeAdmission, WorkBindingIntent, WorkProducerIdentity };
 
 export const ChildResultObservationSchema = "gormlin.conversation.child-result-observation.v1";
 export const ChildResultNavigationSchema = "gormlin.conversation.child-result-navigation.v1";
@@ -47,30 +47,6 @@ export interface ChildResultNavigation {
   readonly publication: ChildResultPublication;
 }
 
-export interface ChildResultObservation {
-  readonly schema_version: string;
-  readonly result_id: string;
-  readonly receipt_id: string;
-  readonly result_sequence: number;
-  readonly child_work_origin_id: string;
-  readonly producer: WorkProducerIdentity;
-  readonly child: ConversationCoordinate;
-  readonly parent: ConversationCoordinate;
-  readonly source: ChildResultSource;
-  readonly invocation_id?: string;
-  readonly original_operation_id?: string;
-  readonly decision_id?: string;
-  readonly outcome: Outcome;
-  readonly response?: Content;
-  readonly final_assistant_report?: AssistantReportReference;
-  readonly final_assistant_content?: Content;
-  readonly error?: TypedError;
-  readonly hold?: Hold;
-  readonly source_observed_at: string;
-  readonly source_digest: string;
-  readonly created_at: string;
-}
-
 export interface ChildResultPublication {
   readonly schema_version: string;
   readonly command_id: string;
@@ -88,9 +64,4 @@ export interface ChildResultReadRequest {
   readonly parent_message_id?: string;
   readonly after_sequence?: number;
   readonly limit?: number;
-}
-
-export interface Hold {
-  readonly hold_id: string;
-  readonly reason: string;
 }

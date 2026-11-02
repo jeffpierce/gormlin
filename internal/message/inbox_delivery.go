@@ -41,11 +41,11 @@ func (a *Authority) finishInboxDispatch(ctx context.Context, job *dispatchJob, d
 	if len(job.op.inboxStartItems)+len(job.inboxBoundaryItems) == 0 {
 		return nil
 	}
-	state := "delivered"
+	state := seam.InboxStateDelivered
 	if !dispatched {
-		state = "failed"
+		state = seam.InboxStateFailed
 		if job.currentAttemptEffect {
-			state, cause = "failed", "provider_handoff_unconfirmed"
+			state, cause = seam.InboxStateFailed, "provider_handoff_unconfirmed"
 		}
 	}
 	capture, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
@@ -59,7 +59,7 @@ func (a *Authority) finishInboxDispatch(ctx context.Context, job *dispatchJob, d
 	if err := store.FinishInbox(capture, job.inboxBoundaryItems, job.op.operationID, state, cause); err != nil {
 		return err
 	}
-	if dispatched && state == "delivered" {
+	if dispatched && state == seam.InboxStateDelivered {
 		if id := deliveredHumanInboxID(job); id != "" {
 			job.setLatestHumanInputID(id)
 		}

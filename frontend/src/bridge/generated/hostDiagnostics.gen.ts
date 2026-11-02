@@ -2,8 +2,8 @@
 // Source: github.com/jeffpierce/gormlin/internal/seam (roots: HostDiagnosticsRequest, HostDiagnosticsReply).
 // Committed so tsc works without Go; `npm run build` regenerates it.
 
-import type { AuthClass, Code, ContextOverflow, CredentialDiscoveryCause, CredentialSourceKind, CredentialSourceProvenance, CredentialSourceProvider, CredentialSourceState, DiscoveredCredentialSource, FaceState, HostProcessIdentity, Outcome, PalaceAccessLevel, PalaceFaceAccess, Redaction, UnderlyingCause } from './common.gen';
-export type { AuthClass, Code, ContextOverflow, CredentialDiscoveryCause, CredentialSourceKind, CredentialSourceProvenance, CredentialSourceProvider, CredentialSourceState, DiscoveredCredentialSource, FaceState, HostProcessIdentity, Outcome, PalaceAccessLevel, PalaceFaceAccess, Redaction, UnderlyingCause };
+import type { AuthClass, Code, ContextOverflow, CredentialDiscoveryCause, CredentialSourceKind, CredentialSourceProvenance, CredentialSourceProvider, CredentialSourceState, DiscoveredCredentialSource, FaceState, HostProcessIdentity, Outcome, PalaceAccessLevel, PalaceFaceAccess, Redaction, StartupStatus, UnderlyingCause } from './common.gen';
+export type { AuthClass, Code, ContextOverflow, CredentialDiscoveryCause, CredentialSourceKind, CredentialSourceProvenance, CredentialSourceProvider, CredentialSourceState, DiscoveredCredentialSource, FaceState, HostProcessIdentity, Outcome, PalaceAccessLevel, PalaceFaceAccess, Redaction, StartupStatus, UnderlyingCause };
 
 export const SchemaHostDiagnostics = "gormlin.diagnostic.host.v1";
 
@@ -317,16 +317,4 @@ export interface QueueDepth {
   readonly lane: AdmissionLane;
   readonly bound: number;
   readonly depth: number;
-}
-
-export interface StartupStatus {
-  readonly startup_id: string;
-  readonly config_revision: number;
-  readonly command_id?: string;
-  readonly phase: string;
-  readonly stage?: string;
-  readonly cause?: string;
-  readonly message?: string;
-  readonly attempt: number;
-  readonly next_retry_at?: string;
 }

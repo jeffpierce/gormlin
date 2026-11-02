@@ -2,6 +2,42 @@
 // Named types reached by two or more surfaces, declared once here.
 // Committed so tsc works without Go; `npm run build` regenerates it.
 
+export type AcceptanceState = 'accepted' | 'rejected' | 'held';
+
+export interface Accepted {
+  readonly inbox_items?: readonly InboxItem[];
+  readonly delivery?: FrameCoordinate;
+  readonly schema_version: string;
+  readonly operation_id: string;
+  readonly trace_id: string;
+  readonly causal: Causal;
+  readonly created_at: string;
+  readonly config_revision: string | number | null;
+  readonly actor: Actor;
+  readonly redaction: Redaction;
+  readonly request_settings?: ModelRequestSettings;
+  readonly permission_tier: ResolvedPermissionTier;
+  readonly workspace?: AcceptedWorkspace;
+  readonly native_catalog_refresh?: NativeCatalogRefreshRef;
+  readonly accepted_agent_definition?: AcceptedAgentDefinition;
+  readonly provider_snapshot?: AcceptedProviderSnapshot;
+  readonly input?: Content;
+  readonly command_id: string;
+  readonly standing_agent_id: string;
+  readonly conversation_id: string;
+  readonly conversation_head_id: string;
+  readonly expected_conversation_generation: number;
+  readonly message_id: string;
+  readonly message_generation: number;
+  readonly selected_binding: BindingCoordinate;
+  readonly selected_route_model?: RouteModelCoordinate;
+  readonly state: AcceptanceState;
+  readonly receipt_id: string;
+  readonly hold: Hold | null;
+  readonly error: TypedError | null;
+  readonly provenance?: TranscriptProvenance;
+}
+
 export interface AcceptedAgentDefinition {
   readonly standing_agent_id: string;
   readonly revision: number;
@@ -20,12 +56,27 @@ export interface AcceptedOrigin {
   readonly work?: AcceptedWorkOrigin;
 }
 
+export interface AcceptedProviderSnapshot {
+  readonly native_home?: NativeHomeAffinity;
+  readonly credential_reference_id: string;
+  readonly credential_generation: number;
+  readonly effective_auth_class: AuthClass;
+  readonly metadata: UsageBindingMetadata;
+}
+
 export interface AcceptedWorkOrigin {
   readonly work_origin_id: string;
   readonly origin_operation_id: string;
   readonly invocation_id: string;
   readonly origin_kind?: string;
   readonly producer: WorkProducerIdentity;
+}
+
+export interface AcceptedWorkspace {
+  readonly conversation_id: string;
+  readonly revision: number;
+  readonly path: string;
+  readonly source: string;
 }
 
 export interface ActiveWorkItem {
@@ -40,6 +91,8 @@ export interface ActiveWorkItem {
 }
 
 export type ActiveWorkState = 'queued' | 'running' | 'operator_wait' | 'cancelling';
+
+export type Actor = 'operator' | 'standing_agent' | 'scheduler' | 'system';
 
 export interface AgentEgress {
   readonly agent: string;
@@ -130,6 +183,46 @@ export interface BrowserAnswerPrimeState {
 }
 
 export type CancelOutcome = 'cancelled_before_start' | 'completed_before_cancel' | 'effect_unobserved' | 'not_found';
+
+export interface Causal {
+  readonly causal_id: string;
+  readonly parent_operation_id: string | null;
+  readonly command_id: string;
+  readonly stream_id: string | null;
+  readonly sequence: number | null;
+  readonly conversation_id: string;
+  readonly conversation_head_id: string;
+  readonly message_id: string;
+  readonly message_generation: number;
+  readonly route_instance_id: string | null;
+  readonly route_generation: number | null;
+  readonly emitted_by: string;
+  readonly reason: string;
+}
+
+export interface ChildResultObservation {
+  readonly schema_version: string;
+  readonly result_id: string;
+  readonly receipt_id: string;
+  readonly result_sequence: number;
+  readonly child_work_origin_id: string;
+  readonly producer: WorkProducerIdentity;
+  readonly child: ConversationCoordinate;
+  readonly parent: ConversationCoordinate;
+  readonly source: ChildResultSource;
+  readonly invocation_id?: string;
+  readonly original_operation_id?: string;
+  readonly decision_id?: string;
+  readonly outcome: Outcome;
+  readonly response?: Content;
+  readonly final_assistant_report?: AssistantReportReference;
+  readonly final_assistant_content?: Content;
+  readonly error?: TypedError;
+  readonly hold?: Hold;
+  readonly source_observed_at: string;
+  readonly source_digest: string;
+  readonly created_at: string;
+}
 
 export interface ChildResultSource {
   readonly kind: string;
@@ -238,6 +331,12 @@ export type CredentialSourceProvider = 'anthropic' | 'openai' | 'gemini' | 'olla
 
 export type CredentialSourceState = 'found' | 'absent' | 'unreachable' | 'not-checked';
 
+export interface DeferredToolsTurn {
+  readonly always_loaded: readonly string[];
+  readonly loaded: readonly string[];
+  readonly not_loaded: readonly string[];
+}
+
 export interface DiscoveredCredentialSource {
   readonly source_id: string;
   readonly provider: CredentialSourceProvider;
@@ -252,6 +351,27 @@ export interface DiscoveredCredentialSource {
 }
 
 export type EgressMode = 'default' | 'deny_private' | 'allowlist';
+
+export interface ErrorEvent {
+  readonly delivery?: FrameCoordinate;
+  readonly schema_version: string;
+  readonly operation_id: string;
+  readonly trace_id: string;
+  readonly causal: Causal;
+  readonly created_at: string;
+  readonly config_revision: string | number | null;
+  readonly actor: Actor;
+  readonly redaction: Redaction;
+  readonly message_id: string;
+  readonly message_generation: number;
+  readonly error: TypedError;
+  readonly evidence_refs: readonly EvidenceRef[];
+}
+
+export interface EvidenceRef {
+  readonly kind: string;
+  readonly ref: string;
+}
 
 export type ExecutionMode = 'ordinary' | 'native_agent';
 
@@ -305,31 +425,42 @@ export interface GeneratedMediaFailure {
 
 export type GoalActor = 'operator' | 'primary_agent' | 'system';
 
+export interface Hold {
+  readonly hold_id: string;
+  readonly reason: string;
+}
+
 export interface HostProcessIdentity {
   readonly machine_id: string;
   readonly pid: number;
   readonly creation_token: string;
 }
 
+export type InboxBoundary = 'tool_round';
+
 export interface InboxItem {
   readonly provenance?: TranscriptProvenance;
   readonly item_id: string;
   readonly interrupt_operation_id?: string;
   readonly conversation_id: string;
-  readonly origin: string;
+  readonly origin: InboxOrigin;
   readonly transport?: string;
   readonly edited_by?: string;
   readonly source_ref?: string;
   readonly content: Content;
-  readonly state: string;
+  readonly state: InboxState;
   readonly revision: number;
   readonly arrival_sequence: number;
   readonly created_at: string;
   readonly operation_id?: string;
-  readonly boundary?: string;
+  readonly boundary?: InboxBoundary;
   readonly sequence?: number;
   readonly cause?: string;
 }
+
+export type InboxOrigin = 'operator' | 'agent' | 'job' | 'goal' | 'wake';
+
+export type InboxState = 'pending' | 'preparing' | 'delivered' | 'failed' | 'removed' | 'cancelled';
 
 export interface JobAction {
   readonly receipt: JobActionReceipt;
@@ -526,6 +657,23 @@ export interface ModelEffortCapability {
   readonly basis?: ModelEffortBasis;
 }
 
+export interface ModelRequestSettings {
+  readonly requested_effort: string;
+  readonly effort: string;
+  readonly effort_mode: string;
+  readonly effort_source: string;
+  readonly max_tokens: number;
+  readonly temperature?: number;
+  readonly context_window_tokens?: number;
+  readonly thinking?: string;
+  readonly thinking_disposition?: string;
+  readonly thinking_reason?: string;
+  readonly configured_effort?: string;
+  readonly configured_effort_source?: string;
+  readonly full_input_window?: boolean;
+  readonly image_generation?: boolean;
+}
+
 export interface ModelThinkingCapability {
   readonly supported?: boolean;
   readonly types?: Readonly<Record<string, ModelCapabilitySupport>>;
@@ -596,6 +744,16 @@ export interface MoneyPolicySummary {
   readonly estimate_references_has_more: boolean;
 }
 
+export interface NativeCatalogRefreshRef {
+  readonly command_id: string;
+  readonly receipt_id: string;
+  readonly source_receipt_id: string;
+  readonly source_session_id: string;
+  readonly head_id: string;
+  readonly generation: number;
+  readonly snapshot: NativeCatalogSnapshot;
+}
+
 export interface NativeCatalogRefreshState {
   readonly command_id: string;
   readonly receipt_id: string;
@@ -631,6 +789,22 @@ export interface NativeStandingInstructionState {
   readonly format: string;
 }
 
+export type OrphanReleaseOutcome = 'released_unobserved' | 'abandoned_unobserved';
+
+export interface OrphanReleaseReply {
+  readonly command_id: string;
+  readonly receipt_id: string;
+  readonly action_operation_id: string;
+  readonly operation_id: string;
+  readonly conversation_id: string;
+  readonly head_id: string;
+  readonly generation: number;
+  readonly outcome: OrphanReleaseOutcome;
+  readonly remote_outcome: string;
+  readonly created_at: string;
+  readonly message: string;
+}
+
 export type Outcome = 'completed' | 'failed' | 'cancelled' | 'held' | 'interrupted';
 
 export interface PagePermissionRule {
@@ -654,6 +828,10 @@ export interface PermissionRule {
   readonly scope: string;
   readonly level: PermissionLevel;
 }
+
+export type PermissionTier = 'plan' | 'project' | 'full';
+
+export type PermissionTierSource = 'conversation' | 'standing_agent' | 'admin_default';
 
 export type Phase = '' | 'validation' | 'routing' | 'credential' | 'transport' | 'provider' | 'stream' | 'commit' | 'cancellation' | 'reconciliation';
 
@@ -827,6 +1005,43 @@ export interface RequestTarget {
   readonly current_observed: boolean;
 }
 
+export interface ResolvedPermissionTier {
+  readonly tier: PermissionTier;
+  readonly source: PermissionTierSource;
+  readonly config_revision: string | number | null;
+}
+
+export interface Result {
+  readonly working_turns?: WorkingTurnSequence;
+  readonly final_assistant_report?: AssistantReportReference;
+  readonly delivery?: FrameCoordinate;
+  readonly schema_version: string;
+  readonly operation_id: string;
+  readonly trace_id: string;
+  readonly causal: Causal;
+  readonly created_at: string;
+  readonly config_revision: string | number | null;
+  readonly actor: Actor;
+  readonly redaction: Redaction;
+  readonly standing_agent_id: string;
+  readonly conversation_id: string;
+  readonly message_id: string;
+  readonly message_generation: number;
+  readonly outcome: Outcome;
+  readonly response: Content | null;
+  readonly partial_committed?: boolean;
+  readonly conversation_head_id: string;
+  readonly conversation_generation: number;
+  readonly actual_binding: BindingCoordinate | null;
+  readonly actual_route_model?: RouteModelCoordinate;
+  readonly request_settings?: ModelRequestSettings;
+  readonly deferred_tools?: DeferredToolsTurn;
+  readonly stream_id: string;
+  readonly last_sequence: number | null;
+  readonly receipt_id: string;
+  readonly error: TypedError | null;
+}
+
 export type ResumptionDisposition = 'none' | 'resume_existing' | 'reconcile_before_retry' | 'manual';
 
 export interface RetainedAnswerSource {
@@ -895,6 +1110,18 @@ export interface StandingRoute {
   readonly route_key: string;
   readonly route_revision: number;
   readonly target: ConversationCoordinate;
+}
+
+export interface StartupStatus {
+  readonly startup_id: string;
+  readonly config_revision: number;
+  readonly command_id?: string;
+  readonly phase: string;
+  readonly stage?: string;
+  readonly cause?: string;
+  readonly message?: string;
+  readonly attempt: number;
+  readonly next_retry_at?: string;
 }
 
 export interface SurfaceEndpoint {
@@ -1059,6 +1286,14 @@ export interface UsageAttemptValuation {
   readonly estimate?: PricingEstimate;
 }
 
+export interface UsageBindingMetadata {
+  readonly vendor_id: string;
+  readonly account_label: string;
+  readonly billing_lane_id: string;
+  readonly intended_class: string;
+  readonly configured_auth_source: string;
+}
+
 export interface UsageCounters {
   readonly input_tokens: number | null;
   readonly output_tokens: number | null;
@@ -1111,6 +1346,11 @@ export interface WorkProducerIdentity {
   readonly conversation_id: string;
 }
 
+export interface WorkerRecoveryInvocation {
+  readonly actor: LiveControlActor;
+  readonly call: ToolCall;
+}
+
 export interface WorkingTurn {
   readonly sequence: number;
   readonly role: WorkingTurnRole;
@@ -1123,8 +1363,8 @@ export interface WorkingTurnControlLink {
   readonly inbox_provenance?: TranscriptProvenance;
   readonly inbox_item_id?: string;
   readonly inbox_edited_by?: string;
-  readonly inbox_delivery_state?: string;
-  readonly inbox_origin?: string;
+  readonly inbox_delivery_state?: InboxState;
+  readonly inbox_origin?: InboxOrigin;
   readonly inbox_source_ref?: string;
   readonly inbox_transport?: string;
   readonly inbox_block_start?: number;
@@ -1132,7 +1372,7 @@ export interface WorkingTurnControlLink {
   readonly command_id: string;
   readonly receipt_id: string;
   readonly queue_sequence: number;
-  readonly boundary: string;
+  readonly boundary: InboxBoundary;
   readonly delivery_usage_attempt_id: string;
 }
 

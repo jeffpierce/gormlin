@@ -14,13 +14,15 @@ import type { MouseEvent as ReactMouseEvent } from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createTransport } from '../bridge/transport';
 import { Schema } from '../bridge/schemas';
+import type { WindowControlAction, WindowObservedState } from '../bridge/generated/hostEvents.gen';
 import { recordDiagnosticMetadata } from '../diagnostic/metadataRing';
 import '../primitives/target-size/target-size.css';
 import './Titlebar.css';
 import raccoon from '../assets/raccoon.svg';
 
-type WindowControlAction = 'read-state' | 'minimize' | 'maximize' | 'restore' | 'close';
-type ObservedState = 'pending' | 'normal' | 'minimized' | 'maximized' | 'closed' | 'hidden' | 'failed' | 'unavailable' | 'unsupported';
+/** The titlebar's state: what the host last observed (generated from Go), or still waiting. */
+type ObservedState = 'pending' | WindowObservedState;
+const OBSERVED_STATES: ReadonlySet<string> = new Set<WindowObservedState>(['normal', 'minimized', 'maximized', 'closed', 'hidden', 'failed', 'unavailable', 'unsupported']);
 
 function correlationId(): string {
   return typeof globalThis.crypto?.randomUUID === 'function'
@@ -29,9 +31,7 @@ function correlationId(): string {
 }
 
 function normalizeObserved(value: unknown): ObservedState | null {
-  return value === 'normal' || value === 'minimized' || value === 'maximized' || value === 'closed' || value === 'hidden' || value === 'failed' || value === 'unavailable' || value === 'unsupported'
-    ? value
-    : null;
+  return typeof value === 'string' && OBSERVED_STATES.has(value) ? value as WindowObservedState : null;
 }
 
 function readObservedState(payload: unknown): ObservedState | null {

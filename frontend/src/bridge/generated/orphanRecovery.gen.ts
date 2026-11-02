@@ -2,6 +2,9 @@
 // Source: github.com/jeffpierce/gormlin/internal/seam (roots: OrphanInspectRequest, OrphanReleaseCommand, OrphanInspection, OrphanReleaseReply).
 // Committed so tsc works without Go; `npm run build` regenerates it.
 
+import type { OrphanReleaseOutcome, OrphanReleaseReply } from './common.gen';
+export type { OrphanReleaseOutcome, OrphanReleaseReply };
+
 export const SchemaOrphanInspect = "gormlin.conversation.orphan-inspect.v1";
 export const SchemaOrphanRelease = "gormlin.conversation.orphan-release.v1";
 export const SchemaNativeOrphanAbandon = "gormlin.conversation.native-orphan-abandon.v1";
@@ -48,20 +51,4 @@ export interface OrphanReleaseCommand {
   readonly command_id: string;
   readonly observation_id: string;
   readonly acknowledge_uncertainty: boolean;
-}
-
-export type OrphanReleaseOutcome = 'released_unobserved' | 'abandoned_unobserved';
-
-export interface OrphanReleaseReply {
-  readonly command_id: string;
-  readonly receipt_id: string;
-  readonly action_operation_id: string;
-  readonly operation_id: string;
-  readonly conversation_id: string;
-  readonly head_id: string;
-  readonly generation: number;
-  readonly outcome: OrphanReleaseOutcome;
-  readonly remote_outcome: string;
-  readonly created_at: string;
-  readonly message: string;
 }

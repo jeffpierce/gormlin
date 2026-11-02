@@ -1,5 +1,3 @@
-import type { PalaceFaceState } from './configClient';
-
 /**
  * Flat wire shapes for the page<->host bridge (ADR-0003).
  *
@@ -7,15 +5,14 @@ import type { PalaceFaceState } from './configClient';
  * {kind, schema_version, correlation_id, payload}. Names match the Go seams
  * and contracts/catalog/wire-contract.v1.md. No React dependencies.
  */
-import type { OperationId, TraceId, CommandId, ConversationId, HeadId, ModelBindingId, CorrelationId } from './wireIds';
+import type { CorrelationId } from './wireIds';
 export type { OperationId, TraceId, CommandId, ConversationId, HeadId, ModelBindingId, CorrelationId } from './wireIds';
 import { Schema } from './schemaNames';
-import type { HostDiagnosticsReply, HostDiagnosticsRequest } from './generated/hostDiagnostics.gen';
+import type { HostDiagnosticsReply } from './generated/hostDiagnostics.gen';
 import { SchemaAskUserAnswer, SchemaAskUserPending } from './generated/askUser.gen';
 import { SchemaComputerUse } from './generated/computerUse.gen';
 import { SchemaMCPCatalog, SchemaMCPControl, SchemaMCPStatus } from './generated/mcpClient.gen';
 import { SchemaNativeOrphanAbandon, SchemaOrphanInspect, SchemaOrphanRelease } from './generated/orphanRecovery.gen';
-import { SchemaUIEvent } from './generated/uiEvent.gen';
 import { SchemaPermissionGrants, SchemaPermissionRevoke } from './generated/security.gen';
 import { SchemaImageImport } from './generated/imageImport.gen';
 import { SchemaClipboardRequest, SchemaClipboardOutcome } from './generated/clipboard.gen';
@@ -29,151 +26,28 @@ import { OnboardingLocalModelsSchema } from './generated/onboardingLocal.gen';
 import { OnboardingWorkspaceSchema } from './generated/onboardingWorkspace.gen';
 import { SchemaConversationWorkspace as CONVERSATION_WORKSPACE } from './generated/conversationWorkspace.gen';
 import { SchemaConversationSelection as CONVERSATION_SELECTION, SchemaAgentRoute as AGENT_ROUTE } from './generated/conversationContinuity.gen'; import { HeartbeatControlSchema } from './generated/heartbeat.gen';
-import type { HostBinding } from './hostBindingWire';
-import type { BindingIntent } from './generated/expectedBinding.gen';
 import { SchemaPalaceIndexControl, SchemaPalaceIndexStart, SchemaPalaceIndexStatus, SchemaPalaceMemoryGet, SchemaPalaceMemoryMutate, SchemaPalaceMemoryQuery, SchemaPalaceSemanticEmbed, SchemaPalaceSemanticSearch } from './generated/palace.gen';
 export { Schema, type SchemaValue } from './schemaNames';
-/** Stable errors from the message, bridge and conversation seams. */
-export type ErrorCode =
-  | 'ERR-BINDING-MISSING' | 'ERR-BINDING-AMBIGUOUS' | 'ERR-MODEL-SELECTION-HOLD'
-  | 'ERR-GENERATION-STALE' | 'ERR-CREDENTIAL-UNAVAILABLE' | 'ERR-CREDENTIAL-WRONG-LANE'
-  | 'ERR-AUTH-REJECTED' | 'ERR-DISTRIBUTION-RESTRICTED' | 'ERR-ROUTE-UNAVAILABLE'
-  | 'ERR-PROTOCOL-UNQUALIFIED' | 'ERR-PROVIDER-REJECTED' | 'ERR-RATE-LIMITED'
-  | 'ERR-STREAM-TERMINAL-LOST' | 'ERR-CANCELLED' | 'ERR-UNSAFE-RETRY'
-  | 'ERR-FALLBACK-NOT-ALLOWED' | 'ERR-COMMIT-CONFLICT'
-  | 'ERR-BRIDGE-UNKNOWN-SCHEMA' | 'ERR-ADMISSION-QUEUE-FULL' | 'ERR-TEAMS-VALIDATION'
-  | 'ERR-CONTEXT-SUMMARY-FAILED'
-  | 'ERR-CONVERSATION-MISSING' | 'ERR-STANDING-ROUTE-STALE' | 'ERR-ATTACHMENT-STALE'
-  | 'ERR-CATALOG-STALE' | 'ERR-CONVERSATION-ACTION-CONFLICT' | 'ERR-CONVERSATION-BUSY'
-  | 'ERR-NATIVE-CATALOG-STALE' | 'ERR-NATIVE-CATALOG-UNAVAILABLE'
-  | 'ERR-DAG-CONFLICT' | 'ERR-DAG-INVALID' | 'ERR-DAG-HELD';
-// --- Shared sub-shapes ---
-/** Absent capability is false, never inferred. */
-export type ClientCapabilities = Readonly<Record<string, boolean>>;
-/** Causal fields broken out by the Outer command section. */
-export interface SendCausal {
-  readonly causal_id: string; readonly parent_operation_id: string | null;
-  readonly command_id: CommandId; readonly config_revision: string; readonly created_at: string;
-}
-/** Causal fields broken out by the Stream event section. */
-export interface StreamCausal { readonly command_id: CommandId; readonly stream_id: string; readonly sequence: number }
-/** Fallback for Acceptance/Terminal-result `causal`, which is named but not
- * broken down further in the sections read for this file. */
-export type OpaqueCausal = Readonly<Record<string, unknown>>;
-export type ExecutionMode = 'ordinary' | 'native_agent';
-export interface SelectedBinding {
-  readonly model_binding_id: ModelBindingId; readonly account_id: string; readonly route_instance_id: string;
-  readonly route_type_id: string; readonly vendor_model_id: string | null; readonly execution_mode: ExecutionMode;
-}
-export interface ActualBinding extends SelectedBinding { readonly route_generation: number | null }
-export type StreamEventType =
-  | 'message.started' | 'content.delta' | 'reasoning.delta' | 'tool.started'
-  | 'tool.progress' | 'tool.completed' | 'message.completed' | 'message.failed' | 'message.cancelled';
-import type { RefusalCause } from './refusalCause';
-import type { ConversationAttachment, StandingRoute, SurfaceEndpoint } from './generated/conversation.gen';
+/** Stable errors from the message, bridge and conversation seams (generated from seam.Code). */
+export type ErrorCode = Code;
+export type { ExecutionMode };
+import type { Accepted, ErrorEvent, ExecutionMode, Result, StartupStatus } from './generated/messageEvents.gen';
+import type { BridgeErrorPayload, Code, HostReady } from './generated/hostEvents.gen';
 import type { PageStreamEvent } from './generated/streamDelta.gen';
 import type { TranscriptPage, MessageCancelReply as MessageCancelReplyPayload } from './generated/wireDetail.gen';
 import type { BrowserStateEvent as BrowserStatePayload } from './generated/browser.gen';
 import type { NativeCatalogMutationReply, NativeCatalogOffer } from './nativeCatalogClient';
-export interface UnderlyingCauseWire {
-  readonly source: string; readonly type: string; readonly message: string;
-  readonly provider_status?: string; readonly provider_request_id?: string;
-  readonly retry_after_ms?: number | null; readonly cause_chain?: readonly string[];
-}
-export interface TypedErrorWire {
-  readonly code: ErrorCode;
-  readonly phase: '' | 'validation' | 'routing' | 'credential' | 'transport' | 'provider'
-    | 'stream' | 'commit' | 'cancellation' | 'reconciliation';
-  readonly retryability: 'never' | 'safe_after_backoff' | 'explicit_policy_only' | 'reconcile_first' | 'cause_dependent';
-  readonly fallback: 'never' | 'explicit_policy_only' | 'not_applicable';
-  readonly resumption: 'none' | 'resume_existing' | 'reconcile_before_retry' | 'manual';
-  readonly presentation: '' | 'user_action' | 'transient' | 'policy_hold' | 'operator_attention' | 'internal_diagnostic';
-  readonly message: string; readonly underlying_cause: UnderlyingCauseWire;
-}
-export interface SendCommandPayload {
-  readonly schema_version: typeof Schema.MessageSend; readonly command_id: CommandId;
-  readonly operation_id: OperationId; readonly trace_id: TraceId; readonly causal: SendCausal;
-  readonly standing_agent_id: string; readonly conversation_id: ConversationId;
-  readonly conversation_head_id: HeadId; readonly expected_conversation_generation: number;
-  readonly message_id: string; readonly message_generation: number;
-  readonly model_binding_id: ModelBindingId; readonly execution_mode: ExecutionMode; readonly expected_binding: BindingIntent;
-  readonly attachment_id?: string; readonly attachment_revision?: number;
-  readonly input: unknown; readonly stream: boolean; readonly client_capabilities: ClientCapabilities;
-}
-export interface CancelCommandPayload { readonly target_operation_id: string }
-export interface HostDiagnosticsQuery { readonly kind: 'query'; readonly schema_version: typeof Schema.HostDiagnostics; readonly correlation_id: CorrelationId; readonly payload: HostDiagnosticsRequest }
-export interface UIEventCommand { readonly kind: 'command'; readonly schema_version: typeof SchemaUIEvent; readonly correlation_id: CorrelationId; readonly payload: import('./generated/uiEvent.gen').UIEvent }
-export interface TranscriptLoadQueryPayload { readonly conversation_id: ConversationId | null }
-export interface MessageSendCommand { readonly kind: 'command'; readonly schema_version: typeof Schema.MessageSend; readonly correlation_id: CorrelationId; readonly payload: SendCommandPayload }
-export interface MessageCancelCommand { readonly kind: 'command'; readonly schema_version: typeof Schema.MessageCancel; readonly correlation_id: CorrelationId; readonly payload: CancelCommandPayload }
-export interface TranscriptLoadQuery { readonly kind: 'query'; readonly schema_version: typeof Schema.TranscriptLoad; readonly correlation_id: CorrelationId; readonly payload: TranscriptLoadQueryPayload }
-export type OutboundEnvelope = MessageSendCommand | MessageCancelCommand | HostDiagnosticsQuery | UIEventCommand | TranscriptLoadQuery;
 // --- Inbound (host -> page) payloads ---
-export interface MessageAcceptedPayload {
-  readonly accepted_agent_definition?: { readonly standing_agent_id: string; readonly revision: number; readonly soul_entry?: number; readonly role_entry?: number; readonly agent_instructions_entry?: number };
-  readonly schema_version: typeof Schema.MessageAccepted; readonly operation_id: OperationId;
-  readonly trace_id: TraceId; readonly causal: OpaqueCausal; readonly command_id: CommandId;
-  readonly standing_agent_id: string; readonly conversation_id: ConversationId;
-  readonly conversation_head_id: HeadId; readonly expected_conversation_generation: number;
-  readonly message_id: string; readonly message_generation: number;
-  readonly selected_binding: SelectedBinding; readonly state: 'accepted' | 'rejected' | 'held';
-  readonly receipt_id: string | null; readonly hold: unknown | null; readonly error: TypedErrorWire | null;
-  /** Optional canonical user input echoed by the host for pending-frame replay. */
-  readonly input?: unknown;
-  readonly delivery?: { readonly frame_id: string; readonly conversation_id: string; readonly conversation_sequence: number } | null;
-}
+/** The message events are generated from seam.Accepted / seam.Result / seam.ErrorEvent. */
+export type MessageAcceptedPayload = Accepted;
 /** The stream event as the host posts it: `delta` is the flat per-event-type page payload. */
 export type MessageStreamPayload = PageStreamEvent;
-export interface MessageResultPayload {
-  readonly schema_version: typeof Schema.MessageResult; readonly operation_id: OperationId;
-  readonly trace_id: TraceId; readonly causal: OpaqueCausal; readonly standing_agent_id: string;
-  readonly conversation_id: ConversationId; readonly message_id: string; readonly message_generation: number;
-  readonly outcome: 'completed' | 'failed' | 'cancelled' | 'held' | 'interrupted'; readonly response: unknown | null;
-  readonly partial_committed?: boolean;
-  readonly conversation_head_id: HeadId; readonly conversation_generation: number;
-  readonly actual_binding: ActualBinding | null; readonly stream_id: string | null;
-  readonly last_sequence: number | null; readonly receipt_id: string; readonly error: TypedErrorWire | null;
-  readonly delivery?: { readonly frame_id: string; readonly conversation_id: string; readonly conversation_sequence: number } | null;
-}
-export interface MessageErrorPayload {
-  readonly schema_version: typeof Schema.MessageError; readonly operation_id: OperationId;
-  readonly trace_id: TraceId; readonly message_id: string | null; readonly error: TypedErrorWire;
-  readonly delivery?: { readonly frame_id: string; readonly conversation_id: string; readonly conversation_sequence: number } | null;
-}
-export interface HostReadyPayload {
-  // string | number: the wire contract types config_revision "opaque string
-  // or integer" and the wave-2 host posts the integer form (window.go
-  // buildHostReady marshals uint64). Reconciled by the join; was `string`.
-  readonly config_revision: string | number;
-  readonly workspace_root: string;
-  readonly workspace_source: string;
-  readonly bindings: ReadonlyArray<HostBinding>;
-  readonly registered_tools: ReadonlyArray<{ readonly name: string; readonly description: string }>;
-  readonly standing: {
-    readonly standing_agent_id: string; readonly conversation_id: ConversationId;
-    readonly head_id: HeadId; readonly generation: number;
-  };
-  readonly endpoint?: SurfaceEndpoint;
-  readonly standing_route?: StandingRoute;
-  readonly attachment?: ConversationAttachment;
-  readonly image_import_available?: boolean;
-  /** Legacy singular status. `tool_faces` is the current complete snapshot. */
-  readonly tool_face?: PalaceFaceState;
-  readonly tool_faces?: readonly PalaceFaceState[];
-  readonly global_work_counts?: { readonly running: number; readonly holds: number; readonly errors?: number; readonly unobserved: number; readonly as_of?: string; readonly scope?: string; readonly completeness?: string; readonly operations?: readonly import('./generated/globalWork.gen').ActiveWorkItem[] };
-}
+export type MessageResultPayload = Result;
+export type MessageErrorPayload = ErrorEvent;
+/** gormlin.host.ready.v1, generated from hostwire.HostReady. */
+export type HostReadyPayload = HostReady;
 /** Value-only startup state emitted by the host independently of HostReady. */
-export interface StartupStatusPayload {
-  readonly startup_id: string;
-  readonly config_revision: number;
-  readonly command_id?: string;
-  readonly phase: string;
-  readonly stage?: string;
-  readonly cause?: string;
-  readonly message?: string;
-  readonly attempt: number;
-  readonly next_retry_at?: string;
-}
+export type StartupStatusPayload = StartupStatus;
 export interface MessageAcceptedEvent { readonly kind: 'event'; readonly schema_version: typeof Schema.MessageAccepted; readonly correlation_id: CorrelationId; readonly payload: MessageAcceptedPayload }
 export interface MessageStreamEvent { readonly kind: 'event'; readonly schema_version: typeof Schema.MessageStream; readonly correlation_id: CorrelationId; readonly payload: MessageStreamPayload }
 export interface MessageResultEvent { readonly kind: 'event'; readonly schema_version: typeof Schema.MessageResult; readonly correlation_id: CorrelationId; readonly payload: MessageResultPayload }
@@ -200,13 +74,8 @@ export interface BrowserStateEvent { readonly kind: 'event'; readonly schema_ver
 export interface HostDiagnosticsReplyEnvelope { readonly kind: 'reply'; readonly schema_version: typeof Schema.HostDiagnostics; readonly correlation_id: CorrelationId; readonly payload: HostDiagnosticsReply }
 export interface TranscriptLoadReply { readonly kind: 'reply'; readonly schema_version: typeof Schema.TranscriptLoad; readonly correlation_id: CorrelationId; readonly payload: TranscriptPage }
 export interface MessageCancelReply { readonly kind: 'reply'; readonly schema_version: typeof Schema.MessageCancel; readonly correlation_id: CorrelationId; readonly payload: MessageCancelReplyPayload }
-/** gormlin.bridge.error.v1: the router's refusal envelope, owned by the bridge layer rather than a conversation surface. */
-export interface BridgeErrorPayload {
-  readonly code: ErrorCode; readonly message: string; readonly correlation_id: CorrelationId;
-  readonly schema_version_seen: string; readonly kind_seen: string;
-  /** Additive host classification; narrow an untrusted value with asRefusalCause before using it. */
-  readonly cause_type?: RefusalCause;
-}
+/** gormlin.bridge.error.v1: the router's refusal envelope, generated from hostwire.BridgeErrorPayload. */
+export type { BridgeErrorPayload };
 export interface BridgeErrorReply { readonly kind: 'reply'; readonly schema_version: typeof Schema.BridgeError; readonly correlation_id: CorrelationId; readonly payload: BridgeErrorPayload }
 export interface ProviderTopologyReply { readonly kind: 'reply'; readonly schema_version: typeof ProviderTopologySchema; readonly correlation_id: CorrelationId; readonly payload: ProviderTopology }
 export interface NativeCatalogReply { readonly kind: 'reply'; readonly schema_version: typeof Schema.NativeCatalog; readonly correlation_id: CorrelationId; readonly payload: NativeCatalogOffer }

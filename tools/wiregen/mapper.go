@@ -16,6 +16,10 @@ type mapper struct {
 	decls  map[string]string
 	enums  map[string][]string
 	open   map[string]bool
+	// unions and extra carry Surface.Unions: the field overrides and the
+	// alias declarations they produce.
+	unions map[string]Union
+	extra  map[string]string
 }
 
 func newMapper(open []string) *mapper {
@@ -23,7 +27,7 @@ func newMapper(open []string) *mapper {
 	for _, o := range open {
 		set[o] = true
 	}
-	return &mapper{queued: map[string]*types.TypeName{}, decls: map[string]string{}, enums: map[string][]string{}, open: set}
+	return &mapper{queued: map[string]*types.TypeName{}, decls: map[string]string{}, enums: map[string][]string{}, open: set, unions: map[string]Union{}, extra: map[string]string{}}
 }
 
 func (m *mapper) enqueue(tn *types.TypeName, where string) error {

@@ -2,8 +2,8 @@
 // Source: github.com/jeffpierce/gormlin/internal/seam (roots: DAGQuery, DAGCreateCommand, DAGTaskCommand, DAGHoldRulingCommand, DAGSnapshot, DAGMutation, DAGHoldMutation, DAGRunStopCommand, DAGLogExportCommand, DAGLogExportReceipt).
 // Committed so tsc works without Go; `npm run build` regenerates it.
 
-import type { AcceptedOrigin, AcceptedWorkOrigin, ChildResultSource, Code, ContextOverflow, ConversationCoordinate, ExecutionMode, FallbackDisposition, LiveControlActor, ModelCapabilities, ModelCapabilitySupport, ModelEffortBasis, ModelEffortCapability, ModelThinkingCapability, ModelThinkingValue, ModelThinkingValueType, Outcome, Phase, Presentation, RefusalCause, ResumptionDisposition, Retryability, RouteModelCoordinate, RouteModelObservationProvenance, StandingAgentRefusal, SurfaceEndpoint, ToolCall, ToolCallIDSource, TypedError, UnderlyingCause, WorkBindingIntent, WorkProducerIdentity } from './common.gen';
-export type { AcceptedOrigin, AcceptedWorkOrigin, ChildResultSource, Code, ContextOverflow, ConversationCoordinate, ExecutionMode, FallbackDisposition, LiveControlActor, ModelCapabilities, ModelCapabilitySupport, ModelEffortBasis, ModelEffortCapability, ModelThinkingCapability, ModelThinkingValue, ModelThinkingValueType, Outcome, Phase, Presentation, RefusalCause, ResumptionDisposition, Retryability, RouteModelCoordinate, RouteModelObservationProvenance, StandingAgentRefusal, SurfaceEndpoint, ToolCall, ToolCallIDSource, TypedError, UnderlyingCause, WorkBindingIntent, WorkProducerIdentity };
+import type { AcceptedOrigin, AcceptedWorkOrigin, AcceptedWorkspace, ChildResultSource, Code, ContextOverflow, ConversationCoordinate, ExecutionMode, FallbackDisposition, LiveControlActor, ModelCapabilities, ModelCapabilitySupport, ModelEffortBasis, ModelEffortCapability, ModelThinkingCapability, ModelThinkingValue, ModelThinkingValueType, Outcome, Phase, Presentation, RefusalCause, ResumptionDisposition, Retryability, RouteModelCoordinate, RouteModelObservationProvenance, StandingAgentRefusal, SurfaceEndpoint, ToolCall, ToolCallIDSource, TypedError, UnderlyingCause, WorkBindingIntent, WorkProducerIdentity, WorkerRecoveryInvocation } from './common.gen';
+export type { AcceptedOrigin, AcceptedWorkOrigin, AcceptedWorkspace, ChildResultSource, Code, ContextOverflow, ConversationCoordinate, ExecutionMode, FallbackDisposition, LiveControlActor, ModelCapabilities, ModelCapabilitySupport, ModelEffortBasis, ModelEffortCapability, ModelThinkingCapability, ModelThinkingValue, ModelThinkingValueType, Outcome, Phase, Presentation, RefusalCause, ResumptionDisposition, Retryability, RouteModelCoordinate, RouteModelObservationProvenance, StandingAgentRefusal, SurfaceEndpoint, ToolCall, ToolCallIDSource, TypedError, UnderlyingCause, WorkBindingIntent, WorkProducerIdentity, WorkerRecoveryInvocation };
 
 export const DAGQuerySchema = "gormlin.dag.query.v1";
 export const DAGCreateSchema = "gormlin.dag.create.v1";
@@ -14,13 +14,6 @@ export const DAGHoldRulingSchema = "gormlin.dag.hold.ruling.v1";
 export const DAGHoldMutationSchema = "gormlin.dag.hold.mutation.v1";
 export const DAGLogExportSchema = "gormlin.dag.log.export.v1";
 export const DAGLogExportedSchema = "gormlin.dag.log.exported.v1";
-
-export interface AcceptedWorkspace {
-  readonly conversation_id: string;
-  readonly revision: number;
-  readonly path: string;
-  readonly source: string;
-}
 
 export interface DAGAgentSummary {
   readonly dismissal?: DAGLaneDismissal;
@@ -369,8 +362,3 @@ export interface DAGWorktree {
 }
 
 export type DAGWorktreeState = 'active' | 'offered' | 'empty' | 'offer_failed';
-
-export interface WorkerRecoveryInvocation {
-  readonly actor: LiveControlActor;
-  readonly call: ToolCall;
-}

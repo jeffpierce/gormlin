@@ -39,7 +39,7 @@ func (a *FeedbackAuthority) observeExecution(ctx context.Context, resource Feedb
 	out.ExecutionStage, out.ExecutionState = "queued", "queued"
 	out.ExecutionDetail = "Feedback is queued in the shared conversation inbox; no shared operation acceptance is observed yet."
 	if delivery.Accepted == nil && (delivery.Item.State == "removed" || delivery.Item.State == "failed") {
-		out.ExecutionStage, out.ExecutionState = "delivery", delivery.Item.State
+		out.ExecutionStage, out.ExecutionState = "delivery", string(delivery.Item.State)
 		out.ExecutionCode, out.ExecutionDetail = delivery.Item.Cause, "The feedback item did not enter a shared accepted operation."
 		return out, nil
 	}

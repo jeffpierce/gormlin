@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/jeffpierce/gormlin/internal/hostwire"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"log/slog"
 )
@@ -33,9 +34,9 @@ func Attach(ch seam.PageChannel, deps Deps) *Router {
 
 // PostReady posts gormlin.host.ready.v1 with a fresh correlation id. ready is
 // the payload the join built; Router composes no field of it itself.
-func (r *Router) PostReady(ready any) error {
+func (r *Router) PostReady(ready hostwire.HostReady) error {
 	corr := string(seam.NewOpaqueID())
-	kind, payload := Outbound(KindEvent, "gormlin.host.ready.v1", corr, ready)
+	kind, payload := OutboundWire(KindEvent, hostwire.SchemaHostReady, corr, ready)
 	return r.postState(kind, payload, corr)
 }
 

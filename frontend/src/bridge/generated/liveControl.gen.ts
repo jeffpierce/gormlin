@@ -2,8 +2,8 @@
 // Source: github.com/jeffpierce/gormlin/internal/seam (roots: LiveControlRequest, LiveControlReply).
 // Committed so tsc works without Go; `npm run build` regenerates it.
 
-import type { AcceptedOrigin, AcceptedWorkOrigin, AuthClass, BindingCoordinate, Code, ConversationCoordinate, ExecutionMode, HostProcessIdentity, JobAction, JobActionReceipt, JobActionState, JobCommand, JobControlActor, JobOutcome, JobOutputCoverage, JobParent, JobProcessExit, JobProducer, JobRecord, JobState, JobUpstream, JobWaiter, JobWaiterState, JobWaiterTarget, LiveControlActor, ModelCapabilities, ModelCapabilitySupport, ModelEffortBasis, ModelEffortCapability, ModelThinkingCapability, ModelThinkingValue, ModelThinkingValueType, NativeHomeAffinity, NativeStandingInstructionState, ProviderSession, RouteModelCoordinate, RouteModelObservationProvenance, SurfaceEndpoint, WorkBindingIntent, WorkProducerIdentity } from './common.gen';
-export type { AcceptedOrigin, AcceptedWorkOrigin, AuthClass, BindingCoordinate, Code, ConversationCoordinate, ExecutionMode, HostProcessIdentity, JobAction, JobActionReceipt, JobActionState, JobCommand, JobControlActor, JobOutcome, JobOutputCoverage, JobParent, JobProcessExit, JobProducer, JobRecord, JobState, JobUpstream, JobWaiter, JobWaiterState, JobWaiterTarget, LiveControlActor, ModelCapabilities, ModelCapabilitySupport, ModelEffortBasis, ModelEffortCapability, ModelThinkingCapability, ModelThinkingValue, ModelThinkingValueType, NativeHomeAffinity, NativeStandingInstructionState, ProviderSession, RouteModelCoordinate, RouteModelObservationProvenance, SurfaceEndpoint, WorkBindingIntent, WorkProducerIdentity };
+import type { AcceptedOrigin, AcceptedWorkOrigin, AuthClass, BindingCoordinate, Code, ConversationCoordinate, ExecutionMode, HostProcessIdentity, InboxBoundary, JobAction, JobActionReceipt, JobActionState, JobCommand, JobControlActor, JobOutcome, JobOutputCoverage, JobParent, JobProcessExit, JobProducer, JobRecord, JobState, JobUpstream, JobWaiter, JobWaiterState, JobWaiterTarget, LiveControlActor, ModelCapabilities, ModelCapabilitySupport, ModelEffortBasis, ModelEffortCapability, ModelThinkingCapability, ModelThinkingValue, ModelThinkingValueType, NativeHomeAffinity, NativeStandingInstructionState, ProviderSession, RouteModelCoordinate, RouteModelObservationProvenance, SurfaceEndpoint, WorkBindingIntent, WorkProducerIdentity } from './common.gen';
+export type { AcceptedOrigin, AcceptedWorkOrigin, AuthClass, BindingCoordinate, Code, ConversationCoordinate, ExecutionMode, HostProcessIdentity, InboxBoundary, JobAction, JobActionReceipt, JobActionState, JobCommand, JobControlActor, JobOutcome, JobOutputCoverage, JobParent, JobProcessExit, JobProducer, JobRecord, JobState, JobUpstream, JobWaiter, JobWaiterState, JobWaiterTarget, LiveControlActor, ModelCapabilities, ModelCapabilitySupport, ModelEffortBasis, ModelEffortCapability, ModelThinkingCapability, ModelThinkingValue, ModelThinkingValueType, NativeHomeAffinity, NativeStandingInstructionState, ProviderSession, RouteModelCoordinate, RouteModelObservationProvenance, SurfaceEndpoint, WorkBindingIntent, WorkProducerIdentity };
 
 export const SchemaLiveControlQuery = "gormlin.worker.control.query.v1";
 export const SchemaLiveControlCommand = "gormlin.worker.control.command.v1";
@@ -160,7 +160,7 @@ export interface QueuedSteerDelivery {
   readonly mode: string;
   readonly queue_sequence: number;
   readonly queued_at: string;
-  readonly boundary?: string;
+  readonly boundary?: InboxBoundary;
   readonly source_usage_attempt_id: string;
   readonly delivery_usage_attempt_id?: string;
   readonly delivery_invocation_id?: string;

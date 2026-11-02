@@ -2,28 +2,10 @@
 // Source: github.com/jeffpierce/gormlin/internal/seam (roots: PageStreamEvent).
 // Committed so tsc works without Go; `npm run build` regenerates it.
 
-import type { BindingCoordinate, Code, Content, ContentBlock, ContentBlockType, ContextOverflow, ExecutionMode, FallbackDisposition, FrameCoordinate, GeneratedMedia, GeneratedMediaFailure, ModelCapabilities, ModelCapabilitySupport, ModelEffortBasis, ModelEffortCapability, ModelThinkingCapability, ModelThinkingValue, ModelThinkingValueType, Phase, Presentation, ProviderPartState, Redaction, RefusalCause, ResumptionDisposition, Retryability, RouteModelCoordinate, RouteModelObservationProvenance, ToolCall, ToolCallIDSource, ToolResult, ToolResultArtifactRef, TypedError, UnderlyingCause } from './common.gen';
-export type { BindingCoordinate, Code, Content, ContentBlock, ContentBlockType, ContextOverflow, ExecutionMode, FallbackDisposition, FrameCoordinate, GeneratedMedia, GeneratedMediaFailure, ModelCapabilities, ModelCapabilitySupport, ModelEffortBasis, ModelEffortCapability, ModelThinkingCapability, ModelThinkingValue, ModelThinkingValueType, Phase, Presentation, ProviderPartState, Redaction, RefusalCause, ResumptionDisposition, Retryability, RouteModelCoordinate, RouteModelObservationProvenance, ToolCall, ToolCallIDSource, ToolResult, ToolResultArtifactRef, TypedError, UnderlyingCause };
+import type { Actor, BindingCoordinate, Causal, Code, Content, ContentBlock, ContentBlockType, ContextOverflow, ExecutionMode, FallbackDisposition, FrameCoordinate, GeneratedMedia, GeneratedMediaFailure, ModelCapabilities, ModelCapabilitySupport, ModelEffortBasis, ModelEffortCapability, ModelThinkingCapability, ModelThinkingValue, ModelThinkingValueType, Phase, Presentation, ProviderPartState, Redaction, RefusalCause, ResumptionDisposition, Retryability, RouteModelCoordinate, RouteModelObservationProvenance, ToolCall, ToolCallIDSource, ToolResult, ToolResultArtifactRef, TypedError, UnderlyingCause } from './common.gen';
+export type { Actor, BindingCoordinate, Causal, Code, Content, ContentBlock, ContentBlockType, ContextOverflow, ExecutionMode, FallbackDisposition, FrameCoordinate, GeneratedMedia, GeneratedMediaFailure, ModelCapabilities, ModelCapabilitySupport, ModelEffortBasis, ModelEffortCapability, ModelThinkingCapability, ModelThinkingValue, ModelThinkingValueType, Phase, Presentation, ProviderPartState, Redaction, RefusalCause, ResumptionDisposition, Retryability, RouteModelCoordinate, RouteModelObservationProvenance, ToolCall, ToolCallIDSource, ToolResult, ToolResultArtifactRef, TypedError, UnderlyingCause };
 
 export const SchemaStreamEvent = "gormlin.message.stream.v1";
-
-export type Actor = 'operator' | 'standing_agent' | 'scheduler' | 'system';
-
-export interface Causal {
-  readonly causal_id: string;
-  readonly parent_operation_id: string | null;
-  readonly command_id: string;
-  readonly stream_id: string | null;
-  readonly sequence: number | null;
-  readonly conversation_id: string;
-  readonly conversation_head_id: string;
-  readonly message_id: string;
-  readonly message_generation: number;
-  readonly route_instance_id: string | null;
-  readonly route_generation: number | null;
-  readonly emitted_by: string;
-  readonly reason: string;
-}
 
 export interface PageDeltaImage {
   readonly type: string;

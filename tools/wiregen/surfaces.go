@@ -14,6 +14,16 @@ type Surface struct {
 	// Open names string types whose constants are examples, not a closed set;
 	// they map to plain string instead of a literal union.
 	Open []string
+	// Unions types a json.RawMessage field as a named union of wire types.
+	Unions []Union
+}
+
+// Union replaces the TypeScript type of one json.RawMessage field, named
+// "Type.json_name", with an alias of the named Go wire types in Members.
+type Union struct {
+	Field   string
+	Name    string
+	Members []string
 }
 
 const seamPkg = "github.com/jeffpierce/gormlin/internal/seam"

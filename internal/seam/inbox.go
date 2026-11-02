@@ -22,6 +22,36 @@ func InboxContent(items []InboxItem) Content {
 	return content
 }
 
+// InboxOrigin says who put an inbox item in the queue.
+type InboxOrigin string
+
+const (
+	InboxOriginOperator InboxOrigin = "operator"
+	InboxOriginAgent    InboxOrigin = "agent"
+	InboxOriginJob      InboxOrigin = "job"
+	InboxOriginGoal     InboxOrigin = "goal"
+	InboxOriginWake     InboxOrigin = "wake"
+)
+
+// InboxState is where an inbox item is in its delivery.
+type InboxState string
+
+const (
+	InboxStatePending   InboxState = "pending"
+	InboxStatePreparing InboxState = "preparing"
+	InboxStateDelivered InboxState = "delivered"
+	InboxStateFailed    InboxState = "failed"
+	InboxStateRemoved   InboxState = "removed"
+	InboxStateCancelled InboxState = "cancelled"
+)
+
+// InboxBoundary is the model-turn boundary an item is prepared to cross.
+type InboxBoundary string
+
+const (
+	InboxBoundaryToolRound InboxBoundary = "tool_round"
+)
+
 // Inbox messages belong to a conversation, never an observed operation generation.
 // Pending survives process restart; preparing is an internal immutable delivery
 // reservation, not evidence that a model received the message.
@@ -30,17 +60,17 @@ type InboxItem struct {
 	ItemID               OpaqueID              `json:"item_id"`
 	InterruptOperationID OpaqueID              `json:"interrupt_operation_id,omitempty"`
 	ConversationID       OpaqueID              `json:"conversation_id"`
-	Origin               string                `json:"origin"`
+	Origin               InboxOrigin           `json:"origin"`
 	Transport            string                `json:"transport,omitempty"`
 	EditedBy             OpaqueID              `json:"edited_by,omitempty"`
 	SourceRef            string                `json:"source_ref,omitempty"`
 	Content              Content               `json:"content"`
-	State                string                `json:"state"`
+	State                InboxState            `json:"state"`
 	Revision             int64                 `json:"revision"`
 	ArrivalSequence      int64                 `json:"arrival_sequence"`
 	CreatedAt            time.Time             `json:"created_at"`
 	OperationID          OpaqueID              `json:"operation_id,omitempty"`
-	Boundary             string                `json:"boundary,omitempty"`
+	Boundary             InboxBoundary         `json:"boundary,omitempty"`
 	Sequence             uint64                `json:"sequence,omitempty"`
 	Cause                string                `json:"cause,omitempty"`
 	Send                 *SendCommand          `json:"-"`
@@ -98,7 +128,7 @@ type InboxStore interface {
 	EditInbox(context.Context, InboxMutation, bool) (InboxItem, error)
 	PrepareInboxTurn(context.Context, LiveControlTarget, uint64) (InboxBatch, error)
 	PrepareInboxStart(context.Context, OpaqueID) ([]InboxItem, error)
-	FinishInbox(context.Context, []OpaqueID, OpaqueID, string, string) error
+	FinishInbox(context.Context, []OpaqueID, OpaqueID, InboxState, string) error
 	BindInboxAttempt(context.Context, []OpaqueID, OpaqueID, OpaqueID) error
 	RecoverInbox(context.Context, OpaqueID, []OpaqueID) error
 }
@@ -142,4 +172,13 @@ type ConversationNotice struct {
 type ConversationNoticeStore interface {
 	RecordConversationNotice(context.Context, AttachmentCoordinate, ConversationNotice, OpaqueID) (ConversationNotice, error)
 	ListConversationNotices(context.Context, AttachmentCoordinate) ([]ConversationNotice, error)
+}
+
+// InboxChangedSchema is the frame schema recorded when an inbox item settles
+// inside the operation that owns it.
+const InboxChangedSchema = "gormlin.conversation.inbox.changed.v1"
+
+// InboxChangedEvent is the body of that frame.
+type InboxChangedEvent struct {
+	Item InboxItem `json:"item"`
 }

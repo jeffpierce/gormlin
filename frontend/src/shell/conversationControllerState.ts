@@ -1,5 +1,5 @@
 import type { HostReady } from '../bridge/client';
-import type { ConversationAttachment, ConversationCoordinate, ConversationFrame, ConversationHydrationReply } from '../bridge/generated/conversation.gen';
+import type { ConversationAttachment, ConversationCoordinate, ConversationFrame, ConversationFramePayload, ConversationHydrationReply } from '../bridge/generated/conversation.gen';
 import type { ConversationScope } from '../bridge/conversationInboxClient';
 import type { ComposerImage, ComposerOperation } from './composerTypes';
 import { projectConversationFrames } from './conversationFrameProjection';
@@ -94,8 +94,8 @@ export function scopeForOperation(controller: ConversationController, operationI
   const frame = controller.frameLog.find((candidate) => candidate.operation_id === operationID
     && candidate.schema_version === 'gormlin.message.accepted.v1');
   if (attachment === null || frame === undefined) return undefined;
-  const outer = typeof frame.payload === 'object' && frame.payload !== null && !Array.isArray(frame.payload)
-    ? frame.payload as Record<string, unknown> : {};
+  const body: unknown = frame.payload;
+  const outer = typeof body === 'object' && body !== null && !Array.isArray(body) ? body as Record<string, unknown> : {};
   const value = typeof outer.payload === 'object' && outer.payload !== null && !Array.isArray(outer.payload)
     ? outer.payload as Record<string, unknown> : outer;
   const head = typeof value.conversation_head_id === 'string' ? value.conversation_head_id : '';
@@ -146,7 +146,10 @@ export function frameFromEnvelope(operationId: string, raw: unknown): Conversati
     || typeof delivery.conversation_sequence !== 'number' || typeof value.schema_version !== 'string') return null;
   return { frame_id: delivery.frame_id, conversation_id: delivery.conversation_id,
     conversation_sequence: delivery.conversation_sequence, operation_id: operationId,
-    schema_version: value.schema_version, payload: value,
+    schema_version: value.schema_version,
+    // A live event body is untrusted until the shell reads it field by field; the
+    // frame type names the host's event bodies, which the schema_version selects.
+    payload: value as unknown as ConversationFramePayload,
     created_at: typeof value.created_at === 'string' ? value.created_at : '' };
 }
 

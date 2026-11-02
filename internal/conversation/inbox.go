@@ -88,9 +88,9 @@ func (s *Store) EditInbox(ctx context.Context, cmd seam.InboxMutation, remove bo
 	if item.State != "pending" && !(remove && item.State == "failed") {
 		return item, admissionConflict("inbox_already_prepared", "This message has entered delivery; its saved content is unchanged.")
 	}
-	state := "pending"
+	state := seam.InboxStatePending
 	if remove {
-		state = "removed"
+		state = seam.InboxStateRemoved
 	} else {
 		if !inboxHasContent(cmd.Content) {
 			return item, admissionProtocol("inbox_empty", "A pending message needs text or an image.")

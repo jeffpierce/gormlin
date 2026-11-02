@@ -36,7 +36,7 @@ func TestConfigFileStatusDefersBeforeActivationAndReplaysLatestOnce(t *testing.T
 	receipt := func(name string, _ ...any) { receipts = append(receipts, name) }
 
 	for sequence := 1; sequence <= 2; sequence++ {
-		kind, payload := bridge.Outbound(bridge.KindEvent, bridge.SchemaConfigFileStatus,
+		kind, payload := bridge.OutboundWire(bridge.KindEvent, bridge.SchemaConfigFileStatus,
 			fmt.Sprintf("config-%d", sequence), map[string]any{"sequence": sequence})
 		message, err := marshalPageEnvelope(kind, payload)
 		if err != nil {
@@ -53,7 +53,7 @@ func TestConfigFileStatusDefersBeforeActivationAndReplaysLatestOnce(t *testing.T
 	// Native CEF may begin accepting posts before the activation callback is
 	// delivered to the host. That state still replaces the held snapshot.
 	host.active = true
-	kind, payload := bridge.Outbound(bridge.KindEvent, bridge.SchemaConfigFileStatus,
+	kind, payload := bridge.OutboundWire(bridge.KindEvent, bridge.SchemaConfigFileStatus,
 		"config-3", map[string]any{"sequence": 3})
 	message, err := marshalPageEnvelope(kind, payload)
 	if err != nil {

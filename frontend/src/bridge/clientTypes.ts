@@ -11,6 +11,9 @@
 import type { FlatEnvelope, Transport } from './transport';
 import type { OperationTracker } from './sequence';
 import type { HostReadyPayload } from './schemas';
+import type { HostReadyWorkCounts } from './generated/hostEvents.gen';
+import type { ActiveWorkItem } from './generated/globalWork.gen';
+import type { HostBinding } from './hostBindingWire';
 import type { ConversationScope } from './conversationInboxClient';
 import type { BindingIntent } from './generated/expectedBinding.gen';
 import type { RefusalCause } from './refusalCause';
@@ -20,7 +23,17 @@ import type { RouteModelChoice } from './routeModelChoiceClient';
 
 export type JsonObject = Record<string, unknown>;
 
-export type HostReady = HostReadyPayload & {
+/** The global-work summary as the page holds it: the ready counts plus the
+ * qualified snapshot the page merges in from the global work read. */
+export type PageWorkCounts = HostReadyWorkCounts & {
+  readonly as_of?: string; readonly scope?: string; readonly completeness?: string;
+  readonly operations?: readonly ActiveWorkItem[];
+};
+/** Host ready as the page holds it: the wire payload, with page-branded bindings
+ * and the merged work counts, plus the standing conversation coordinates. */
+export type HostReady = Omit<HostReadyPayload, 'bindings' | 'global_work_counts'> & {
+  bindings: ReadonlyArray<HostBinding>;
+  global_work_counts?: PageWorkCounts;
   standing_agent_id: string;
   conversation_id: string;
   conversation_head_id: string;

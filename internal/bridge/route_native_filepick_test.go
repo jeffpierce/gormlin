@@ -75,7 +75,7 @@ func filePickReply(t *testing.T, post postedMessage) NativeFilePickReply {
 	return reply
 }
 
-func filePickRefusal(t *testing.T, post postedMessage) bridgeErrorPayload {
+func filePickRefusal(t *testing.T, post postedMessage) BridgeErrorPayload {
 	t.Helper()
 	outer, ok := post.payload.(errorPayload)
 	if !ok {

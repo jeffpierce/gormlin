@@ -16,7 +16,7 @@ func (s *Store) finishInboxControl(item seam.InboxItem) {
 	}
 	command := rec.cmd
 	state := seam.LiveControlQueued
-	result := seam.LiveControlResult{Target: command.Target, Reason: "conversation_inbox_" + item.State, FinishedAt: time.Now().UTC()}
+	result := seam.LiveControlResult{Target: command.Target, Reason: "conversation_inbox_" + string(item.State), FinishedAt: time.Now().UTC()}
 	switch item.State {
 	case "delivered":
 		state = seam.LiveControlDelivered

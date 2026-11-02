@@ -5,6 +5,7 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/bridge"
 	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
+	"github.com/jeffpierce/gormlin/internal/hostwire"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -165,10 +166,8 @@ func (w *windowStartup) postShellContextMenuNotice(handle cef.Handle, operationI
 		cause != "menu_model_unavailable" && cause != "image_save_unavailable" {
 		cause = "menu_model_unavailable"
 	}
-	kind, body := bridge.Outbound(bridge.KindEvent, "shell.context_menu.notice", operationID,
-		struct {
-			Cause string `json:"cause"`
-		}{Cause: cause})
+	kind, body := bridge.OutboundWire(bridge.KindEvent, hostwire.SchemaShellContextMenuNotice, operationID,
+		hostwire.ShellContextMenuNotice{Cause: hostwire.ContextMenuNoticeCause(cause)})
 	if w.sh == nil {
 		w.log.Warn("shell.context_menu.surface_notice", "module", string(seam.ModuleShell),
 			"receipt", true, "operation_id", operationID, "handle", handle,
@@ -212,11 +211,8 @@ func (w *windowStartup) routeShellContextMenuCommand(handle cef.Handle, ev cef.E
 			w.pendingClipboard[requestID] = "copy_text"
 			w.mu.Unlock()
 		}
-		payload := struct {
-			Token int64 `json:"token"`
-			Index int   `json:"index"`
-		}{Token: token, Index: index}
-		kind, body := bridge.Outbound(bridge.KindEvent, "shell.context_menu.command", requestID, payload)
+		kind, body := bridge.OutboundWire(bridge.KindEvent, hostwire.SchemaShellContextMenuCommand, requestID,
+			hostwire.ShellContextMenuCommand{Token: token, Index: index})
 		if w.sh == nil {
 			w.mu.Lock()
 			delete(w.pendingClipboard, requestID)

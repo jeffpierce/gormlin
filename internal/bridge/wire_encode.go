@@ -6,13 +6,24 @@ import (
 	"reflect"
 )
 
-// OutboundWire is Outbound for surfaces whose page types come from the
-// generated TypeScript wire layer. Before encoding it rewrites every nil slice
-// and nil map in the reply to an empty one, so the page never sees null where
-// the generated type says array or record. The caller's value is never
-// mutated. Surfaces move from Outbound to OutboundWire as they migrate.
+// OutboundWire returns the shell's (kind, payload) pair, the only encoder for
+// page-bound replies and events. The shell adds kind to its own outer string
+// envelope; payload is therefore deliberately the bridge fields only, not an
+// Envelope containing a second kind field. The page types come from the
+// generated TypeScript wire layer (tools/wiregen), so before encoding every
+// nil slice and nil map in inner is rewritten to an empty one: the page never
+// sees null where the generated type says array or record. The caller's value
+// is never mutated.
 func OutboundWire(kind Kind, schema, correlationID string, inner any) (string, any) {
-	return Outbound(kind, schema, correlationID, NormalizeWire(inner))
+	inner = NormalizeWire(inner)
+	if inner == nil {
+		inner = struct{}{}
+	}
+	return string(kind), outboundPayload{
+		SchemaVersion: schema,
+		CorrelationID: correlationID,
+		Inner:         inner,
+	}
 }
 
 // NormalizeWire returns a copy of v in which nil slices and nil maps are empty.

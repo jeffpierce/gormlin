@@ -47,7 +47,7 @@ func replyInner(t *testing.T, post postedMessage) any {
 	return outer.Inner
 }
 
-func refusal(t *testing.T, post postedMessage) bridgeErrorPayload {
+func refusal(t *testing.T, post postedMessage) BridgeErrorPayload {
 	t.Helper()
 	outer, ok := post.payload.(errorPayload)
 	if !ok {

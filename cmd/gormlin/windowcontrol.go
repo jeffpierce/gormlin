@@ -34,7 +34,8 @@ func shellActivationFocus(sh *shell.Shell) alerts.WindowFocus {
 // Each verb is followed by a fresh CEF window-state readback. The observed
 // state never comes from the action's requested value.
 func windowControlHandler(sh *shell.Shell) bridge.WindowControlHandler {
-	return func(action string) (string, error) {
+	return func(wireAction string) (string, error) {
+		action := bridge.WindowControlAction(wireAction)
 		if action == bridge.WindowActionReadState {
 			observed, err := sh.ReadState()
 			return string(observed), err

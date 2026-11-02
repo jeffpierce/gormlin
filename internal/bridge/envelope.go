@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/jeffpierce/gormlin/internal/hostwire"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -160,25 +161,14 @@ type outboundPayload struct {
 	Inner         any    `json:"payload"`
 }
 
-type bridgeErrorPayload struct {
-	Code    seam.Code `json:"code"`
-	Message string    `json:"message"`
-	// CauseType is the additive optional refusal classification of the
-	// 2026-09-21 wire-contract amendment. It is a closed seam.RefusalCause or
-	// absent; Wire() drops anything unregistered so the field can never become
-	// free text at this boundary.
-	CauseType         seam.RefusalCause `json:"cause_type,omitempty"`
-	CorrelationID     string            `json:"correlation_id"`
-	SchemaVersionSeen string            `json:"schema_version_seen"`
-	KindSeen          Kind              `json:"kind_seen"`
-}
+type BridgeErrorPayload = hostwire.BridgeErrorPayload
 
 // errorPayload keeps the classified error available to in-package bridge
 // routing while its Payload field is the compact bridge.error wire body.
 type errorPayload struct {
 	SchemaVersion string             `json:"schema_version"`
 	CorrelationID string             `json:"correlation_id"`
-	Payload       bridgeErrorPayload `json:"payload"`
+	Payload       BridgeErrorPayload `json:"payload"`
 	Error         seam.TypedError    `json:"-"`
 }
 
@@ -198,28 +188,14 @@ func ErrorReplyCause(correlationID string, code seam.Code, msg string, cause sea
 	return string(KindReply), errorPayload{
 		SchemaVersion: SchemaBridgeError,
 		CorrelationID: correlationID,
-		Payload: bridgeErrorPayload{
+		Payload: BridgeErrorPayload{
 			Code:              code,
 			Message:           msg,
 			CauseType:         wire,
 			CorrelationID:     correlationID,
 			SchemaVersionSeen: seen.SchemaVersion,
-			KindSeen:          seen.Kind,
+			KindSeen:          hostwire.EnvelopeKind(seen.Kind),
 		},
 		Error: seam.TypedError{Code: code, Message: msg, CauseType: wire},
-	}
-}
-
-// Outbound returns the shell's (kind, payload) pair. The shell adds kind to
-// its own outer string envelope; payload is therefore deliberately the bridge
-// fields only, not an Envelope containing a second kind field.
-func Outbound(kind Kind, schema, correlationID string, inner any) (string, any) {
-	if inner == nil {
-		inner = struct{}{}
-	}
-	return string(kind), outboundPayload{
-		SchemaVersion: schema,
-		CorrelationID: correlationID,
-		Inner:         inner,
 	}
 }

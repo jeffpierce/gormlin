@@ -234,11 +234,7 @@ func (s *PageSink) post(schema string, operationID, traceID seam.OpaqueID, seque
 	s.postMu.Lock()
 	defer s.postMu.Unlock()
 
-	outbound := Outbound
-	if schema == SchemaMessageStream {
-		outbound = OutboundWire // the stream event types are generated from Go
-	}
-	kind, payload := outbound(KindEvent, schema, s.correlationID, ev)
+	kind, payload := OutboundWire(KindEvent, schema, s.correlationID, ev)
 	if err := s.ch.PostToPage(kind, payload); err != nil {
 		s.postFailure.Add(1)
 		if errors.Is(err, io.ErrClosedPipe) {
