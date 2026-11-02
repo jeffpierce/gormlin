@@ -11,7 +11,7 @@ const maxCrashSummaryValue = 300
 type crashSummary struct {
 	crashed                          bool
 	kind, message, goroutine, frame  string
-	location                         string
+	location, head                   string
 	sessionID, pid, version, started string
 	bytes                            int
 }
@@ -41,6 +41,7 @@ func summarizeCrashOutput(text string) crashSummary {
 		}
 		body = lines[1:]
 	}
+	summary.head = crashHead(body)
 	// Only the first goroutine block is the one that failed.
 	inGoroutine, firstFrame := false, ""
 	for i, raw := range body {
@@ -129,13 +130,47 @@ func runtimeFrame(line string) bool {
 // redactCrashMessage keeps a panic value out of the receipt when it carries
 // credential-shaped text; the archived file still holds it for the operator.
 func redactCrashMessage(message string) string {
+	if credentialShaped(message) {
+		return crashWithheld
+	}
+	return boundCrashValue(message)
+}
+
+const (
+	crashWithheld  = "[withheld: credential-shaped text; read the archived crash file]"
+	crashHeadLines = 12
+	crashHeadMax   = 1200
+)
+
+func credentialShaped(message string) bool {
 	lower := strings.ToLower(message)
 	for _, marker := range []string{"bearer ", "authorization", "api_key", "apikey", "x-api-key", "sk-", "secret", "password", "token="} {
 		if strings.Contains(lower, marker) {
-			return "[withheld: credential-shaped text; read the archived crash file]"
+			return true
 		}
 	}
-	return boundCrashValue(message)
+	return false
+}
+
+// crashHead is the first non-blank trace lines joined with " | ", bounded.
+func crashHead(body []string) string {
+	var kept []string
+	for _, raw := range body {
+		if line := strings.TrimSpace(raw); line != "" {
+			kept = append(kept, line)
+			if len(kept) == crashHeadLines {
+				break
+			}
+		}
+	}
+	head := strings.Join(kept, " | ")
+	if credentialShaped(head) {
+		return crashWithheld
+	}
+	if runes := []rune(head); len(runes) > crashHeadMax {
+		return string(runes[:crashHeadMax-1]) + "…"
+	}
+	return head
 }
 
 func boundCrashValue(value string) string {

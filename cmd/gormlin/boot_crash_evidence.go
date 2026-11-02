@@ -26,7 +26,7 @@ var openDispatchKeys = []string{"dispatch_id", "action", "native_unit", "handle"
 // does a missing shutdown receipt become a WARN; any other session may still
 // be running (headless launches share the log and take no lock). On macOS and
 // Windows it also reports OS crash reports newer than that session's boot.
-func reportPreviousSession(log *slog.Logger, path string, bootStarted time.Time, sessionID string, owner bool) {
+func reportPreviousSession(log *slog.Logger, path string, bootStarted time.Time, sessionID string, owner, crashReported bool) {
 	sessions, err := diag.ScanPreviousSessions(path, diag.PreviousLogReadLimit, bootStarted, sessionID)
 	if err != nil {
 		log.Warn("previous session evidence unreadable", "module", "cli", "receipt", true,
@@ -53,7 +53,7 @@ func reportPreviousSession(log *slog.Logger, path string, bootStarted time.Time,
 	if owner && sessions.Window != nil {
 		subject, ended = *sessions.Window, true
 	}
-	reportUncleanExit(log, subject, ended, owner)
+	reportUncleanExit(log, subject, ended, owner, crashReported)
 	reportOpenDispatch(log, subject, ended)
 	since := subject.FirstRecordAt
 	if since.IsZero() {
@@ -62,12 +62,18 @@ func reportPreviousSession(log *slog.Logger, path string, bootStarted time.Time,
 	reportPreviousCrashReports(log, since, subject.MainPID)
 }
 
-// reportUncleanExit: records that stop without a shutdown, boot-failed or
+// reportUncleanExit: unless a crash trace explains it, records that stop without a shutdown, boot-failed or
 // boot-cancelled receipt mean a crash, a force quit, a kill, or power loss,
 // but only for a session known to have ended. WARN so the operator sees it in
 // Diagnostics, not only in the file.
-func reportUncleanExit(log *slog.Logger, subject diag.PreviousSession, ended, owner bool) {
+func reportUncleanExit(log *slog.Logger, subject diag.PreviousSession, ended, owner, crashReported bool) {
 	if subject.CleanExit {
+		return
+	}
+	if crashReported && ended {
+		// The "previous session crashed" receipt already names cause and file.
+		log.Info("previous session records stop without a shutdown receipt", "module", "cli", "receipt", true,
+			"previous_session_id", subject.SessionID, "explained_by", "previous session crashed")
 		return
 	}
 	if !ended {

@@ -21,7 +21,8 @@ import (
 // Finder, Dock or Explorer launch discards stderr, and the exit raises no
 // signal, so no OS crash report exists either: the window simply vanishes.
 // crash-output.txt is the durable copy. debug.SetCrashOutput duplicates the
-// runtime's fatal output into it; the next launch harvests anything written
+// runtime's fatal output into it, and on Windows the stderr handle itself is
+// pointed at it because exception traces bypass SetCrashOutput; the next launch harvests anything written
 // after the header, archives it, and reports it as a WARN receipt that also
 // reaches Admin > Diagnostics.
 const (
@@ -35,68 +36,79 @@ const (
 // armCrashOutput runs once per window boot, after the single-instance claim,
 // so no other process for this data root owns the file. Headless launches
 // share the root with a possibly running window and do not arm it.
-func armCrashOutput(log *slog.Logger, logsDir, sessionID string, owner bool) {
+// It returns true when it reported a previous session's crash trace.
+func armCrashOutput(log *slog.Logger, logsDir, sessionID string, owner bool) bool {
 	path := filepath.Join(logsDir, crashOutputName)
 	if !owner {
 		log.Info("boot receipt", "module", "cli", "receipt", true, "stage", "crash-output",
 			"armed", false, "reason", "headless_launch_does_not_own_profile", "path", path)
-		return
+		return false
 	}
-	if !harvestCrashOutput(log, logsDir, path) {
+	reported, kept := harvestCrashOutput(log, logsDir, path)
+	if !kept {
 		// The previous crash could be neither archived nor copied, and the WARN
 		// above cites this file: truncating it would destroy that evidence.
 		log.Warn("crash output unavailable", "module", "cli", "receipt", true, "stage", "crash-output",
 			"path", path, "cause", "previous_crash_output_kept_unarchived",
 			"effect", "a Go runtime crash in this session is recorded only on stderr")
-		return
+		return reported
 	}
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {
 		log.Warn("crash output unavailable", "module", "cli", "receipt", true, "stage", "crash-output",
 			"path", path, "cause", err.Error(),
 			"effect", "a Go runtime crash in this session is recorded only on stderr")
-		return
+		return reported
 	}
-	defer file.Close()
 	header := fmt.Sprintf("%s session_id=%s pid=%d version=%s started=%s\n", crashHeaderPrefix,
 		sessionID, os.Getpid(), assets.BuildVersion, time.Now().UTC().Format(time.RFC3339Nano))
+	redirected := false
 	if _, err = io.WriteString(file, header); err == nil {
-		err = debug.SetCrashOutput(file, debug.CrashOptions{})
+		// Where the stderr handle is redirected the runtime writes every fatal
+		// print there, so SetCrashOutput would duplicate panics.
+		if redirected, err = redirectRuntimeStderr(file); err == nil && !redirected {
+			err = debug.SetCrashOutput(file, debug.CrashOptions{})
+		}
+	}
+	if !redirected {
+		defer file.Close()
 	}
 	if err != nil {
 		log.Warn("crash output unavailable", "module", "cli", "receipt", true, "stage", "crash-output",
 			"path", path, "cause", err.Error(),
 			"effect", "a Go runtime crash in this session is recorded only on stderr")
-		return
+		return reported
 	}
 	// Every goroutine, not only the one that failed: the cause of a fatal
 	// map write or deadlock is usually the other goroutine.
 	debug.SetTraceback("all")
 	log.Info("boot receipt", "module", "cli", "receipt", true, "stage", "crash-output",
-		"armed", true, "path", path, "traceback", "all")
+		"armed", true, "path", path, "traceback", "all", "stderr_redirected", redirected)
+	return reported
 }
 
 // harvestCrashOutput reports and archives a previous process's runtime crash.
 // A header-only file is the normal case: that process wrote nothing fatal. It
-// returns false only when crash-output.txt still holds the only copy of a
-// reported crash, so the caller must not truncate it.
-func harvestCrashOutput(log *slog.Logger, logsDir, path string) bool {
+// reports whether it logged a crash; kept is false only when crash-output.txt
+// still holds the only copy of a reported crash, so the caller must not
+// truncate it.
+func harvestCrashOutput(log *slog.Logger, logsDir, path string) (reported, kept bool) {
 	data, err := readCrashHead(path, crashHarvestMaxRead)
 	if errors.Is(err, os.ErrNotExist) {
-		return true
+		return false, true
 	}
 	if err != nil {
 		log.Warn("previous crash output unreadable", "module", "cli", "receipt", true,
 			"path", path, "cause", err.Error())
-		return true
+		return false, true
 	}
 	summary := summarizeCrashOutput(string(data))
 	if !summary.crashed {
-		return true
+		return false, true
 	}
 	archived := filepath.Join(logsDir, crashArchivePrefix+time.Now().UTC().Format("20060102-150405")+
 		"-"+shortID(summary.sessionID)+".txt")
-	kept := true
+	kept = true
 	if err = os.Rename(path, archived); err != nil {
 		// Windows refuses a rename while another process (an editor, a
 		// scanner) has the file open; a copy usually still works.
@@ -115,8 +127,9 @@ func harvestCrashOutput(log *slog.Logger, logsDir, path string) bool {
 		"crash_frame", summary.frame, "crash_location", summary.location,
 		"previous_session_id", summary.sessionID, "previous_pid", summary.pid,
 		"previous_version", summary.version, "previous_started", summary.started,
-		"crash_file", archived, "crash_bytes", strconv.Itoa(summary.bytes))
-	return kept
+		"crash_file", archived, "crash_bytes", strconv.Itoa(summary.bytes),
+		"crash_head", summary.head)
+	return true, kept
 }
 
 // copyCrashFile copies the whole file, not only the harvested head, so a
