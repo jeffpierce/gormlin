@@ -13,10 +13,13 @@ type conversationFacts struct {
 	HeadID                          seam.OpaqueID
 	Generation                      int
 	CreatedAt                       time.Time
-	Title, TitleSource              string
-	MetadataRevision                int64
-	Root                            seam.OpaqueID
-	Parent, BranchHead              *seam.OpaqueID
+	// UpdatedAt is the last turn activity, or CreatedAt before the first turn.
+	UpdatedAt          time.Time
+	MessageCount       int
+	Title, TitleSource string
+	MetadataRevision   int64
+	Root               seam.OpaqueID
+	Parent, BranchHead *seam.OpaqueID
 }
 
 // dispatchFacts is the in-process view of one accepted operation.

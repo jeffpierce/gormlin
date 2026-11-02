@@ -86,10 +86,13 @@ type UsageObservation struct {
 	ProviderRequestID   string           `json:"provider_request_id"`
 	ProviderSession     *ProviderSession `json:"provider_session"`
 	ObservedServiceTier string           `json:"observed_service_tier,omitempty"`
-	ObservedAt          time.Time        `json:"observed_at"`
-	EvidenceClass       string           `json:"evidence_class"`
-	Complete            bool             `json:"complete"`
-	Reason              string           `json:"reason"`
+	// Allowance is the subscription allowance the provider reported with this
+	// response; nil when it reported none (API-key traffic, other providers).
+	Allowance     *Allowance `json:"allowance,omitempty"`
+	ObservedAt    time.Time  `json:"observed_at"`
+	EvidenceClass string     `json:"evidence_class"`
+	Complete      bool       `json:"complete"`
+	Reason        string     `json:"reason"`
 }
 
 type UsageEffect struct {

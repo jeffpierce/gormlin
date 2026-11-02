@@ -1,3 +1,5 @@
+import { parseAllowance, type Allowance } from './allowanceWire';
+
 /**
  * gormlin.conversation.turn-routes.v1: which account/payer and model answered
  * each past turn, read from the usage attempt recorded when that turn was
@@ -19,6 +21,8 @@ export interface TurnRoute {
   readonly route_type_id: string;
   readonly execution_mode: string;
   readonly accounts_changed: boolean;
+  /** The subscription allowance the provider reported with the answer; absent when it reported none. */
+  readonly allowance?: Allowance;
 }
 
 type Request = (kind: string, schema: string, payload: Record<string, unknown>, replies: readonly string[], deadlineMs?: number) => Promise<unknown>;
@@ -33,7 +37,7 @@ function parseTurn(value: unknown): TurnRoute {
     operation_id: text(x.operation_id, 256), attempts, account_id: text(x.account_id, 256), account_label: text(x.account_label),
     billing_lane_id: text(x.billing_lane_id, 256), intended_class: text(x.intended_class, 128), model_binding_id: text(x.model_binding_id, 256),
     vendor_model_id: text(x.vendor_model_id, 256), route_type_id: text(x.route_type_id, 256), execution_mode: text(x.execution_mode, 64),
-    accounts_changed: x.accounts_changed === true,
+    accounts_changed: x.accounts_changed === true, allowance: parseAllowance(x.allowance),
   };
 }
 

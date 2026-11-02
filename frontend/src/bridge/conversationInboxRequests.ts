@@ -5,7 +5,7 @@ import type { TranscriptProvenance } from '../shell/Transcript';
 export interface InboxItem {
   readonly provenance?: TranscriptProvenance;
   readonly item_id: string; readonly conversation_id: string; readonly arrival_sequence?: number;
-  readonly origin: 'operator' | 'agent' | 'wake' | 'job'; readonly source_ref?: string; readonly edited_by?: string;
+  readonly origin: 'operator' | 'agent' | 'wake' | 'job'; readonly source_ref?: string; readonly transport?: string; readonly edited_by?: string;
   readonly content: { readonly blocks: readonly Record<string, unknown>[] };
   readonly state: 'pending' | 'preparing' | 'delivered' | 'removed' | 'failed';
   readonly revision: number; readonly created_at: string; readonly operation_id?: string;

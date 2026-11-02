@@ -33,6 +33,9 @@ type TurnRoute struct {
 	RouteTypeID     string        `json:"route_type_id"`
 	ExecutionMode   ExecutionMode `json:"execution_mode"`
 	AccountsChanged bool          `json:"accounts_changed,omitempty"`
+	// Allowance is the subscription allowance the provider reported on the
+	// answering attempt's last response; absent when it reported none.
+	Allowance *Allowance `json:"allowance,omitempty"`
 }
 
 type TurnRouteReply struct {

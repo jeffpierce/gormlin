@@ -37,6 +37,9 @@ export interface ConversationCatalogEntry extends ConversationCoordinate {
   readonly parent_conversation_id: string | null;
   readonly branch_head_id: string | null;
   readonly created_at: string;
+  /** Last turn activity (created_at before the first turn). */
+  readonly updated_at: string;
+  readonly message_count: number;
   readonly is_current_main: boolean;
   readonly is_current_agent_main: boolean;
   readonly spawned_child: boolean;

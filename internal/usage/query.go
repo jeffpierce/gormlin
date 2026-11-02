@@ -13,7 +13,7 @@ import (
 
 func (s *Store) Summary(ctx context.Context, q seam.UsageSummaryRequest) (seam.UsageSummaryReply, error) {
 	now := time.Now().UTC()
-	r := seam.UsageSummaryReply{AsOf: now, Filter: q.Filter, Buckets: []seam.UsageBucket{}, Attempts: []seam.UsageAttemptView{}, Providers: []seam.UsageGroup{}, Agents: []seam.UsageGroup{}, Sessions: []seam.UsageGroup{}, Live: seam.UsageLiveProjection{AsOf: now, Scope: "current_host", Reason: "live_producer_unavailable"}}
+	r := seam.UsageSummaryReply{AsOf: now, Filter: q.Filter, Buckets: []seam.UsageBucket{}, Allowances: []seam.AccountAllowance{}, Attempts: []seam.UsageAttemptView{}, Providers: []seam.UsageGroup{}, Agents: []seam.UsageGroup{}, Sessions: []seam.UsageGroup{}, Live: seam.UsageLiveProjection{AsOf: now, Scope: "current_host", Reason: "live_producer_unavailable"}}
 	w, err := resolveCalendar(q, now, time.Local)
 	if err != nil {
 		return r, err
@@ -21,6 +21,7 @@ func (s *Store) Summary(ctx context.Context, q seam.UsageSummaryRequest) (seam.U
 	r.WindowStart, r.WindowEnd, r.Timezone = w.start, w.end, w.label
 	r.CalendarDate, r.CalendarTimezone = w.date, w.zone
 	r.Lanes = []seam.UsageGroup{}
+	r.Allowances = s.accountAllowances()
 	limit := q.Limit
 	if limit == 0 {
 		limit = 25

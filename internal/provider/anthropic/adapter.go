@@ -174,6 +174,9 @@ func (a *Adapter) dispatch(ctx context.Context, req seam.DispatchRequest, sink s
 	if req.UsageObserver != nil {
 		decodeCtx = withUsageObserver(ctx, req.UsageObserver, requestID)
 	}
+	allowance := readAllowance(resp.Header)
+	logAllowance(log, allowance, req.Binding.VendorModelID)
+	decodeCtx = withAllowance(decodeCtx, allowance)
 	decodeCtx = WithAssistantBinding(decodeCtx, req.Binding)
 	decodeCtx = withAssistantRouteModel(decodeCtx, req.RouteModel)
 	decodeCtx = withLogIdentity(decodeCtx, req.Command.OperationID, req.Command.TraceID)
@@ -204,7 +207,9 @@ func (a *Adapter) dispatch(ctx context.Context, req seam.DispatchRequest, sink s
 		} else if err != nil {
 			reason = "stream_error"
 		}
-		observeErr = req.UsageObserver.Observe(context.WithoutCancel(ctx), usageObservation(result.Usage, result.ProviderSession, requestID, reason, time.Now()))
+		observation := usageObservation(result.Usage, result.ProviderSession, requestID, reason, time.Now())
+		observation.Allowance = allowance
+		observeErr = req.UsageObserver.Observe(context.WithoutCancel(ctx), observation)
 	}
 	if err != nil {
 		return out, decodeFailed(log, decodeCtx, &out, err, observeErr, sent.wire, requestID, req.Purpose)

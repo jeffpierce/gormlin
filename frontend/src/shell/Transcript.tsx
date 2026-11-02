@@ -7,6 +7,8 @@ import { GeneratedImageView } from './GeneratedImageView';
 import type { GeneratedImageInfo } from './generatedImage';
 import { renderChildResultInput, type ChildResultOpenRequest } from './ChildResultInput';
 import { AppliedAgentInstructions, type AppliedAgentDefinition } from './AppliedAgentInstructions';
+import { DiscordMark } from './DiscordMark';
+import { onMessageNavKeyDown } from './transcriptMessageNav';
 import { TranscriptMarkdown } from './TranscriptMarkdown';
 import { ThinkingDisclosure } from './ThinkingDisclosure';
 import { compactStoppedMessages } from './transcriptPresentation';
@@ -39,6 +41,8 @@ export type TranscriptRole = 'user' | 'assistant';
 export type TranscriptProvenanceKind = 'human' | 'heartbeat' | 'automated';
 export interface TranscriptProvenance {
   readonly kind: TranscriptProvenanceKind;
+  /** The channel an operator input arrived on; 'discord' for the Discord DM bridge. */
+  readonly transport?: string;
   readonly producer_kind?: string;
   readonly producer_resource_id?: string;
   readonly work_origin_id?: string;
@@ -81,7 +85,7 @@ export type ToolResultFileBlock = Extract<ToolResultBlock, { kind: 'audio' | 'do
 export interface TranscriptFileSegment { readonly kind: 'file'; readonly id: string; readonly block: ToolResultFileBlock; }
 export interface TranscriptInboxSegment {
   readonly kind: 'inbox'; readonly id: string; readonly itemIDs: readonly string[];
-  readonly origin: string; readonly sourceRef?: string; readonly editedBy?: string; readonly text: string;
+  readonly origin: string; readonly sourceRef?: string; readonly editedBy?: string; readonly transport?: string; readonly text: string;
   readonly images: readonly Extract<ToolResultBlock, { kind: 'image' }>[];
   readonly files?: readonly ToolResultFileBlock[];
   readonly deliveryState?: string;
@@ -104,7 +108,7 @@ export type TranscriptSegment<TToolCall = unknown> =
 
 export interface TranscriptInputItemSegment<TToolCall = unknown> {
   readonly kind: 'input-item'; readonly id: string; readonly itemID: string;
-  readonly origin: string; readonly sourceRef?: string; readonly editedBy?: string;
+  readonly origin: string; readonly sourceRef?: string; readonly editedBy?: string; readonly transport?: string;
   readonly segments: readonly TranscriptSegment<TToolCall>[];
 }
 
@@ -199,7 +203,7 @@ function TranscriptSegmentView<TToolCall>({
     return <section className="gormlinTranscript__inputItem" aria-label={label} data-inbox-item={segment.itemID}
       data-context-menu-message-content=""
       data-context-menu-message-id={segment.itemID} data-context-menu-markdown={markdownText(segment.segments)} data-context-menu-failed={failed ? 'true' : 'false'}>
-      <strong>{label}</strong>
+      <strong>{label}{segment.transport === 'discord' && <DiscordMark />}</strong>
       {segment.segments.map((part) => <TranscriptSegmentView key={part.id} segment={part} renderToolCall={renderToolCall}
         parentConversationId={parentConversationId} parentMessageId={parentMessageId} onOpenChildResult={onOpenChildResult}
         onOpenLink={onOpenLink} thinkingDefaultOpen={thinkingDefaultOpen} failed={failed}
@@ -227,6 +231,7 @@ function TranscriptSegmentView<TToolCall>({
       data-context-menu-message-content=""
       data-context-menu-markdown={segment.text} data-context-menu-failed={failed || segment.deliveryState === 'failed' ? 'true' : 'false'} aria-label={segment.origin === 'operator'
       ? `Your message, ${segment.deliveryState === 'delivered' ? 'delivered while the reply was in progress' : 'delivery unconfirmed'}: ${segment.text}` : `${segment.origin === 'agent' ? 'Worker result' : segment.origin === 'job' ? 'Job result' : 'Automated input'}${segment.editedBy ? ' · edited by operator' : ''}`}>
+      {segment.transport === 'discord' && <strong><DiscordMark /></strong>}
       {segment.deliveryState !== 'delivered' && <strong>Delivery unconfirmed</strong>}
       {segment.origin !== 'operator' && <strong>{segment.origin === 'agent' ? 'Worker result' : segment.origin === 'job' ? 'Job result' : 'Automated input'}{segment.editedBy ? ' · edited by you' : ''}</strong>}
       <TranscriptMarkdown text={segment.text} onOpenLink={onOpenLink} />
@@ -256,14 +261,14 @@ export function Transcript<TToolCall = unknown>({ messages, renderToolCall, pare
   const labeled = turnRoutes && turnRoutes.size > 0 ? firstAssistantPerOperation(presentation.messages) : undefined;
   const agentLabel = assistantLabel.startsWith('agent:') ? assistantLabel.split(':')[1] || assistantLabel : assistantLabel;
   return (
-    <div className="gormlinTranscript" data-empty={messages.length === 0} role={live ? 'log' : 'region'} aria-live={live ? undefined : 'off'} aria-label="Conversation transcript">
+    <div className="gormlinTranscript" data-empty={messages.length === 0} role={live ? 'log' : 'region'} aria-live={live ? undefined : 'off'} aria-label="Conversation transcript" onKeyDown={onMessageNavKeyDown}>
       <div className="gormlinTranscript__measure">
         {messages.length === 0 && emptyMessage !== null && <p className="gormlinTranscript__empty">{emptyMessage}</p>}
         {presentation.messages.map((message) => (
           <article
             key={message.id}
             className="gormlinTranscript__message"
-            data-role={message.role}
+            data-role={message.role} data-msg-item="" tabIndex={-1}
             data-context-menu-message-id={message.chronology?.hostMessageId ?? message.id}
             data-context-menu-markdown={markdownText(message.segments)}
             data-context-menu-failed={message.failed ? 'true' : 'false'}
@@ -275,7 +280,7 @@ export function Transcript<TToolCall = unknown>({ messages, renderToolCall, pare
                 <MessageTime createdAt={message.chronology?.createdAt} />
                 {labeled?.has(message.id) && <TurnRouteLabel route={turnRoutes?.get(message.chronology?.operationId ?? '')} />}
               </> : <span className="gormlinTranscript__humanHeading">
-                <span className="gormlinTranscript__roleLabel">{inputLabel(message.chronology?.provenance, message.accumulatedInput)}</span><MessageTime createdAt={message.chronology?.createdAt} />
+                <span className="gormlinTranscript__roleLabel">{inputLabel(message.chronology?.provenance, message.accumulatedInput)}</span>{message.chronology?.provenance?.transport === 'discord' && <DiscordMark />}<MessageTime createdAt={message.chronology?.createdAt} />
               </span>}
               {presentation.stoppedMessageIDs.has(message.id) && <span className="gormlinTranscript__outcome"><StatusIndicator state={stateFor('cancelled')} showWord={false} />Stopped</span>}
               {pendingInbox && <PendingInboxStatuses chips={pendingInbox.chips.filter((chip) => message.inboxItemIDs?.includes(chip.item.item_id))} control={pendingInbox} />}

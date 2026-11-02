@@ -5,6 +5,7 @@ import { parseUsageTokenCoverage } from './usageTokenCoverage';
 import { parseContextWindowMeasurement } from './contextWindowRequests';
 import { parseUsageWindowValuation } from './usageWindowValuationRequests';
 import { parseUsagePlanCredit } from '../bridge/planCreditWire';
+import { parseAccountAllowances } from './accountAllowanceRequests';
 import type {
   UsageAttemptView,
   UsageAttribution,
@@ -185,7 +186,7 @@ function parse(value: unknown): UsageSummaryReply {
     // Error replies may intentionally omit the success projection. Keep the
     // partial object private to the UI's error branch; never render defaults
     // as observed zero usage.
-    return { calendar_date: '', calendar_timezone: '', providers: [], agents: [], sessions: [], live: { as_of: '', scope: '', active_sessions: null, active_operations: null, selected_binding: null, selected_metadata: null, reason: '' }, context_window: { status: 'failed', reason: 'query_failed', input_tokens: null, window_tokens: null, usable_tokens: null, reserve_tokens: null }, revision: '', as_of: '', window_start: '', window_end: '', timezone: '', filter: {}, totals: emptyTotals(), buckets: [], attempts: [], next_cursor: '', error };
+    return { calendar_date: '', calendar_timezone: '', allowances: [], providers: [], agents: [], sessions: [], live: { as_of: '', scope: '', active_sessions: null, active_operations: null, selected_binding: null, selected_metadata: null, reason: '' }, context_window: { status: 'failed', reason: 'query_failed', input_tokens: null, window_tokens: null, usable_tokens: null, reserve_tokens: null }, revision: '', as_of: '', window_start: '', window_end: '', timezone: '', filter: {}, totals: emptyTotals(), buckets: [], attempts: [], next_cursor: '', error };
   }
   const attempts = (Array.isArray(row.attempts) ? row.attempts : (() => { throw new Error('Malformed usage attempts.'); })()).map(attempt);
   const pageValuation = row.valuation === undefined || row.valuation === null
@@ -207,6 +208,7 @@ function parse(value: unknown): UsageSummaryReply {
     valuation_reason: row.valuation_reason === undefined ? undefined : requiredString(row.valuation_reason, 'valuation_reason'),
     window_valuation: row.window_valuation === undefined || row.window_valuation === null ? undefined : parseUsageWindowValuation(row.window_valuation),
     window_valuation_reason: row.window_valuation_reason === undefined ? undefined : requiredString(row.window_valuation_reason, 'window_valuation_reason'),
+    allowances: parseAccountAllowances(row.allowances),
     plan_credits: row.plan_credits === undefined ? undefined : (Array.isArray(row.plan_credits) ? row.plan_credits.map(parseUsagePlanCredit) : (() => { throw new Error('Malformed usage plan_credits.'); })()),
     plan_credit_reason: row.plan_credit_reason === undefined ? undefined : requiredString(row.plan_credit_reason, 'plan_credit_reason'),
     billing: row.billing === undefined || row.billing === null ? undefined : parseBillingSummary(row.billing),

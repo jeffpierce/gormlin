@@ -22,6 +22,7 @@ export function inboxInputRows(batch: unknown, fallback: unknown, contentRows: (
   const segments: TranscriptInputItemSegment<ShellToolCall>[] = items.map((item) => ({
     kind: 'input-item', id: `input-source-${item.item_id}`, itemID: item.item_id as string, origin: item.origin as string,
     sourceRef: typeof item.source_ref === 'string' ? item.source_ref : undefined,
+    transport: typeof item.transport === 'string' ? item.transport : undefined,
     editedBy: typeof item.edited_by === 'string' ? item.edited_by : undefined,
     segments: contentRows(reviewFeedbackContent(item)).flatMap((row) => row.segments).map((segment, index) => ({ ...segment, id: `inbox-${item.item_id}-${index}` })),
   }));

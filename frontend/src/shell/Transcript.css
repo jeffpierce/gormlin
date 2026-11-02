@@ -116,3 +116,4 @@
   }
   .gormlinTranscript__waitingGlyph { animation: none; }
 }
+.gormlinTranscript__message:focus-visible { outline: var(--focus-outline-width) solid var(--color-border-focus); outline-offset: var(--focus-outline-offset); }

@@ -8,6 +8,7 @@ import { typedErrorOf } from './transcriptModel';
 import type { ConversationArchiveActions } from './useConversationArchive';
 import { ConversationRowActions } from './ConversationRowActions';
 import { ArchivedConversations } from './ArchivedConversations';
+import { conversationRowMeta } from './conversationRowMeta';
 
 export interface ConversationWorkflowControlsProps {
   readonly catalog: readonly ConversationCatalogEntry[]; readonly activeId: string | null;
@@ -138,7 +139,7 @@ export const ConversationWorkflowControls = forwardRef<ConversationWorkflowContr
             </form> : <>
               <button {...roving.getItemProps(index)} type="button" aria-current={entry.conversation_id === activeId ? 'true' : undefined} className="conversationWorkflowControls__row target-size" onClick={() => selectConversation(entry.conversation_id)}>
                 <span className="conversationWorkflowControls__rowTitle">{entry.title || `Conversation ${entry.conversation_id.slice(0, 8)}`}</span>
-                <span className="conversationWorkflowControls__rowMeta">{entry.is_current_agent_main ? 'Main' : `gen ${entry.generation}`}</span>
+                <span className="conversationWorkflowControls__rowMeta">{conversationRowMeta(entry, Date.now())}</span>
               </button>
               <button type="button" className="conversationWorkflowControls__renameButton target-size" aria-label={`Rename ${entry.title || `Conversation ${entry.conversation_id.slice(0, 8)}`}`} onClick={() => startRename(entry)}>Rename</button>
               {archive && <ConversationRowActions title={entry.title || `Conversation ${entry.conversation_id.slice(0, 8)}`} onFailed={setRenameError}

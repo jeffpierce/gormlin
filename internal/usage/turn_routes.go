@@ -68,6 +68,10 @@ func (s *Store) ReadTurnRoutes(ctx context.Context, conversationID seam.OpaqueID
 		turn.BillingLaneID, turn.IntendedClass = attribution.Metadata.BillingLaneID, attribution.Metadata.IntendedClass
 		turn.ModelBindingID, turn.VendorModelID = string(binding.ModelBindingID), binding.VendorModelID
 		turn.RouteTypeID, turn.ExecutionMode = string(binding.RouteTypeID), binding.ExecutionMode
+		turn.Allowance = nil
+		if observation := st.view.LastObservation; observation != nil {
+			turn.Allowance = observation.Allowance
+		}
 	}
 	out := make([]seam.TurnRoute, 0, len(order))
 	for _, operation := range order {
