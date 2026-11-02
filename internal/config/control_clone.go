@@ -265,5 +265,5 @@ func (a *Authority) logControlCommit(r seam.ConfigApplyReceipt) {
 	if r.ResultingRevision != nil {
 		resulting = *r.ResultingRevision
 	}
-	a.log.Info("configuration action committed", "module", "config", "receipt", true, "command_id", r.CommandID, "receipt_id", r.ReceiptID, "expected_revision", r.ExpectedRevision, "observed_revision", r.ObservedRevision, "resulting_revision", resulting, "outcome", r.Outcome, "error_code", r.ErrorCode)
+	a.log.Info("configuration action committed", "module", "config", "receipt", true, "command_id", r.CommandID, "expected_revision", r.ExpectedRevision, "observed_revision", r.ObservedRevision, "resulting_revision", resulting, "outcome", r.Outcome, "error_code", r.ErrorCode)
 }

@@ -25,16 +25,12 @@ type WindowConversationState struct {
 }
 
 type WindowConversationStateCommand struct {
-	CommandID            OpaqueID                `json:"command_id"`
-	ExpectedRevision     int64                   `json:"expected_revision"`
 	Tabs                 []WindowConversationTab `json:"tabs"`
 	ActiveConversationID *OpaqueID               `json:"active_conversation_id"`
 }
 
 type WindowConversationStateReceipt struct {
-	State     WindowConversationState `json:"state"`
-	CommandID OpaqueID                `json:"command_id"`
-	ReceiptID OpaqueID                `json:"receipt_id"`
+	State WindowConversationState `json:"state"`
 }
 
 // ConversationWindowStateStore is an optional extension of the conversation

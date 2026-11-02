@@ -9,10 +9,8 @@ export interface ConversationSelection {
   readonly updated_at: string | null;
 }
 export interface ConversationSelectionCommand {
-  readonly command_id: string;
   readonly conversation_id: string;
   readonly attachment_id: string;
-  readonly expected_selection_revision: number;
 }
 export interface AgentRouteCommand {
   readonly command_id: string;
@@ -36,8 +34,6 @@ export interface WindowConversationState {
   readonly updated_at: string | null;
 }
 export interface WindowConversationStateCommand {
-  readonly command_id: string;
-  readonly expected_revision: number;
   readonly tabs: readonly WindowConversationTab[];
   readonly active_conversation_id: string | null;
 }
@@ -85,7 +81,7 @@ export function conversationContinuityRequests(request: Request) {
     },
     async conversationSelectionSet(command: ConversationSelectionCommand) {
       const reply = selection(await request('command', CONVERSATION_SELECTION, { ...command }, [CONVERSATION_SELECTION]));
-      return { ...reply.value, command_id: command.command_id, receipt_id: reply.envelope.receipt_id };
+      return reply.value;
     },
     async conversationWindowStateRead(): Promise<WindowConversationState> {
       return windowState(await request('query', CONVERSATION_WINDOW_STATE, {}, [CONVERSATION_WINDOW_STATE])).state;

@@ -76,8 +76,7 @@ func continuityRequest(ctx context.Context, env Envelope, deps Deps) (any, error
 			return nil, err
 		}
 		receipt, err := store.SetWindowConversationState(ctx, *deps.Endpoint, command)
-		return map[string]any{"schema_version": env.SchemaVersion, "command_id": receipt.CommandID,
-			"receipt_id": receipt.ReceiptID, "window_state": receipt.State}, err
+		return map[string]any{"schema_version": env.SchemaVersion, "window_state": receipt.State}, err
 	}
 	if env.SchemaVersion == SchemaConversationSelection {
 		store, ok := deps.Conversations.(seam.ConversationSelectionStore)
@@ -97,7 +96,7 @@ func continuityRequest(ctx context.Context, env Envelope, deps Deps) (any, error
 		}
 		command.Endpoint = *deps.Endpoint
 		receipt, err := store.SetConversationSelection(ctx, command)
-		return map[string]any{"schema_version": env.SchemaVersion, "command_id": receipt.CommandID, "receipt_id": receipt.ReceiptID, "selection": receipt.Selection}, err
+		return map[string]any{"schema_version": env.SchemaVersion, "selection": receipt.Selection}, err
 	}
 	store, ok := deps.Conversations.(seam.AgentRouteStore)
 	if !ok {

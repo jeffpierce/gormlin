@@ -14,7 +14,7 @@ import (
 // It checks wire delivery and independent early owners, not app acceptance.
 func TestStartupSessionQueuesBacklogAndKeepsEarlyOwnersLive(t *testing.T) {
 	page := &startupPage{}
-	lanes := NewLanes(DefaultLaneConfig(), nil)
+	lanes := NewLanes(nil)
 	defer func() { _ = lanes.Close(context.Background()) }()
 	host := diaghost.New(diag.NewRing(), "session", "")
 	windowCalls := 0

@@ -1,11 +1,9 @@
 package providerhost
 
 import (
-	"context"
 	"errors"
 	"log/slog"
 	"sync"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/homes"
@@ -24,7 +22,7 @@ type EnrollmentAdmin struct {
 	operations   map[seam.OpaqueID]map[*connectionOperation]struct{}
 }
 
-func NewEnrollmentAdmin(db *homes.Homes, authority *config.Authority, resources *Resources, log *slog.Logger) seam.ProviderEnrollmentAdmin {
+func NewEnrollmentAdmin(db *homes.Homes, authority *config.Authority, resources *Resources, log *slog.Logger) *EnrollmentAdmin {
 	if log == nil {
 		log = slog.Default()
 	}
@@ -32,33 +30,7 @@ func NewEnrollmentAdmin(db *homes.Homes, authority *config.Authority, resources 
 }
 
 func NewProviderRouteEnrollmentAdmin(db *homes.Homes, authority *config.Authority, resources *Resources, log *slog.Logger) seam.ProviderRouteEnrollmentAdmin {
-	return NewEnrollmentAdmin(db, authority, resources, log).(*EnrollmentAdmin)
-}
-
-// EnrollProvider refuses: binding-based enrollment is retired; routes enroll
-// through EnrollProviderRoute.
-func (a *EnrollmentAdmin) EnrollProvider(ctx context.Context, request seam.ProviderEnrollment, endpoint seam.SurfaceEndpoint) (seam.ProviderEnrollmentReply, error) {
-	var out seam.ProviderEnrollmentReply
-	if ctx == nil || a == nil || a.db == nil || a.config == nil || a.resources == nil || a.resources.Activation == nil || a.resources.Runtime == nil || a.resources.Credentials == nil {
-		return out, enrollmentError(seam.CodeRouteUnavailable, "enrollment_admin_unavailable")
-	}
-	if request.ExecutionMode == "" {
-		request.ExecutionMode = seam.ExecutionModeOrdinary
-	}
-	if err := ValidateProviderEnrollment(request); err != nil {
-		return out, err
-	}
-	commandCtx, cancel := context.WithTimeout(ctx, 120*time.Second)
-	defer cancel()
-	select {
-	case a.gate <- struct{}{}:
-		defer func() { <-a.gate }()
-	case <-commandCtx.Done():
-		return out, enrollmentError(seam.CodeCancelled, "enrollment_command_cancelled")
-	}
-	a.log.Info("new provider binding-based enrollment refused", "module", "config", "command_id", request.CommandID,
-		"route_id", request.RouteInstanceID, "cause", "binding_creation_retired")
-	return out, retiredBindingCreation()
+	return NewEnrollmentAdmin(db, authority, resources, log)
 }
 
 func enrollmentFailureCategory(err error) (string, string) {

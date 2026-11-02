@@ -18,7 +18,7 @@ const sameRevision = (value: number | string): number | undefined => {
   return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : undefined;
 };
 const commandFor = (park: PolicyParkView, action: PolicyParkAction, raise?: PolicyParkRuleCommand['raise'], revision?: number | string): PolicyParkRuleCommand => ({
-  schema_version: POLICY_PARK_RULE, command_id: crypto.randomUUID(), trace_id: crypto.randomUUID(), park_id: park.park_id, action,
+  schema_version: POLICY_PARK_RULE, command_id: crypto.randomUUID(), park_id: park.park_id, action,
   ...(raise ? { raise } : {}), ...(revision === undefined || sameRevision(revision) === undefined ? {} : { observed_config_revision: sameRevision(revision) }),
 });
 const stateLabel = (state: string): string => ({ parked: 'Parked', ready: 'Ready', resuming: 'Resuming', cancel_requested: 'Cancel requested' }[state] ?? state.replace(/_/g, ' '));
@@ -99,6 +99,6 @@ function PolicyParkCard({ park, controller, focused, onFocused }: { readonly par
     </div>
     <details className="policyParkCard__details"><summary>Ruling details</summary><p>{park.reason}</p><p>Operation {park.operation_id} · attempt {park.attempt_id} · revision {park.revision}</p><p>Park {park.park_id} · standing agent {park.standing_agent_id} · conversation {park.conversation_id}</p>
       {candidates.map((item) => <p key={item.key}>{item.label}: {item.rule.window_start} to {item.rule.window_end}</p>)}
-      {retained && <p>Command {controller.retained?.command.command_id} · trace {controller.retained?.command.trace_id}</p>}</details>
+      {retained && <p>Command {controller.retained?.command.command_id}</p>}</details>
   </article>;
 }

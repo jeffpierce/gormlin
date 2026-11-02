@@ -14,16 +14,6 @@ func validateSelections(r *ValidationReport, d Desired, bindings map[string]Bind
 		return
 	}
 	validateSelection(r, path, selection, binding, routes, accounts, vendors, credentials, registry, true)
-	routeEnabled := false
-	if route, ok := routes[binding.RouteID]; ok {
-		routeEnabled = route.Enabled
-	}
-	if binding.Enabled && routeEnabled && options.CapabilityReady != nil && !options.CapabilityReady[binding.ID] {
-		r.hold(HoldCapabilityUnproven, path, "the exact route/model capability has not been proven", "run the route-specific activation/probe and record qualified capability evidence")
-	}
-	if binding.Enabled && routeEnabled && options.CapabilityReady == nil {
-		r.hold(HoldCapabilityUnproven, path, "the exact route/model capability has not been proven", "run the route-specific activation/probe and record qualified capability evidence")
-	}
 	holdCredentialIfNeeded(r, path, binding, routes, credentials, options)
 }
 
@@ -125,9 +115,6 @@ func validateBindingActivationHolds(r *ValidationReport, d Desired, bindings map
 		if !routeOK || !route.Enabled {
 			continue
 		}
-		if options.CapabilityReady == nil || !options.CapabilityReady[binding.ID] {
-			r.hold(HoldCapabilityUnproven, path, "the exact route/model capability has not been proven", "run route-specific activation/probe and record qualified capability evidence")
-		}
 		holdCredentialIfNeeded(r, path, binding, routes, credentials, options)
 	}
 }
@@ -194,12 +181,6 @@ func validateFallbacks(r *ValidationReport, d Desired, bindings map[string]Bindi
 			holdCredentialIfNeeded(r, stepPath+".target", target, routes, credentials, ValidationOptions{CredentialReady: options.CredentialReady})
 			if fromOK {
 				edges[policy.From.BindingID] = append(edges[policy.From.BindingID], step.Target.BindingID)
-			}
-			if target.Enabled && options.CapabilityReady == nil {
-				r.hold(HoldCapabilityUnproven, stepPath+".target", "the fallback target capability has not been proven", "run target route activation and record qualified capability evidence")
-			}
-			if target.Enabled && options.CapabilityReady != nil && !options.CapabilityReady[target.ID] {
-				r.hold(HoldCapabilityUnproven, stepPath+".target", "the fallback target capability is unavailable", "qualify the target or remove this fallback edge")
 			}
 		}
 	}

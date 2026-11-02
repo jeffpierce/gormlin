@@ -161,9 +161,6 @@ func applyProfileRelocation(relocation *ProfileRelocation, snapshot Snapshot) (S
 	if updated.BootstrapConfigPath == old.BootstrapConfigPath {
 		return Snapshot{}, false, configError(seam.CodeConfigInvalid, "profile_relocation_bootstrap_unmapped", "The selected profile bootstrap path is outside its source root.")
 	}
-	if snapshot.Revision >= uint64(^uint64(0)>>1) {
-		return Snapshot{}, false, configError(seam.CodeConfigInvalid, "revision_exhausted", "The settings revision cannot advance.")
-	}
 	updated, err = validateSnapshot(updated)
 	if err != nil {
 		return Snapshot{}, false, err

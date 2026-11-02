@@ -11,10 +11,6 @@ type Items = Record<string, ConversationController>;
 type Current = MutableRefObject<Items>;
 type Writer = (update: (items: Items) => Items) => void;
 type MembershipIntent = { readonly kind: 'open' | 'close'; readonly id: string };
-function commandID(): string {
-  if (!globalThis.crypto?.randomUUID) throw new Error('This host cannot identify a saved chat-tab update.');
-  return globalThis.crypto.randomUUID();
-}
 
 export function useConversationWindowTabs(options: {
   readonly client: HostClient;
@@ -37,7 +33,6 @@ export function useConversationWindowTabs(options: {
   const selectionEpoch = useRef(0);
   const membershipIntents = useRef<MembershipIntent[]>([]);
   const desiredActive = useRef<string | null>(null);
-  const stateRevision = useRef(0);
   const stateAvailable = useRef(false);
   const writeTail = useRef(Promise.resolve());
   const restoring = useRef(false);
@@ -56,13 +51,9 @@ export function useConversationWindowTabs(options: {
         attachment_revision: attachment.attachment_revision,
       };
     });
-    let id: string;
-    try { id = commandID(); } catch (error) { announce(error instanceof Error ? error.message : 'Chat tabs could not be saved.'); return; }
     const run = writeTail.current.catch(() => undefined).then(async () => {
-      const command: WindowConversationStateCommand = { command_id: id, expected_revision: stateRevision.current,
-        tabs, active_conversation_id: active };
-      const saved = await client.conversationWindowStateSet(command);
-      stateRevision.current = saved.revision;
+      const command: WindowConversationStateCommand = { tabs, active_conversation_id: active };
+      await client.conversationWindowStateSet(command);
     });
     writeTail.current = run.catch((error) => announce(error instanceof Error ? `Chat tabs could not be saved: ${error.message}` : 'Chat tabs could not be saved.'));
   }, [announce, client, current]);
@@ -110,7 +101,7 @@ export function useConversationWindowTabs(options: {
 
   const installState = useCallback(async (saved: WindowConversationState, rows: readonly ConversationCatalogEntry[],
     epoch: number, intentCursor: number) => {
-    stateRevision.current = saved.revision; stateAvailable.current = true; setStateError('');
+    stateAvailable.current = true; setStateError('');
     if (epoch === selectionEpoch.current) desiredActive.current = saved.active_conversation_id;
     const ids = saved.tabs.map((tab) => tab.conversation_id);
     const pendingIntents = membershipIntents.current.slice(intentCursor);
@@ -183,7 +174,7 @@ export function useConversationWindowTabs(options: {
       if (!alive.current) return;
       if (saved.initialized) await installState(saved, rows, epoch, intentCursor);
       else {
-        stateRevision.current = saved.revision; stateAvailable.current = true;
+        stateAvailable.current = true;
         const ids = [boot.conversation_id];
         for (const intent of membershipIntents.current) {
           if (intent.kind === 'close') {

@@ -10,38 +10,28 @@ import (
 )
 
 func (a *Authority) persist(before seam.BrowserOwnership, after *seam.BrowserOwnership, cause string) error {
-	epoch, err := a.epochContext(after.Revision)
-	if err != nil {
+	if _, err := a.epochContext(after.Revision); err != nil {
 		return err
 	}
+	var err error
 	changedAt := time.Now().UTC()
 	after.ChangedAt = &changedAt
-	r := seam.BrowserOwnershipReceipt{ReceiptID: seam.NewOpaqueID(), OperationID: seam.NewOpaqueID(), TargetID: a.target, Generation: a.generation, Operator: a.operator, Before: clone(before), After: clone(*after), Cause: cause, CreatedAt: changedAt}
-	if before.Owner != nil {
-		r.ParentOperationID = before.Owner.OperationID
-	} else if after.Owner != nil {
-		r.ParentOperationID = after.Owner.OperationID
-	} else if before.PreviousOwner != nil {
-		r.ParentOperationID = before.PreviousOwner.OperationID
-	}
-	r.After.ReceiptID = r.ReceiptID
-	r.After.Cause = cause
-	ctx, cancel := context.WithTimeout(epoch, 3*time.Second)
-	defer cancel()
 	a.mu.RLock()
 	eligible := a.eligibleAfter
 	a.mu.RUnlock()
 	// Acquiring/renewing a lease never rewrites the persistent manual latch.
 	settings := before.AutoAcquire != after.AutoAcquire || cause == "new_requests_allowed" || cause == "native_or_receipt_failure" || strings.HasSuffix(cause, "_requested")
-	err = a.store.Record(ctx, r, after.AutoAcquire, eligible, settings)
-	a.log.Info("browser ownership receipt", "module", "browser", "receipt", true, "receipt_id", r.ReceiptID, "operation_id", r.OperationID, "parent_operation_id", r.ParentOperationID, "target_id", a.target, "generation", a.generation, "revision", after.Revision, "state", after.State, "cause", cause, "persisted", err == nil)
+	if settings {
+		err = a.store.WriteSwitch(after.AutoAcquire, eligible, cause)
+	}
+	a.log.Info("browser ownership transition", "module", "browser", "target_id", a.target, "generation", a.generation,
+		"revision", after.Revision, "from_state", before.State, "state", after.State, "cause", cause, "switch_written", settings && err == nil)
 	if err != nil {
 		return err
 	}
 	if _, err = a.epochContext(after.Revision); err != nil {
 		return err
 	}
-	after.ReceiptID = r.ReceiptID
 	after.Cause = cause
 	return nil
 }

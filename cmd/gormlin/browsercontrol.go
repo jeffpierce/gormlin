@@ -34,9 +34,6 @@ func (b *browserWiring) BrowserControl(ctx context.Context, cmd bridge.BrowserCo
 	if valid && !intervention && !libraryAction && cmd.Action != bridge.BrowserActionState && cmd.ActiveTabID != "" && cmd.ActiveTabID != b.activeTabID {
 		valid = false
 	}
-	if valid && !libraryAction && !ownershipAction(cmd.Action) && cmd.Action != bridge.BrowserActionState && cmd.ExpectedDocumentRevision != nil && *cmd.ExpectedDocumentRevision != b.observation.DocumentRevision {
-		valid = false
-	}
 	targetCause := ""
 	if !valid && newTab {
 		targetCause = b.newTabTargetCauseLocked(cmd)

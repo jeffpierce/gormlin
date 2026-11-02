@@ -123,7 +123,7 @@ export function BrowserSurface({ hostRef, attachedNote, browser, onAsk, answer, 
         </span>
         <span className="browser-surface__owner-actions">
           {takeoverAvailable && <button type="button" className="browser-surface__owner-button browser-surface__owner-button--primary" disabled={ownerBusy('take_wheel')} onClick={() => invoke('take_wheel')}>Take the wheel</button>}
-          {resumable && <button type="button" className="browser-surface__owner-button" disabled={ownerBusy('resume_agent')} onClick={() => invoke('resume_agent', undefined, { expected_owner_operation_id: owner.previous_owner?.operation_id })}>Watch it work</button>}
+          {resumable && <button type="button" className="browser-surface__owner-button" disabled={ownerBusy('resume_agent')} onClick={() => invoke('resume_agent')}>Watch it work</button>}
           {stopAvailable && <button type="button" className="browser-surface__owner-button" disabled={ownerBusy('stop_agent')} onClick={() => invoke('stop_agent')}>Stop agent</button>}
           {owner.state === 'human' && !owner.auto_acquire && <button type="button" className="browser-surface__owner-button" disabled={ownerBusy('allow_agent')} onClick={() => invoke('allow_agent')}>Allow agent</button>}
         </span>

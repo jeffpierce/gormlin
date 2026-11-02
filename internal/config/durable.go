@@ -90,12 +90,6 @@ func OpenAuthorityWithOptions(ctx context.Context, l *homes.Homes, seed Config, 
 		changed = envUpgrade
 	}
 	changed = changed || !found
-	var upgraded bool
-	snapshot, upgraded, err = upgradeNativeInstallations(snapshot)
-	if err != nil {
-		return nil, err
-	}
-	changed = changed || upgraded
 	if options.ProfileRelocation != nil {
 		var relocated bool
 		snapshot, relocated, err = applyProfileRelocation(options.ProfileRelocation, snapshot)
@@ -129,8 +123,7 @@ func OpenAuthorityWithOptions(ctx context.Context, l *homes.Homes, seed Config, 
 	a.startConsumers()
 	activeAuthority.Store(a)
 	a.log.Info("configuration opened", "module", "config", "receipt", true, "state", state, "revision", snapshot.Revision,
-		"bootstrap_file_present", digest != "absent", "provider_origin", snapshot.Config.ProviderOrigin,
-		"native_installations_upgraded", upgraded, "persisted", changed)
+		"bootstrap_file_present", digest != "absent", "provider_origin", snapshot.Config.ProviderOrigin, "persisted", changed)
 	return a, nil
 }
 

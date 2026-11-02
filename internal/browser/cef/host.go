@@ -114,15 +114,13 @@ type Host struct {
 	// rendererGone is also guarded by mu: dispatchEvent writes it on
 	// RENDERGONE (arbitrary CEF thread) and clears it on CREATED/LOADSTART,
 	// while command admission reads it from caller goroutines (crash.go).
-	mu                sync.Mutex
-	handles           map[Handle]struct{}
-	attachmentMu      sync.Mutex
-	attachmentIntents map[attachmentIntentKey]attachmentIntent
-	closeWaiters      map[Handle][]chan struct{}
-	closedAcks        map[Handle]struct{}
-	rendererGone      map[Handle]RenderGoneInfo
-	shellObserverMu   sync.Mutex
-	shellObserver     *shellEventObserver
+	mu              sync.Mutex
+	handles         map[Handle]struct{}
+	closeWaiters    map[Handle][]chan struct{}
+	closedAcks      map[Handle]struct{}
+	rendererGone    map[Handle]RenderGoneInfo
+	shellObserverMu sync.Mutex
+	shellObserver   *shellEventObserver
 }
 
 // Start launches the host thread and blocks until it is ready (COM
@@ -136,22 +134,21 @@ func Start(ctx context.Context, opts Options) (*Host, error) {
 		opts.Log = slog.Default()
 	}
 	h := &Host{
-		opts:              opts,
-		log:               opts.Log,
-		pump:              newPump(opts.Log),
-		cmdCh:             make(chan *doRequest, 64),
-		events:            make(chan Event, 256),
-		stopCh:            make(chan struct{}),
-		doneCh:            make(chan struct{}),
-		windowClosing:     make(chan struct{}),
-		windowClosed:      make(chan struct{}),
-		windowBounds:      make(chan WindowBounds, 1),
-		taskbarReady:      make(chan struct{}),
-		handles:           make(map[Handle]struct{}),
-		attachmentIntents: make(map[attachmentIntentKey]attachmentIntent),
-		closeWaiters:      make(map[Handle][]chan struct{}),
-		closedAcks:        make(map[Handle]struct{}),
-		rendererGone:      make(map[Handle]RenderGoneInfo),
+		opts:          opts,
+		log:           opts.Log,
+		pump:          newPump(opts.Log),
+		cmdCh:         make(chan *doRequest, 64),
+		events:        make(chan Event, 256),
+		stopCh:        make(chan struct{}),
+		doneCh:        make(chan struct{}),
+		windowClosing: make(chan struct{}),
+		windowClosed:  make(chan struct{}),
+		windowBounds:  make(chan WindowBounds, 1),
+		taskbarReady:  make(chan struct{}),
+		handles:       make(map[Handle]struct{}),
+		closeWaiters:  make(map[Handle][]chan struct{}),
+		closedAcks:    make(map[Handle]struct{}),
+		rendererGone:  make(map[Handle]RenderGoneInfo),
 	}
 
 	ready := make(chan error, 1)

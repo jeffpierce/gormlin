@@ -36,7 +36,6 @@ void shim_render_crash_install(cef_client_t* client);
  * release calls — which per the CEF docs may happen on any thread — move it
  * from there using real interlocked ops, and the block is freed the moment
  * it reaches zero. */
-
 /* --- event emission --- */
 
 void shim_emit_event(int handle, int kind, const cef_string_t* s, int aux) {

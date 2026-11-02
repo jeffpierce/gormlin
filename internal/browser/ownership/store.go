@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/homes"
-	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // settingsSection is the settings.json section this package owns: the
@@ -43,17 +42,10 @@ func (s *Store) Settings(_ context.Context) (bool, time.Time, error) {
 	return cur.AutoAcquire, at, nil
 }
 
-// Record validates the transition receipt and writes the switch when it
-// changed (updateSettings). The receipt itself is logged by the caller, not stored.
-func (s *Store) Record(_ context.Context, r seam.BrowserOwnershipReceipt, auto bool, after time.Time, updateSettings bool) error {
-	if r.ReceiptID == "" || r.OperationID == "" || r.TargetID == "" || r.Generation == 0 || r.CreatedAt.IsZero() {
-		return fmt.Errorf("browser ownership: invalid receipt")
-	}
+// WriteSwitch stores the auto-acquire switch and its eligibility time.
+func (s *Store) WriteSwitch(auto bool, after time.Time, cause string) error {
 	if s == nil || s.homes == nil {
 		return fmt.Errorf("browser ownership: store unavailable")
-	}
-	if !updateSettings {
-		return nil
 	}
 	cur := persistedSettings{AutoAcquire: auto}
 	if !after.IsZero() {
@@ -62,7 +54,6 @@ func (s *Store) Record(_ context.Context, r seam.BrowserOwnershipReceipt, auto b
 	if err := s.homes.Settings.Write(settingsSection, cur); err != nil {
 		return fmt.Errorf("browser ownership: write settings: %w", err)
 	}
-	slog.Default().Info("browser ownership switch written", "module", "browser", "operation_id", r.OperationID,
-		"target_id", r.TargetID, "generation", r.Generation, "auto_acquire", auto, "cause", r.Cause)
+	slog.Default().Info("browser ownership switch written", "module", "browser", "auto_acquire", auto, "cause", cause)
 	return nil
 }

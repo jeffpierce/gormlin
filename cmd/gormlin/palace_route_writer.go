@@ -58,12 +58,6 @@ func stampRouteWriters(deps *bridge.Deps) {
 	if deps.PalaceGraphMutation != nil {
 		deps.PalaceGraphMutation = routeGraphWriter{deps.PalaceGraphMutation}
 	}
-	if deps.PalaceCrosslinkMutation != nil {
-		deps.PalaceCrosslinkMutation = routeCrosslinkWriter{deps.PalaceCrosslinkMutation}
-	}
-	if deps.PalaceMaintenance != nil {
-		deps.PalaceMaintenance = routeMaintenanceWriter{deps.PalaceMaintenance}
-	}
 }
 
 type routeStoreWriter struct{ seam.PalaceStore }
@@ -106,18 +100,4 @@ type routeGraphWriter struct {
 
 func (w routeGraphWriter) MutateGraph(ctx context.Context, in seam.PalaceGraphMutation) (seam.PalaceGraphReceipt, error) {
 	return w.PalaceGraphMutationService.MutateGraph(routeWriterContext(ctx, seam.WriterKindMemoryBankGUI), in)
-}
-
-type routeCrosslinkWriter struct {
-	seam.PalaceCrosslinkMutationService
-}
-
-func (w routeCrosslinkWriter) MutateCrosslink(ctx context.Context, in seam.PalaceCrosslinkMutation) (seam.PalaceCrosslinkReceipt, error) {
-	return w.PalaceCrosslinkMutationService.MutateCrosslink(routeWriterContext(ctx, seam.WriterKindMemoryBankGUI), in)
-}
-
-type routeMaintenanceWriter struct{ seam.PalaceMaintenanceService }
-
-func (w routeMaintenanceWriter) RepairPalace(ctx context.Context, in seam.PalaceMaintenanceRepairRequest) (seam.PalaceMaintenanceRepairReceipt, error) {
-	return w.PalaceMaintenanceService.RepairPalace(routeWriterContext(ctx, seam.WriterKindMaintenanceRepair), in)
 }

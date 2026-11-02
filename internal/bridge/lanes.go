@@ -10,13 +10,6 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// LaneConfig remains an empty constructor token for call-site compatibility.
-// Admission lanes have no configurable queue capacities.
-type LaneConfig struct{}
-
-// DefaultLaneConfig keeps existing call sites source-compatible.
-func DefaultLaneConfig() LaneConfig { return LaneConfig{} }
-
 type laneJob struct {
 	corr       string
 	fn         func(context.Context)
@@ -61,7 +54,7 @@ type Lanes struct {
 	drainWg      sync.WaitGroup
 }
 
-func NewLanes(_ LaneConfig, log *slog.Logger) *Lanes {
+func NewLanes(log *slog.Logger) *Lanes {
 	if log == nil {
 		log = slog.Default()
 	}

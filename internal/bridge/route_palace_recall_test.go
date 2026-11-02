@@ -50,7 +50,7 @@ func recallDeps(t *testing.T, service seam.PalaceRecallService) Deps {
 	t.Helper()
 	return Deps{
 		Endpoint:     &seam.SurfaceEndpoint{EndpointID: "endpoint-1", PrincipalID: "principal-1", HostID: "host-1"},
-		Lanes:        NewLanes(DefaultLaneConfig(), nil),
+		Lanes:        NewLanes(nil),
 		PalaceRecall: service,
 	}
 }

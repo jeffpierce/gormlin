@@ -2,8 +2,6 @@ package config
 
 import (
 	"context"
-	"math"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -54,7 +52,7 @@ func (a *Authority) prepareControl(_ context.Context, cmd seam.ConfigApplyComman
 		return nil, err
 	}
 	revision := live.Revision
-	p.receipt = seam.ConfigApplyReceipt{CommandID: cmd.CommandID, ReceiptID: seam.NewOpaqueID(), ExpectedRevision: cmd.ExpectedRevision, ObservedRevision: revision, Outcome: "rejected", CreatedAt: time.Now().UTC(), ConsumerErrors: []string{}}
+	p.receipt = seam.ConfigApplyReceipt{CommandID: cmd.CommandID, ExpectedRevision: cmd.ExpectedRevision, ObservedRevision: revision, Outcome: "rejected", ConsumerErrors: []string{}}
 	if cmd.ExpectedRevision != revision {
 		p.receipt.ErrorCode, p.receipt.Message = seam.CodeConfigStale, "Settings changed. Refresh to review the saved settings before saving your draft."
 		a.log.Info("configuration action stale", "module", "config", "command_id", cmd.CommandID, "source", cmd.Source,
@@ -90,10 +88,6 @@ func (a *Authority) prepareControl(_ context.Context, cmd seam.ConfigApplyComman
 		if cmd.Patch.PalaceToolFaces != nil || cmd.Patch.PalaceToolFace != nil {
 			a.logPalaceToolFaceRefusal(cmd, p.receipt.ObservedRevision, err)
 		}
-		return p, nil
-	}
-	if revision >= math.MaxInt64 {
-		p.receipt.ErrorCode, p.receipt.Message = seam.CodeConfigInvalid, "The settings revision cannot advance."
 		return p, nil
 	}
 	next.Revision++
@@ -137,11 +131,6 @@ func (a *Authority) applyPreparedControlLocked(ctx context.Context, p *PreparedC
 	fresh, err := a.prepareControl(ctx, cloneControlCommand(p.command))
 	if err != nil {
 		return seam.ConfigApplyReceipt{}, err
-	}
-	// Keep the prepared receipt identity when the same expected revision survived.
-	if fresh.receipt.ObservedRevision == p.receipt.ObservedRevision {
-		fresh.receipt.ReceiptID = p.receipt.ReceiptID
-		fresh.receipt.CreatedAt = p.receipt.CreatedAt
 	}
 	if final != nil {
 		if fresh.next == nil || final.Revision != fresh.next.Revision || final.Config.BootstrapFileDigest != fresh.next.Config.BootstrapFileDigest {

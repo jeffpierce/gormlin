@@ -79,9 +79,6 @@ func providerProjection(c Config) (ProviderState, ProviderProjection, error) {
 func configForStorage(c Config) (Config, error) {
 	c = cloneConfig(c)
 	if c.Providers != nil {
-		if _, err := normalizeCurrentInstallations(&c); err != nil {
-			return Config{}, err
-		}
 		state, bindings, err := ValidateProviderState(c.Providers.DeepCopy(), providerconfig.DefaultRegistry())
 		if err != nil {
 			return Config{}, err

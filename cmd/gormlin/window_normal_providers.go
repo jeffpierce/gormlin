@@ -41,5 +41,4 @@ func (w *windowStartup) wireNormalProviderAdmin(d windowDeps, normal *windowNorm
 	normal.deps.AccountSignIn = accountAdmin.(seam.ProviderAccountSignInLauncher)
 	enrollmentAdmin := providerhost.NewProviderRouteEnrollmentAdmin(d.homes, d.configAuthority, w.providers, w.log)
 	normal.deps.RouteEnrollmentAdmin = enrollmentAdmin
-	normal.deps.EnrollmentAdmin = enrollmentAdmin.(seam.ProviderEnrollmentAdmin)
 }

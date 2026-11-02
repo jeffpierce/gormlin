@@ -44,7 +44,7 @@ func (a *Authority) logPalaceToolFacesApplied(receipt seam.ConfigApplyReceipt, b
 		resulting = *receipt.ResultingRevision
 	}
 	a.log.Info("palace tool faces applied", "module", "config", "receipt", true,
-		"command_id", receipt.CommandID, "receipt_id", receipt.ReceiptID,
+		"command_id", receipt.CommandID,
 		"resulting_revision", resulting, "face_ids_before", faceIDs(before),
 		"face_ids_after", faceIDs(after))
 }

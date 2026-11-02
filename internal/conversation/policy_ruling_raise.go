@@ -71,7 +71,7 @@ func (s *Store) CompletePolicyParkRaise(_ context.Context, commandID seam.Opaque
 	}
 	log("conversation.policy_park.raise_completed", "module", "conversation", "receipt", true, "command_id", commandID,
 		"park_id", g.receipt.ParkID, "operation_id", g.receipt.OperationID, "config_command_id", g.receipt.ConfigCommandID,
-		"config_receipt_id", applied.ReceiptID, "config_outcome", applied.Outcome, "config_revision", override.ConfigRevision,
+		"config_outcome", applied.Outcome, "config_revision", override.ConfigRevision,
 		"ruling_state", g.receipt.State, "park_ready", resumed, "cause", cause, "error", failure)
 	return g.receipt, failure
 }

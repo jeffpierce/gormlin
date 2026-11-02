@@ -78,7 +78,7 @@ func palaceCitationsDeps(citations seam.PalaceCitationsService) Deps {
 	return Deps{
 		Endpoint: &seam.SurfaceEndpoint{EndpointID: "endpoint-1",
 			PrincipalID: "principal-1", HostID: "host-1"},
-		Lanes:           NewLanes(DefaultLaneConfig(), nil),
+		Lanes:           NewLanes(nil),
 		PalaceCitations: citations,
 	}
 }
@@ -87,7 +87,7 @@ func palaceBootstrapDeps(bootstrap seam.PalaceBootstrapService) Deps {
 	return Deps{
 		Endpoint: &seam.SurfaceEndpoint{EndpointID: "endpoint-1",
 			PrincipalID: "principal-1", HostID: "host-1"},
-		Lanes:           NewLanes(DefaultLaneConfig(), nil),
+		Lanes:           NewLanes(nil),
 		PalaceBootstrap: bootstrap,
 	}
 }

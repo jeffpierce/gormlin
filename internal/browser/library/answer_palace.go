@@ -3,17 +3,8 @@ package library
 import (
 	"context"
 	"fmt"
-	"log/slog"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
-)
-
-const (
-	answerPalaceStateUnsaved     = "unsaved"
-	answerPalaceStatePending     = "pending"
-	answerPalaceStateSaved       = "saved"
-	answerPalaceStateFailed      = "failed"
-	answerPalaceStateUnavailable = "unavailable"
 )
 
 type answerPalaceRow struct {
@@ -22,8 +13,7 @@ type answerPalaceRow struct {
 
 func palaceKey(principalID, answerID string) string { return principalID + "|" + answerID }
 
-// LoadAnswerPalace returns nil,nil when no in-process intent exists for this
-// principal. It never reads or reconstructs the answer body.
+// LoadAnswerPalace returns nil,nil when this principal has not saved the answer.
 func (s *Store) LoadAnswerPalace(_ context.Context, principalID, answerID string) (*seam.BrowserAnswerPalaceSave, error) {
 	if principalID == "" || answerID == "" {
 		return nil, fmt.Errorf("browser answer palace: principal and answer are required")
@@ -41,58 +31,16 @@ func (s *Store) LoadAnswerPalace(_ context.Context, principalID, answerID string
 	return &save, nil
 }
 
-// PrepareAnswerPalace records the pending destination before any Palace call.
-// An existing identity keeps its original destination.
-func (s *Store) PrepareAnswerPalace(_ context.Context, candidate seam.BrowserAnswerPalaceSave) (seam.BrowserAnswerPalaceSave, error) {
-	if err := validateAnswerPalace(candidate, false); err != nil {
-		return seam.BrowserAnswerPalaceSave{}, err
-	}
+// RememberAnswerPalace keeps the outcome of a save so reopening the answer
+// shows it without asking Palace again.
+func (s *Store) RememberAnswerPalace(save seam.BrowserAnswerPalaceSave) error {
 	if err := s.usable("browser answer palace"); err != nil {
-		return seam.BrowserAnswerPalaceSave{}, err
+		return err
 	}
-	m := s.mem
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	key := palaceKey(candidate.Source.PrincipalID, candidate.AnswerID)
-	if existing := m.palace[key]; existing != nil {
-		if existing.save.State == answerPalaceStateSaved {
-			return existing.save, nil
-		}
-		candidate = existing.save
-	}
-	candidate.State = answerPalaceStatePending
-	candidate.ErrorCode, candidate.Error, candidate.Receipt = "", "", nil
-	m.palace[key] = &answerPalaceRow{save: candidate}
-	slog.Default().Debug("browser answer palace intent pending", "module", "browser", "answer_id", candidate.AnswerID, "database", candidate.Database)
-	return candidate, nil
-}
-
-// SettleAnswerPalace stores the observed Palace outcome. A saved row is
-// monotonic against late failed or uncertain replies.
-func (s *Store) SettleAnswerPalace(_ context.Context, candidate seam.BrowserAnswerPalaceSave) (seam.BrowserAnswerPalaceSave, error) {
-	if err := validateAnswerPalace(candidate, true); err != nil {
-		return seam.BrowserAnswerPalaceSave{}, err
-	}
-	if err := s.usable("browser answer palace"); err != nil {
-		return seam.BrowserAnswerPalaceSave{}, err
-	}
-	m := s.mem
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	key := palaceKey(candidate.Source.PrincipalID, candidate.AnswerID)
-	existing := m.palace[key]
-	if existing == nil {
-		return seam.BrowserAnswerPalaceSave{}, fmt.Errorf("browser answer palace: pending intent is missing")
-	}
-	if existing.save.State == answerPalaceStateSaved {
-		if candidate.State != answerPalaceStateSaved {
-			return existing.save, nil
-		}
-		return candidate, nil
-	}
-	existing.save = candidate
-	slog.Default().Debug("browser answer palace intent settled", "module", "browser", "answer_id", candidate.AnswerID, "state", candidate.State, "error_code", candidate.ErrorCode)
-	return candidate, nil
+	s.mem.mu.Lock()
+	defer s.mem.mu.Unlock()
+	s.mem.palace[palaceKey(save.Source.PrincipalID, save.AnswerID)] = &answerPalaceRow{save: save}
+	return nil
 }
 
 // LoadAnswerReference resolves the in-process Browser-owned answer attachment

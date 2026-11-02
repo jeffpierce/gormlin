@@ -29,7 +29,7 @@ func (c *uiEventCapture) WithGroup(string) slog.Handler      { return c }
 
 func TestUIEventRouterLogsRedactedSeverityAndModuleSelection(t *testing.T) {
 	page := &fakePageChannel{}
-	lanes := NewLanes(LaneConfig{}, nil)
+	lanes := NewLanes(nil)
 	t.Cleanup(func() { _ = lanes.Close(context.Background()) })
 	ring := diag.NewRing()
 	capture := &uiEventCapture{}
@@ -107,7 +107,7 @@ func TestUIEventRouterLogsRedactedSeverityAndModuleSelection(t *testing.T) {
 
 func TestUIEventShellFocusObservationIsFixedTrustedAndDebugSelected(t *testing.T) {
 	page := &fakePageChannel{}
-	lanes := NewLanes(LaneConfig{}, nil)
+	lanes := NewLanes(nil)
 	t.Cleanup(func() { _ = lanes.Close(context.Background()) })
 	capture := &uiEventCapture{}
 	filter := diag.New(diag.NewRingHandler(diag.NewRing()), capture)

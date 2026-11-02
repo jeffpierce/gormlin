@@ -44,7 +44,7 @@ func (s *Store) SetWindowConversationState(ctx context.Context, endpoint seam.Su
 	if err != nil {
 		return seam.WindowConversationStateReceipt{}, err
 	}
-	return seam.WindowConversationStateReceipt{State: state, CommandID: command.CommandID, ReceiptID: seam.NewOpaqueID()}, nil
+	return seam.WindowConversationStateReceipt{State: state}, nil
 }
 
 func validateWindowStateCommand(command seam.WindowConversationStateCommand) error {

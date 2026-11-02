@@ -254,7 +254,6 @@ export interface ConfigApplyReceipt {
   readonly outcome: string;
   readonly error_code?: string;
   readonly message: string;
-  readonly created_at: string;
   readonly consumer_errors: readonly string[];
 }
 

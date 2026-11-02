@@ -85,7 +85,7 @@ func ownershipAction(action string) bool {
 
 func (b *browserWiring) controlOwnership(ctx context.Context, cmd bridge.BrowserControlEvent, result bridge.BrowserControlResult) bridge.BrowserControlResult {
 	intervention := cmd.Action == "take_wheel" || cmd.Action == "stop_agent"
-	if b.ownership == nil || (!intervention && cmd.ExpectedOwnerRevision == nil) {
+	if b.ownership == nil {
 		result.Outcome = "rejected"
 		result.ErrorCode = "ownership_unavailable"
 		return result
@@ -106,11 +106,7 @@ func (b *browserWiring) controlOwnership(ctx context.Context, cmd bridge.Browser
 			_, cancelErr = b.cancelOperation(ctx, operation)
 		}
 	}
-	var displayedRevision uint64
-	if cmd.ExpectedOwnerRevision != nil {
-		displayedRevision = *cmd.ExpectedOwnerRevision
-	}
-	err := b.ownership.Control(cmd.Action, displayedRevision, cmd.ExpectedOwnerOperationID, cmd.Endpoint, onResolved)
+	err := b.ownership.Control(cmd.Action, cmd.Endpoint, onResolved)
 	err = errors.Join(err, cancelErr)
 	result.InputOwner = b.ownerSnapshot()
 	if err != nil {
@@ -121,7 +117,6 @@ func (b *browserWiring) controlOwnership(ctx context.Context, cmd bridge.Browser
 		result.Outcome = "accepted"
 	}
 	b.log.Info("browser ownership control", "module", "browser", "receipt", true, "action", cmd.Action,
-		"expected_owner_revision", cmd.ExpectedOwnerRevision, "expected_operation_id", cmd.ExpectedOwnerOperationID,
 		"requested_target_id", cmd.TargetID, "requested_generation", cmd.Generation,
 		"target_id", result.TargetID, "generation", result.Generation,
 		"resolved_operation_id", resolvedOperation, "outcome", result.Outcome, "revision", result.InputOwner.Revision)

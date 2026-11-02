@@ -15,19 +15,12 @@ type ConversationSelection struct {
 
 type ConversationSelectionCommand struct {
 	CatalogActionOwner
-	AttachmentID              OpaqueID `json:"attachment_id"`
-	ConversationID            OpaqueID `json:"conversation_id"`
-	ExpectedSelectionRevision int64    `json:"expected_selection_revision"`
+	AttachmentID   OpaqueID `json:"attachment_id"`
+	ConversationID OpaqueID `json:"conversation_id"`
 }
 
 type ConversationSelectionMutation struct {
-	CommandID   OpaqueID              `json:"command_id"`
-	OperationID OpaqueID              `json:"operation_id"`
-	TraceID     OpaqueID              `json:"trace_id"`
-	ReceiptID   OpaqueID              `json:"receipt_id"`
-	Action      string                `json:"action"`
-	Selection   ConversationSelection `json:"selection"`
-	CreatedAt   time.Time             `json:"created_at"`
+	Selection ConversationSelection `json:"selection"`
 }
 
 type ConversationSelectionStore interface {

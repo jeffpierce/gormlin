@@ -209,7 +209,7 @@ func openHeadlessPalace(ctx context.Context, authority *config.Authority, log *s
 	// service still reaches palace_graph's `context`/`expand` actions through the
 	// tool face's FamilyDeps (toolface.go, familyDeps), which is the other flag on
 	// the same line.
-	logPalaceCrosslinkReceipt(side.surfaces, nil, log)
+	logPalaceCrosslinkReceipt(side.surfaces, log)
 	// The audit/repair service and the index-coverage projection, over the SAME
 	// AuthorityProjection recall built above — the windowed path's wiring exactly
 	// (palace_maintenance.go). Without this, a headless boot served

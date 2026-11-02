@@ -9,23 +9,12 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Bounds keep one operator's table readable in Admin and cheap to evaluate on
-// every tool call.
-const (
-	maxSecurityRules   = 500
-	maxSecurityAgents  = 200
-	maxEgressAllowList = 200
-)
-
 var scopePrefixes = []string{"path:", "origin:", "mcp_server:", "palace_db:"}
 
 // validateSecurity checks the whole security section. It is the one validator
 // for every door into the section (Admin patch, stored snapshot), so a stored
 // value can never be one the editor would refuse.
 func validateSecurity(s seam.SecurityConfig) error {
-	if len(s.Permissions) > maxSecurityRules {
-		return fmt.Errorf("permissions: at most %d rules", maxSecurityRules)
-	}
 	seen := map[string]bool{}
 	for i, rule := range s.Permissions {
 		if err := ValidatePermissionRule(rule); err != nil {
@@ -36,9 +25,6 @@ func validateSecurity(s seam.SecurityConfig) error {
 			return fmt.Errorf("permissions[%d]: duplicate rule for %s", i, key)
 		}
 		seen[key] = true
-	}
-	if len(s.Sandboxes) > maxSecurityAgents || len(s.Egress) > maxSecurityAgents {
-		return fmt.Errorf("sandboxes and egress: at most %d agents each", maxSecurityAgents)
 	}
 	agents := map[string]bool{}
 	for i, box := range s.Sandboxes {
@@ -144,8 +130,8 @@ func validateEgress(egress seam.AgentEgress, seen map[string]bool) error {
 			return fmt.Errorf("only an allowlist takes hosts")
 		}
 	case seam.EgressAllowlist:
-		if len(egress.Allow) == 0 || len(egress.Allow) > maxEgressAllowList {
-			return fmt.Errorf("an allowlist needs 1 to %d hosts", maxEgressAllowList)
+		if len(egress.Allow) == 0 {
+			return fmt.Errorf("an allowlist needs at least one host")
 		}
 		for _, host := range egress.Allow {
 			if !validToken(host) || strings.ContainsAny(host, "/ ") {

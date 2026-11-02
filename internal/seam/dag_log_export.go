@@ -9,10 +9,9 @@ const DAGLogExportSchema = "gormlin.dag.log.export.v1"
 const DAGLogExportedSchema = "gormlin.dag.log.exported.v1"
 
 type DAGLogExportCommand struct {
-	Endpoint            SurfaceEndpoint `json:"-"`
-	CommandID           OpaqueID        `json:"command_id"`
-	RunID               OpaqueID        `json:"run_id"`
-	ExpectedRunRevision int64           `json:"expected_run_revision"`
+	Endpoint  SurfaceEndpoint `json:"-"`
+	CommandID OpaqueID        `json:"command_id"`
+	RunID     OpaqueID        `json:"run_id"`
 }
 
 type DAGLogExportReceipt struct {
