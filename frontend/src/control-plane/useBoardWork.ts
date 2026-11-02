@@ -3,7 +3,7 @@ import type { HostClient } from '../bridge/client';
 import type { ConversationCatalogEntry } from '../bridge/conversationWire';
 import type { DAGRunSummary } from '../bridge/generated/dag.gen';
 import type { ActiveConversationWork } from '../bridge/globalWorkRequests';
-import type { HeartbeatOccurrence, HeartbeatSchedule } from '../bridge/heartbeatWire';
+import type { HeartbeatOccurrence, HeartbeatSchedule } from '../bridge/generated/heartbeat.gen';
 import type { JobRecord } from '../bridge/generated/jobs.gen';
 import type { WorkerRosterRow } from '../bridge/workerRosterWire';
 import { useArchivedJobs } from './useArchivedJobs';

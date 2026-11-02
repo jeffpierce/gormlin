@@ -11,7 +11,7 @@ import (
 const heartbeatHostScope = "this_host"
 
 func executionObservation(state, reason string, now time.Time) *seam.HeartbeatExecutionObservation {
-	return &seam.HeartbeatExecutionObservation{State: state, Scope: heartbeatHostScope, ObservedAt: now, Reason: reason}
+	return &seam.HeartbeatExecutionObservation{State: seam.HeartbeatExecutionState(state), Scope: heartbeatHostScope, ObservedAt: now, Reason: reason}
 }
 
 func terminalExecution(outcome seam.Outcome) (string, bool) {

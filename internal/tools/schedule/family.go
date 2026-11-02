@@ -95,7 +95,7 @@ func viewOf(s seam.HeartbeatSchedule) view {
 	for _, b := range s.Prompt.Blocks {
 		text += b.Text
 	}
-	return view{ScheduleID: s.ScheduleID, ConversationID: s.Destination.ConversationID, IntervalSeconds: s.IntervalSeconds, Cron: s.Cron, Enabled: s.Enabled, PausedBy: s.PausedBy,
+	return view{ScheduleID: s.ScheduleID, ConversationID: s.Destination.ConversationID, IntervalSeconds: s.IntervalSeconds, Cron: s.Cron, Enabled: s.Enabled, PausedBy: string(s.PausedBy),
 		NextDueAt: s.NextDueAt.Local(), LastHoldReason: s.LastHoldReason, Prompt: text}
 }
 

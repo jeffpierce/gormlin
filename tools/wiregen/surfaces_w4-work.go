@@ -57,5 +57,12 @@ func init() {
 			Schemas: []string{"SchemaGoalEfficiencyRubric", "SchemaGoalEfficiencyAcceptance", "SchemaGoalEfficiencyAssess", "SchemaGoalEfficiencyHistory"},
 			Open:    []string{"OpaqueID"},
 		},
+		Surface{
+			Name:    "heartbeat",
+			Pkg:     seamPkg,
+			Roots:   []string{"HeartbeatControlRequest", "HeartbeatControlReply"},
+			Schemas: []string{"HeartbeatControlSchema"},
+			Open:    []string{"OpaqueID"},
+		},
 	)
 }

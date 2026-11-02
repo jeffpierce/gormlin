@@ -1,4 +1,5 @@
-import type { HeartbeatSchedule, HeartbeatSettings } from '../bridge/heartbeatWire';
+import type { HeartbeatSchedule } from '../bridge/generated/heartbeat.gen';
+import type { HeartbeatSettings } from '../bridge/heartbeatClient';
 
 export const heartbeatSettingsFromSchedule = (schedule: HeartbeatSchedule): HeartbeatSettings => {
   const base = { standing_agent_id: schedule.standing_agent_id, destination: schedule.destination,

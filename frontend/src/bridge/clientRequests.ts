@@ -18,7 +18,7 @@ import { conversationWorkspaceRequests } from './conversationWorkspaceClient';
 import { credentialDiscoveryRequests } from './credentialDiscoveryRequests';
 import { dagRequests } from './dagClient';
 import { globalWorkRequests } from './globalWorkRequests';
-import { heartbeatRequests } from './heartbeatRequests';
+import { heartbeatRequests } from './heartbeatClient';
 import { hostDiagnosticsRequests } from './hostDiagnosticsRequests';
 import { imageImportRequests } from './imageImportRequests';
 import { jobsRequests } from './jobsClient';

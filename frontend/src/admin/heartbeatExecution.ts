@@ -1,4 +1,4 @@
-import type { HeartbeatOccurrence } from '../bridge/heartbeatWire';
+import type { HeartbeatOccurrence } from '../bridge/generated/heartbeat.gen';
 
 const active = new Set(['queued', 'running', 'operator_wait', 'cancelling']);
 
