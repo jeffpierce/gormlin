@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import type { BrowserInputOwnerPayload } from '../bridge/schemas';
+import type { BrowserOwnership } from '../browser/browserClient';
 import type { BrowserControlApi } from '../browser/browserControl';
 
 export interface UseBrowserDrivingResult {
@@ -9,7 +9,7 @@ export interface UseBrowserDrivingResult {
 
 /** Browser ownership is host state. Tool stream activity is not an ownership signal. */
 export function useBrowserDriving(
-  inputOwner: BrowserInputOwnerPayload,
+  inputOwner: BrowserOwnership,
   browser: Pick<BrowserControlApi, 'control'>,
   onStopped?: () => void,
 ): UseBrowserDrivingResult {

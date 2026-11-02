@@ -1,6 +1,9 @@
 package main
 
-import cef "github.com/jeffpierce/gormlin/internal/browser/cef"
+import (
+	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
 
 // routeChromeEvent handles the keyboard, download and find-in-page events and
 // reports whether it consumed the event.
@@ -21,9 +24,9 @@ func (b *browserWiring) routeChromeEvent(ev cef.Event) bool {
 }
 
 // addChromeState adds the downloads list and find state to the posted browser state.
-func (b *browserWiring) addChromeState(state map[string]any) {
-	state["downloads"] = b.chrome.downloadsCopy()
-	state["find"] = b.chrome.findCopy()
-	state["page_zoom"] = b.chrome.zoom
-	state["page_permissions"], state["popups"], state["page_permission_rules"] = b.pageAccessLocked()
+func (b *browserWiring) addChromeState(state *seam.BrowserStateEvent) {
+	state.Downloads = b.chrome.downloadsCopy()
+	state.Find = b.chrome.findCopy()
+	state.PageZoom = b.chrome.zoom
+	state.PagePermissions, state.Popups, state.PageRules = b.pageAccessLocked()
 }

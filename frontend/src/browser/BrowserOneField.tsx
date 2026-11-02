@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import type { BrowserHistoryStatusPayload } from '../bridge/schemas';
+import type { BrowserHistoryStatus } from './browserClient';
 import { stateFor } from '../state-vocab';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 import { historyFailureText } from './browserHistoryState';
@@ -63,7 +63,7 @@ export function BrowserOneFieldSuggestions({
   readonly id: string;
   readonly suggestions: readonly BrowserOneFieldSuggestion[];
   readonly activeIndex: number;
-  readonly historyStatus?: BrowserHistoryStatusPayload | null;
+  readonly historyStatus?: BrowserHistoryStatus | null;
   readonly historyError?: string;
   readonly historyBusy?: boolean;
   readonly onRetryHistory?: () => void;

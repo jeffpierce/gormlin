@@ -14,14 +14,14 @@ type BrowserActor struct {
 }
 
 type BrowserOwnership struct {
-	Revision         uint64        `json:"revision"`
-	State            string        `json:"state"`
-	AutoAcquire      bool          `json:"auto_acquire"`
-	Owner            *BrowserActor `json:"owner"`
-	PreviousOwner    *BrowserActor `json:"previous_owner"`
-	Resumable        bool          `json:"resumable"`
-	ExpiresAt        *time.Time    `json:"expires_at"`
-	Cause            string        `json:"cause"`
-	ChangedAt        *time.Time    `json:"changed_at,omitempty"`
-	EffectUnobserved bool          `json:"effect_unobserved"`
+	Revision         uint64            `json:"revision"`
+	State            BrowserOwnerState `json:"state"`
+	AutoAcquire      bool              `json:"auto_acquire"`
+	Owner            *BrowserActor     `json:"owner"`
+	PreviousOwner    *BrowserActor     `json:"previous_owner"`
+	Resumable        bool              `json:"resumable"`
+	ExpiresAt        *time.Time        `json:"expires_at"`
+	Cause            string            `json:"cause"`
+	ChangedAt        *time.Time        `json:"changed_at,omitempty"`
+	EffectUnobserved bool              `json:"effect_unobserved"`
 }

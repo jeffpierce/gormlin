@@ -57,7 +57,7 @@ func downloadDisplayName(d cef.DownloadInfo) string {
 	return d.Name
 }
 
-func downloadUnfinished(state string) bool {
+func downloadUnfinished(state seam.BrowserDownloadState) bool {
 	return state == "in_progress" || state == "awaiting_save_as"
 }
 
@@ -71,9 +71,10 @@ func (b *browserWiring) observeDownload(ev cef.Event) {
 			"handle", ev.Handle, "download_id", d.ID, "state", d.State)
 		return
 	}
-	entry := bridge.BrowserDownload{ID: d.ID, Name: downloadDisplayName(d), Path: d.Path, State: d.State,
+	entry := bridge.BrowserDownload{ID: d.ID, Name: downloadDisplayName(d), Path: d.Path, State: seam.BrowserDownloadState(d.State),
 		ReceivedBytes: d.ReceivedBytes, TotalBytes: d.TotalBytes, Cancellable: d.Cancellable, Paused: d.Paused, InterruptReason: d.InterruptReason}
-	previousState, previousPaused, known := "", false, false
+	var previousState seam.BrowserDownloadState
+	previousPaused, known := false, false
 	for i := range b.chrome.downloads {
 		if b.chrome.downloads[i].ID == d.ID {
 			previousState, previousPaused, known = b.chrome.downloads[i].State, b.chrome.downloads[i].Paused, true
@@ -93,7 +94,7 @@ func (b *browserWiring) observeDownload(ev cef.Event) {
 		}
 		b.chrome.downloads = append(b.chrome.downloads, entry)
 	}
-	changed := !known || previousState != d.State || previousPaused != d.Paused
+	changed := !known || string(previousState) != d.State || previousPaused != d.Paused
 	quiet := !changed && time.Since(b.chrome.lastProgress) < downloadProgressPostEvery
 	if !quiet {
 		b.chrome.lastProgress = time.Now()
@@ -148,7 +149,7 @@ func (b *browserWiring) controlChrome(ctx context.Context, cmd bridge.BrowserCon
 		b.mu.Lock()
 		handle := b.activeHandle
 		b.mu.Unlock()
-		return "page_zoom_failed", b.applyPageZoom(ctx, handle, cmd.Action, string(seam.NewOpaqueID()))
+		return "page_zoom_failed", b.applyPageZoom(ctx, handle, string(cmd.Action), string(seam.NewOpaqueID()))
 	}
 	id := *cmd.DownloadID
 	d, ok := b.downloadByID(id)

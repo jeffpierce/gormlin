@@ -25,7 +25,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createHostClient } from '../bridge/client';
 import { createTransport } from '../bridge/transport';
-import { Schema, type BrowserStatePayload, type StageRectPayload } from '../bridge/schemas';
+import { Schema, type StageRectPayload } from '../bridge/schemas';
+import type { BrowserStateEvent as BrowserStatePayload } from '../browser/browserClient';
 import { recordDiagnosticMetadata } from '../diagnostic/metadataRing';
 import { browserModalVisible, browserOverlayElements, browserOverlayRects } from './browserOverlayRects';
 
@@ -34,11 +35,6 @@ export interface UseStageRectResult {
   readonly hostRef: (node: HTMLDivElement | null) => void;
   /** Text for the visually-hidden polite live region; '' until an event arrives — nothing claimed before it is observed. */
   readonly attachedNote: string;
-}
-
-function isBrowserStatePayload(value: unknown): value is BrowserStatePayload {
-  return typeof value === 'object' && value !== null
-    && typeof (value as { attached?: unknown }).attached === 'boolean';
 }
 
 function noteFor(payload: BrowserStatePayload): string {
@@ -65,8 +61,7 @@ export function useStageRect(): UseStageRectResult {
 
   useEffect(() => transport.subscribe((env) => {
     if (env.schema_version !== Schema.BrowserState) return;
-    if (!isBrowserStatePayload(env.payload)) return;
-    setAttachedNote(noteFor(env.payload));
+    setAttachedNote(noteFor(env.payload as BrowserStatePayload));
   }), [transport]);
 
   const postRect = useCallback((visible: boolean, reason: string) => {
