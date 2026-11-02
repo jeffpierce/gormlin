@@ -76,3 +76,22 @@ re-send a request whose effect may have happened.
 - `routing: route label` receipt, also shown as the turn's transcript line:
   `pool name -> model, effort`.
 - `--debug=routing` adds the debug-level detail (member modality reads).
+
+## DAG tasks
+
+A DAG task may name a pool as its route model. The member is picked each time
+the task is admitted (so a retry picks again), with the same chooser. The
+signals are the task's own prompt: its length and a leading `/deep` or `/quick`.
+A task prompt is written by the host for that task, so it is never treated as a
+tool-loop continuation. The chosen member's concrete account, route and model go
+to child admission, and its effort is used when the task sets none.
+
+A member "cannot run" for a task when it is no longer valid against the saved
+provider configuration (route removed or disabled, account or payer changed).
+Default: the task is held with a typed `task_pool_member_unavailable` cause
+naming the member. With the pool's opt-in, the next member is tried; each use is
+a WARN receipt (`routing: fallback activated`, `decision_point=dag_task`) and a
+`pool_fallback` line in the run log. The receipt for the choice is
+`routing.choice` with `decision_point=dag_task`. A credential problem that only
+shows when the worker later starts is the worker's normal failure; the pool does
+not re-pick.

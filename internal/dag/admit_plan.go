@@ -13,6 +13,8 @@ type taskAdmissionPlan struct {
 	Dependencies     []seam.DAGDependencyRef
 	ParentBinding    *seam.WorkBindingIntent
 	ParentRouteModel *seam.RouteModelCoordinate
+	PoolEffort       string   // the chosen member's effort, used when the task names none
+	PoolNotes        []string // fallback activations, written to the run log once admitted
 }
 
 // copyRun returns a private copy of a run for work that must call the
@@ -72,6 +74,13 @@ func (s *Store) planTaskAdmission(ctx context.Context, producer *conversation.Wo
 		return plan, err
 	}
 	currentRevision := snapshot.Revision
+	if routeModel != nil && routeModel.IsPool() {
+		var member seam.RouteModelCoordinate
+		if member, plan.PoolEffort, plan.PoolNotes, err = s.resolveTaskPool(ctx, run, task, snapshot); err != nil {
+			return plan, err
+		}
+		routeModel = &member
+	}
 	if routeModel != nil {
 		selected, selectErr := currentDAGRouteChoice(*routeModel, snapshot)
 		if selectErr != nil {
@@ -107,7 +116,7 @@ func (s *Store) planTaskAdmission(ctx context.Context, producer *conversation.Wo
 	plan.Command = seam.ChildCreateCommand{CommandID: seam.NewOpaqueID(), ProducerRevision: producerRevision,
 		Source: parent, Destination: parent, ChildStandingAgentID: task.Spec.StandingAgentID,
 		Binding: binding, RouteModel: routeModel, ExpectedConfigRevision: currentRevision,
-		Title: task.Spec.Title, Effort: task.Spec.Effort, Input: input, OriginalAttachment: nil,
+		Title: task.Spec.Title, Effort: plan.taskEffort(task.Spec.Effort), Input: input, OriginalAttachment: nil,
 		Upstream: &seam.UpstreamWorkCoordinate{RunID: run.RunID, TaskID: taskID, AttemptID: seam.NewOpaqueID()}}
 	return plan, nil
 }

@@ -35,6 +35,7 @@ type StoreConfig struct {
 	WorkerWaiting    func(seam.OpaqueID, string) bool
 	Objects          *objects.Store
 	ResolveWorkspace WorkspaceResolver
+	Pools            PoolSource // route pools a task may name; nil refuses pool tasks
 }
 
 type Store struct {
@@ -46,7 +47,9 @@ type Store struct {
 	workerWaiting    func(seam.OpaqueID, string) bool
 	objects          *objects.Store
 	resolveWorkspace WorkspaceResolver
-	mu               sync.Mutex // guards reg and goalExecutions
+	pools            PoolSource
+	checkMember      func(context.Context, config.Snapshot, seam.RouteModelCoordinate) (seam.RouteModelCoordinate, error) // test seam
+	mu               sync.Mutex                                                                                           // guards reg and goalExecutions
 	reg              registry
 	goalExecutions   GoalExecutionReader
 	admit            sync.Mutex // one child admission at a time
@@ -81,7 +84,7 @@ func NewStore(c StoreConfig) (*Store, error) {
 	}
 	c.Conversations.SetWorkBindingValidator(c.Configuration.ValidateWorkBinding)
 	c.Conversations.SetWorkRouteModelValidators(c.Configuration.ValidateWorkRouteModel, c.Configuration.ValidateWorkRouteModelDispatch)
-	return &Store{homes: c.Homes, conversations: c.Conversations, configuration: c.Configuration, lifetime: c.Lifetime, log: c.Logger, workerWaiting: c.WorkerWaiting, objects: c.Objects, resolveWorkspace: c.ResolveWorkspace}, nil
+	return &Store{homes: c.Homes, conversations: c.Conversations, configuration: c.Configuration, lifetime: c.Lifetime, log: c.Logger, workerWaiting: c.WorkerWaiting, objects: c.Objects, resolveWorkspace: c.ResolveWorkspace, pools: c.Pools}, nil
 }
 
 func rawDigest(b []byte) string { sum := sha256.Sum256(b); return hex.EncodeToString(sum[:]) }

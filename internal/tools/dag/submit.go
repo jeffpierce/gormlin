@@ -34,7 +34,10 @@ func submit(ctx context.Context, cfg Config, call tools.ToolCall, p params, acto
 		if selected == nil && task.BindingID == "" && accepted.SelectedRouteModel != nil {
 			selected = &accepted.SelectedRouteModel.RouteModelIntent
 		}
-		if selected != nil {
+		if selected != nil && selected.IsPool() {
+			// A pool is resolved to one member when the task is admitted.
+			spec.RouteModel = &seam.RouteModelCoordinate{RouteModelIntent: *selected, ObservationProvenance: seam.RouteModelObservationUnavailable}
+		} else if selected != nil {
 			if cfg.QualifyRouteModel == nil {
 				return out, errors.New("Jobs system route-model authority unavailable")
 			}

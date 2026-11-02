@@ -48,18 +48,6 @@ func memberFailure(pool routing.Pool, i int, base *seam.TypedError, reason strin
 	return typed
 }
 
-// logPoolChoice is the routing.choice receipt: lengths and flags, never text.
-func logPoolChoice(log *slog.Logger, pool routing.Pool, d routing.Decision, sig routing.Signals, revision seam.ConfigRevision) {
-	m := pool.Members[d.Chosen].Route
-	log.Info("routing.choice", "receipt", true, "decision_point", "route_choice", "pool_id", pool.ID, "pool", pool.Name,
-		"member_index", d.Chosen, "members", len(pool.Members), "account_id", m.AccountID,
-		"route_instance_id", m.RouteInstanceID, "vendor_model_id", m.VendorModelID,
-		"rule", d.Rule, "tier", d.Tier, "effort", d.Effort, "effort_source", d.EffortSource,
-		"message_chars", sig.MessageChars, "image_count", sig.ImageCount, "document_count", sig.DocumentCount,
-		"continuation", sig.Continuation, "hint", sig.Hint, "fallback_enabled", pool.FallbackEnabled(),
-		"config_revision", revision)
-}
-
 // announcePool records the turn's route label and one line per fallback
 // activation as operation-anchored conversation notices, so the operator sees
 // them in the transcript. Never silent: a notice that could not be recorded is

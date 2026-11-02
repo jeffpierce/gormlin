@@ -60,6 +60,9 @@ func (s *Store) admitTask(ctx context.Context, producer *conversation.WorkProduc
 		r.State = "running"
 		r.touch()
 		r.appendLog("attempt_admitted", string(taskID), string(attemptID), "", "")
+		for _, note := range plan.PoolNotes {
+			r.appendLog("pool_fallback", string(taskID), string(attemptID), note, "")
+		}
 		return nil
 	})
 	if err != nil {

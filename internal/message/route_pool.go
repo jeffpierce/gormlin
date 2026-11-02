@@ -70,7 +70,7 @@ func (a *Authority) selectRouteForSend(ctx context.Context, cmd *seam.SendComman
 	if err != nil {
 		return fail("route_pool_empty", "The selected route pool has no members.")
 	}
-	logPoolChoice(log, pool, decision, sig, revision)
+	routing.LogChoice(log, "route_choice", pool, decision, sig, revision.String())
 	pick := &poolPick{pool: pool, decision: decision}
 	var last currentRouteSelection
 	for n, idx := range decision.Order {
