@@ -10,9 +10,6 @@ import (
 // held replacement is registered at the same moment; no admission is called a
 // dispatch.
 func (s *Store) FinalizePolicyAdmission(_ context.Context, view seam.UsageAttemptView, p seam.PolicyParkPreparation) error {
-	if s == nil || !s.policyParksEnabled {
-		return policyParkMalformed("policy_admission_owner_invalid", nil)
-	}
 	policyHolds.mu.Lock()
 	defer policyHolds.mu.Unlock()
 	qualified, err := s.prepareLocked(view.Attribution, p)

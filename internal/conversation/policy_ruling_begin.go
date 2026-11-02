@@ -12,9 +12,6 @@ import (
 // CompletePolicyParkRaise records the result of its settings edit.
 func (s *Store) BeginPolicyParkRuling(_ context.Context, command seam.PolicyParkRulingCommand) (seam.PolicyParkRulingReceipt, error) {
 	var zero seam.PolicyParkRulingReceipt
-	if s == nil || !s.policyParksEnabled {
-		return zero, journalError(seam.CodePolicyUnavailable, "policy_park_ruling_unavailable", "Policy park rulings are unavailable.")
-	}
 	if command.CommandID == "" || command.ParkID == "" {
 		return zero, journalError(seam.CodeProtocolUnqualified, "policy_park_ruling_identity", "The policy park ruling is invalid.")
 	}

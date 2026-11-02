@@ -28,7 +28,6 @@ func TestResumedHeldTurnKeepsItsAccountAcrossASettingsChange(t *testing.T) {
 	if err = store.EnableTranscriptFiles(filepath.Join(t.TempDir(), "transcripts")); err != nil {
 		t.Fatal(err)
 	}
-	store.EnablePolicyParks()
 	store.SetCurrentEndpoint(seam.SurfaceEndpoint{EndpointID: seam.NewOpaqueID(), PrincipalID: seam.NewOpaqueID(), HostID: seam.NewOpaqueID()})
 	operation, park := seam.NewOpaqueID(), seam.NewOpaqueID()
 	binding := seam.BindingCoordinate{ModelBindingID: "binding", AccountID: "account", RouteInstanceID: "route", RouteTypeID: "RT-ANTHROPIC-API-MESSAGES",

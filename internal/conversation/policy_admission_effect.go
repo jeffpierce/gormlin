@@ -9,9 +9,6 @@ import (
 // GuardPolicyEffect fences a provider effect against a pending hold or a
 // requested cancellation. A cancellation never erases an already retained effect.
 func (s *Store) GuardPolicyEffect(_ context.Context, view seam.UsageAttemptView) error {
-	if s == nil || !s.policyParksEnabled {
-		return policyParkMalformed("policy_effect_owner_invalid", nil)
-	}
 	policyHolds.mu.Lock()
 	defer policyHolds.mu.Unlock()
 	return guardPolicyEffectLocked(view)

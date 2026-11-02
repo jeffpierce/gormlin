@@ -10,7 +10,7 @@ import (
 // once a ruling made it ready, the resume reference. It reads no checkpoint.
 func (s *Store) ReadPolicyParkSignal(_ context.Context, operationID, parkID seam.OpaqueID) (seam.PolicyParkSignal, error) {
 	var out seam.PolicyParkSignal
-	if s == nil || !s.policyParksEnabled || operationID == "" || parkID == "" || s.currentEndpoint == nil {
+	if operationID == "" || parkID == "" || s.currentEndpoint == nil {
 		return out, journalError(seam.CodeProtocolUnqualified, "policy_park_signal_identity", "A policy park and current conversation endpoint are required.")
 	}
 	policyHolds.mu.Lock()

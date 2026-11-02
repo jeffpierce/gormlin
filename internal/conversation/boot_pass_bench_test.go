@@ -81,7 +81,7 @@ func BenchmarkBootPasses(b *testing.B) {
 					b.Fatal(err)
 				}
 				ctx := context.Background()
-				store := &Store{log: slog.Default(), policyParksEnabled: true, currentEndpoint: &seam.SurfaceEndpoint{}, transcriptFiles: files}
+				store := &Store{log: slog.Default(), currentEndpoint: &seam.SurfaceEndpoint{}, transcriptFiles: files}
 				var total time.Duration
 				pass := func(name string, run func() error) {
 					start := time.Now()

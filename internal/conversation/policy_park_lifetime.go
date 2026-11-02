@@ -10,15 +10,9 @@ func policyParkIsActive(state string) bool {
 	return state == "parked" || state == "ready" || state == "resuming" || state == "cancel_requested"
 }
 
-// EnablePolicyParks is installed by the production host before any admission.
-func (s *Store) EnablePolicyParks() { s.policyParksEnabled = true }
-
 // retainedPolicyPark reports whether an active hold keeps this operation's
 // turn alive. Boot rebuilds holds from their transcript facts before the sweep.
 func (s *Store) retainedPolicyPark(_ context.Context, operationID seam.OpaqueID) (bool, error) {
-	if !s.policyParksEnabled {
-		return false, nil
-	}
 	policyHolds.mu.Lock()
 	defer policyHolds.mu.Unlock()
 	h := policyHolds.activeForOperation(operationID)
