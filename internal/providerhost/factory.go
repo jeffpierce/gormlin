@@ -26,6 +26,7 @@ type routeFactory struct {
 	native       *nativeResourceOwner
 	log          *slog.Logger
 	definitions  func() []seam.ToolDefinition
+	compatRates  *CompatRateHub
 }
 
 func newRouteFactory(ctx context.Context, options Options, native *nativeResourceOwner, log *slog.Logger) (*routeFactory, error) {

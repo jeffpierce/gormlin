@@ -48,6 +48,8 @@ type Resources struct {
 	Activation        *provideractivation.Authority
 	ManagedRecovery   seam.ManagedRecoveryResolver
 	ModelDiscovery    *modeldiscovery.Authority
+	// CompatRates is attached to the pricing authority once the host has one.
+	CompatRates       *CompatRateHub
 	Usage             *usage.Store
 	log               *slog.Logger
 	native            *nativeResourceOwner
@@ -124,6 +126,10 @@ func Open(ctx context.Context, options Options) (*Resources, error) {
 	gens := providergeneration.New(log)
 	native := newNativeResourceOwner(options, credentials, log)
 	factory, err := newRouteFactory(ctx, options, native, log)
+	compatRates := &CompatRateHub{}
+	if factory != nil {
+		factory.compatRates = compatRates
+	}
 	if err != nil {
 		_ = native.close(ctx)
 		_ = credentials.Close()
@@ -151,6 +157,7 @@ func Open(ctx context.Context, options Options) (*Resources, error) {
 		ModelDiscovery: modeldiscovery.New(options.Homes, runtime, log),
 		operations:     newResourceOperations(ctx),
 		codexLogins:    codexLogins,
+		CompatRates:    compatRates,
 	}
 	resources.recovery = newRouteRecovery(ctx, resources, options.Config, log)
 	runtime.SetRouteRecovery(resources.recovery.recover)

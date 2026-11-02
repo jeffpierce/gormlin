@@ -3,6 +3,7 @@ package providerhost
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 
 	"github.com/jeffpierce/gormlin/internal/provider/compatinfo"
@@ -14,8 +15,11 @@ import (
 
 // compatDiscoverer lists the exact account's models from its own base URL.
 type compatDiscoverer struct {
-	settings providerconfig.CompatSettings
-	client   *http.Client
+	accountID string
+	settings  providerconfig.CompatSettings
+	client    *http.Client
+	rates     *CompatRateHub
+	log       *slog.Logger
 }
 
 func (d compatDiscoverer) DiscoverModels(ctx context.Context, credential seam.CredentialHandle) (seam.ProviderModelList, error) {
@@ -23,7 +27,15 @@ func (d compatDiscoverer) DiscoverModels(ctx context.Context, credential seam.Cr
 	if !ok || cred == nil {
 		return seam.ProviderModelList{}, errors.New("openai-compat: HTTP credential required")
 	}
-	return compatinfo.ListModels(ctx, d.client, d.settings, cred)
+	list, err := compatinfo.ListModels(ctx, d.client, d.settings, cred)
+	if err != nil {
+		return list, err
+	}
+	source, priced := d.rates.publish(d.accountID, d.settings, list.Models)
+	d.log.Info("openai-compat models listed", "module", "providerhost", "account_id", d.accountID, "display_name", d.settings.DisplayName,
+		"host_kind", d.settings.HostKind, "model_count", len(list.Models), "price_source", d.settings.PriceSource,
+		"rate_source", source, "priced_models", priced, "unpriced_models", len(list.Models)-priced)
+	return list, nil
 }
 
 // buildCompatHTTP prepares one RT-OPENAI-COMPAT-HTTP route generation. Like
@@ -43,7 +55,7 @@ func (f *routeFactory) buildCompatHTTP(ctx context.Context, prep provideractivat
 	client := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	closeOwned := onceRouteClose(transport.CloseIdleConnections)
 	owned := provideractivation.PreparedRoute{Adapters: make(map[seam.OpaqueID]seam.ProviderAdapter), Close: closeOwned}
-	owned.DiscoverModels = compatDiscoverer{settings: settings, client: client}.DiscoverModels
+	owned.DiscoverModels = compatDiscoverer{accountID: prep.Route.AccountID, settings: settings, client: client, rates: f.compatRates, log: f.log}.DiscoverModels
 	owned.AdapterForModel = func(coordinate seam.BindingCoordinate) (seam.ProviderAdapter, error) {
 		return openaicompat.NewAdapter(coordinate, settings, client, f.definitions, f.log)
 	}

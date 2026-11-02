@@ -80,6 +80,10 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 		pricingInventory = w.providers.ModelDiscovery
 	}
 	prices := newPricingHost(w.ctx, pricingInventory, w.log)
+	if w.providers != nil {
+		// Stated rates of OpenAI-compatible accounts reach pricing from model listings.
+		w.providers.CompatRates.Set(prices.Store)
+	}
 	valuator := usagevaluation.New(usageStore, prices, usagevaluation.DefaultComparisonTier)
 	usageStore.SetMoneyPolicyValuator(valuator.ValueCapturedAttempts)
 	goalHost.SetValuator(valuator)
