@@ -2,6 +2,6 @@
 
 package gitworktree
 
-import "os/exec"
+import "github.com/jeffpierce/gormlin/internal/procspawn"
 
-func hide(*exec.Cmd) {}
+func hide(*procspawn.Cmd) {}

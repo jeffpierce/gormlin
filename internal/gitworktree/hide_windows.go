@@ -3,10 +3,10 @@
 package gitworktree
 
 import (
-	"os/exec"
+	"github.com/jeffpierce/gormlin/internal/procspawn"
 	"syscall"
 )
 
-func hide(cmd *exec.Cmd) {
+func hide(cmd *procspawn.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
 }
