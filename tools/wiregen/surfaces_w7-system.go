@@ -58,5 +58,12 @@ func init() {
 			Schemas: []string{"WorkerRosterSchema"},
 			Open:    []string{"OpaqueID"},
 		},
+		Surface{
+			Name:    "discord",
+			Pkg:     seamPkg,
+			Roots:   []string{"DiscordAdminSettings", "DiscordAdminApply", "DiscordAdminReceipt", "DiscordDeliveryHistoryQuery", "DiscordDeliveryHistoryPage", "DiscordDeliveryReroute", "DiscordDelivery"},
+			Schemas: []string{"SchemaDiscordAdminRead", "SchemaDiscordAdminApply", "SchemaDiscordDeliveryHistory", "SchemaDiscordDeliveryReroute"},
+			Open:    []string{"OpaqueID"},
+		},
 	)
 }

@@ -73,10 +73,6 @@ export const Schema = {
   GoalEfficiencyAcceptance: 'gormlin.goals.efficiency.acceptance.v1',
   GoalEfficiencyAssess: 'gormlin.goals.efficiency.assess.v1',
   GoalEfficiencyHistory: 'gormlin.goals.efficiency.history.v1',
-  DiscordAdminRead: 'gormlin.discord.admin.read.v1',
-  DiscordAdminApply: 'gormlin.discord.admin.apply.v1',
-  DiscordDeliveryHistory: 'gormlin.discord.delivery.history.v1',
-  DiscordDeliveryReroute: 'gormlin.discord.delivery.reroute.v1',
   // Additive onboarding/Admin machine-fact seams: the host reports what this
   // machine has (contracts/catalog/credential-discovery.v1.md) and lists a
   // discovered source's models (contracts/catalog/source-models.v1.md), so no

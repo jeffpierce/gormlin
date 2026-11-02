@@ -4,7 +4,7 @@ import { webmcpRequests } from './webmcpRequests';
 import { planRequests } from './planRequests';
 import { alertsRequests } from './alertsClient';
 import { goalsRequests } from './goalsRequests';
-import { discordRequests } from './discordRequests';
+import { discordRequests } from './discordClient';
 import { goalEfficiencyRequests } from './goalEfficiencyRequests';
 import { childResultRequests } from './childResultClient';
 import { contextStatusRequests } from './contextStatusClient';
