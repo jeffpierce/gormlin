@@ -90,6 +90,7 @@ char *cu_mac_execute_json(const char *request_json) {
         else if ([action isEqualToString:@"inspect"]) result = cu_mac_inspect(request);
         else if ([action isEqualToString:@"screenshot"]) result = cu_mac_screenshot(request);
         else if ([action isEqualToString:@"release_input"]) result = cu_mac_input(request);
+        else if ([action hasPrefix:@"window_"]) result = cu_mac_window_manage(request);
         else {
             NSDictionary *window = cu_mac_window_for_id(request[@"window_id"]);
             if (!window) result = response(NO, @"window_stale_or_invalid");

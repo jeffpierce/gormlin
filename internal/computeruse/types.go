@@ -32,6 +32,9 @@ type Window struct {
 	ProcessID uint32 `json:"process_id"`
 	App       string `json:"app,omitempty"`
 	Bounds    Rect   `json:"bounds"`
+	// State is the window's show state as the platform reports it: normal,
+	// minimized, maximized (macOS adds fullscreen). Empty when not read.
+	State string `json:"state,omitempty"`
 }
 
 type Element struct {
@@ -74,20 +77,26 @@ type Request struct {
 	MaxNodes       int    `json:"max_nodes,omitempty"`
 	ExpectedBounds *Rect  `json:"expected_bounds,omitempty"`
 	ReleaseAction  string `json:"release_action,omitempty"`
+	// Width/Height are the requested outer size for window_resize.
+	Width  int `json:"width,omitempty"`
+	Height int `json:"height,omitempty"`
 }
 
 type Response struct {
-	OK               bool      `json:"ok"`
-	Cause            string    `json:"cause,omitempty"`
-	Message          string    `json:"message,omitempty"`
-	ObservationID    string    `json:"observation_id,omitempty"`
-	Window           *Window   `json:"window,omitempty"`
-	ForegroundWindow *Window   `json:"foreground_window,omitempty"`
-	Windows          []Window  `json:"windows,omitempty"`
-	Elements         []Element `json:"elements,omitempty"`
-	Text             string    `json:"text,omitempty"`
-	Screenshot       []byte    `json:"screenshot_png,omitempty"`
-	Truncated        bool      `json:"truncated,omitempty"`
+	OK            bool    `json:"ok"`
+	Cause         string  `json:"cause,omitempty"`
+	Message       string  `json:"message,omitempty"`
+	ObservationID string  `json:"observation_id,omitempty"`
+	Window        *Window `json:"window,omitempty"`
+	// Requested is what a window_* action asked for, beside Window (what the
+	// platform reported afterward), so the model sees both. Nil for window_rect.
+	Requested        *WindowRequest `json:"requested,omitempty"`
+	ForegroundWindow *Window        `json:"foreground_window,omitempty"`
+	Windows          []Window       `json:"windows,omitempty"`
+	Elements         []Element      `json:"elements,omitempty"`
+	Text             string         `json:"text,omitempty"`
+	Screenshot       []byte         `json:"screenshot_png,omitempty"`
+	Truncated        bool           `json:"truncated,omitempty"`
 	// EffectPossible is true when the action may have reached its target,
 	// including failures/timeouts after admission. Never silently retry it.
 	EffectPossible     bool `json:"effect_possible,omitempty"`
@@ -125,4 +134,14 @@ type Indicator interface {
 	Show(State, func(reason string)) error
 	Update(State) error
 	Hide() error
+}
+
+// WindowRequest echoes a window_* request: the target state, and for
+// window_move/window_resize the geometry that was asked for.
+type WindowRequest struct {
+	State  string `json:"state,omitempty"`
+	X      *int   `json:"x,omitempty"`
+	Y      *int   `json:"y,omitempty"`
+	Width  *int   `json:"width,omitempty"`
+	Height *int   `json:"height,omitempty"`
 }
