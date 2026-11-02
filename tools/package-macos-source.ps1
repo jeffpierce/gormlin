@@ -22,6 +22,9 @@ $commit = (Invoke-CheckedGit @('rev-parse', 'HEAD') 'reading the source commit' 
 if ($commit -notmatch '^[0-9a-fA-F]{40,64}$') { throw 'Could not read the source commit from this checkout.' }
 $status = @(Invoke-CheckedGit @('status', '--porcelain', '--untracked-files=all') 'reading the dirty source state')
 $sourceDirty = $status.Count -gt 0
+# The Mac build has no git: the describe string (the version every build reports) travels in the manifest.
+$sourceVersion = (Invoke-CheckedGit @('describe', '--always', '--dirty') 'reading the source version' | Select-Object -First 1).Trim()
+if ($sourceVersion -notmatch '^[0-9A-Za-z.+_-]+$') { throw "git describe produced an unusable version: $sourceVersion" }
 $shortCommit = $commit.Substring(0, 12).ToLowerInvariant()
 if ([string]::IsNullOrWhiteSpace($branch)) { $branch = 'detached' }
 $safeBranch = [regex]::Replace($branch, '[^A-Za-z0-9._-]+', '-')
@@ -122,6 +125,7 @@ try {
         'schema=Gormlin-Mac-Source-Manifest-v1',
         "source_commit=$commit",
         "source_dirty=$($sourceDirty.ToString().ToLowerInvariant())",
+        "source_version=$sourceVersion",
         '',
         ($instructions -join "`n")
     ) -join "`n"
@@ -139,4 +143,5 @@ Move-Item -LiteralPath $temporaryOutput -Destination $resolvedOutput
 
 Write-Output "Created $resolvedOutput"
 Write-Output "Included $($sourceFiles.Count) source files; manifest: Gormlin-Mac-Source/MAC-SOURCE-MANIFEST.txt"
+Write-Output "source_version=$sourceVersion"
 Write-Output "source_commit=$commit source_dirty=$($sourceDirty.ToString().ToLowerInvariant())"
