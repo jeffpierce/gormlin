@@ -139,7 +139,7 @@ func TestPageSinkPostsAcceptedStreamsAndResultInOrder(t *testing.T) {
 	deepEqualCheck := func(want any) func(*testing.T, any) {
 		return func(t *testing.T, inner any) {
 			t.Helper()
-			if !reflect.DeepEqual(inner, want) {
+			if !reflect.DeepEqual(inner, NormalizeWire(want)) {
 				t.Errorf("payload = %#v, want %#v", inner, want)
 			}
 		}
@@ -227,7 +227,7 @@ func TestPageSinkPostsError(t *testing.T) {
 	if envelope.SchemaVersion != SchemaMessageError {
 		t.Fatalf("schema_version = %q, want %q", envelope.SchemaVersion, SchemaMessageError)
 	}
-	if !reflect.DeepEqual(envelope.Inner, ev) {
+	if !reflect.DeepEqual(envelope.Inner, NormalizeWire(ev)) {
 		t.Fatalf("payload = %#v, want %#v", envelope.Inner, ev)
 	}
 }

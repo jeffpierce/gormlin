@@ -65,7 +65,7 @@ func (s *Store) SubmitInboxControl(ctx context.Context, req seam.LiveControlBegi
 	}
 	sequence := f.nextInboxSequence()
 	now := time.Now().UTC()
-	itemOrigin, source := "agent", string(req.Actor.StandingAgentID)
+	itemOrigin, source := seam.InboxOriginAgent, string(req.Actor.StandingAgentID)
 	if req.Actor.Endpoint != nil {
 		itemOrigin, source = "operator", ""
 	}

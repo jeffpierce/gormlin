@@ -2,25 +2,15 @@
 // Source: github.com/jeffpierce/gormlin/internal/seam (roots: TeamsReadQuery, TeamsSendCommand, TeamsMarkReadCommand, TeamsRecoverCommand, TeamsProjection, TeamsSendReply, TeamsMarkReadReply, TeamsRecoverReply, TeamsChannelListQuery, TeamsChannelList, TeamsChannelCommand, TeamsChannelMutation).
 // Committed so tsc works without Go; `npm run build` regenerates it.
 
+import type { ActiveWorkItem, ActiveWorkState, BindingCoordinate, Content, ContentBlock, ContentBlockType, ExecutionMode, GeneratedMedia, GeneratedMediaFailure, ModelCapabilities, ModelCapabilitySupport, ModelEffortBasis, ModelEffortCapability, ModelThinkingCapability, ModelThinkingValue, ModelThinkingValueType, Outcome, ProviderPartState, ProviderRouteWait, ProviderWaitReason, RouteModelCoordinate, RouteModelIntent, RouteModelObservationProvenance, SurfaceEndpoint, ToolCall, ToolCallIDSource, ToolResult, ToolResultArtifactRef } from './common.gen';
+export type { ActiveWorkItem, ActiveWorkState, BindingCoordinate, Content, ContentBlock, ContentBlockType, ExecutionMode, GeneratedMedia, GeneratedMediaFailure, ModelCapabilities, ModelCapabilitySupport, ModelEffortBasis, ModelEffortCapability, ModelThinkingCapability, ModelThinkingValue, ModelThinkingValueType, Outcome, ProviderPartState, ProviderRouteWait, ProviderWaitReason, RouteModelCoordinate, RouteModelIntent, RouteModelObservationProvenance, SurfaceEndpoint, ToolCall, ToolCallIDSource, ToolResult, ToolResultArtifactRef };
+
 export const SchemaTeamsRead = "gormlin.teams.read.v1";
 export const SchemaTeamsSend = "gormlin.teams.send.v1";
 export const SchemaTeamsMarkRead = "gormlin.teams.mark-read.v1";
 export const SchemaTeamsRecover = "gormlin.teams.recover.v1";
 export const SchemaTeamsChannelsList = "gormlin.teams.channels.list.v1";
 export const SchemaTeamsChannelsManage = "gormlin.teams.channels.manage.v1";
-
-export interface ActiveWorkItem {
-  readonly operation_id: string;
-  readonly attempt_id?: string;
-  readonly config_revision: string | number | null;
-  readonly standing_agent_id: string;
-  readonly conversation_id: string;
-  readonly state: ActiveWorkState;
-  readonly accepted_at: string;
-  readonly provider_wait?: ProviderRouteWait;
-}
-
-export type ActiveWorkState = 'queued' | 'running' | 'operator_wait' | 'cancelling';
 
 export interface AgentActivitySnapshot {
   readonly standing_agent_id: string;
@@ -58,171 +48,7 @@ export interface AgentRuntimeObservation {
   readonly activity?: AgentActivitySnapshot;
 }
 
-export interface BindingCoordinate {
-  readonly model_binding_id: string;
-  readonly account_id: string;
-  readonly route_instance_id: string;
-  readonly route_type_id: string;
-  readonly route_generation: number;
-  readonly vendor_model_id: string;
-  readonly execution_mode: ExecutionMode;
-}
-
-export interface Content {
-  readonly blocks: readonly ContentBlock[];
-}
-
-export interface ContentBlock {
-  readonly type: ContentBlockType;
-  readonly provider_item_id?: string;
-  readonly provider_phase?: string;
-  readonly provider_part?: ProviderPartState;
-  readonly text?: string;
-  readonly data?: unknown;
-  readonly tool_call?: ToolCall;
-  readonly tool_result?: ToolResult;
-  readonly media_type?: string;
-  readonly uri?: string;
-  readonly filename?: string;
-  readonly size?: number;
-  readonly generated?: GeneratedMedia;
-}
-
-export type ContentBlockType = 'text' | 'reasoning' | 'tool_use' | 'tool_result' | 'image' | 'audio' | 'document' | 'resource' | 'resource_link' | 'opaque' | 'tool_reference';
-
-export type ExecutionMode = 'ordinary' | 'native_agent';
-
-export interface GeneratedMedia {
-  readonly tool: string;
-  readonly source_operation_id?: string;
-  readonly route_type_id: string;
-  readonly account_id?: string;
-  readonly model: string;
-  readonly generator?: string;
-  readonly revised_prompt?: string;
-  readonly size?: string;
-  readonly quality?: string;
-  readonly background?: string;
-  readonly width?: number;
-  readonly height?: number;
-  readonly failure?: GeneratedMediaFailure;
-}
-
-export interface GeneratedMediaFailure {
-  readonly code: string;
-  readonly message: string;
-}
-
-export interface ModelCapabilities {
-  readonly effort?: ModelEffortCapability;
-  readonly thinking?: ModelThinkingCapability;
-  readonly input_modalities?: readonly string[];
-  readonly output_token_limit?: number;
-  readonly image_output?: string;
-  readonly tool_calling?: boolean;
-  readonly reasoning?: boolean;
-}
-
-export interface ModelCapabilitySupport {
-  readonly supported?: boolean;
-}
-
-export interface ModelEffortBasis {
-  readonly kind: string;
-  readonly model?: string;
-  readonly source_url?: string;
-  readonly pro?: boolean;
-}
-
-export interface ModelEffortCapability {
-  readonly supported?: boolean;
-  readonly levels?: Readonly<Record<string, ModelCapabilitySupport>>;
-  readonly default?: string;
-  readonly basis?: ModelEffortBasis;
-}
-
-export interface ModelThinkingCapability {
-  readonly supported?: boolean;
-  readonly types?: Readonly<Record<string, ModelCapabilitySupport>>;
-  readonly values?: readonly ModelThinkingValue[];
-  readonly default?: ModelThinkingValue;
-}
-
-export interface ModelThinkingValue {
-  readonly type: ModelThinkingValueType;
-  readonly value: string;
-}
-
-export type ModelThinkingValueType = 'boolean' | 'string';
-
-export type Outcome = 'completed' | 'failed' | 'cancelled' | 'held' | 'interrupted';
-
 export type PresenceState = 'registered' | 'withdrawn' | 'expired_unobserved';
-
-export interface ProviderPartState {
-  readonly format: string;
-  readonly binding: BindingCoordinate;
-  readonly route_model?: RouteModelCoordinate;
-  readonly signature: string;
-}
-
-export interface ProviderRouteWait {
-  readonly reason: ProviderWaitReason;
-  readonly account_id: string;
-  readonly route_instance_id: string;
-  readonly provider_status?: number;
-  readonly provider_cause?: string;
-  readonly delay_source?: string;
-  readonly retry_after_ms?: number;
-  readonly waiting_since: string;
-  readonly until: string;
-  readonly queue_depth: number;
-}
-
-export type ProviderWaitReason = 'provider_cooldown' | 'account_pace';
-
-export interface RouteModelCoordinate {
-  readonly account_id: string;
-  readonly route_instance_id: string;
-  readonly route_type_id: string;
-  readonly route_generation: number;
-  readonly credential_reference_id: string;
-  readonly credential_generation: number;
-  readonly configuration_revision: number;
-  readonly billing_lane_id: string;
-  readonly vendor_model_id: string;
-  readonly execution_mode: ExecutionMode;
-  readonly observation_id: string;
-  readonly explicit_unverified?: boolean;
-  readonly pool_id?: string;
-  readonly capabilities?: ModelCapabilities;
-  readonly observation_at: string;
-  readonly observation_provenance?: RouteModelObservationProvenance;
-}
-
-export interface RouteModelIntent {
-  readonly account_id: string;
-  readonly route_instance_id: string;
-  readonly route_type_id: string;
-  readonly route_generation: number;
-  readonly credential_reference_id: string;
-  readonly credential_generation: number;
-  readonly configuration_revision: number;
-  readonly billing_lane_id: string;
-  readonly vendor_model_id: string;
-  readonly execution_mode: ExecutionMode;
-  readonly observation_id: string;
-  readonly explicit_unverified?: boolean;
-  readonly pool_id?: string;
-}
-
-export type RouteModelObservationProvenance = 'retained' | 'unavailable';
-
-export interface SurfaceEndpoint {
-  readonly endpoint_id: string;
-  readonly principal_id: string;
-  readonly host_id: string;
-}
 
 export interface TeamsActivitySummary {
   readonly channel: TeamsChannelKind;
@@ -413,33 +239,4 @@ export interface TeamsSendCommand {
 
 export interface TeamsSendReply {
   readonly projection: TeamsProjection;
-}
-
-export interface ToolCall {
-  readonly id: string;
-  readonly id_source?: ToolCallIDSource;
-  readonly name: string;
-  readonly arguments: unknown;
-  readonly action?: string;
-  readonly target?: string;
-  readonly index: number;
-}
-
-export type ToolCallIDSource = 'provider' | 'host';
-
-export interface ToolResult {
-  readonly tool_call_id: string;
-  readonly content: Content;
-  readonly is_error: boolean;
-  readonly duration_ms?: number;
-  readonly structured_content?: unknown;
-  readonly metadata?: unknown;
-  readonly original_result?: ToolResultArtifactRef;
-}
-
-export interface ToolResultArtifactRef {
-  readonly uri: string;
-  readonly media_type: string;
-  readonly size: number;
-  readonly sha256: string;
 }

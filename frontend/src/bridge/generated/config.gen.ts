@@ -2,6 +2,9 @@
 // Source: github.com/jeffpierce/gormlin/internal/seam (roots: ConfigView, ConfigReadQuery, ConfigApplyCommand, ConfigApplyReceipt, RequestTargetsView, RequestPolicyQuery, RequestPolicySummary, TimePolicySummary, FaceState).
 // Committed so tsc works without Go; `npm run build` regenerates it.
 
+import type { AgentEgress, AgentSandbox, BillingSourceConfig, Code, ConfigApplyReceipt, ContextCompactionSettings, EgressMode, ExecutionMode, FaceState, MCPSandbox, MoneyLimitRule, PagePermissionRule, PalaceAccessLevel, PalaceFaceAccess, PermissionLevel, PermissionRule, PermissionTier, PermissionTierSource, RequestLimitRule, RequestLimitScope, RequestPolicySummary, RequestTarget, ResolvedPermissionTier, SandboxMode, SecurityConfig, StandingAgentRefusal, TimeLimitRule, TimePolicyGap, TimePolicySummary } from './common.gen';
+export type { AgentEgress, AgentSandbox, BillingSourceConfig, Code, ConfigApplyReceipt, ContextCompactionSettings, EgressMode, ExecutionMode, FaceState, MCPSandbox, MoneyLimitRule, PagePermissionRule, PalaceAccessLevel, PalaceFaceAccess, PermissionLevel, PermissionRule, PermissionTier, PermissionTierSource, RequestLimitRule, RequestLimitScope, RequestPolicySummary, RequestTarget, ResolvedPermissionTier, SandboxMode, SecurityConfig, StandingAgentRefusal, TimeLimitRule, TimePolicyGap, TimePolicySummary };
+
 export const SchemaConfigRead = "gormlin.config.read.v1";
 export const SchemaConfigApply = "gormlin.config.apply.v1";
 export const SchemaPolicySummary = "gormlin.policy.summary.v1";
@@ -30,32 +33,6 @@ export interface AccountShortnameEdit {
   readonly shortname: string;
 }
 
-export interface AgentEgress {
-  readonly agent: string;
-  readonly mode: EgressMode;
-  readonly allow?: readonly string[];
-}
-
-export interface AgentSandbox {
-  readonly agent: string;
-  readonly mode: SandboxMode;
-  readonly image?: string;
-}
-
-export interface BillingSourceConfig {
-  readonly id: string;
-  readonly label: string;
-  readonly vendor_id: string;
-  readonly enabled: boolean;
-  readonly credential_environment: string;
-  readonly organization_id?: string;
-  readonly project_ids?: readonly string[];
-  readonly api_key_ids?: readonly string[];
-  readonly workspace_ids?: readonly string[];
-}
-
-export type Code = 'ERR-AGENT-BUSY' | 'ERR-AGENT-PROTECTED' | 'ERR-PRESENCE-LEASE-STALE' | 'ERR-PRESENCE-REGISTRATION' | 'ERR-BROWSER-EXTENSION-REFUSED' | 'ERR-CONTEXT-OVERFLOW' | 'ERR-CONVERSATION-MISSING' | 'ERR-STANDING-ROUTE-STALE' | 'ERR-ATTACHMENT-STALE' | 'ERR-CATALOG-STALE' | 'ERR-CONVERSATION-ACTION-CONFLICT' | 'ERR-CONVERSATION-BUSY' | 'ERR-DAG-CONFLICT' | 'ERR-DAG-INVALID' | 'ERR-DAG-HELD' | 'ERR-BINDING-MISSING' | 'ERR-BINDING-AMBIGUOUS' | 'ERR-MODEL-SELECTION-HOLD' | 'ERR-GENERATION-STALE' | 'ERR-CREDENTIAL-UNAVAILABLE' | 'ERR-CREDENTIAL-WRONG-LANE' | 'ERR-AUTH-REJECTED' | 'ERR-DISTRIBUTION-RESTRICTED' | 'ERR-ROUTE-UNAVAILABLE' | 'ERR-PROTOCOL-UNQUALIFIED' | 'ERR-PROVIDER-REJECTED' | 'ERR-RATE-LIMITED' | 'ERR-STREAM-TERMINAL-LOST' | 'ERR-CANCELLED' | 'ERR-UNSAFE-RETRY' | 'ERR-FALLBACK-NOT-ALLOWED' | 'ERR-COMMIT-CONFLICT' | 'ERR-ADMISSION-QUEUE-FULL' | 'ERR-DISPATCH-JOURNAL-FAILED' | 'ERR-CONTEXT-SUMMARY-FAILED' | 'ERR-BRIDGE-UNKNOWN-SCHEMA' | 'ERR-JOB-MISSING' | 'ERR-JOB-CONFLICT' | 'ERR-JOB-STALE' | 'ERR-JOB-CAPACITY' | 'ERR-GOAL-ACTIVE-EXISTS' | 'ERR-JOB-INVALID' | 'ERR-JOB-DENIED' | 'ERR-MONEY-LIMIT' | 'ERR-NATIVE-CATALOG-STALE' | 'ERR-NATIVE-CATALOG-UNAVAILABLE' | 'ERR-ORPHAN-HELD' | 'ERR-CONFIG-STALE' | 'ERR-CONFIG-INVALID' | 'ERR-CONFIG-COMMAND-CONFLICT' | 'ERR-REQUEST-LIMIT' | 'ERR-POLICY-UNAVAILABLE' | 'ERR-ROLE-WRITE-DENIED' | 'ERR-AGENT-UNAVAILABLE' | 'ERR-AGENT-DISABLED' | 'ERR-TIME-LIMIT' | 'ERR-WEBMCP-UNAVAILABLE' | 'ERR-WEBMCP-UNKNOWN-TOOL' | 'ERR-WEBMCP-STALE-CONTEXT' | 'ERR-WEBMCP-INPUT-INVALID' | 'ERR-WEBMCP-BUSY' | 'ERR-WEBMCP-DENIED' | 'ERR-WEBMCP-CONSENT-TIMEOUT' | 'ERR-WEBMCP-CONSENT-INTERRUPTED' | 'ERR-WEBMCP-GRANTS-UNAVAILABLE' | 'ERR-WEBMCP-TIMEOUT' | 'ERR-WEBMCP-CONTEXT-GONE' | 'ERR-WEBMCP-RESULT-TOO-LARGE' | 'ERR-WEBMCP-CANCELLED' | 'ERR-WEBMCP-PAGE-ERROR' | 'ERR-WEBMCP-INDEX-UNAVAILABLE' | 'ERR-WEBMCP-ANSWER-REFUSED';
-
 export interface ComposerSettings {
   readonly send_hold_ms: number;
 }
@@ -75,17 +52,6 @@ export interface ConfigApplyCommand {
   readonly command_id: string;
   readonly expected_revision: number;
   readonly patch: ConfigPatch;
-}
-
-export interface ConfigApplyReceipt {
-  readonly command_id: string;
-  readonly expected_revision: number;
-  readonly observed_revision: number;
-  readonly resulting_revision: number | null;
-  readonly outcome: string;
-  readonly error_code?: Code;
-  readonly message: string;
-  readonly consumer_errors: readonly string[];
 }
 
 export interface ConfigPatch {
@@ -148,19 +114,10 @@ export interface ConfigView {
   readonly composer_permission_tier?: ResolvedPermissionTier;
 }
 
-export interface ContextCompactionSettings {
-  readonly blorp_reserve_tokens: number;
-  readonly window_margin_fraction: number;
-  readonly warn_at: number;
-  readonly hard_at: number;
-}
-
 export interface ConversationPermissionTierEdit {
   readonly conversation_id: string;
   readonly tier?: PermissionTier;
 }
-
-export type EgressMode = 'default' | 'deny_private' | 'allowlist';
 
 export interface ExecRuntimeObservation {
   readonly runtime_id: string;
@@ -176,8 +133,6 @@ export interface ExecRuntimeSnapshot {
   readonly runtimes: readonly ExecRuntimeObservation[];
 }
 
-export type ExecutionMode = 'ordinary' | 'native_agent';
-
 export interface FaceConfig {
   readonly id?: string;
   readonly enabled: boolean;
@@ -188,25 +143,6 @@ export interface FaceConfig {
   readonly access: PalaceFaceAccess;
   readonly role?: string;
   readonly allow_remote?: boolean;
-}
-
-export interface FaceState {
-  readonly configured: boolean;
-  readonly serving: boolean;
-  readonly id?: string;
-  readonly label: string;
-  readonly access: PalaceFaceAccess;
-  readonly listen: string;
-  readonly address?: string;
-  readonly role?: string;
-  readonly allow_remote?: boolean;
-  readonly previous_address?: string;
-  readonly families: readonly string[];
-  readonly unavailable?: readonly string[];
-  readonly hook_enabled: boolean;
-  readonly config_revision: number;
-  readonly cause?: string;
-  readonly source?: string;
 }
 
 export interface GeneralPatch {
@@ -274,11 +210,6 @@ export interface GeneralSettings {
   readonly image_generation_accounts?: readonly string[];
 }
 
-export interface MCPSandbox {
-  readonly mode: SandboxMode;
-  readonly image?: string;
-}
-
 export interface MCPServerPatch {
   readonly name: string;
   readonly enabled: boolean;
@@ -326,17 +257,6 @@ export interface ModelPickerRef {
   readonly model_id: string;
 }
 
-export interface MoneyLimitRule {
-  readonly policy_id: string;
-  readonly scope: RequestLimitScope;
-  readonly enabled: boolean;
-  readonly limit_amount: string;
-  readonly currency: string;
-  readonly window_start: string;
-  readonly window_end: string;
-  readonly inactive_reason?: string;
-}
-
 export type OnboardingPreference = '' | 'completed' | 'skipped';
 
 export type PageAccessibilityPolicy = '' | 'auto' | 'none';
@@ -349,14 +269,6 @@ export interface PagePermissionEdit {
   readonly decision?: PagePermissionChoice;
 }
 
-export interface PagePermissionRule {
-  readonly origin: string;
-  readonly permission: string;
-  readonly decision: string;
-}
-
-export type PalaceAccessLevel = 'none' | 'read' | 'write';
-
 export interface PalaceBootstrapScope {
   readonly personal?: string;
   readonly shared?: string;
@@ -364,11 +276,6 @@ export interface PalaceBootstrapScope {
   readonly project?: string;
   readonly sessions?: string;
   readonly handoff?: string;
-}
-
-export interface PalaceFaceAccess {
-  readonly default?: PalaceAccessLevel;
-  readonly databases?: Readonly<Record<string, PalaceAccessLevel>>;
 }
 
 export interface PalaceProfile {
@@ -385,40 +292,7 @@ export interface PalaceSimilarityPolicy {
   readonly require_reciprocal: boolean;
 }
 
-export type PermissionLevel = 'ask' | 'always_allow' | 'deny' | 'allow_conversation';
-
-export interface PermissionRule {
-  readonly subject: string;
-  readonly agent: string;
-  readonly scope: string;
-  readonly level: PermissionLevel;
-}
-
-export type PermissionTier = 'plan' | 'project' | 'full';
-
-export type PermissionTierSource = 'conversation' | 'standing_agent' | 'admin_default';
-
 export type PlanCreditSelection = '' | 'free' | 'pro' | 'max' | 'team' | 'custom';
-
-export interface RequestLimitRule {
-  readonly policy_id: string;
-  readonly scope: RequestLimitScope;
-  readonly enabled: boolean;
-  readonly request_limit: number;
-  readonly window_start: string;
-  readonly window_end: string;
-  readonly inactive_reason?: string;
-}
-
-export interface RequestLimitScope {
-  readonly account_id: string;
-  readonly route_instance_id: string;
-  readonly model_binding_id?: string;
-  readonly vendor_model_id?: string;
-  readonly execution_mode?: ExecutionMode;
-  readonly billing_lane_id: string;
-  readonly intended_class: string;
-}
 
 export interface RequestPolicyQuery {
   readonly scope: RequestLimitScope;
@@ -426,48 +300,11 @@ export interface RequestPolicyQuery {
   readonly window_end: string;
 }
 
-export interface RequestPolicySummary {
-  readonly scope: RequestLimitScope;
-  readonly window_start: string;
-  readonly window_end: string;
-  readonly as_of: string;
-  readonly occupied: number;
-  readonly possible_effect: number;
-  readonly reserved: number;
-  readonly held: number;
-  readonly released: number;
-  readonly completeness: string;
-  readonly reason: string;
-}
-
-export interface RequestTarget {
-  readonly scope: RequestLimitScope;
-  readonly label: string;
-  readonly account_label: string;
-  readonly model: string;
-  readonly execution_mode: ExecutionMode;
-  readonly current_observed: boolean;
-}
-
 export interface RequestTargetsView {
   readonly config_revision: number;
   readonly targets: readonly RequestTarget[];
   readonly completeness: string;
   readonly reason?: string;
-}
-
-export interface ResolvedPermissionTier {
-  readonly tier: PermissionTier;
-  readonly source: PermissionTierSource;
-  readonly config_revision: string | number | null;
-}
-
-export type SandboxMode = 'os' | 'container';
-
-export interface SecurityConfig {
-  readonly permissions?: readonly PermissionRule[];
-  readonly sandboxes?: readonly AgentSandbox[];
-  readonly egress?: readonly AgentEgress[];
 }
 
 export interface StandingAgentDefinition {
@@ -491,43 +328,4 @@ export interface StandingAgentDefinition {
   readonly thinkingLevel?: string;
   readonly effort?: string;
   readonly tools?: readonly string[];
-}
-
-export interface StandingAgentRefusal {
-  readonly standing_agent_id: string;
-  readonly revision: number;
-  readonly code: Code;
-  readonly cause: string;
-}
-
-export interface TimeLimitRule {
-  readonly policy_id: string;
-  readonly scope: RequestLimitScope;
-  readonly enabled: boolean;
-  readonly limit_milliseconds: number;
-  readonly window_start: string;
-  readonly window_end: string;
-  readonly inactive_reason?: string;
-}
-
-export interface TimePolicyGap {
-  readonly reason: string;
-  readonly attempt_count: number;
-  readonly sample_attempt_ids: readonly string[];
-}
-
-export interface TimePolicySummary {
-  readonly scope: RequestLimitScope;
-  readonly window_start: string;
-  readonly window_end: string;
-  readonly as_of: string;
-  readonly revision: number;
-  readonly elapsed_milliseconds: number;
-  readonly complete: boolean;
-  readonly scanned_attempts: number;
-  readonly qualified_intervals: number;
-  readonly open_intervals: number;
-  readonly no_effect_attempts: number;
-  readonly gaps: readonly TimePolicyGap[];
-  readonly has_more: boolean;
 }

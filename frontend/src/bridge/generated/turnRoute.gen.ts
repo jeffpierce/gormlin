@@ -2,30 +2,10 @@
 // Source: github.com/jeffpierce/gormlin/internal/seam (roots: TurnRouteQuery, TurnRouteReply).
 // Committed so tsc works without Go; `npm run build` regenerates it.
 
+import type { Allowance, AllowanceOverage, AllowanceWindow, ExecutionMode } from './common.gen';
+export type { Allowance, AllowanceOverage, AllowanceWindow, ExecutionMode };
+
 export const SchemaConversationTurnRoutes = "gormlin.conversation.turn-routes.v1";
-
-export interface Allowance {
-  readonly five_hour?: AllowanceWindow;
-  readonly seven_day?: AllowanceWindow;
-  readonly overage?: AllowanceOverage;
-  readonly representative_claim?: string;
-  readonly overage_billed?: boolean;
-  readonly suspected_overage?: boolean;
-}
-
-export interface AllowanceOverage {
-  readonly utilization: number;
-  readonly status?: string;
-  readonly in_use?: boolean;
-}
-
-export interface AllowanceWindow {
-  readonly utilization: number;
-  readonly status?: string;
-  readonly resets_at?: string;
-}
-
-export type ExecutionMode = 'ordinary' | 'native_agent';
 
 export interface TurnRoute {
   readonly operation_id: string;

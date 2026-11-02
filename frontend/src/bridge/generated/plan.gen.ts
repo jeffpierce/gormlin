@@ -2,6 +2,9 @@
 // Source: github.com/jeffpierce/gormlin/internal/seam (roots: PlanStateRequest, ConversationPlanState, PlanDecision, PlanDecided).
 // Committed so tsc works without Go; `npm run build` regenerates it.
 
+import type { GoalStep, GoalStepStatus } from './common.gen';
+export type { GoalStep, GoalStepStatus };
+
 export const SchemaPlanState = "gormlin.plan.state.v1";
 export const SchemaPlanDecide = "gormlin.plan.decide.v1";
 
@@ -10,13 +13,6 @@ export interface ConversationPlanState {
   readonly plans_truncated?: boolean;
   readonly return_tier: string;
 }
-
-export interface GoalStep {
-  readonly text: string;
-  readonly status: GoalStepStatus;
-}
-
-export type GoalStepStatus = 'pending' | 'in_progress' | 'done';
 
 export interface PlanDecided {
   readonly record: PlanRecord;

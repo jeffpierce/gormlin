@@ -2,11 +2,12 @@
 // Source: github.com/jeffpierce/gormlin/internal/seam (roots: HostDiagnosticsRequest, HostDiagnosticsReply).
 // Committed so tsc works without Go; `npm run build` regenerates it.
 
+import type { AuthClass, Code, ContextOverflow, CredentialDiscoveryCause, CredentialSourceKind, CredentialSourceProvenance, CredentialSourceProvider, CredentialSourceState, DiscoveredCredentialSource, FaceState, HostProcessIdentity, Outcome, PalaceAccessLevel, PalaceFaceAccess, Redaction, StartupStatus, UnderlyingCause } from './common.gen';
+export type { AuthClass, Code, ContextOverflow, CredentialDiscoveryCause, CredentialSourceKind, CredentialSourceProvenance, CredentialSourceProvider, CredentialSourceState, DiscoveredCredentialSource, FaceState, HostProcessIdentity, Outcome, PalaceAccessLevel, PalaceFaceAccess, Redaction, StartupStatus, UnderlyingCause };
+
 export const SchemaHostDiagnostics = "gormlin.diagnostic.host.v1";
 
 export type AdmissionLane = 'command' | 'cancel' | 'diagnostic';
-
-export type AuthClass = 'subscription-oauth' | 'api-key' | 'local-policy' | 'delegated-account';
 
 export interface BuildIdentity {
   readonly version: string;
@@ -24,59 +25,6 @@ export interface BuildIdentity {
   readonly data_root_source: string;
   readonly log_dir: string;
   readonly unavailable?: Readonly<Record<string, string>>;
-}
-
-export type Code = 'ERR-AGENT-BUSY' | 'ERR-AGENT-PROTECTED' | 'ERR-PRESENCE-LEASE-STALE' | 'ERR-PRESENCE-REGISTRATION' | 'ERR-BROWSER-EXTENSION-REFUSED' | 'ERR-CONTEXT-OVERFLOW' | 'ERR-CONVERSATION-MISSING' | 'ERR-STANDING-ROUTE-STALE' | 'ERR-ATTACHMENT-STALE' | 'ERR-CATALOG-STALE' | 'ERR-CONVERSATION-ACTION-CONFLICT' | 'ERR-CONVERSATION-BUSY' | 'ERR-DAG-CONFLICT' | 'ERR-DAG-INVALID' | 'ERR-DAG-HELD' | 'ERR-BINDING-MISSING' | 'ERR-BINDING-AMBIGUOUS' | 'ERR-MODEL-SELECTION-HOLD' | 'ERR-GENERATION-STALE' | 'ERR-CREDENTIAL-UNAVAILABLE' | 'ERR-CREDENTIAL-WRONG-LANE' | 'ERR-AUTH-REJECTED' | 'ERR-DISTRIBUTION-RESTRICTED' | 'ERR-ROUTE-UNAVAILABLE' | 'ERR-PROTOCOL-UNQUALIFIED' | 'ERR-PROVIDER-REJECTED' | 'ERR-RATE-LIMITED' | 'ERR-STREAM-TERMINAL-LOST' | 'ERR-CANCELLED' | 'ERR-UNSAFE-RETRY' | 'ERR-FALLBACK-NOT-ALLOWED' | 'ERR-COMMIT-CONFLICT' | 'ERR-ADMISSION-QUEUE-FULL' | 'ERR-DISPATCH-JOURNAL-FAILED' | 'ERR-CONTEXT-SUMMARY-FAILED' | 'ERR-BRIDGE-UNKNOWN-SCHEMA' | 'ERR-JOB-MISSING' | 'ERR-JOB-CONFLICT' | 'ERR-JOB-STALE' | 'ERR-JOB-CAPACITY' | 'ERR-GOAL-ACTIVE-EXISTS' | 'ERR-JOB-INVALID' | 'ERR-JOB-DENIED' | 'ERR-MONEY-LIMIT' | 'ERR-NATIVE-CATALOG-STALE' | 'ERR-NATIVE-CATALOG-UNAVAILABLE' | 'ERR-ORPHAN-HELD' | 'ERR-CONFIG-STALE' | 'ERR-CONFIG-INVALID' | 'ERR-CONFIG-COMMAND-CONFLICT' | 'ERR-REQUEST-LIMIT' | 'ERR-POLICY-UNAVAILABLE' | 'ERR-ROLE-WRITE-DENIED' | 'ERR-AGENT-UNAVAILABLE' | 'ERR-AGENT-DISABLED' | 'ERR-TIME-LIMIT' | 'ERR-WEBMCP-UNAVAILABLE' | 'ERR-WEBMCP-UNKNOWN-TOOL' | 'ERR-WEBMCP-STALE-CONTEXT' | 'ERR-WEBMCP-INPUT-INVALID' | 'ERR-WEBMCP-BUSY' | 'ERR-WEBMCP-DENIED' | 'ERR-WEBMCP-CONSENT-TIMEOUT' | 'ERR-WEBMCP-CONSENT-INTERRUPTED' | 'ERR-WEBMCP-GRANTS-UNAVAILABLE' | 'ERR-WEBMCP-TIMEOUT' | 'ERR-WEBMCP-CONTEXT-GONE' | 'ERR-WEBMCP-RESULT-TOO-LARGE' | 'ERR-WEBMCP-CANCELLED' | 'ERR-WEBMCP-PAGE-ERROR' | 'ERR-WEBMCP-INDEX-UNAVAILABLE' | 'ERR-WEBMCP-ANSWER-REFUSED';
-
-export interface ContextOverflow {
-  readonly provider: string;
-  readonly provider_code: string;
-  readonly limit_kind?: string;
-  readonly limit_tokens?: number;
-  readonly requested_tokens?: number;
-  readonly limit_source?: string;
-}
-
-export type CredentialDiscoveryCause = 'endpoint-unreachable' | 'observation-unavailable' | 'path-search-not-authorized';
-
-export type CredentialSourceKind = 'env' | 'claude-signin-file' | 'ollama-local' | 'ollama-signed-in' | 'codex-executable' | 'node-executable' | 'npm-executable' | 'claude-executable';
-
-export type CredentialSourceProvenance = 'known-location' | 'configured-route' | 'user-picked';
-
-export type CredentialSourceProvider = 'anthropic' | 'openai' | 'gemini' | 'ollama' | 'codex';
-
-export type CredentialSourceState = 'found' | 'absent' | 'unreachable' | 'not-checked';
-
-export interface DiscoveredCredentialSource {
-  readonly source_id: string;
-  readonly provider: CredentialSourceProvider;
-  readonly kind: CredentialSourceKind;
-  readonly label: string;
-  readonly state: CredentialSourceState;
-  readonly env_name?: string;
-  readonly endpoint?: string;
-  readonly installation_path?: string;
-  readonly cause_type?: CredentialDiscoveryCause;
-  readonly provenance?: CredentialSourceProvenance;
-}
-
-export interface FaceState {
-  readonly configured: boolean;
-  readonly serving: boolean;
-  readonly id?: string;
-  readonly label: string;
-  readonly access: PalaceFaceAccess;
-  readonly listen: string;
-  readonly address?: string;
-  readonly role?: string;
-  readonly allow_remote?: boolean;
-  readonly previous_address?: string;
-  readonly families: readonly string[];
-  readonly unavailable?: readonly string[];
-  readonly hook_enabled: boolean;
-  readonly config_revision: number;
-  readonly cause?: string;
-  readonly source?: string;
 }
 
 export interface HostCodexDiagnostics {
@@ -273,12 +221,6 @@ export interface HostObservationError {
   readonly cause_type?: string;
 }
 
-export interface HostProcessIdentity {
-  readonly machine_id: string;
-  readonly pid: number;
-  readonly creation_token: string;
-}
-
 export interface HostProviderResource {
   readonly route_instance_id: string;
   readonly generation: number;
@@ -371,47 +313,8 @@ export interface HostUnavailableRoute {
   readonly observed_at: string;
 }
 
-export type Outcome = 'completed' | 'failed' | 'cancelled' | 'held' | 'interrupted';
-
-export type PalaceAccessLevel = 'none' | 'read' | 'write';
-
-export interface PalaceFaceAccess {
-  readonly default?: PalaceAccessLevel;
-  readonly databases?: Readonly<Record<string, PalaceAccessLevel>>;
-}
-
 export interface QueueDepth {
   readonly lane: AdmissionLane;
   readonly bound: number;
   readonly depth: number;
-}
-
-export interface Redaction {
-  readonly secrets_excluded: boolean;
-  readonly bodies_excluded: boolean;
-  readonly policy?: string;
-}
-
-export interface StartupStatus {
-  readonly startup_id: string;
-  readonly config_revision: number;
-  readonly command_id?: string;
-  readonly phase: string;
-  readonly stage?: string;
-  readonly cause?: string;
-  readonly message?: string;
-  readonly attempt: number;
-  readonly next_retry_at?: string;
-}
-
-export interface UnderlyingCause {
-  readonly source: string;
-  readonly type: string;
-  readonly message: string;
-  readonly reason?: string;
-  readonly provider_status?: string;
-  readonly provider_request_id?: string;
-  readonly retry_after_ms?: number;
-  readonly cause_chain?: readonly string[];
-  readonly context_overflow?: ContextOverflow;
 }

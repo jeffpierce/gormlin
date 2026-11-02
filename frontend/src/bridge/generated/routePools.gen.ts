@@ -2,9 +2,10 @@
 // Source: github.com/jeffpierce/gormlin/internal/routing (roots: PoolsRequest, PoolsReply).
 // Committed so tsc works without Go; `npm run build` regenerates it.
 
-export const SchemaPools = "gormlin.routing.pools.v1";
+import type { ExecutionMode, RouteModelIntent } from './common.gen';
+export type { ExecutionMode, RouteModelIntent };
 
-export type ExecutionMode = 'ordinary' | 'native_agent';
+export const SchemaPools = "gormlin.routing.pools.v1";
 
 export type FailureMode = 'fail' | 'next';
 
@@ -36,20 +37,4 @@ export interface PoolsRequest {
   readonly command_id?: string;
   readonly pool_id?: string;
   readonly pool?: Pool;
-}
-
-export interface RouteModelIntent {
-  readonly account_id: string;
-  readonly route_instance_id: string;
-  readonly route_type_id: string;
-  readonly route_generation: number;
-  readonly credential_reference_id: string;
-  readonly credential_generation: number;
-  readonly configuration_revision: number;
-  readonly billing_lane_id: string;
-  readonly vendor_model_id: string;
-  readonly execution_mode: ExecutionMode;
-  readonly observation_id: string;
-  readonly explicit_unverified?: boolean;
-  readonly pool_id?: string;
 }

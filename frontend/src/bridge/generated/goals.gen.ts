@@ -2,19 +2,11 @@
 // Source: github.com/jeffpierce/gormlin/internal/seam (roots: GoalsRequest, GoalReadReply, GoalCommandOutcome).
 // Committed so tsc works without Go; `npm run build` regenerates it.
 
+import type { Code, ConversationCoordinate, ExecutionMode, GoalActor, GoalStep, GoalStepStatus, PricingComponent, PricingEstimate, UsageAttemptValuation, UsageCounters } from './common.gen';
+export type { Code, ConversationCoordinate, ExecutionMode, GoalActor, GoalStep, GoalStepStatus, PricingComponent, PricingEstimate, UsageAttemptValuation, UsageCounters };
+
 export const SchemaGoalsRead = "gormlin.goals.read.v1";
 export const SchemaGoalsApply = "gormlin.goals.apply.v1";
-
-export type Code = 'ERR-AGENT-BUSY' | 'ERR-AGENT-PROTECTED' | 'ERR-PRESENCE-LEASE-STALE' | 'ERR-PRESENCE-REGISTRATION' | 'ERR-BROWSER-EXTENSION-REFUSED' | 'ERR-CONTEXT-OVERFLOW' | 'ERR-CONVERSATION-MISSING' | 'ERR-STANDING-ROUTE-STALE' | 'ERR-ATTACHMENT-STALE' | 'ERR-CATALOG-STALE' | 'ERR-CONVERSATION-ACTION-CONFLICT' | 'ERR-CONVERSATION-BUSY' | 'ERR-DAG-CONFLICT' | 'ERR-DAG-INVALID' | 'ERR-DAG-HELD' | 'ERR-BINDING-MISSING' | 'ERR-BINDING-AMBIGUOUS' | 'ERR-MODEL-SELECTION-HOLD' | 'ERR-GENERATION-STALE' | 'ERR-CREDENTIAL-UNAVAILABLE' | 'ERR-CREDENTIAL-WRONG-LANE' | 'ERR-AUTH-REJECTED' | 'ERR-DISTRIBUTION-RESTRICTED' | 'ERR-ROUTE-UNAVAILABLE' | 'ERR-PROTOCOL-UNQUALIFIED' | 'ERR-PROVIDER-REJECTED' | 'ERR-RATE-LIMITED' | 'ERR-STREAM-TERMINAL-LOST' | 'ERR-CANCELLED' | 'ERR-UNSAFE-RETRY' | 'ERR-FALLBACK-NOT-ALLOWED' | 'ERR-COMMIT-CONFLICT' | 'ERR-ADMISSION-QUEUE-FULL' | 'ERR-DISPATCH-JOURNAL-FAILED' | 'ERR-CONTEXT-SUMMARY-FAILED' | 'ERR-BRIDGE-UNKNOWN-SCHEMA' | 'ERR-JOB-MISSING' | 'ERR-JOB-CONFLICT' | 'ERR-JOB-STALE' | 'ERR-JOB-CAPACITY' | 'ERR-GOAL-ACTIVE-EXISTS' | 'ERR-JOB-INVALID' | 'ERR-JOB-DENIED' | 'ERR-MONEY-LIMIT' | 'ERR-NATIVE-CATALOG-STALE' | 'ERR-NATIVE-CATALOG-UNAVAILABLE' | 'ERR-ORPHAN-HELD' | 'ERR-CONFIG-STALE' | 'ERR-CONFIG-INVALID' | 'ERR-CONFIG-COMMAND-CONFLICT' | 'ERR-REQUEST-LIMIT' | 'ERR-POLICY-UNAVAILABLE' | 'ERR-ROLE-WRITE-DENIED' | 'ERR-AGENT-UNAVAILABLE' | 'ERR-AGENT-DISABLED' | 'ERR-TIME-LIMIT' | 'ERR-WEBMCP-UNAVAILABLE' | 'ERR-WEBMCP-UNKNOWN-TOOL' | 'ERR-WEBMCP-STALE-CONTEXT' | 'ERR-WEBMCP-INPUT-INVALID' | 'ERR-WEBMCP-BUSY' | 'ERR-WEBMCP-DENIED' | 'ERR-WEBMCP-CONSENT-TIMEOUT' | 'ERR-WEBMCP-CONSENT-INTERRUPTED' | 'ERR-WEBMCP-GRANTS-UNAVAILABLE' | 'ERR-WEBMCP-TIMEOUT' | 'ERR-WEBMCP-CONTEXT-GONE' | 'ERR-WEBMCP-RESULT-TOO-LARGE' | 'ERR-WEBMCP-CANCELLED' | 'ERR-WEBMCP-PAGE-ERROR' | 'ERR-WEBMCP-INDEX-UNAVAILABLE' | 'ERR-WEBMCP-ANSWER-REFUSED';
-
-export interface ConversationCoordinate {
-  readonly conversation_id: string;
-  readonly standing_agent_id: string;
-  readonly head_id: string;
-  readonly generation: number;
-}
-
-export type ExecutionMode = 'ordinary' | 'native_agent';
 
 export interface GoalAccountingSnapshot {
   readonly snapshot_id: string;
@@ -45,8 +37,6 @@ export interface GoalAccountingView {
 }
 
 export type GoalAction = 'create' | 'revise' | 'progress' | 'block' | 'complete' | 'pause' | 'stop' | 'resume' | 'boundary_observation';
-
-export type GoalActor = 'operator' | 'primary_agent' | 'system';
 
 export interface GoalAttemptAccounting {
   readonly membership: GoalUsageMembership;
@@ -388,13 +378,6 @@ export interface GoalSpendAccounting {
 
 export type GoalState = 'active' | 'paused' | 'stopped' | 'blocked' | 'budget_exhausted' | 'completed';
 
-export interface GoalStep {
-  readonly text: string;
-  readonly status: GoalStepStatus;
-}
-
-export type GoalStepStatus = 'pending' | 'in_progress' | 'done';
-
 export interface GoalStepUpdate {
   readonly step: number;
   readonly status: GoalStepStatus;
@@ -462,77 +445,4 @@ export interface GoalsRequest {
   readonly history?: GoalHistoryReadQuery;
   readonly this_conversation?: boolean;
   readonly exclude_completed?: boolean;
-}
-
-export interface PricingComponent {
-  readonly category: string;
-  readonly observed_tokens?: number;
-  readonly price_per_million_tokens?: string;
-  readonly amount?: string;
-  readonly currency?: string;
-  readonly coverage: string;
-  readonly reason?: string;
-  readonly context_band?: string;
-  readonly context_threshold_tokens?: number;
-  readonly rate_source?: string;
-  readonly rate_source_url?: string;
-  readonly rate_period?: string;
-  readonly rate_basis?: string;
-  readonly units?: number;
-  readonly unit?: string;
-  readonly unit_price?: string;
-}
-
-export interface PricingEstimate {
-  readonly estimate_id: string;
-  readonly attempt_id: string;
-  readonly measurement_fingerprint?: string;
-  readonly account_id: string;
-  readonly route_instance_id: string;
-  readonly route_type_id?: string;
-  readonly route_generation?: number;
-  readonly execution_mode?: ExecutionMode;
-  readonly billing_lane_id: string;
-  readonly vendor_id: string;
-  readonly vendor_model_id: string;
-  readonly usage_model_observation_id?: string;
-  readonly model_display_name: string;
-  readonly model_observation_id?: string;
-  readonly service_tier: string;
-  readonly service_tier_basis?: string;
-  readonly original_estimate_id?: string;
-  readonly kind: string;
-  readonly amount: string | null;
-  readonly valued_subtotal?: string;
-  readonly currency: string | null;
-  readonly coverage: string;
-  readonly missing_categories: readonly string[];
-  readonly pricing_snapshot_id?: string;
-  readonly calculation_version: string;
-  readonly calculated_at: string;
-  readonly components: readonly PricingComponent[];
-  readonly context_band?: string;
-  readonly context_threshold_tokens?: number;
-  readonly context_band_basis?: string;
-  readonly rate_source?: string;
-}
-
-export interface UsageAttemptValuation {
-  readonly attempt_id: string;
-  readonly measurement_fingerprint?: string;
-  readonly state: string;
-  readonly kind?: string;
-  readonly reason?: string;
-  readonly estimate?: PricingEstimate;
-}
-
-export interface UsageCounters {
-  readonly input_tokens: number | null;
-  readonly output_tokens: number | null;
-  readonly cache_read_tokens: number | null;
-  readonly cache_write_tokens: number | null;
-  readonly cache_write_5m_tokens: number | null;
-  readonly cache_write_1h_tokens: number | null;
-  readonly reasoning_tokens: number | null;
-  readonly total_tokens: number | null;
 }

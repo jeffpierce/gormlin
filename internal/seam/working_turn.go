@@ -29,8 +29,8 @@ type WorkingTurnControlLink struct {
 	InboxProvenance        *TranscriptProvenance `json:"inbox_provenance,omitempty"`
 	InboxItemID            OpaqueID              `json:"inbox_item_id,omitempty"`
 	InboxEditedBy          OpaqueID              `json:"inbox_edited_by,omitempty"`
-	InboxDeliveryState     string                `json:"inbox_delivery_state,omitempty"`
-	InboxOrigin            string                `json:"inbox_origin,omitempty"`
+	InboxDeliveryState     InboxState            `json:"inbox_delivery_state,omitempty"`
+	InboxOrigin            InboxOrigin           `json:"inbox_origin,omitempty"`
 	InboxSourceRef         string                `json:"inbox_source_ref,omitempty"`
 	InboxTransport         string                `json:"inbox_transport,omitempty"`
 	InboxBlockStart        int                   `json:"inbox_block_start,omitempty"`
@@ -38,7 +38,7 @@ type WorkingTurnControlLink struct {
 	CommandID              OpaqueID              `json:"command_id"`
 	ReceiptID              OpaqueID              `json:"receipt_id"`
 	QueueSequence          uint64                `json:"queue_sequence"`
-	Boundary               string                `json:"boundary"`
+	Boundary               InboxBoundary         `json:"boundary"`
 	DeliveryUsageAttemptID OpaqueID              `json:"delivery_usage_attempt_id"`
 }
 

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/computeruse"
+	"github.com/jeffpierce/gormlin/internal/hostwire"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -121,10 +122,10 @@ func (s *StartupSession) Depth() int { s.mu.RLock(); defer s.mu.RUnlock(); retur
 
 func (s *StartupSession) PostState(status seam.StartupStatus) error {
 	corr := string(seam.NewOpaqueID())
-	kind, payload := Outbound(KindEvent, seam.SchemaStartupStatus, corr, status)
+	kind, payload := OutboundWire(KindEvent, seam.SchemaStartupStatus, corr, status)
 	return s.router.postState(kind, payload, corr)
 }
-func (s *StartupSession) PostReady(ready any) error { return s.router.PostReady(ready) }
+func (s *StartupSession) PostReady(ready hostwire.HostReady) error { return s.router.PostReady(ready) }
 
 func (s *StartupSession) handle(kind string, raw json.RawMessage) {
 	env, err := Decode(kind, raw)

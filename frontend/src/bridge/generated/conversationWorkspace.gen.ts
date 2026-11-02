@@ -2,13 +2,10 @@
 // Source: github.com/jeffpierce/gormlin/internal/seam (roots: ConversationWorkspaceScope, ConversationWorkspaceRequest, ConversationWorkspaceReadReply, ConversationWorkspaceSetReply).
 // Committed so tsc works without Go; `npm run build` regenerates it.
 
-export const SchemaConversationWorkspace = "gormlin.conversation.workspace.v1";
+import type { ConversationWorkspace } from './common.gen';
+export type { ConversationWorkspace };
 
-export interface ConversationWorkspace {
-  readonly conversation_id: string;
-  readonly revision: number;
-  readonly path: string;
-}
+export const SchemaConversationWorkspace = "gormlin.conversation.workspace.v1";
 
 export interface ConversationWorkspaceReadReply {
   readonly schema_version: string;

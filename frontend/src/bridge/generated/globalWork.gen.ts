@@ -2,20 +2,10 @@
 // Source: github.com/jeffpierce/gormlin/internal/seam (roots: GlobalWorkCounts).
 // Committed so tsc works without Go; `npm run build` regenerates it.
 
+import type { ActiveWorkItem, ActiveWorkState, ProviderRouteWait, ProviderWaitReason } from './common.gen';
+export type { ActiveWorkItem, ActiveWorkState, ProviderRouteWait, ProviderWaitReason };
+
 export const SchemaGlobalWork = "gormlin.global-work.query.v1";
-
-export interface ActiveWorkItem {
-  readonly operation_id: string;
-  readonly attempt_id?: string;
-  readonly config_revision: string | number | null;
-  readonly standing_agent_id: string;
-  readonly conversation_id: string;
-  readonly state: ActiveWorkState;
-  readonly accepted_at: string;
-  readonly provider_wait?: ProviderRouteWait;
-}
-
-export type ActiveWorkState = 'queued' | 'running' | 'operator_wait' | 'cancelling';
 
 export interface GlobalWorkCounts {
   readonly running: number;
@@ -26,18 +16,3 @@ export interface GlobalWorkCounts {
   readonly completeness: string;
   readonly operations: readonly ActiveWorkItem[];
 }
-
-export interface ProviderRouteWait {
-  readonly reason: ProviderWaitReason;
-  readonly account_id: string;
-  readonly route_instance_id: string;
-  readonly provider_status?: number;
-  readonly provider_cause?: string;
-  readonly delay_source?: string;
-  readonly retry_after_ms?: number;
-  readonly waiting_since: string;
-  readonly until: string;
-  readonly queue_depth: number;
-}
-
-export type ProviderWaitReason = 'provider_cooldown' | 'account_pace';

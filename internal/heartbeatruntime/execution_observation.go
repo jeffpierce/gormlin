@@ -142,5 +142,5 @@ func (s *Service) observeOccurrenceExecution(ctx context.Context, occurrence sea
 	if view.Item.State == "pending" {
 		return executionObservation("enrolled", "awaiting_inbox_batch", now)
 	}
-	return s.unobservedExecution(occurrence, "unavailable", now, "inbox_item_"+boundedRaw(view.Item.State), nil)
+	return s.unobservedExecution(occurrence, "unavailable", now, "inbox_item_"+boundedRaw(string(view.Item.State)), nil)
 }

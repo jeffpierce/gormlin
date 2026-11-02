@@ -2,6 +2,9 @@
 // Source: github.com/jeffpierce/gormlin/internal/seam (roots: ContextStatusRequest, ContextStatusReply).
 // Committed so tsc works without Go; `npm run build` regenerates it.
 
+import type { ConversationCoordinate } from './common.gen';
+export type { ConversationCoordinate };
+
 export const SchemaContextStatus = "gormlin.context.status.v1";
 
 export interface ContextCheckpointStatus {
@@ -34,13 +37,6 @@ export interface ContextStatusRequest {
   readonly attachment_id: string;
   readonly attachment_revision: number;
   readonly conversation_id: string;
-}
-
-export interface ConversationCoordinate {
-  readonly conversation_id: string;
-  readonly standing_agent_id: string;
-  readonly head_id: string;
-  readonly generation: number;
 }
 
 export interface NativeContextCheckpointStatus {

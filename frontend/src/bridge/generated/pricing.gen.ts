@@ -2,65 +2,13 @@
 // Source: github.com/jeffpierce/gormlin/internal/seam (roots: PricingStatusReply, PricingReadRequest, PricingSnapshotMetadataPage, PricingSnapshot, PricingEstimate, PricingRefreshRequest, PricingRefreshReply, PricingRecalculateRequest).
 // Committed so tsc works without Go; `npm run build` regenerates it.
 
+import type { ExecutionMode, PricingComponent, PricingEstimate } from './common.gen';
+export type { ExecutionMode, PricingComponent, PricingEstimate };
+
 export const SchemaPricingStatus = "gormlin.pricing.status.v1";
 export const SchemaPricingRead = "gormlin.pricing.read.v1";
 export const SchemaPricingRefresh = "gormlin.pricing.refresh.v1";
 export const SchemaPricingRecalculate = "gormlin.pricing.recalculate.v1";
-
-export type ExecutionMode = 'ordinary' | 'native_agent';
-
-export interface PricingComponent {
-  readonly category: string;
-  readonly observed_tokens?: number;
-  readonly price_per_million_tokens?: string;
-  readonly amount?: string;
-  readonly currency?: string;
-  readonly coverage: string;
-  readonly reason?: string;
-  readonly context_band?: string;
-  readonly context_threshold_tokens?: number;
-  readonly rate_source?: string;
-  readonly rate_source_url?: string;
-  readonly rate_period?: string;
-  readonly rate_basis?: string;
-  readonly units?: number;
-  readonly unit?: string;
-  readonly unit_price?: string;
-}
-
-export interface PricingEstimate {
-  readonly estimate_id: string;
-  readonly attempt_id: string;
-  readonly measurement_fingerprint?: string;
-  readonly account_id: string;
-  readonly route_instance_id: string;
-  readonly route_type_id?: string;
-  readonly route_generation?: number;
-  readonly execution_mode?: ExecutionMode;
-  readonly billing_lane_id: string;
-  readonly vendor_id: string;
-  readonly vendor_model_id: string;
-  readonly usage_model_observation_id?: string;
-  readonly model_display_name: string;
-  readonly model_observation_id?: string;
-  readonly service_tier: string;
-  readonly service_tier_basis?: string;
-  readonly original_estimate_id?: string;
-  readonly kind: string;
-  readonly amount: string | null;
-  readonly valued_subtotal?: string;
-  readonly currency: string | null;
-  readonly coverage: string;
-  readonly missing_categories: readonly string[];
-  readonly pricing_snapshot_id?: string;
-  readonly calculation_version: string;
-  readonly calculated_at: string;
-  readonly components: readonly PricingComponent[];
-  readonly context_band?: string;
-  readonly context_threshold_tokens?: number;
-  readonly context_band_basis?: string;
-  readonly rate_source?: string;
-}
 
 export interface PricingOffPeakWindow {
   readonly weekday_peak_start_minute_utc: number;

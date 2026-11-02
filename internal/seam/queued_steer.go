@@ -25,12 +25,12 @@ type LiveHostState struct {
 // handoff is possible provider effect, never a native acknowledgement or proof
 // of semantic compliance. Pending fields/timestamps remain absent until known.
 type QueuedSteerDelivery struct {
-	Mode                   string    `json:"mode"`
-	QueueSequence          uint64    `json:"queue_sequence"`
-	QueuedAt               time.Time `json:"queued_at"`
-	Boundary               string    `json:"boundary,omitempty"`
-	SourceUsageAttemptID   OpaqueID  `json:"source_usage_attempt_id"`
-	DeliveryUsageAttemptID OpaqueID  `json:"delivery_usage_attempt_id,omitempty"`
-	DeliveryInvocationID   OpaqueID  `json:"delivery_invocation_id,omitempty"`
-	HandedAt               time.Time `json:"handed_at,omitzero"`
+	Mode                   string        `json:"mode"`
+	QueueSequence          uint64        `json:"queue_sequence"`
+	QueuedAt               time.Time     `json:"queued_at"`
+	Boundary               InboxBoundary `json:"boundary,omitempty"`
+	SourceUsageAttemptID   OpaqueID      `json:"source_usage_attempt_id"`
+	DeliveryUsageAttemptID OpaqueID      `json:"delivery_usage_attempt_id,omitempty"`
+	DeliveryInvocationID   OpaqueID      `json:"delivery_invocation_id,omitempty"`
+	HandedAt               time.Time     `json:"handed_at,omitzero"`
 }

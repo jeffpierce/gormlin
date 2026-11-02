@@ -7,9 +7,10 @@ import (
 )
 
 type dispatchHandoff struct {
-	state, cause, compactionState, providerAttemptState string
-	attempt                                             seam.OpaqueID
-	possibleEffect                                      bool
+	state                                        seam.InboxState
+	cause, compactionState, providerAttemptState string
+	attempt                                      seam.OpaqueID
+	possibleEffect                               bool
 }
 
 // One handoff decision serves interrupted settlement, inbox recovery and legacy

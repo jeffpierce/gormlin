@@ -2,9 +2,10 @@
 // Source: github.com/jeffpierce/gormlin/internal/seam (roots: NativeFilePickCommand, NativeFilePickReply).
 // Committed so tsc works without Go; `npm run build` regenerates it.
 
-export const SchemaNativeFilePick = "gormlin.native.file-pick.v1";
+import type { CredentialSourceProvenance, RefusalCause } from './common.gen';
+export type { CredentialSourceProvenance, RefusalCause };
 
-export type CredentialSourceProvenance = 'known-location' | 'configured-route' | 'user-picked';
+export const SchemaNativeFilePick = "gormlin.native.file-pick.v1";
 
 export type FilePickPurpose = 'codex-executable';
 
@@ -26,5 +27,3 @@ export interface NativeFilePickReply {
   readonly cause_type?: RefusalCause;
   readonly observed_at: string;
 }
-
-export type RefusalCause = '' | 'malformed-request' | 'request-too-large' | 'unknown-schema' | 'unknown-action' | 'missing-coordinates' | 'capability-not-wired' | 'startup-incomplete' | 'host-closed' | 'dependency-unavailable' | 'busy' | 'queue-full' | 'generation-stale' | 'revision-conflict' | 'target-not-found' | 'credential-unavailable' | 'auth-rejected' | 'policy-hold' | 'provider-unavailable' | 'rate-limited' | 'content-refused' | 'cancelled' | 'deadline-exceeded' | 'observation-unavailable' | 'internal-error';

@@ -12,7 +12,7 @@ import (
 
 func TestEnvelopeOutboundDecode(t *testing.T) {
 	inner := map[string]any{"command_id": "cmd-1", "stream": true}
-	kind, payload := Outbound(KindCommand, SchemaMessageSend, "corr-1", inner)
+	kind, payload := OutboundWire(KindCommand, SchemaMessageSend, "corr-1", inner)
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		t.Fatalf("json.Marshal(Outbound payload): %v", err)
@@ -159,11 +159,11 @@ func TestEnvelopeUnknownSchemaErrorAndReply(t *testing.T) {
 	if decoded.SchemaVersion != SchemaBridgeError || decoded.CorrelationID != "corr-2" {
 		t.Fatalf("decoded bridge error envelope = %+v", decoded)
 	}
-	var got bridgeErrorPayload
+	var got BridgeErrorPayload
 	if err := json.Unmarshal(decoded.Payload, &got); err != nil {
 		t.Fatalf("json.Unmarshal(bridge error payload): %v", err)
 	}
-	if got.Code != CodeBridgeUnknownSchema || got.CorrelationID != "corr-2" || got.SchemaVersionSeen != seen.SchemaVersion || got.KindSeen != seen.Kind {
+	if got.Code != CodeBridgeUnknownSchema || got.CorrelationID != "corr-2" || got.SchemaVersionSeen != seen.SchemaVersion || string(got.KindSeen) != string(seen.Kind) {
 		t.Fatalf("bridge error payload = %+v", got)
 	}
 	t.Logf("reply kind=%s schema=%s code=%s seen_kind=%s", kind, decoded.SchemaVersion, got.Code, got.KindSeen)

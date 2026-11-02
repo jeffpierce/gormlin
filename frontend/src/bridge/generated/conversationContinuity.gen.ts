@@ -2,6 +2,9 @@
 // Source: github.com/jeffpierce/gormlin/internal/seam (roots: ConversationSelectionCommand, ConversationSelectionReply, WindowConversationStateCommand, WindowConversationStateReply, AgentRouteQuery, SelectAgentRouteCommand, AgentRouteReadReply, AgentRouteSelectReply).
 // Committed so tsc works without Go; `npm run build` regenerates it.
 
+import type { ConversationCoordinate, StandingRoute } from './common.gen';
+export type { ConversationCoordinate, StandingRoute };
+
 export const SchemaConversationSelection = "gormlin.conversation.selection.v1";
 export const SchemaAgentRoute = "gormlin.conversation.agent-route.v1";
 export const SchemaConversationWindowState = "gormlin.conversation.window-state.v1";
@@ -20,13 +23,6 @@ export interface AgentRouteSelectReply {
   readonly command_id: string;
   readonly receipt_id: string;
   readonly agent_route: StandingRoute;
-}
-
-export interface ConversationCoordinate {
-  readonly conversation_id: string;
-  readonly standing_agent_id: string;
-  readonly head_id: string;
-  readonly generation: number;
 }
 
 export interface ConversationSelection {
@@ -53,13 +49,6 @@ export interface SelectAgentRouteCommand {
   readonly conversation_id: string;
   readonly expected_head_id: string;
   readonly expected_conversation_generation: number;
-}
-
-export interface StandingRoute {
-  readonly standing_route_id: string;
-  readonly route_key: string;
-  readonly route_revision: number;
-  readonly target: ConversationCoordinate;
 }
 
 export interface WindowConversationState {

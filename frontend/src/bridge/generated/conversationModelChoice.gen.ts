@@ -2,21 +2,10 @@
 // Source: github.com/jeffpierce/gormlin/internal/seam (roots: ConversationModelChoiceRequest, ConversationModelChoiceReply).
 // Committed so tsc works without Go; `npm run build` regenerates it.
 
+import type { ConversationEffortSource, ConversationModelChoice, ConversationModelChoiceSource, ExecutionMode, RouteModelIntent } from './common.gen';
+export type { ConversationEffortSource, ConversationModelChoice, ConversationModelChoiceSource, ExecutionMode, RouteModelIntent };
+
 export const SchemaConversationModelChoice = "gormlin.conversation.model_choice.v1";
-
-export type ConversationEffortSource = 'chat' | 'agent' | 'admin';
-
-export interface ConversationModelChoice {
-  readonly conversation_id: string;
-  readonly route_model: RouteModelIntent | null;
-  readonly effort: string;
-  readonly effort_override: string;
-  readonly effort_source: ConversationEffortSource;
-  readonly inherited_effort: string;
-  readonly inherited_effort_source: ConversationEffortSource;
-  readonly revision: number;
-  readonly source: ConversationModelChoiceSource;
-}
 
 export interface ConversationModelChoiceReply {
   readonly schema_version: string;
@@ -34,32 +23,12 @@ export interface ConversationModelChoiceRequest {
   readonly effort?: string;
 }
 
-export type ConversationModelChoiceSource = 'saved' | 'agent_preference' | 'global_default' | 'none';
-
 export interface ConversationModelDefault {
   readonly route_model: RouteModelIntent | null;
   readonly revision: number;
   readonly source: ModelDefaultSource;
 }
 
-export type ExecutionMode = 'ordinary' | 'native_agent';
-
 export type ModelChoiceAction = 'read' | 'read_default' | 'set' | 'set_default' | 'set_effort';
 
 export type ModelDefaultSource = 'global_default' | 'none';
-
-export interface RouteModelIntent {
-  readonly account_id: string;
-  readonly route_instance_id: string;
-  readonly route_type_id: string;
-  readonly route_generation: number;
-  readonly credential_reference_id: string;
-  readonly credential_generation: number;
-  readonly configuration_revision: number;
-  readonly billing_lane_id: string;
-  readonly vendor_model_id: string;
-  readonly execution_mode: ExecutionMode;
-  readonly observation_id: string;
-  readonly explicit_unverified?: boolean;
-  readonly pool_id?: string;
-}

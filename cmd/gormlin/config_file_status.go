@@ -6,39 +6,27 @@ import (
 	"regexp"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/bridge"
 	"github.com/jeffpierce/gormlin/internal/config"
+	"github.com/jeffpierce/gormlin/internal/hostwire"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Outcomes of one observed gormlin.json occurrence, as the page shows them.
+// Outcomes and the status payload live in internal/bridge (wire_host_events.go),
+// where tools/wiregen generates the page types from them.
 const (
-	configFileApplied          = "applied"
-	configFilePartiallyApplied = "partially_applied"
-	configFileNotApplied       = "not_applied"
-	configFileRejected         = "rejected"
-	configFileUnreadable       = "unreadable"
-	configFileWaiting          = "waiting"
-	configFileAbsent           = "absent"
-	configFileCurrent          = "current"
+	configFileApplied          = hostwire.ConfigFileApplied
+	configFilePartiallyApplied = hostwire.ConfigFilePartiallyApplied
+	configFileNotApplied       = hostwire.ConfigFileNotApplied
+	configFileRejected         = hostwire.ConfigFileRejected
+	configFileUnreadable       = hostwire.ConfigFileUnreadable
+	configFileWaiting          = hostwire.ConfigFileWaiting
+	configFileAbsent           = hostwire.ConfigFileAbsent
+	configFileCurrent          = hostwire.ConfigFileCurrent
 )
 
-// configFileStatus is the operator-facing result of the latest observed
-// gormlin.json occurrence. It names keys and reasons, never values.
-type configFileStatus struct {
-	Sequence   uint64             `json:"sequence"`
-	Path       string             `json:"path"`
-	ObservedAt time.Time          `json:"observed_at"`
-	FileDigest string             `json:"file_digest,omitempty"`
-	Outcome    string             `json:"outcome"`
-	Revision   *uint64            `json:"revision,omitempty"`
-	CommandID  string             `json:"command_id,omitempty"`
-	Applied    []string           `json:"applied_keys"`
-	Skipped    []config.FileIssue `json:"skipped"`
-	Message    string             `json:"message"`
-}
+type configFileStatus = hostwire.ConfigFileStatus
 
 // configFileStatusBoard holds the latest outcome for diagnostics and pushes
 // each new one to the page. One host process watches one file.

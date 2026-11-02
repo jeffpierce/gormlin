@@ -2,81 +2,11 @@
 // Source: github.com/jeffpierce/gormlin/internal/seam (roots: PolicyParksReadRequest, PolicyParksReadReply, PolicyParkRuleRequest, PolicyParkRuleReply).
 // Committed so tsc works without Go; `npm run build` regenerates it.
 
+import type { Code, ConfigApplyReceipt, ExecutionMode, MoneyLimitRule, MoneyPolicyDecision, MoneyPolicyEstimateReference, MoneyPolicyGap, MoneyPolicySummary, PolicyParkAction, RequestLimitRule, RequestLimitScope, RequestPolicyDecision, TimeLimitRule, TimePolicyDecision, TimePolicyGap, TimePolicySummary } from './common.gen';
+export type { Code, ConfigApplyReceipt, ExecutionMode, MoneyLimitRule, MoneyPolicyDecision, MoneyPolicyEstimateReference, MoneyPolicyGap, MoneyPolicySummary, PolicyParkAction, RequestLimitRule, RequestLimitScope, RequestPolicyDecision, TimeLimitRule, TimePolicyDecision, TimePolicyGap, TimePolicySummary };
+
 export const SchemaPolicyParksRead = "gormlin.policy_parks.read.v1";
 export const SchemaPolicyParkRule = "gormlin.policy_park.rule.v1";
-
-export type Code = 'ERR-AGENT-BUSY' | 'ERR-AGENT-PROTECTED' | 'ERR-PRESENCE-LEASE-STALE' | 'ERR-PRESENCE-REGISTRATION' | 'ERR-BROWSER-EXTENSION-REFUSED' | 'ERR-CONTEXT-OVERFLOW' | 'ERR-CONVERSATION-MISSING' | 'ERR-STANDING-ROUTE-STALE' | 'ERR-ATTACHMENT-STALE' | 'ERR-CATALOG-STALE' | 'ERR-CONVERSATION-ACTION-CONFLICT' | 'ERR-CONVERSATION-BUSY' | 'ERR-DAG-CONFLICT' | 'ERR-DAG-INVALID' | 'ERR-DAG-HELD' | 'ERR-BINDING-MISSING' | 'ERR-BINDING-AMBIGUOUS' | 'ERR-MODEL-SELECTION-HOLD' | 'ERR-GENERATION-STALE' | 'ERR-CREDENTIAL-UNAVAILABLE' | 'ERR-CREDENTIAL-WRONG-LANE' | 'ERR-AUTH-REJECTED' | 'ERR-DISTRIBUTION-RESTRICTED' | 'ERR-ROUTE-UNAVAILABLE' | 'ERR-PROTOCOL-UNQUALIFIED' | 'ERR-PROVIDER-REJECTED' | 'ERR-RATE-LIMITED' | 'ERR-STREAM-TERMINAL-LOST' | 'ERR-CANCELLED' | 'ERR-UNSAFE-RETRY' | 'ERR-FALLBACK-NOT-ALLOWED' | 'ERR-COMMIT-CONFLICT' | 'ERR-ADMISSION-QUEUE-FULL' | 'ERR-DISPATCH-JOURNAL-FAILED' | 'ERR-CONTEXT-SUMMARY-FAILED' | 'ERR-BRIDGE-UNKNOWN-SCHEMA' | 'ERR-JOB-MISSING' | 'ERR-JOB-CONFLICT' | 'ERR-JOB-STALE' | 'ERR-JOB-CAPACITY' | 'ERR-GOAL-ACTIVE-EXISTS' | 'ERR-JOB-INVALID' | 'ERR-JOB-DENIED' | 'ERR-MONEY-LIMIT' | 'ERR-NATIVE-CATALOG-STALE' | 'ERR-NATIVE-CATALOG-UNAVAILABLE' | 'ERR-ORPHAN-HELD' | 'ERR-CONFIG-STALE' | 'ERR-CONFIG-INVALID' | 'ERR-CONFIG-COMMAND-CONFLICT' | 'ERR-REQUEST-LIMIT' | 'ERR-POLICY-UNAVAILABLE' | 'ERR-ROLE-WRITE-DENIED' | 'ERR-AGENT-UNAVAILABLE' | 'ERR-AGENT-DISABLED' | 'ERR-TIME-LIMIT' | 'ERR-WEBMCP-UNAVAILABLE' | 'ERR-WEBMCP-UNKNOWN-TOOL' | 'ERR-WEBMCP-STALE-CONTEXT' | 'ERR-WEBMCP-INPUT-INVALID' | 'ERR-WEBMCP-BUSY' | 'ERR-WEBMCP-DENIED' | 'ERR-WEBMCP-CONSENT-TIMEOUT' | 'ERR-WEBMCP-CONSENT-INTERRUPTED' | 'ERR-WEBMCP-GRANTS-UNAVAILABLE' | 'ERR-WEBMCP-TIMEOUT' | 'ERR-WEBMCP-CONTEXT-GONE' | 'ERR-WEBMCP-RESULT-TOO-LARGE' | 'ERR-WEBMCP-CANCELLED' | 'ERR-WEBMCP-PAGE-ERROR' | 'ERR-WEBMCP-INDEX-UNAVAILABLE' | 'ERR-WEBMCP-ANSWER-REFUSED';
-
-export interface ConfigApplyReceipt {
-  readonly command_id: string;
-  readonly expected_revision: number;
-  readonly observed_revision: number;
-  readonly resulting_revision: number | null;
-  readonly outcome: string;
-  readonly error_code?: Code;
-  readonly message: string;
-  readonly consumer_errors: readonly string[];
-}
-
-export type ExecutionMode = 'ordinary' | 'native_agent';
-
-export interface MoneyLimitRule {
-  readonly policy_id: string;
-  readonly scope: RequestLimitScope;
-  readonly enabled: boolean;
-  readonly limit_amount: string;
-  readonly currency: string;
-  readonly window_start: string;
-  readonly window_end: string;
-  readonly inactive_reason?: string;
-}
-
-export interface MoneyPolicyDecision {
-  readonly decision_id: string;
-  readonly attempt_id: string;
-  readonly config_revision: string | number | null;
-  readonly policy_id: string;
-  readonly outcome: string;
-  readonly reason?: string;
-  readonly rule?: MoneyLimitRule;
-  readonly summary?: MoneyPolicySummary;
-  readonly created_at: string;
-}
-
-export interface MoneyPolicyEstimateReference {
-  readonly attempt_id: string;
-  readonly estimate_id: string;
-  readonly pricing_snapshot_id: string;
-  readonly measurement_fingerprint: string;
-}
-
-export interface MoneyPolicyGap {
-  readonly reason: string;
-  readonly attempt_count: number;
-  readonly sample_attempt_ids: readonly string[];
-}
-
-export interface MoneyPolicySummary {
-  readonly scope: RequestLimitScope;
-  readonly window_start: string;
-  readonly window_end: string;
-  readonly currency: string;
-  readonly as_of: string;
-  readonly revision: number;
-  readonly amount: string | null;
-  readonly valued_subtotal: string;
-  readonly complete: boolean;
-  readonly scanned_attempts: number;
-  readonly valued_attempts: number;
-  readonly no_effect_attempts: number;
-  readonly gaps: readonly MoneyPolicyGap[];
-  readonly has_more: boolean;
-  readonly estimate_references: readonly MoneyPolicyEstimateReference[];
-  readonly estimate_reference_count: number;
-  readonly estimate_references_has_more: boolean;
-}
-
-export type PolicyParkAction = 'send_once' | 'raise' | 'cancel';
 
 export interface PolicyParkPage {
   readonly items: readonly PolicyParkView[];
@@ -146,79 +76,4 @@ export interface PolicyParksReadRequest {
   readonly schema_version: string;
   readonly after?: string;
   readonly limit?: number;
-}
-
-export interface RequestLimitRule {
-  readonly policy_id: string;
-  readonly scope: RequestLimitScope;
-  readonly enabled: boolean;
-  readonly request_limit: number;
-  readonly window_start: string;
-  readonly window_end: string;
-  readonly inactive_reason?: string;
-}
-
-export interface RequestLimitScope {
-  readonly account_id: string;
-  readonly route_instance_id: string;
-  readonly model_binding_id?: string;
-  readonly vendor_model_id?: string;
-  readonly execution_mode?: ExecutionMode;
-  readonly billing_lane_id: string;
-  readonly intended_class: string;
-}
-
-export interface RequestPolicyDecision {
-  readonly decision_id: string;
-  readonly attempt_id: string;
-  readonly config_revision: string | number | null;
-  readonly policy_id: string;
-  readonly outcome: string;
-  readonly occupied_before: number;
-  readonly rule?: RequestLimitRule;
-  readonly created_at: string;
-}
-
-export interface TimeLimitRule {
-  readonly policy_id: string;
-  readonly scope: RequestLimitScope;
-  readonly enabled: boolean;
-  readonly limit_milliseconds: number;
-  readonly window_start: string;
-  readonly window_end: string;
-  readonly inactive_reason?: string;
-}
-
-export interface TimePolicyDecision {
-  readonly decision_id: string;
-  readonly attempt_id: string;
-  readonly config_revision: string | number | null;
-  readonly policy_id: string;
-  readonly outcome: string;
-  readonly reason?: string;
-  readonly rule?: TimeLimitRule;
-  readonly summary?: TimePolicySummary;
-  readonly created_at: string;
-}
-
-export interface TimePolicyGap {
-  readonly reason: string;
-  readonly attempt_count: number;
-  readonly sample_attempt_ids: readonly string[];
-}
-
-export interface TimePolicySummary {
-  readonly scope: RequestLimitScope;
-  readonly window_start: string;
-  readonly window_end: string;
-  readonly as_of: string;
-  readonly revision: number;
-  readonly elapsed_milliseconds: number;
-  readonly complete: boolean;
-  readonly scanned_attempts: number;
-  readonly qualified_intervals: number;
-  readonly open_intervals: number;
-  readonly no_effect_attempts: number;
-  readonly gaps: readonly TimePolicyGap[];
-  readonly has_more: boolean;
 }
