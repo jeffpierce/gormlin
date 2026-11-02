@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { ReviewCommand, ReviewProposal } from '../bridge/reviewWire';
+import type { ReviewCommand, ReviewProposal } from '../bridge/generated/review.gen';
 import { recordDiagnosticMetadata } from '../diagnostic/metadataRing';
 import { isUnresolved, type ReviewJournalAction, type ReviewJournalEntry } from './reviewJournalCodec';
 import { isReviewJournalKey, loadReviewJournal, removeReviewRecord, saveReviewReceipt, saveReviewRequest } from './reviewJournalStore';

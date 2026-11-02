@@ -1,4 +1,5 @@
-import { isRunSetReview, type ReviewFile, type ReviewOpenTarget, type ReviewProposal } from '../bridge/reviewWire';
+import { isRunSetReview, type ReviewOpenTarget, type WorkerReviewProposal } from '../bridge/reviewProposal';
+import type { ReviewFile, ReviewProposal } from '../bridge/generated/review.gen';
 
 export interface ReviewManifestFile extends ReviewFile { readonly location_id?: string; readonly repository: string }
 export const reviewFileKey = (file: { readonly location_id?: string; readonly path: string }): string => file.location_id === undefined ? file.path : JSON.stringify([file.location_id, file.path]);
@@ -9,7 +10,7 @@ export const canRevertReview = (proposal: ReviewProposal): boolean => isRunSetRe
 export function reviewManifest(proposal: ReviewProposal): readonly ReviewManifestFile[] {
   return isRunSetReview(proposal)
     ? proposal.repository_captures.flatMap((capture) => capture.files.map((file) => ({ ...file, location_id: capture.location_id, repository: capture.repository })))
-    : proposal.files.map((file) => ({ ...file, repository: proposal.repository }));
+    : (proposal as WorkerReviewProposal).files.map((file) => ({ ...file, repository: (proposal as WorkerReviewProposal).repository }));
 }
 
 /** Resolve only within the confirmed proposal; catalog locations do not alter legacy manifests. */

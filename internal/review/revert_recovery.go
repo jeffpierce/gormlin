@@ -82,7 +82,7 @@ func (h *Host) reconcileRevert(ctx context.Context, endpoint seam.SurfaceEndpoin
 		}
 		reply.TaskID, reply.State = seam.NewOpaqueID(), "repairing_revert"
 		_, e = h.book.addAction(actionRow{Task: string(reply.TaskID), Command: string(command.CommandID), Principal: string(endpoint.PrincipalID),
-			ProposalID: string(command.ProposalID), Action: command.Action, Request: string(raw), State: "repairing_revert"})
+			ProposalID: string(command.ProposalID), Action: string(command.Action), Request: string(raw), State: "repairing_revert"})
 		return e
 	})
 	if replayed || err != nil {
@@ -122,7 +122,7 @@ func (h *Host) reconcileRevert(ctx context.Context, endpoint seam.SurfaceEndpoin
 		if row.Proposal.State != "revert_interrupted" || row.Proposal.Revision != command.Revision {
 			return errors.New("review: proposal changed during revert recovery")
 		}
-		h.book.setAction(a, reply.State, string(observed), reply.Error)
+		h.book.setAction(a, string(reply.State), string(observed), reply.Error)
 		h.book.move(row, next)
 		return nil
 	})

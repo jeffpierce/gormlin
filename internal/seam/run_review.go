@@ -72,7 +72,7 @@ type RunReviewSetOrigin struct {
 
 // Absent Origin remains a historical worker proposal, with its original fields.
 type ReviewOrigin struct {
-	Kind           string                      `json:"kind"`
+	Kind           ReviewOriginKind            `json:"kind"`
 	WorkerProposal *ReviewWorkerProposalOrigin `json:"worker_proposal,omitempty"`
 	RunReviewSet   *RunReviewSetOrigin         `json:"run_review_set,omitempty"`
 }

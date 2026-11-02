@@ -9,7 +9,7 @@ import {
   MAX_JOURNAL_BYTES, MAX_JOURNAL_ENTRIES, byteLength, decodeEntry, encodeEntry,
   type ReviewJournalEntry,
 } from './reviewJournalCodec';
-import type { ReviewActionReceipt } from '../bridge/reviewWire';
+import type { ReviewActionReceipt } from '../bridge/generated/review.gen';
 
 const PREFIX = 'gormlin.review.command-retention.v1';
 export class ReviewJournalStorageError extends Error {}

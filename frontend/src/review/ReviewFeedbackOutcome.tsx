@@ -1,4 +1,4 @@
-import type { ReviewFeedbackReceipt, ReviewProposal } from '../bridge/reviewWire';
+import type { ReviewFeedbackReceipt, ReviewProposal } from '../bridge/generated/review.gen';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 import { stateFor } from '../state-vocab';
 

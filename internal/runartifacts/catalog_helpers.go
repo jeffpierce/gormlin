@@ -68,7 +68,7 @@ func sourceSetDigest(files []seam.RunArtifactFile) string {
 func logicalArtifactID(location, path string) seam.OpaqueID {
 	return seam.OpaqueID(digest([]byte(location + "\x00" + path)))
 }
-func fileKind(path string) string {
+func fileKind(path string) seam.RunArtifactKind {
 	switch strings.ToLower(filepath.Ext(path)) {
 	case ".go", ".ts", ".tsx", ".js", ".jsx", ".py", ".rs", ".c", ".h", ".cpp", ".java", ".css", ".html", ".json", ".yaml", ".yml":
 		return "code"

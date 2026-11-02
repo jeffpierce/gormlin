@@ -61,7 +61,7 @@ func (h *Host) reject(ctx context.Context, endpoint seam.SurfaceEndpoint, comman
 			return errors.New("review: an admitted effect is still active for this proposal")
 		}
 		if _, e = h.book.addAction(actionRow{Task: string(task), Command: string(command.CommandID), Principal: string(endpoint.PrincipalID),
-			ProposalID: string(command.ProposalID), Action: command.Action, Request: string(raw), State: "rejected"}); e != nil {
+			ProposalID: string(command.ProposalID), Action: string(command.Action), Request: string(raw), State: "rejected"}); e != nil {
 			return e
 		}
 		h.book.move(row, "rejected")

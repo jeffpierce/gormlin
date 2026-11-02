@@ -9,8 +9,8 @@ async function moduleURL(path, imports = {}) {
   for (const [name, url] of Object.entries(imports)) code = code.replaceAll(`'${name}'`, `'${url}'`).replaceAll(`"${name}"`, `"${url}"`);
   return `data:text/javascript;base64,${Buffer.from(code).toString('base64')}`;
 }
-const wireURL = await moduleURL('../src/bridge/reviewWire.ts');
-const { resolveReviewRequestedFile, reviewFileKey } = await import(await moduleURL('../src/review/reviewManifest.ts', { '../bridge/reviewWire': wireURL }));
+const wireURL = await moduleURL('../src/bridge/reviewProposal.ts');
+const { resolveReviewRequestedFile, reviewFileKey } = await import(await moduleURL('../src/review/reviewManifest.ts', { '../bridge/reviewProposal': wireURL }));
 
 // Source100's real failure shape: catalog location is present; the historical
 // worker Review projection intentionally has repository/files, without locations.

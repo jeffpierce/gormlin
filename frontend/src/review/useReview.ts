@@ -10,7 +10,8 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { ReviewActionReceipt, ReviewFileDiff, ReviewOpenTarget, ReviewProposal } from '../bridge/reviewWire';
+import type { ReviewActionReceipt, ReviewFileDiff, ReviewProposal } from '../bridge/generated/review.gen';
+import type { ReviewOpenTarget } from '../bridge/reviewProposal';
 import { useReviewCommandJournal } from './useReviewCommandJournal';
 import { canApproveReview, resolveReviewRequestedFile, reviewFileKey, reviewManifest, type ReviewManifestFile } from './reviewManifest';
 import { useReviewControlFlight } from './useReviewControlFlight';

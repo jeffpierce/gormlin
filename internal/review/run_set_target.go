@@ -101,7 +101,7 @@ func (b *book) replayLocked(endpoint seam.SurfaceEndpoint, command seam.ReviewCo
 	if a == nil {
 		return reply, false, nil
 	}
-	reply.TaskID, reply.State, reply.Error = seam.OpaqueID(a.Task), a.State, a.Error
+	reply.TaskID, reply.State, reply.Error = seam.OpaqueID(a.Task), seam.ReviewActionState(a.State), a.Error
 	var receipt RunEffectReceipt
 	if err := json.Unmarshal([]byte(a.Receipt), &receipt); err != nil {
 		return reply, true, err

@@ -132,7 +132,7 @@ func (h *Host) Command(ctx context.Context, endpoint seam.SurfaceEndpoint, comma
 			return e
 		}
 		if _, e = h.book.addAction(actionRow{Task: string(task), Command: string(command.CommandID), Principal: string(endpoint.PrincipalID),
-			ProposalID: string(command.ProposalID), Action: command.Action, Request: string(raw), State: "queued"}); e != nil {
+			ProposalID: string(command.ProposalID), Action: string(command.Action), Request: string(raw), State: "queued"}); e != nil {
 			return e
 		}
 		h.book.move(row, "approved")

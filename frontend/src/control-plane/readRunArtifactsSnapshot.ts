@@ -1,4 +1,5 @@
-import type { RunArtifactFile, RunArtifactsClient, RunArtifactsReply } from '../bridge/runArtifactsWire';
+import type { RunArtifactFile, RunArtifactsReply } from '../bridge/generated/review.gen';
+import type { RunArtifactsClient } from '../bridge/runArtifactsClient';
 
 export const ARTIFACT_READ_SUPERSEDED = Symbol('artifact read superseded');
 export interface RunArtifactsSnapshot extends Omit<RunArtifactsReply, 'has_more' | 'next_cursor'> { readonly pages: number }

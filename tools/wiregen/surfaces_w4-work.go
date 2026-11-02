@@ -23,5 +23,15 @@ func init() {
 			Schemas: []string{"SchemaJobsArchive", "SchemaJobsUnarchive", "SchemaJobsDelete", "SchemaJobsArchived"},
 			Open:    []string{"OpaqueID"},
 		},
+		Surface{
+			Name: "review",
+			Pkg:  seamPkg,
+			Roots: []string{
+				"ReviewQuery", "ReviewCommand", "ReviewReply", "ReviewActionReceipt", "RunReviewCaptureCommand", "RunReviewCaptureReply",
+				"RunArtifactsQuery", "RunArtifactsReply", "RunArtifactsOpenCommand", "RunArtifactsOpenReceipt",
+			},
+			Schemas: []string{"SchemaReviewQuery", "SchemaReviewCommand", "SchemaRunReviewCapture", "RunArtifactsQuerySchema", "RunArtifactsOpenSchema"},
+			Open:    []string{"OpaqueID"},
+		},
 	)
 }

@@ -24,7 +24,7 @@ func (h *Host) Query(ctx context.Context, endpoint seam.SurfaceEndpoint, query s
 		if e != nil {
 			return e
 		}
-		reply.Proposal.State, reply.Proposal.Revision = row.Proposal.State, row.Proposal.Revision
+		reply.Proposal.State, reply.Proposal.Revision = seam.ReviewProposalState(row.Proposal.State), row.Proposal.Revision
 		for i := len(h.book.actions) - 1; i >= 0 && len(recent) < 20; i-- {
 			a := h.book.actions[i]
 			if a.ProposalID == string(query.ProposalID) {
@@ -38,7 +38,7 @@ func (h *Host) Query(ctx context.Context, endpoint seam.SurfaceEndpoint, query s
 	}
 	for _, saved := range recent {
 		action := seam.ReviewActionReceipt{TaskID: seam.OpaqueID(saved.Task), CommandID: seam.OpaqueID(saved.Command),
-			ProposalID: seam.OpaqueID(saved.ProposalID), Action: saved.Action, State: saved.State, Error: saved.Error}
+			ProposalID: seam.OpaqueID(saved.ProposalID), Action: seam.ReviewCommandAction(saved.Action), State: seam.ReviewActionState(saved.State), Error: saved.Error}
 		if action.Action == "request_changes" {
 			resource, err := h.readFeedbackResource(ctx, action.TaskID)
 			if err != nil {
