@@ -1,4 +1,4 @@
-export type ProviderModelInvalidationCause = 'account_removed' | 'account_added' | 'account_enabled' | 'account_disabled';
+export type ProviderModelInvalidationCause = 'account_removed' | 'account_added' | 'account_enabled' | 'account_disabled' | 'compat_dialect_probed';
 
 export interface ProviderModelInvalidation {
   readonly cause: ProviderModelInvalidationCause;
