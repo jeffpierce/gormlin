@@ -1,0 +1,167 @@
+# Daily CEF update: when a newer stable CEF exists, rewrite tools/cef/pin.json,
+# build every platform with the repo's build scripts, run the trusted-input
+# integration test where the runner has a display, and open a PR with the
+# results. Merging is a human decision; a red platform shows on the PR.
+name: cef-update
+
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      update: ${{ steps.check.outputs.update }}
+      version: ${{ steps.check.outputs.version }}
+      branch: ${{ steps.check.outputs.branch }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Check for a newer stable CEF
+        id: check
+        run: |
+          set +e
+          node tools/cef/pin.mjs check | tee check.txt
+          rc=${PIPESTATUS[0]}
+          set -e
+          if [ "$rc" = 0 ]; then
+            echo "update=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$rc" != 10 ]; then
+            echo "pin.mjs check failed with exit $rc"
+            exit "$rc"
+          fi
+          version=$(sed -n 's/^Update available: node tools\/cef\/pin.mjs update //p' check.txt)
+          branch="cef-update/$version"
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
+            echo "Branch $branch already exists; its PR is the pending update."
+            echo "update=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "update=true" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+      - name: Rewrite the pin and push the branch
+        if: steps.check.outputs.update == 'true'
+        run: |
+          node tools/cef/pin.mjs update "${{ steps.check.outputs.version }}"
+          git config user.name "cef-update"
+          git config user.email "cef-update@users.noreply.github.com"
+          git checkout -b "${{ steps.check.outputs.branch }}"
+          git add tools/cef/pin.json
+          git commit -m "Move the CEF pin to ${{ steps.check.outputs.version }}" \
+            -m "Generated with: node tools/cef/pin.mjs update ${{ steps.check.outputs.version }}"
+          git push origin "${{ steps.check.outputs.branch }}"
+
+  windows:
+    needs: prepare
+    if: needs.prepare.outputs.update == 'true'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.branch }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build
+        shell: pwsh
+        run: pwsh -NoProfile -File tools/build.ps1 -OutputPath "$PWD\dist\ci\gormlin.exe"
+      - name: Trusted input (A4-01)
+        shell: pwsh
+        run: |
+          $sdk = (node tools/cef/pin.mjs sdk-cache-path windows-x64).Trim()
+          $salt = (node tools/cef/pin.mjs cache-salt windows-x64).Trim()
+          $env:CGO_CFLAGS = "`"-I$sdk`" -D$salt"
+          go test -tags ceftrustedinput -c -o dist/ci/ceftest.exe ./internal/browser/cef/
+          if ($LASTEXITCODE -ne 0) { throw "go test -c failed: $LASTEXITCODE" }
+          $env:GORMLIN_CEF_RELEASE_DIR = "$PWD\dist\ci\cef"
+          & dist\ci\ceftest.exe -test.run TestHostInjectedInputIsTrusted -test.v
+          if ($LASTEXITCODE -ne 0) { throw "trusted-input test failed: $LASTEXITCODE" }
+
+  macos:
+    needs: prepare
+    if: needs.prepare.outputs.update == 'true'
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.branch }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      # The CEF Views host on macOS needs the app's main-thread entry, so the
+      # in-package trusted-input test does not cover it; this job is build only.
+      - name: Build
+        run: sh tools/build-macos.sh
+
+  linux:
+    needs: prepare
+    if: needs.prepare.outputs.update == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.branch }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Install build and display packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y g++ pkg-config libx11-dev libxext-dev libglib2.0-dev \
+            xvfb libnss3 libnspr4 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 \
+            libgbm1 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 \
+            libpango-1.0-0 libcairo2 libasound2t64
+      - name: Build
+        run: sh tools/build-linux.sh | tee build.log
+      - name: Trusted input (A4-01) under Xvfb
+        run: |
+          package=$(sed -n 's/^Built portable directory: \(.*\) with CEF .*/\1/p' build.log)
+          sdk=$(node tools/cef/pin.mjs sdk-cache-path linux-x64)
+          salt=$(node tools/cef/pin.mjs cache-salt linux-x64)
+          export CGO_CFLAGS="\"-I$sdk\" -D$salt"
+          go test -tags ceftrustedinput -c -o "$RUNNER_TEMP/ceftest" ./internal/browser/cef/
+          GORMLIN_CEF_RELEASE_DIR="$package/cef" xvfb-run -a "$RUNNER_TEMP/ceftest" \
+            -test.run TestHostInjectedInputIsTrusted -test.v
+
+  pull-request:
+    needs: [prepare, windows, macos, linux]
+    if: always() && needs.prepare.outputs.update == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Open the PR with the results
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          body="Automated CEF update to ${{ needs.prepare.outputs.version }} (\`node tools/cef/pin.mjs update\`).
+
+          | Platform | Build and checks |
+          | --- | --- |
+          | windows-x64 | ${{ needs.windows.result }} (build, trusted input) |
+          | macos-arm64 | ${{ needs.macos.result }} (build) |
+          | linux-x64 | ${{ needs.linux.result }} (build, trusted input) |
+
+          Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          gh pr create --repo "${{ github.repository }}" \
+            --head "${{ needs.prepare.outputs.branch }}" \
+            --title "Move the CEF pin to ${{ needs.prepare.outputs.version }}" \
+            --body "$body"
