@@ -149,8 +149,14 @@ func startBackground(ctx context.Context, service seam.CommandJobs, producer sea
 	}}
 	slog.DebugContext(ctx, "background command admission requested", "module", "jobs", "operation_id", producer.OperationID,
 		"tool_call_id", producer.ToolCallID, "conversation_id", producer.ConversationID, "config_revision", producer.ConfigRevision)
-	admission, err := service.Start(ctx, intent, prepared.Spec)
+	spec := prepared.Spec
+	spec.Release = prepared.Release
+	admission, err := service.Start(ctx, intent, spec)
 	if err != nil {
+		// Start refused before owning the process, so the folder is ours to free.
+		if prepared.Release != nil {
+			prepared.Release()
+		}
 		return tools.ToolResult{}, err
 	}
 	slog.InfoContext(ctx, "background command admission returned", "module", "jobs", "operation_id", producer.OperationID,

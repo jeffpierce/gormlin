@@ -16,6 +16,11 @@ type JobProcessSpec struct {
 	// Confinement is the OS confinement the launcher applies while it creates
 	// the child; empty means none. Only Windows confines this way.
 	Confinement ChildConfinement
+	// Release removes launch-scoped resources (the sandbox temp folder). The
+	// authority calls it once, after the process group has ended.
+	Release func()
+	// TempDir is the folder Release removes, recorded so a restart can free it.
+	TempDir string
 }
 
 type JobOutputSource string

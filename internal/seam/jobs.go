@@ -75,6 +75,9 @@ type JobStartIntent struct {
 	Producer JobProducer         `json:"producer"`
 	Command  JobCommand          `json:"command"`
 	Owner    HostProcessIdentity `json:"owner"`
+	// LaunchTemp is the launch-scoped sandbox temp folder; Recover releases it
+	// once the job's process group is confirmed dead.
+	LaunchTemp string `json:"launch_temp,omitempty"`
 }
 
 type JobRecord struct {
