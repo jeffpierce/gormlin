@@ -32,7 +32,9 @@ export function useTurnRoutes(client: HostClient, conversationId: string | undef
     client.readTurnRoutes(conversationId, operations).then((turns) => {
       if (!alive) return;
       setRoutes(new Map(turns.map((turn) => [turn.operation_id, turn])));
-      const missingLatest = !turns.some((turn) => turn.operation_id === operations[operations.length - 1]);
+      const latest = turns.find((turn) => turn.operation_id === operations[operations.length - 1]);
+      // A subscription turn's allowance arrives with its first usage snapshot, which can land just after this read.
+      const missingLatest = !latest || (latest.intended_class.includes('subscription') && !latest.allowance);
       if (missingLatest && attempt < 3) setTimeout(() => { if (alive) setAttempt((value) => value + 1); }, 4000);
     }).catch(() => { if (alive) setRoutes(new Map()); });
     return () => { alive = false; };

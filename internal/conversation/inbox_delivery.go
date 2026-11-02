@@ -92,7 +92,7 @@ func (s *Store) PrepareInboxTurn(ctx context.Context, target seam.LiveControlTar
 		expanded := seam.InboxContent([]seam.InboxItem{item})
 		start := len(turn.Content.Blocks) + len(expanded.Blocks) - len(item.Content.Blocks)
 		turn.Content.Blocks = append(turn.Content.Blocks, expanded.Blocks...)
-		turn.ControlLinks = append(turn.ControlLinks, seam.WorkingTurnControlLink{InboxItemID: item.ItemID, InboxEditedBy: item.EditedBy, InboxProvenance: item.Provenance, Boundary: "tool_round", InboxOrigin: item.Origin, InboxSourceRef: item.SourceRef, InboxBlockStart: start, InboxBlockCount: len(item.Content.Blocks)})
+		turn.ControlLinks = append(turn.ControlLinks, seam.WorkingTurnControlLink{InboxItemID: item.ItemID, InboxEditedBy: item.EditedBy, InboxProvenance: item.Provenance, Boundary: "tool_round", InboxOrigin: item.Origin, InboxSourceRef: item.SourceRef, InboxTransport: item.Transport, InboxBlockStart: start, InboxBlockCount: len(item.Content.Blocks)})
 	}
 	if err = insertWorkingTurn(ctx, target.OperationID, turn); err != nil {
 		return batch, err

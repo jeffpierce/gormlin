@@ -133,6 +133,7 @@ type UsageSummaryReply struct {
 	WindowValuation       *UsageWindowValuation    `json:"window_valuation,omitempty"`
 	WindowValuationReason string                   `json:"window_valuation_reason,omitempty"`
 	PlanCredits           []UsagePlanCredit        `json:"plan_credits"`
+	Allowances            []AccountAllowance       `json:"allowances"`
 	PlanCreditReason      string                   `json:"plan_credit_reason,omitempty"`
 	Billing               *BillingSummary          `json:"billing,omitempty"`
 	NextCursor            string                   `json:"next_cursor"`

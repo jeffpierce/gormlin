@@ -27,7 +27,9 @@ func (s *streamState) observeUsage(reason string) error {
 	if s.usageObserver == nil || len(s.usageFacts) == 0 {
 		return nil
 	}
-	if err := s.usageObserver.Observe(context.WithoutCancel(s.ctx), usageObservation(s.usage(), s.providerSession, s.requestID, reason, time.Now())); err != nil {
+	observation := usageObservation(s.usage(), s.providerSession, s.requestID, reason, time.Now())
+	observation.Allowance = s.allowance
+	if err := s.usageObserver.Observe(context.WithoutCancel(s.ctx), observation); err != nil {
 		return fmt.Errorf("anthropic: observe usage: %w", err)
 	}
 	return nil

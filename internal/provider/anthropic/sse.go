@@ -179,6 +179,7 @@ type streamState struct {
 	terminalErr         error
 	usageObserver       seam.UsageObserver
 	requestID           string
+	allowance           *seam.Allowance
 }
 
 func newStreamState(ctx context.Context, codec SSECodec, streamID seam.OpaqueID, sink seam.StreamSink) *streamState {
@@ -200,7 +201,7 @@ func newStreamState(ctx context.Context, codec SSECodec, streamID seam.OpaqueID,
 	observer, requestID := usageObserverFromContext(ctx)
 	return &streamState{ctx: ctx, codec: codec, stream: streamID, sink: sink, log: log,
 		usageFacts: make(map[string]json.RawMessage), tools: newToolAccumulatorSet(), parts: newAssistantParts(bindingFromContext(ctx), routeModelFromContext(ctx)),
-		usageObserver: observer, requestID: requestID}
+		usageObserver: observer, requestID: requestID, allowance: allowanceFromContext(ctx)}
 }
 
 func (s *streamState) result() StreamResult {

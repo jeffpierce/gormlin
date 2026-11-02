@@ -1,4 +1,5 @@
 import type { TurnRoute } from '../bridge/turnRouteRequests';
+import { AllowanceNotice, AllowancePill } from './AllowancePill';
 import './TurnRouteLabel.css';
 
 /*
@@ -21,9 +22,13 @@ export function TurnRouteLabel({ route }: { readonly route?: TurnRoute }) {
   const payer = payerWord(route.intended_class);
   const title = `Answered by ${model} on ${account}${payer ? ` (${payer})` : ''}. Payer lane ${route.billing_lane_id}; route ${route.route_type_id}`
     + `${route.attempts > 1 ? `; ${route.attempts} attempts` : ''}${route.accounts_changed ? '; attempts used more than one account' : ''}.`;
-  return <span className="gormlinTranscript__turnRoute" title={title} aria-label={title}>
-    {model} · {account}{route.accounts_changed ? ' · account changed during this turn' : ''}
-  </span>;
+  return <>
+    <span className="gormlinTranscript__turnRoute" title={title} aria-label={title}>
+    {model} · {account}{payer && <> · <span className="gormlinTranscript__turnPayer" data-payer={payer}>{payer}</span></>}{route.accounts_changed ? ' · account changed during this turn' : ''}
+    </span>
+    <AllowancePill allowance={route.allowance} />
+    <AllowanceNotice allowance={route.allowance} />
+  </>;
 }
 
 /** The assistant messages that carry a turn's label: the first one shown for each operation. */

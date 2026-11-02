@@ -32,6 +32,7 @@ type WorkingTurnControlLink struct {
 	InboxDeliveryState     string                `json:"inbox_delivery_state,omitempty"`
 	InboxOrigin            string                `json:"inbox_origin,omitempty"`
 	InboxSourceRef         string                `json:"inbox_source_ref,omitempty"`
+	InboxTransport         string                `json:"inbox_transport,omitempty"`
 	InboxBlockStart        int                   `json:"inbox_block_start,omitempty"`
 	InboxBlockCount        int                   `json:"inbox_block_count,omitempty"`
 	CommandID              OpaqueID              `json:"command_id"`

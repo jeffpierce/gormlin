@@ -1,6 +1,7 @@
 import { memo, type ReactNode } from 'react';
 import Markdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { TranscriptCodeBlock } from './TranscriptCodeBlock';
 import './TranscriptMarkdown.css';
 
 export interface TranscriptMarkdownProps {
@@ -37,7 +38,7 @@ const markdownComponents: Components = {
   ol: ({ children, start, className }) => <ol className={`gormlinTranscriptMarkdown__list ${className ?? ''}`} start={start}>{children}</ol>,
   blockquote: ({ children }) => <blockquote className="gormlinTranscriptMarkdown__quote">{children}</blockquote>,
   code: ({ children, className, node: _node, ...props }) => <code className={`gormlinTranscriptMarkdown__code${className ? ' gormlinTranscriptMarkdown__code--fenced' : ''}`} {...props}>{children}</code>,
-  pre: ({ children }) => <pre className="gormlinTranscriptMarkdown__pre" tabIndex={0} aria-label="Code block" data-context-menu-code="">{children}</pre>,
+  pre: ({ children }) => <TranscriptCodeBlock>{children}</TranscriptCodeBlock>,
   table: ({ children }) => <div className="gormlinTranscriptMarkdown__table" tabIndex={0} aria-label="Markdown table"><table>{children}</table></div>,
   a: ({ children, href }) => {
     const url = safeHttpURL(href);

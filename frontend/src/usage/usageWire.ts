@@ -1,4 +1,5 @@
 /** Versioned D03 usage-summary wire types. Dates are RFC3339 UTC strings. */
+import type { Allowance } from '../bridge/allowanceWire';
 import type { RouteModelChoice } from '../bridge/routeModelChoiceWire';
 import type { PricingEstimate } from '../pricing/pricingWire';
 import type { BillingSummary } from './billingWire';
@@ -191,6 +192,7 @@ export interface UsageSummaryReply {
   readonly window_valuation?: UsageWindowValuation;
   readonly window_valuation_reason?: string;
   readonly plan_credits?: readonly UsagePlanCredit[];
+  readonly allowances: readonly AccountAllowance[];
   readonly plan_credit_reason?: string;
   readonly billing?: BillingSummary;
   readonly next_cursor: string;
@@ -289,4 +291,13 @@ export interface UsageLiveProjection {
   readonly selected_binding: UsageBindingCoordinate | null;
   readonly selected_metadata: UsageBindingMetadata | null;
   readonly reason: string;
+}
+
+/** One subscription account's newest reported allowance; `allowance` is absent when none was ever reported. */
+export interface AccountAllowance {
+  readonly account_id: string;
+  readonly account_label: string;
+  readonly vendor_id: string;
+  readonly observed_at?: string;
+  readonly allowance?: Allowance;
 }

@@ -29,17 +29,20 @@ func ProvenanceOf(origin *AcceptedOrigin) *TranscriptProvenance {
 	if origin.InboxOperator != nil && !*origin.InboxOperator {
 		return &TranscriptProvenance{Kind: TranscriptSourceAutomated}
 	}
-	return &TranscriptProvenance{Kind: TranscriptSourceHuman}
+	return &TranscriptProvenance{Kind: TranscriptSourceHuman, Transport: origin.Transport}
 }
 
 // TranscriptProvenance is the sanitized source projection exposed to the
 // transcript surface. Raw origin JSON, endpoint details, and input bodies
 // stay inside the conversation authority.
 type TranscriptProvenance struct {
-	Kind               TranscriptSourceKind `json:"kind"`
-	ProducerKind       string               `json:"producer_kind,omitempty"`
-	ProducerResourceID OpaqueID             `json:"producer_resource_id,omitempty"`
-	WorkOriginID       OpaqueID             `json:"work_origin_id,omitempty"`
-	StandingAgentID    OpaqueID             `json:"standing_agent_id,omitempty"`
-	ConversationID     OpaqueID             `json:"conversation_id,omitempty"`
+	Kind TranscriptSourceKind `json:"kind"`
+	// Transport is the channel an operator input arrived on ("discord" for the
+	// Discord DM bridge); empty for the local GUI.
+	Transport          string   `json:"transport,omitempty"`
+	ProducerKind       string   `json:"producer_kind,omitempty"`
+	ProducerResourceID OpaqueID `json:"producer_resource_id,omitempty"`
+	WorkOriginID       OpaqueID `json:"work_origin_id,omitempty"`
+	StandingAgentID    OpaqueID `json:"standing_agent_id,omitempty"`
+	ConversationID     OpaqueID `json:"conversation_id,omitempty"`
 }

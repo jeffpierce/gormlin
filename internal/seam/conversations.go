@@ -29,6 +29,8 @@ type ConversationCatalogEntry struct {
 	ParentConversationID *OpaqueID `json:"parent_conversation_id"`
 	BranchHeadID         *OpaqueID `json:"branch_head_id"`
 	CreatedAt            time.Time `json:"created_at"`
+	UpdatedAt            time.Time `json:"updated_at"`
+	MessageCount         int       `json:"message_count"`
 	IsCurrentMain        bool      `json:"is_current_main"`
 	IsCurrentAgentMain   bool      `json:"is_current_agent_main"`
 	SpawnedChild         bool      `json:"spawned_child"`

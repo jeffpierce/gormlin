@@ -7,6 +7,7 @@ import { UsageLanes } from './UsageLanes';
 import { contextMeasurementText } from './contextMeasurementText';
 import { UsageValuationPanel } from './UsageValuation';
 import { unpricedShort } from './usagePartialCounts';
+import { AccountAllowances } from './AccountAllowances';
 import { BillingEvidence } from './BillingEvidence';
 import type { BillingReportPageClient } from './billingWire';
 import { hasOllamaEstimate, OLLAMA_RATE_PROVENANCE } from './usageOllamaProvenance';
@@ -103,6 +104,7 @@ export function UsageDashboard({ reply, selectedDateLabel, billingReportClient }
     </div>
     <p className="usageDashboard__explanation">{contextMeasurementText(reply.context_window)}</p>
     <UsageLanes lanes={reply.lanes} totalTokens={totals.counters.total_tokens} cost={cost} details={(group) => group.buckets.map((bucket, i) => <BucketDetails key={i} bucket={bucket} />)} />
+    <AccountAllowances accounts={reply.allowances} />
     <UsageTable kind="provider" groups={reply.providers} cost={cost} planCredits={reply.plan_credits} planCreditReason={reply.plan_credit_reason} />
     <UsageTable kind="agent" groups={reply.agents} totalTokens={totals.counters.total_tokens} cost={cost} />
     <UsageTable kind="session" groups={reply.sessions} cost={cost} />

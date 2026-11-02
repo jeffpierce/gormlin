@@ -90,7 +90,14 @@ func conversationFactsFrom(ctx context.Context, files *TranscriptFiles, id seam.
 	if !found || meta.RootID == "" {
 		return conversationFacts{}, catalogError(seam.CodeConversationMissing, "conversation_meta_missing", "The exact conversation has no saved title or lineage.")
 	}
-	out := conversationFacts{ConversationID: id, StandingAgentID: seam.OpaqueID(root.StandingAgentID),
+	updated, messages, err := files.Activity(ctx, string(id))
+	if err != nil {
+		return conversationFacts{}, err
+	}
+	if updated.Before(root.CreatedAt) {
+		updated = root.CreatedAt
+	}
+	out := conversationFacts{ConversationID: id, UpdatedAt: updated, MessageCount: messages, StandingAgentID: seam.OpaqueID(root.StandingAgentID),
 		HeadID: seam.OpaqueID(head.HeadID), Generation: int(head.Generation), CreatedAt: root.CreatedAt,
 		Title: meta.Title, TitleSource: meta.TitleSource, MetadataRevision: meta.Revision, Root: seam.OpaqueID(meta.RootID)}
 	if meta.ParentID != "" {

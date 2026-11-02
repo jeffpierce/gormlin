@@ -13,7 +13,7 @@ import (
 
 type conversationCursor struct {
 	Revision       int64         `json:"revision"`
-	CreatedAt      string        `json:"created_at"`
+	UpdatedAt      string        `json:"updated_at"`
 	ConversationID seam.OpaqueID `json:"conversation_id"`
 }
 
@@ -30,7 +30,7 @@ func parseConversationCursor(raw string) (conversationCursor, error) {
 		err = json.Unmarshal(body, &c)
 	}
 	if err == nil {
-		_, err = time.Parse(time.RFC3339Nano, c.CreatedAt)
+		_, err = time.Parse(time.RFC3339Nano, c.UpdatedAt)
 	}
 	if err != nil || c.Revision < 1 || c.ConversationID == "" {
 		return c, catalogError(seam.CodeCatalogStale, "cursor_invalid", "The catalog cursor is invalid; refresh the catalog.")
@@ -38,10 +38,11 @@ func parseConversationCursor(raw string) (conversationCursor, error) {
 	return c, nil
 }
 
-// newer reports whether a sorts before b in the catalog's newest-first order.
+// newer reports whether a sorts before b in the catalog's order: most
+// recently active first, ties by conversation ID.
 func newer(a, b conversationFacts) bool {
-	if !a.CreatedAt.Equal(b.CreatedAt) {
-		return a.CreatedAt.After(b.CreatedAt)
+	if !a.UpdatedAt.Equal(b.UpdatedAt) {
+		return a.UpdatedAt.After(b.UpdatedAt)
 	}
 	return a.ConversationID > b.ConversationID
 }
@@ -75,17 +76,14 @@ func (s *Store) QueryConversations(ctx context.Context, query seam.ConversationC
 		return out, err
 	}
 	sort.Slice(all, func(i, j int) bool { return newer(all[i], all[j]) })
+	// The cursor is a keyset coordinate (last activity, ID): a conversation that
+	// took a turn between pages moves in the order but never breaks the page.
 	start := 0
 	if query.Cursor != "" {
-		start = -1
-		for i, f := range all {
-			if f.ConversationID == cursor.ConversationID && f.CreatedAt.UTC().Format(time.RFC3339Nano) == cursor.CreatedAt {
-				start = i + 1
-				break
-			}
-		}
-		if start < 0 {
-			return out, catalogError(seam.CodeCatalogStale, "cursor_anchor_missing", "The catalog cursor no longer names an exact row; refresh the catalog.")
+		after, _ := time.Parse(time.RFC3339Nano, cursor.UpdatedAt)
+		anchor := conversationFacts{ConversationID: cursor.ConversationID, UpdatedAt: after}
+		for start < len(all) && !newer(anchor, all[start]) {
+			start++
 		}
 	}
 	spawned, err := spawnedChildConversationIDs(ctx)
@@ -97,7 +95,7 @@ func (s *Store) QueryConversations(ctx context.Context, query seam.ConversationC
 		if len(out.Conversations) == limit {
 			last := out.Conversations[len(out.Conversations)-1]
 			body, marshalErr := json.Marshal(conversationCursor{Revision: out.Revision,
-				CreatedAt: last.CreatedAt.UTC().Format(time.RFC3339Nano), ConversationID: last.ConversationID})
+				UpdatedAt: last.UpdatedAt.UTC().Format(time.RFC3339Nano), ConversationID: last.ConversationID})
 			if marshalErr != nil {
 				return out, marshalErr
 			}
@@ -109,7 +107,7 @@ func (s *Store) QueryConversations(ctx context.Context, query seam.ConversationC
 			ConversationCoordinate: seam.ConversationCoordinate{ConversationID: f.ConversationID,
 				StandingAgentID: f.StandingAgentID, HeadID: f.HeadID, Generation: f.Generation},
 			Title: f.Title, MetadataRevision: f.MetadataRevision, RootConversationID: f.Root,
-			ParentConversationID: f.Parent, BranchHeadID: f.BranchHead, CreatedAt: f.CreatedAt}
+			ParentConversationID: f.Parent, BranchHeadID: f.BranchHead, CreatedAt: f.CreatedAt, UpdatedAt: f.UpdatedAt, MessageCount: f.MessageCount}
 		entry.IsCurrentMain = entry.ConversationID == out.StandingRoute.Target.ConversationID
 		_, entry.SpawnedChild = spawned[entry.ConversationID]
 		entry.IsCurrentAgentMain, err = agentMain(ctx, entry.StandingAgentID, entry.ConversationID)

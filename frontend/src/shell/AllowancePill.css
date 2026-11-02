@@ -1,0 +1,3 @@
+.gormlinAllowance { display: inline-flex; gap: 6px; font-size: var(--font-size-11-5); color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
+.gormlinAllowance__overage { color: var(--color-warning-text); }
+.gormlinAllowance__notice { flex-basis: 100%; margin: 0; font-size: var(--font-size-11-5); color: var(--color-warning-text); }
