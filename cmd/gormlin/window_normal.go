@@ -18,6 +18,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/providerhost"
 	"github.com/jeffpierce/gormlin/internal/requesttargets"
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/tools"
 	toolgoals "github.com/jeffpierce/gormlin/internal/tools/goals"
 	toolsmcpgateway "github.com/jeffpierce/gormlin/internal/tools/mcpgateway"
 	toolspalacememory "github.com/jeffpierce/gormlin/internal/tools/palacememory"
@@ -173,7 +174,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 	contextHost.register(w.registry, authority)
 	contextHost.recover(w.ctx, authority, w.surface.Endpoint)
 	configureUsageActivity(w.store, usageStore, authority)
-	w.registry.RegisterRich(toolsworkercontrol.Definition(), toolsworkercontrol.Handler(authority))
+	w.registry.MustMountFamily(tools.JobsFamily, tools.Member{Prefix: "worker_", Def: toolsworkercontrol.Definition(), Handler: toolsworkercontrol.Handler(authority)})
 	imports := imageimport.New(w.ctx, w.objects, w.log)
 	browser := newBrowserWiring(d.gate, w.sh, w.log)
 	var teamsInventory *modeldiscovery.Authority
@@ -223,7 +224,8 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 		return nil, err
 	}
 	producerFactory = withHeartbeatProducer(producerFactory, normal.heartbeats)
-	w.registry.RegisterRich(toolsschedule.Definition(), toolsschedule.Handler(toolsschedule.Config{Lifetime: w.ctx, Control: normal.heartbeats, Endpoint: normal.heartbeats.Endpoint, Log: w.log}))
+	w.registry.MustMountFamily(tools.AgentsFamily, tools.Member{Prefix: "schedule_", Def: toolsschedule.Definition(),
+		Handler: toolsschedule.Handler(toolsschedule.Config{Lifetime: w.ctx, Control: normal.heartbeats, Endpoint: normal.heartbeats.Endpoint, Log: w.log})})
 	normal.dag, err = dagcontrol.New(w.ctx, dagcontrol.Config{Store: dagStore, Conversations: w.store, Messages: authority, Logger: w.log, RefreshRunEvidence: normal.runArtifacts.RefreshRunEvidence})
 	if err != nil {
 		return nil, err

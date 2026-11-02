@@ -1,4 +1,4 @@
-import { describeJobsSystemAction, describeJobsSystemResult } from './jobsSystemToolResultFacts';
+import { unfoldToolView } from './foldedToolView'; import { describeJobsSystemAction, describeJobsSystemResult } from './jobsSystemToolResultFacts';
 import { describeAskUserAction, describeAskUserResult } from './askUserToolResultFacts';
 import { describePalaceResult } from './palaceToolResultFacts'; import { describeMcpResult } from './mcpToolResultFacts'; import { describeGoalToolResult } from './goalToolResultFacts'; import { describeFileWriteAction } from './fileWriteActionFacts';
 import { browserResultAction, browserResultRow, describeBrowserAction, describeBrowserResult } from './browserToolResultFacts';
@@ -18,13 +18,11 @@ function text(source: Row | null, ...keys: string[]): string {
 }
 
 function finite(source: Row | null, ...keys: string[]): number | null {
-  for (const key of keys) { const value = source?.[key]; if (typeof value === 'number' && Number.isFinite(value)) return value; }
-  return null;
+  for (const key of keys) { const value = source?.[key]; if (typeof value === 'number' && Number.isFinite(value)) return value; } return null;
 }
 
 function short(value: string, limit = 72): string {
-  const oneLine = value.replace(/\s+/g, ' ').trim();
-  return oneLine.length <= limit ? oneLine : `${oneLine.slice(0, limit - 1)}…`;
+  const oneLine = value.replace(/\s+/g, ' ').trim(); return oneLine.length <= limit ? oneLine : `${oneLine.slice(0, limit - 1)}…`;
 }
 function words(value: string): string { return value.replace(/_/g, ' ').replace(/\s+/g, ' ').trim(); }
 
@@ -248,14 +246,16 @@ function specificResult(name: string, action: string, rows: Row[], rawArguments?
   if (count !== null) return `${count} ${count === 1 ? 'item' : 'items'} returned`;
   return '';
 }
-export function describeToolAction(name: string, rawArguments: unknown, rawResult?: string, status: 'running' | 'done' | 'error' | 'unobserved' = 'unobserved'): string {
+export function describeToolAction(familyName: string, familyArguments: unknown, rawResult?: string, status: 'running' | 'done' | 'error' | 'unobserved' = 'unobserved'): string {
+  const { name, rawArguments } = unfoldToolView(familyName, familyArguments);
   if (name === 'ask_user') return describeAskUserAction(rawResult);
   if (name === 'browser') return describeBrowserAction(rawArguments, rawResult);
   if (name === 'dag') { const action = describeJobsSystemAction(rawArguments, rawResult); if (action) return action; }
   const args = row(rawArguments); const request = requestFor(name, args);
   return short(actionFor(name, args, request, rawResult, status), 100);
 }
-export function describeToolResult(name: string, rawArguments: unknown, rawResult: string | undefined, metadata?: unknown): { text: string; running: boolean } {
+export function describeToolResult(familyName: string, familyArguments: unknown, rawResult: string | undefined, metadata?: unknown): { text: string; running: boolean } {
+  const { name, rawArguments } = unfoldToolView(familyName, familyArguments);
   if (rawResult === undefined || rawResult.trim() === '') return { text: 'result details were not returned', running: false };
   if (name === 'ask_user') return { text: describeAskUserResult(rawResult), running: false };
   if (name === 'browser') return { text: describeBrowserResult(browserResultAction(rawArguments, rawResult), browserResultRow(rawResult)), running: false };

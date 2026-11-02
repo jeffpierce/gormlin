@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sort"
+	"strings"
 	"sync"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -60,6 +61,8 @@ type registeredHandler struct {
 	legacy       Handler
 	rich         RichHandler
 	operatorWait bool
+	// waitActions are the family actions that wait on the operator.
+	waitActions map[string]bool
 }
 
 // Registry is the host-side tool catalog: definitions for the provider
@@ -72,7 +75,10 @@ type Registry struct {
 	mu     sync.RWMutex
 	defs   []ToolDefinition
 	byName map[string]registeredHandler
-	policy Policy
+	// families holds the members mounted into each provider-visible family
+	// (family_mount.go); guarded by mu.
+	families map[string]*familyState
+	policy   Policy
 	// permission and mcpRisk are the operator's permission authority and the
 	// reviewed-MCP lookup (permission.go); nil permission means no operator rules.
 	permission PermissionAuthority
@@ -148,11 +154,12 @@ func (r *Registry) Definitions() []ToolDefinition {
 // both become ToolResult{IsError:true} carrying a text block. The returned
 // error is reserved for a host-side fault Run itself cannot turn into a
 // result (there is currently no such path); callers should still check it.
-func (r *Registry) IsOperatorWait(name string) bool {
+func (r *Registry) IsOperatorWait(subject string) bool {
+	name, action, _ := strings.Cut(subject, ".")
 	r.mu.RLock()
 	h, ok := r.byName[name]
 	r.mu.RUnlock()
-	return ok && h.operatorWait
+	return ok && (h.operatorWait || action != "" && h.waitActions[action])
 }
 
 func safeToolCompletion(done func(context.Context) error, ctx context.Context) (err error) {
@@ -216,12 +223,13 @@ func (r *Registry) Run(ctx context.Context, call ToolCall) (result ToolResult, e
 		}
 		ctx = withTierAdmission(ctx, call.ID, family, action)
 	}
-	if execution.EnterTool == nil && h.operatorWait {
+	operatorWait := h.operatorWait || h.waitActions[action]
+	if execution.EnterTool == nil && operatorWait {
 		return errorToolResult(call.ID, "operator-wait tool authority is unavailable"), nil
 	}
 	var complete func(context.Context) error
 	if execution.EnterTool != nil {
-		complete, err = execution.EnterTool(ctx, call.ID, h.operatorWait)
+		complete, err = execution.EnterTool(ctx, call.ID, operatorWait)
 		if err != nil {
 			return errorToolResultFromError(call.ID, err), nil
 		}

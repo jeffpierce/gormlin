@@ -25,7 +25,7 @@ actual results. This supports sequencing, fan-out and fan-in in one submission.
 
 Omitting a task's route/model preserves the calling parent's accepted account,
 route, payer, model and execution mode. An explicit `route_model` from
-`provider_models` selects another task destination. The host qualifies current
+`introspect` action `list_models` selects another task destination. The host qualifies current
 resource generations without changing that selection. Existing binding IDs
 remain available for binding-based work. The selected GUI panel never chooses
 the parent or result destination.

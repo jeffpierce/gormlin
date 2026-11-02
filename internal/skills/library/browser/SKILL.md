@@ -4,12 +4,12 @@ description: "Drive the browser tool: the operator's visible browser versus a wo
 ---
 # Browser tool
 
-One tool, `browser`, one `action` per call. Actions: navigate, read_page, read_accessibility_tree, audit_accessibility, measure_contrast, click_selector, type_into_selector, select_option, evaluate, scroll, screenshot, new_tab, list_tabs, switch_tab, close_tab, back, forward, reload, stop, home.
+One tool, `browser`, one `action` per call. Besides the page actions it carries `fetch_page` (a headless read of one public URL) and the `webmcp_list`, `webmcp_call` and `webmcp_sites` actions for tools a page registered. Page actions: navigate, read_page, read_accessibility_tree, audit_accessibility, measure_contrast, click_selector, type_into_selector, select_option, evaluate, scroll, screenshot, new_tab, list_tabs, switch_tab, close_tab, back, forward, reload, stop, home.
 
 ## Which browser you drive
 - Interactive and root runs drive the operator's visible browser, with their logins and tabs.
 - A spawned child or DAG worker drives its own invisible one-page browser with a fresh profile (no logins, no operator tabs), released when the run ends. There, new_tab, read_accessibility_tree, audit_accessibility and measure_contrast are unavailable.
-- To read a public page without touching the operator's tabs, use `web_fetch` instead.
+- To read a public page without touching the operator's tabs, use `fetch_page` instead.
 
 ## Working loop
 1. `navigate` with `url`. The receipt says "issued": the command was dispatched. It does not say the page loaded.

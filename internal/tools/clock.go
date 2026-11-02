@@ -30,7 +30,21 @@ func ClockHandler(_ context.Context, _ ToolCall) (string, error) {
 	return time.Now().Local().Format(time.RFC1123), nil
 }
 
-// RegisterClock registers the clock tool's definition and handler on r.
+// ClockCall is the provider call that reads the clock: the introspect family's
+// clock action.
+func ClockCall(id string) ToolCall {
+	return ToolCall{ID: id, Name: "introspect", Arguments: []byte(`{"action":"clock"}`)}
+}
+
+// RegisterClock mounts the clock into the introspect family as the clock
+// action: the host's own time is runtime information, not a separate tool.
 func RegisterClock(r *Registry) {
-	r.Register(ClockDefinition(), ClockHandler)
+	r.MustMountFamily(IntrospectFamily, Member{Implicit: "clock", Def: ClockDefinition(),
+		Handler: func(ctx context.Context, call ToolCall) (ToolResult, error) {
+			text, err := ClockHandler(ctx, call)
+			if err != nil {
+				return ToolResult{}, err
+			}
+			return TextResult(text), nil
+		}})
 }

@@ -35,11 +35,11 @@ func TestRegisterClock(t *testing.T) {
 	RegisterClock(r)
 
 	defs := r.Definitions()
-	if len(defs) != 1 || defs[0].Name != ClockToolName {
-		t.Fatalf("Definitions() = %+v, want exactly the clock tool", defs)
+	if len(defs) != 1 || defs[0].Name != "introspect" {
+		t.Fatalf("Definitions() = %+v, want exactly the introspect family", defs)
 	}
 
-	got, err := r.Run(fullTierContext(context.Background()), ToolCall{ID: "1", Name: ClockToolName})
+	got, err := r.Run(fullTierContext(context.Background()), ClockCall("1"))
 	if err != nil || got.IsError {
 		t.Fatalf("Run(clock) = %+v, err %v, want a successful result", got, err)
 	}

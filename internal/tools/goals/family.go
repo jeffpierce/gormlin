@@ -93,7 +93,7 @@ func Definition() tools.ToolDefinition {
 
 func Register(registry *tools.Registry) {
 	if registry != nil {
-		registry.RegisterRich(Definition(), Handler())
+		registry.MustMountFamily(tools.JobsFamily, tools.Member{Prefix: "goal_", Def: Definition(), Handler: Handler()})
 	}
 }
 
