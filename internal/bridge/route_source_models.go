@@ -44,7 +44,7 @@ func (r *Router) routeSourceModels(env Envelope, deps Deps, log *slog.Logger) {
 			r.replyTypedError(env, err, seam.CodeRouteUnavailable, err.Error(), log)
 			return
 		}
-		kind, payload := Outbound(KindReply, seam.SourceModelsSchema, env.CorrelationID, reply)
+		kind, payload := OutboundWire(KindReply, seam.SourceModelsSchema, env.CorrelationID, reply)
 		r.post(kind, payload, env.CorrelationID)
 		log.Debug("source models bridge reply", "module", "bridge",
 			"operation_id", string(request.CommandID), "decision", "reply_posted",

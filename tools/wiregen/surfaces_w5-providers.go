@@ -1,0 +1,48 @@
+package main
+
+func init() {
+	surfaces = append(surfaces,
+		Surface{
+			Name: "providers",
+			Pkg:  seamPkg,
+			Roots: []string{
+				"ProviderTopology",
+				"ProviderAccountUpdate", "ProviderAccountUpdateReply", "ProviderAccountSignIn", "ProviderAccountSignInReply",
+				"ProviderRouteEnrollment", "ProviderRouteEnrollmentReply", "ProviderEnrollment", "ProviderEnrollmentReply",
+				"ConnectionCancelRequest", "ConnectionCancelReply",
+				"ProviderModelsRequest", "ProviderModelsReply",
+				"SourceModelsRequest", "SourceModelsReply",
+				"CredentialDiscoveryRequest", "CredentialDiscoverySnapshot",
+				"CodexInstallRequest", "CodexInstallObservation",
+				"ClaudeCodeInstallCommand", "ClaudeCodeInstallReply", "ClaudeCodeSignInCommand", "ClaudeCodeSignInReply",
+				"APIKeyConnectCommand", "APIKeyConnectReply",
+			},
+			Schemas: []string{
+				"ProviderTopologySchema", "ProviderAccountUpdateSchema", "ProviderAccountSignInSchema", "ProviderRouteEnrollmentSchema",
+				"ProviderModelsReadSchema", "ProviderModelsRefreshSchema", "SourceModelsSchema", "CredentialDiscoverySchema",
+				"CodexInstallSchema", "ClaudeCodeInstallSchema", "ClaudeCodeSignInSchema", "ClaudeCodeInstallCommandLine", "OnboardingAPIKeySchema",
+			},
+			Open: []string{"OpaqueID", "CredentialReferenceID"},
+		},
+		Surface{
+			Name:    "onboardingLocal",
+			Pkg:     seamPkg,
+			Roots:   []string{"LocalModelQuery", "LocalModelCommand", "LocalModelSnapshot"},
+			Schemas: []string{"OnboardingLocalModelsSchema"},
+			Open:    []string{"OpaqueID"},
+		},
+		Surface{
+			Name:    "onboardingWorkspace",
+			Pkg:     seamPkg,
+			Roots:   []string{"RepositoryRequest", "WorkspaceSnapshot"},
+			Schemas: []string{"OnboardingWorkspaceSchema"},
+			Open:    []string{"OpaqueID"},
+		},
+		Surface{
+			Name:  "expectedBinding",
+			Pkg:   seamPkg,
+			Roots: []string{"BindingIntent"},
+			Open:  []string{"OpaqueID"},
+		},
+	)
+}

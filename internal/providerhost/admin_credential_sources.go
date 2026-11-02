@@ -30,7 +30,7 @@ func (r *Resources) annotateCredentialSources(ctx context.Context, snapshot conf
 		if !ok {
 			continue
 		}
-		rows[i].SourceClass = summary.Class
+		rows[i].SourceClass = seam.ProviderCredentialSourceClass(summary.Class)
 		rows[i].SourceKind = summary.Kind
 		rows[i].EnvironmentName = summary.EnvName
 		if summary.Class == credentialauthority.SourceClassSignInFile && filepath.IsAbs(summary.Path) {

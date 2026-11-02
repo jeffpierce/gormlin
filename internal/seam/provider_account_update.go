@@ -67,13 +67,13 @@ type ProviderAccountUpdateReply struct {
 	// the new key before it was saved. False with a KeyCause means the key was
 	// saved without that proof (the provider could not be reached); a rejected
 	// key is never saved.
-	KeyVerified bool     `json:"key_verified,omitempty"`
-	KeyCause    string   `json:"key_cause,omitempty"`
-	ModelCount  int      `json:"model_count,omitempty"`
-	Notices     []string `json:"notices"`
+	KeyVerified bool                    `json:"key_verified,omitempty"`
+	KeyCause    string                  `json:"key_cause,omitempty"`
+	ModelCount  int                     `json:"model_count,omitempty"`
+	Notices     []ProviderAccountNotice `json:"notices"`
 	// RouteNotices names each of the account's routes an Enable left switched
 	// off, and why, so "Account enabled" is never the whole story.
-	RouteNotices []ProviderAccountRouteNotice `json:"route_notices,omitempty"`
+	RouteNotices []ProviderAccountRouteNotice `json:"route_notices"`
 	// SignInLocation is the Codex sign-in folder a Remove erased or, for the
 	// Codex CLI's own home, deliberately kept (see the sign-in notices).
 	SignInLocation string           `json:"sign_in_location,omitempty"`
@@ -105,10 +105,10 @@ type CompatProbeStep struct {
 // state:value it held before, so a declared value the probe contradicts is
 // visible to the operator.
 type CompatDialectView struct {
-	Name     string `json:"name"`
-	State    string `json:"state"`
-	Value    string `json:"value,omitempty"`
-	Previous string `json:"previous,omitempty"`
+	Name     CompatDialectName  `json:"name"`
+	State    CompatDialectState `json:"state"`
+	Value    string             `json:"value,omitempty"`
+	Previous string             `json:"previous,omitempty"`
 }
 
 type CompatAccountView struct {
@@ -124,38 +124,49 @@ type CompatAccountView struct {
 // ProviderAccountRouteNotice is one route an Enable could not switch back on.
 // Cause is closed: route_type_not_registered | route_settings_missing.
 type ProviderAccountRouteNotice struct {
-	RouteInstanceID string `json:"route_instance_id"`
-	Label           string `json:"label"`
-	Cause           string `json:"cause"`
+	RouteInstanceID string                          `json:"route_instance_id"`
+	Label           string                          `json:"label"`
+	Cause           ProviderAccountRouteNoticeCause `json:"cause"`
 }
 
-// Closed notice vocabulary for ProviderAccountUpdateReply.Notices.
+// ProviderAccountNotice is the closed notice vocabulary of
+// ProviderAccountUpdateReply.Notices.
+type ProviderAccountNotice string
+
 const (
 	// AccountNoticeDefaultCleared: the account held the conversation default
 	// model; the default was cleared rather than moved to another payer.
-	AccountNoticeDefaultCleared = "conversation_default_cleared"
+	AccountNoticeDefaultCleared ProviderAccountNotice = "conversation_default_cleared"
 	// AccountNoticeFallbacksRemoved: fallback steps that pointed at the removed
 	// account's models were removed.
-	AccountNoticeFallbacksRemoved = "fallback_steps_removed"
+	AccountNoticeFallbacksRemoved ProviderAccountNotice = "fallback_steps_removed"
 	// AccountNoticeSourceConverted: the account read its key from an
 	// environment variable and now reads the pasted key Gormlin stores for it.
-	AccountNoticeSourceConverted = "source_converted_to_pasted_key"
+	AccountNoticeSourceConverted ProviderAccountNotice = "source_converted_to_pasted_key"
 	// AccountNoticeMaterialErased: stored key material was erased on removal.
-	AccountNoticeMaterialErased = "stored_key_erased"
+	AccountNoticeMaterialErased ProviderAccountNotice = "stored_key_erased"
 	// AccountNoticeMaterialNotErased: the removed account's stored key could
 	// not be erased; the host log names the source.
-	AccountNoticeMaterialNotErased = "stored_key_not_erased"
+	AccountNoticeMaterialNotErased ProviderAccountNotice = "stored_key_not_erased"
 	// AccountNoticeSignInErased: the Codex sign-in Gormlin created for the
 	// removed account (its ChatGPT login) was erased (SignInLocation).
-	AccountNoticeSignInErased = "codex_sign_in_erased"
+	AccountNoticeSignInErased ProviderAccountNotice = "codex_sign_in_erased"
 	// AccountNoticeSignInNotErased: that sign-in folder could not be erased
 	// and still holds the login (SignInLocation).
-	AccountNoticeSignInNotErased = "codex_sign_in_not_erased"
+	AccountNoticeSignInNotErased ProviderAccountNotice = "codex_sign_in_not_erased"
 	// AccountNoticeSignInKept: the removed account read the Codex CLI's own
 	// sign-in, which Codex itself still uses, so it was left in place.
-	AccountNoticeSignInKept = "codex_cli_sign_in_kept"
+	AccountNoticeSignInKept ProviderAccountNotice = "codex_cli_sign_in_kept"
 	// AccountNoticeRoutesLeftDisabled: Enable left routes off (RouteNotices).
-	AccountNoticeRoutesLeftDisabled = "routes_left_disabled"
+	AccountNoticeRoutesLeftDisabled ProviderAccountNotice = "routes_left_disabled"
+)
+
+// ProviderAccountRouteNoticeCause is why an Enable left a route switched off.
+type ProviderAccountRouteNoticeCause string
+
+const (
+	RouteNoticeTypeNotRegistered ProviderAccountRouteNoticeCause = "route_type_not_registered"
+	RouteNoticeSettingsMissing   ProviderAccountRouteNoticeCause = "route_settings_missing"
 )
 
 // ProviderAccountAdmin owns provider account updates.

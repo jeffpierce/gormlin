@@ -84,7 +84,7 @@ func (a *AccountAdmin) planProbe(ctx context.Context, snapshot config.Snapshot, 
 	}
 	previous := settings.Dialect.Normalize().Fields()
 	for i, nf := range result.Merged.Fields() {
-		view := seam.CompatDialectView{Name: nf.Name, State: string(nf.Field.State), Value: nf.Field.Value}
+		view := seam.CompatDialectView{Name: seam.CompatDialectName(nf.Name), State: seam.CompatDialectState(nf.Field.State), Value: nf.Field.Value}
 		if p := previous[i].Field; p != nf.Field {
 			view.Previous = string(p.State) + ":" + p.Value
 		}

@@ -21,7 +21,7 @@ func (r *AdminReader) ReadProviderPlanCreditAccounts(ctx context.Context) ([]sea
 	out := make([]seam.ProviderTopologyAccount, 0, len(accounts))
 	for _, account := range accounts {
 		row := seam.ProviderTopologyAccount{ID: account.ID, VendorID: account.VendorID,
-			PlanCreditPlan: account.PlanCreditPlan, PlanCreditCustomAmount: account.PlanCreditCustomAmount}
+			PlanCreditPlan: seam.PlanCreditPlan(account.PlanCreditPlan), PlanCreditCustomAmount: account.PlanCreditCustomAmount}
 		if account.PlanCreditBillingDay != nil {
 			day := *account.PlanCreditBillingDay
 			row.PlanCreditBillingDay = &day

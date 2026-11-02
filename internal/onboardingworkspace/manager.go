@@ -142,7 +142,7 @@ func (m *Manager) run(ctx context.Context, item *selection, initial string) {
 		status, cause = "cancelled", ""
 		failure = nil
 	}
-	item.view.Status, item.view.Cause = status, cause
+	item.view.Status, item.view.Cause = seam.WorkspaceSelectionStatus(status), cause
 	if status == "selected" {
 		item.view.Path = path
 	}

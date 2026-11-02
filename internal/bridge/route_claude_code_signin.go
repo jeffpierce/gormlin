@@ -7,15 +7,10 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/claudecode"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 const claudeCodeSignInDeadline = 60 * time.Second
-
-type claudeCodeSignInCommand struct {
-	CommandID string `json:"command_id"`
-}
 
 func (r *Router) routeClaudeCodeSignIn(env Envelope, deps Deps, log *slog.Logger) {
 	if !discoveryEndpointReady(deps) {
@@ -50,17 +45,17 @@ func (r *Router) routeClaudeCodeSignIn(env Envelope, deps Deps, log *slog.Logger
 		defer cancel()
 		plan, err := deps.ClaudeCodeSignIn(launchCtx, command.CommandID)
 		reply := ClaudeCodeSignInReply{SchemaVersion: SchemaClaudeCodeSignIn,
-			CommandID: command.CommandID, State: string(claudecode.StateLaunched),
-			CommandLine: plan.CommandLine, ResolvedFrom: plan.ResolvedFrom,
+			CommandID: command.CommandID, State: seam.ClaudeCodeSignInLaunched,
+			CommandLine: plan.CommandLine, ResolvedFrom: seam.ClaudeCodeSignInResolution(plan.ResolvedFrom),
 			ClaudePath: plan.ClaudePath, ObservedAt: time.Now().UTC().Format(time.RFC3339Nano)}
 		if err != nil {
-			reply.State = string(claudecode.StateFailed)
+			reply.State = seam.ClaudeCodeSignInFailed
 			reply.CauseType = claudeCodeCause(err)
 		}
 		log.Info("bridge: claude code signin observed", "command_id", command.CommandID,
-			"state", reply.State, "resolved_from", reply.ResolvedFrom,
+			"state", string(reply.State), "resolved_from", string(reply.ResolvedFrom),
 			"claude_path", reply.ClaudePath, "cause_type", string(reply.CauseType))
-		kind, payload := Outbound(KindReply, SchemaClaudeCodeSignIn, env.CorrelationID, reply)
+		kind, payload := OutboundWire(KindReply, SchemaClaudeCodeSignIn, env.CorrelationID, reply)
 		r.post(kind, payload, env.CorrelationID)
 	})
 	if !accepted {

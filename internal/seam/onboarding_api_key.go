@@ -61,9 +61,11 @@ func AllAPIKeyProviders() []APIKeyProvider {
 	return out
 }
 
-// APIKeyConnectRequest carries one selected enrollment intent. Secret is accepted
-// only at the trusted boundary and excluded from persistence and formatting.
-type APIKeyConnectRequest struct {
+// APIKeyConnectCommand is the wire shape of one selected enrollment intent as
+// the page sends it, secret included. The host decodes it as
+// APIKeyConnectRequest, which has the same fields but never re-encodes the
+// secret.
+type APIKeyConnectCommand struct {
 	Action                string         `json:"action"`
 	CommandID             OpaqueID       `json:"command_id"`
 	Provider              APIKeyProvider `json:"provider"`
@@ -81,13 +83,17 @@ type APIKeyConnectRequest struct {
 	Compat *CompatConnect `json:"compat,omitempty"`
 }
 
+// APIKeyConnectRequest carries one selected enrollment intent. Secret is accepted
+// only at the trusted boundary and excluded from persistence and formatting.
+type APIKeyConnectRequest APIKeyConnectCommand
+
 // CompatConnect is the non-secret registration of one OpenAI-format host.
 type CompatConnect struct {
-	BaseURL     string `json:"base_url"`
-	HostKind    string `json:"host_kind"`
-	DisplayName string `json:"display_name"`
+	BaseURL     string         `json:"base_url"`
+	HostKind    CompatHostKind `json:"host_kind"`
+	DisplayName string         `json:"display_name"`
 	// PriceSource is listing, operator or unpriced.
-	PriceSource string `json:"price_source"`
+	PriceSource CompatPriceSource `json:"price_source"`
 	// OperatorInputPerMillion and OperatorOutputPerMillion are decimal USD
 	// strings, required exactly when PriceSource is operator.
 	OperatorInputPerMillion  string `json:"operator_input_per_million,omitempty"`
@@ -105,22 +111,30 @@ func (r APIKeyConnectRequest) MarshalJSON() ([]byte, error) {
 func (r APIKeyConnectRequest) String() string   { return "seam.APIKeyConnectRequest{redacted}" }
 func (r APIKeyConnectRequest) GoString() string { return r.String() }
 
+// APIKeyReplyStatus is the outcome of one connect.
+type APIKeyReplyStatus string
+
+const (
+	APIKeyConnected APIKeyReplyStatus = "connected"
+	APIKeyFailed    APIKeyReplyStatus = "failed"
+)
+
 type APIKeyConnectReply struct {
-	SchemaVersion         string          `json:"schema_version"`
-	CommandID             OpaqueID        `json:"command_id"`
-	ReceiptID             OpaqueID        `json:"receipt_id,omitempty"`
-	ResultingRevision     uint64          `json:"resulting_revision,omitempty"`
-	AccountID             string          `json:"account_id"`
-	BillingLaneID         string          `json:"billing_lane_id"`
-	RouteInstanceID       string          `json:"route_instance_id"`
-	CredentialReferenceID string          `json:"credential_reference_id"`
-	CredentialSourceID    string          `json:"credential_source_id"`
-	Provider              APIKeyProvider  `json:"provider"`
-	RouteTypeID           string          `json:"route_type_id"`
-	Models                []ProviderModel `json:"models"`
-	InventoryObserved     bool            `json:"inventory_observed"`
-	Status                string          `json:"status"`
-	Cause                 string          `json:"cause,omitempty"`
+	SchemaVersion         string            `json:"schema_version"`
+	CommandID             OpaqueID          `json:"command_id"`
+	ReceiptID             OpaqueID          `json:"receipt_id,omitempty"`
+	ResultingRevision     uint64            `json:"resulting_revision,omitempty"`
+	AccountID             string            `json:"account_id"`
+	BillingLaneID         string            `json:"billing_lane_id"`
+	RouteInstanceID       string            `json:"route_instance_id"`
+	CredentialReferenceID string            `json:"credential_reference_id"`
+	CredentialSourceID    string            `json:"credential_source_id"`
+	Provider              APIKeyProvider    `json:"provider"`
+	RouteTypeID           string            `json:"route_type_id"`
+	Models                []ProviderModel   `json:"models"`
+	InventoryObserved     bool              `json:"inventory_observed"`
+	Status                APIKeyReplyStatus `json:"status"`
+	Cause                 string            `json:"cause,omitempty"`
 }
 
 // APIKeyInventory is an advisory, process-local observation, not qualification.

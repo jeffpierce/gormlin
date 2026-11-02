@@ -209,7 +209,7 @@ func (m *Manager) finishSetup(op *operation, status, cause, digest string) {
 			cause = "host_shutdown"
 		}
 	}
-	op.view.Status, op.view.Cause, op.view.Digest, op.view.ObservedAt = status, cause, digest, now()
+	op.view.Status, op.view.Cause, op.view.Digest, op.view.ObservedAt = seam.LocalModelOperationStatus(status), cause, digest, now()
 	m.mu.Unlock()
 	m.log.Info("Ollama embedding setup completed", "operation_id", op.id, "status", status, "cause", cause, "config_revision", op.revision)
 }

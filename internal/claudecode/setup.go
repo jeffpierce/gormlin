@@ -17,8 +17,8 @@ import (
 // and echoes it back as its consent; the bridge compares against this constant, so
 // the screen, the request, the process, and the receipt cannot drift apart.
 const (
-	InstallPackage     = "@anthropic-ai/claude-code"
-	InstallCommandLine = "npm install -g " + InstallPackage
+	InstallPackage     = seam.ClaudeCodeInstallPackage
+	InstallCommandLine = seam.ClaudeCodeInstallCommandLine
 )
 
 // Bounds. The install is a network package install on someone's machine: minutes

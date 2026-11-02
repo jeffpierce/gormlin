@@ -44,7 +44,7 @@ func (r *Router) routeCredentialDiscovery(env Envelope, deps Deps, log *slog.Log
 			r.replyTypedError(env, err, seam.CodeRouteUnavailable, err.Error(), log)
 			return
 		}
-		kind, payload := Outbound(KindReply, seam.CredentialDiscoverySchema, env.CorrelationID, snapshot)
+		kind, payload := OutboundWire(KindReply, seam.CredentialDiscoverySchema, env.CorrelationID, snapshot)
 		r.post(kind, payload, env.CorrelationID)
 		logDiscoveryReceipt(log, snapshot)
 	})

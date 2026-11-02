@@ -36,8 +36,8 @@ import (
 // Install carries command, event (progress) and reply; sign-in carries command
 // and reply.
 const (
-	SchemaClaudeCodeInstall = "gormlin.claude-code.install.v1"
-	SchemaClaudeCodeSignIn  = "gormlin.claude-code.signin.v1"
+	SchemaClaudeCodeInstall = seam.ClaudeCodeInstallSchema
+	SchemaClaudeCodeSignIn  = seam.ClaudeCodeSignInSchema
 )
 
 // claudeCodeInstallDeadline bounds the whole admitted install, outside the inner
@@ -52,41 +52,14 @@ func init() {
 	schemaTable[KindReply][SchemaClaudeCodeSignIn] = struct{}{}
 }
 
-// claudeCodeCommand is the install request body: an identity for this run and the
-// exact command line the page showed the user.
-type claudeCodeCommand struct {
-	CommandID            string `json:"command_id"`
-	ConsentedCommandLine string `json:"consented_command_line"`
-}
-
-// ClaudeCodeInstallReply is one install outcome, plus the progress event body: an
-// event carries State and the identity fields and leaves the rest zero.
-type ClaudeCodeInstallReply struct {
-	SchemaVersion string            `json:"schema_version"`
-	CommandID     string            `json:"command_id"`
-	State         string            `json:"state"`
-	CommandLine   string            `json:"command_line"`
-	ExitCode      int               `json:"exit_code"`
-	NpmPath       string            `json:"npm_path,omitempty"`
-	ClaudePath    string            `json:"claude_path,omitempty"`
-	ClaudeFound   bool              `json:"claude_found"`
-	DurationMS    int64             `json:"duration_ms"`
-	CauseType     seam.RefusalCause `json:"cause_type,omitempty"`
-	ObservedAt    string            `json:"observed_at"`
-}
-
-// ClaudeCodeSignInReply reports the launch observation, not authentication.
-// launched asserts exactly one thing: the process was launched.
-type ClaudeCodeSignInReply struct {
-	SchemaVersion string            `json:"schema_version"`
-	CommandID     string            `json:"command_id,omitempty"`
-	State         string            `json:"state"`
-	CommandLine   string            `json:"command_line,omitempty"`
-	ResolvedFrom  string            `json:"resolved_from,omitempty"`
-	ClaudePath    string            `json:"claude_path,omitempty"`
-	CauseType     seam.RefusalCause `json:"cause_type,omitempty"`
-	ObservedAt    string            `json:"observed_at"`
-}
+// The install and sign-in wire shapes are seam types (seam/claude_code_setup.go)
+// so the generated TypeScript layer and this route share one definition.
+type (
+	claudeCodeCommand       = seam.ClaudeCodeInstallCommand
+	ClaudeCodeInstallReply  = seam.ClaudeCodeInstallReply
+	ClaudeCodeSignInReply   = seam.ClaudeCodeSignInReply
+	claudeCodeSignInCommand = seam.ClaudeCodeSignInCommand
+)
 
 // routeClaudeCodeInstall admits one consented install.
 func (r *Router) routeClaudeCodeInstall(env Envelope, deps Deps, log *slog.Logger) {
@@ -139,27 +112,27 @@ func (r *Router) runClaudeCodeInstall(ctx context.Context, env Envelope, handler
 		r.postInstallState(env, commandID, state, log)
 	})
 	reply := ClaudeCodeInstallReply{SchemaVersion: SchemaClaudeCodeInstall, CommandID: commandID,
-		State: string(claudecode.StateDone), CommandLine: claudecode.InstallCommandLine,
+		State: seam.ClaudeCodeInstallDone, CommandLine: claudecode.InstallCommandLine,
 		ExitCode: outcome.ExitCode, NpmPath: outcome.NpmPath, ClaudePath: outcome.ClaudePath,
 		ClaudeFound: outcome.ClaudeFound, DurationMS: outcome.DurationMS,
 		ObservedAt: time.Now().UTC().Format(time.RFC3339Nano)}
 	if err != nil {
-		reply.State, reply.CauseType = string(claudecode.StateFailed), claudeCodeCause(err)
+		reply.State, reply.CauseType = seam.ClaudeCodeInstallFailed, claudeCodeCause(err)
 	}
-	log.Info("bridge: claude code install observed", "command_id", commandID, "state", reply.State,
+	log.Info("bridge: claude code install observed", "command_id", commandID, "state", string(reply.State),
 		"exit_code", reply.ExitCode, "claude_found", reply.ClaudeFound, "claude_path", reply.ClaudePath,
 		"cause_type", string(reply.CauseType), "duration_ms", reply.DurationMS)
-	r.postInstallState(env, commandID, reply.State, log)
-	kind, payload := Outbound(KindReply, SchemaClaudeCodeInstall, env.CorrelationID, reply)
+	r.postInstallState(env, commandID, string(reply.State), log)
+	kind, payload := OutboundWire(KindReply, SchemaClaudeCodeInstall, env.CorrelationID, reply)
 	r.post(kind, payload, env.CorrelationID)
 }
 
 // postInstallState posts one progress event on the existing event route. It carries
 // the state word and the identity fields only.
 func (r *Router) postInstallState(env Envelope, commandID, state string, log *slog.Logger) {
-	kind, payload := Outbound(KindEvent, SchemaClaudeCodeInstall, env.CorrelationID,
+	kind, payload := OutboundWire(KindEvent, SchemaClaudeCodeInstall, env.CorrelationID,
 		ClaudeCodeInstallReply{SchemaVersion: SchemaClaudeCodeInstall, CommandID: commandID,
-			State: state, CommandLine: claudecode.InstallCommandLine,
+			State: seam.ClaudeCodeInstallState(state), CommandLine: claudecode.InstallCommandLine,
 			ObservedAt: time.Now().UTC().Format(time.RFC3339Nano)})
 	log.Debug("bridge: claude code install state", "command_id", commandID, "state", state)
 	r.post(kind, payload, env.CorrelationID)

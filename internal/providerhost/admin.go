@@ -109,7 +109,7 @@ func (r *AdminReader) ReadProviderTopology(ctx context.Context) (seam.ProviderTo
 
 func projectTopology(snapshot config.Snapshot, state config.ProviderState,
 	bindingTargets map[string]credentialauthority.ResolveTarget, metadata map[string]credentialauthority.ActivationMetadata,
-	metadataCauses map[string]string, diagnostics providerruntime.Diagnostics, stateName string) seam.ProviderTopology {
+	metadataCauses map[string]string, diagnostics providerruntime.Diagnostics, stateName seam.ProviderTopologyState) seam.ProviderTopology {
 	d := state.Desired
 	out := seam.ProviderTopology{SchemaVersion: seam.ProviderTopologySchema, ConfigRevision: snapshot.Revision,
 		RuntimeRevision: diagnostics.ActiveRevision, RuntimeState: stateName}
@@ -120,7 +120,7 @@ func projectTopology(snapshot config.Snapshot, state config.ProviderState,
 	out.Accounts = make([]seam.ProviderTopologyAccount, 0, len(d.Accounts))
 	for _, item := range d.Accounts {
 		row := seam.ProviderTopologyAccount{ID: item.ID, VendorID: item.VendorID, Label: item.Label, Purpose: item.Purpose, Enabled: item.Enabled,
-			ImageGeneration: item.ImageGeneration, PlanCreditPlan: item.PlanCreditPlan, PlanCreditCustomAmount: item.PlanCreditCustomAmount}
+			ImageGeneration: item.ImageGeneration, PlanCreditPlan: seam.PlanCreditPlan(item.PlanCreditPlan), PlanCreditCustomAmount: item.PlanCreditCustomAmount}
 		if item.PlanCreditBillingDay != nil {
 			day := *item.PlanCreditBillingDay
 			row.PlanCreditBillingDay = &day
@@ -158,7 +158,7 @@ func projectTopology(snapshot config.Snapshot, state config.ProviderState,
 
 func topologyBindings(d providerconfig.Desired, generations map[string]int, targets map[string]credentialauthority.ResolveTarget,
 	metadata map[string]credentialauthority.ActivationMetadata, metadataCauses map[string]string, diagnostics providerruntime.Diagnostics,
-	stateName string, activeFence bool) ([]seam.ProviderTopologyBinding, []seam.ProviderTopologyHold) {
+	stateName seam.ProviderTopologyState, activeFence bool) ([]seam.ProviderTopologyBinding, []seam.ProviderTopologyHold) {
 	accounts, vendors, routes, refs := map[string]providerconfig.Account{}, map[string]providerconfig.Vendor{}, map[string]providerconfig.Route{}, map[string]providerconfig.CredentialReference{}
 	lanes := map[string]providerconfig.BillingLane{}
 	for _, v := range d.Accounts {

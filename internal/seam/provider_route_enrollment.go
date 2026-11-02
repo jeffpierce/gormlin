@@ -11,7 +11,7 @@ const ProviderRouteEnrollmentSchema = "gormlin.provider.route-enroll.v2"
 // it deliberately has no model-selection or binding field.
 type ProviderRouteEnrollment struct {
 	CommandID              OpaqueID        `json:"command_id"`
-	ExpectedRevision       uint64          `json:"expected_revision"`
+	ExpectedRevision       uint64          `json:"expected_revision,omitempty"`
 	RouteTypeID            string          `json:"route_type_id"`
 	ExecutionMode          ExecutionMode   `json:"execution_mode"`
 	NativeExecutable       string          `json:"native_executable,omitempty"`

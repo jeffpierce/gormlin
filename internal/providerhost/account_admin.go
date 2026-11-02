@@ -95,7 +95,7 @@ func (a *AccountAdmin) UpdateProviderAccount(ctx context.Context, request seam.P
 			}
 			out = seam.ProviderAccountUpdateReply{SchemaVersion: seam.ProviderAccountUpdateSchema, CommandID: request.CommandID,
 				AccountID: request.AccountID, Action: request.Action, ReceiptID: receipt.ReceiptID, ResultingRevision: receipt.ResultingRevision,
-				KeyVerified: plan.keyVerified, KeyCause: plan.keyCause, ModelCount: plan.modelCount, Notices: append([]string{}, plan.notices...),
+				KeyVerified: plan.keyVerified, KeyCause: plan.keyCause, ModelCount: plan.modelCount, Notices: append([]seam.ProviderAccountNotice{}, plan.notices...),
 				RouteNotices: plan.routeNotices, Probe: plan.probe}
 			a.logModelInvalidation(ctx, request, plan, receipt.ResultingRevision)
 			break
