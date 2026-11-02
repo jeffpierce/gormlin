@@ -1,4 +1,4 @@
-import type { JobOutputCoverage } from './jobsWire';
+import type { JobOutputCoverage } from './generated/jobs.gen';
 
 export const RUN_ARTIFACTS_QUERY = 'gormlin.run_artifacts.query.v1';
 export const RUN_ARTIFACTS_OPEN = 'gormlin.run_artifacts.open.v1';

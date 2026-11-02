@@ -4,7 +4,7 @@ import type { ConversationCatalogEntry } from '../bridge/conversationWire';
 import type { DAGRunSummary } from '../bridge/generated/dag.gen';
 import type { ActiveConversationWork } from '../bridge/globalWorkRequests';
 import type { HeartbeatOccurrence, HeartbeatSchedule } from '../bridge/heartbeatWire';
-import type { JobRecord } from '../bridge/jobsWire';
+import type { JobRecord } from '../bridge/generated/jobs.gen';
 import type { WorkerRosterRow } from '../bridge/workerRosterWire';
 import { useArchivedJobs } from './useArchivedJobs';
 import { conversationRows, dagRunRow, heartbeatRow, jobRow, rosterRow, splitRows, type BoardRow } from './boardWork';

@@ -9,5 +9,19 @@ func init() {
 			Schemas: []string{"DAGQuerySchema", "DAGCreateSchema", "DAGControlSchema", "DAGSnapshotSchema", "DAGMutationSchema", "DAGHoldRulingSchema", "DAGHoldMutationSchema", "DAGLogExportSchema", "DAGLogExportedSchema"},
 			Open:    []string{"OpaqueID"},
 		},
+		Surface{
+			Name:    "jobs",
+			Pkg:     seamPkg,
+			Roots:   []string{"JobsListRequest", "JobTarget", "JobOutputQuery", "JobCancelCommand", "JobList", "JobStatus", "JobOutputPage", "JobCancelAdmission"},
+			Schemas: []string{"SchemaJobsList", "SchemaJobsStatus", "SchemaJobsOutput", "SchemaJobsCancel"},
+			Open:    []string{"OpaqueID"},
+		},
+		Surface{
+			Name:    "jobFiles",
+			Pkg:     seamPkg,
+			Roots:   []string{"JobFileRequest", "JobFileReceipt", "ArchivedJobList"},
+			Schemas: []string{"SchemaJobsArchive", "SchemaJobsUnarchive", "SchemaJobsDelete", "SchemaJobsArchived"},
+			Open:    []string{"OpaqueID"},
+		},
 	)
 }

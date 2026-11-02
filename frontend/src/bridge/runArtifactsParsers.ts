@@ -1,4 +1,4 @@
-import type { JobOutputCoverage } from './jobsWire';
+import type { JobOutputCoverage } from './generated/jobs.gen';
 import type { RunArtifactAction, RunArtifactFile, RunArtifactResource, RunArtifactSourceRef, RunArtifactsOpenCommand, RunArtifactsOpenReceipt, RunArtifactsQuery, RunArtifactsReply } from './runArtifactsWire';
 
 const invalid = (): never => { throw new Error('The host returned an invalid run artifact observation.'); };

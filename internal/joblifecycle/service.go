@@ -9,9 +9,9 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // Syncer is a kind owner's in-process copy of its jobs.
@@ -29,17 +29,8 @@ type Uncached struct{}
 func (Uncached) JobDropped(string)              {}
 func (Uncached) JobRestored(jobfiles.Job) error { return nil }
 
-// ArchivedJob is one row of the Archived view.
-type ArchivedJob struct {
-	ID                  string    `json:"id"`
-	Kind                string    `json:"kind"`
-	Title               string    `json:"title"`
-	State               string    `json:"state"`
-	Cause               string    `json:"cause"`
-	CreatedAt           time.Time `json:"created_at"`
-	UpdatedAt           time.Time `json:"updated_at"`
-	OwnerConversationID string    `json:"owner_conversation_id"`
-}
+// ArchivedJob is one row of the Archived view; the wire shape lives in seam.
+type ArchivedJob = seam.ArchivedJob
 
 // Service serializes lifecycle actions and fans each out to the kind owner.
 type Service struct {
@@ -169,10 +160,7 @@ func (s *Service) Delete(id, by string) error {
 const MaxArchivedShown = 500
 
 // ArchivedPage is the Archived view: the newest archived jobs and the total.
-type ArchivedPage struct {
-	Jobs  []ArchivedJob `json:"jobs"`
-	Total int           `json:"total"`
-}
+type ArchivedPage = seam.ArchivedJobList
 
 // ListArchived reads jobs/archive/ on demand, newest first, at most
 // MaxArchivedShown rows.

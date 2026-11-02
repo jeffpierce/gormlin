@@ -20,10 +20,10 @@ type JobFileLifecycle interface {
 }
 
 const (
-	SchemaJobsArchive   = "gormlin.jobs.archive.v1"
-	SchemaJobsUnarchive = "gormlin.jobs.unarchive.v1"
-	SchemaJobsDelete    = "gormlin.jobs.delete.v1"
-	SchemaJobsArchived  = "gormlin.jobs.archived.v1"
+	SchemaJobsArchive   = seam.SchemaJobsArchive
+	SchemaJobsUnarchive = seam.SchemaJobsUnarchive
+	SchemaJobsDelete    = seam.SchemaJobsDelete
+	SchemaJobsArchived  = seam.SchemaJobsArchived
 
 	// jobFileActor is the "by" the bridge passes: these commands come from the operator.
 	jobFileActor = "operator"
@@ -56,7 +56,7 @@ func (r *Router) routeJobFiles(env Envelope, deps Deps, log *slog.Logger) {
 			return
 		}
 		log.Info("bridge: job file request done", "module", "bridge", "schema", env.SchemaVersion, "correlation_id", env.CorrelationID, "elapsed_ms", time.Since(start).Milliseconds())
-		kind, payload := Outbound(KindReply, env.SchemaVersion, env.CorrelationID, body)
+		kind, payload := OutboundWire(KindReply, env.SchemaVersion, env.CorrelationID, body)
 		r.post(kind, payload, env.CorrelationID)
 	})
 	if !ok {
@@ -68,9 +68,7 @@ func jobFilesRequest(env Envelope, files JobFileLifecycle, log *slog.Logger) (an
 	if env.SchemaVersion == SchemaJobsArchived {
 		return files.ListArchived()
 	}
-	var q struct {
-		JobID string `json:"job_id"`
-	}
+	var q seam.JobFileRequest
 	if err := json.Unmarshal(env.Payload, &q); err != nil || q.JobID == "" {
 		return nil, seam.TypedError{Code: seam.CodeJobInvalid, Message: "A job id is required."}
 	}
@@ -86,7 +84,5 @@ func jobFilesRequest(env Envelope, files JobFileLifecycle, log *slog.Logger) (an
 	if err != nil {
 		return nil, err
 	}
-	return struct {
-		JobID string `json:"job_id"`
-	}{q.JobID}, nil
+	return seam.JobFileReceipt{JobID: q.JobID}, nil
 }

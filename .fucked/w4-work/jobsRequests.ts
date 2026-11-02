@@ -1,8 +1,5 @@
 import { Schema } from './schemas';
-import type {
-  JobCancelAdmission, JobCancelCommand, JobList, JobListQuery, JobOutputPage, JobOutputQuery,
-  JobStatus, JobTarget, JobsClient,
-} from './jobsWire';
+import type { JobCancelAdmission, JobCancelCommand, JobList, JobListQuery, JobOutputPage, JobOutputQuery, JobStatus, JobTarget, JobsClient } from './generated/jobs.gen';
 
 type Request = (kind: string, schema: string, payload: Record<string, unknown>, schemas: readonly string[], deadlineMs?: number) => Promise<unknown>;
 type JsonObject = Record<string, unknown>;

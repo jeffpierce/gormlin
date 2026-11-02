@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { ArchivedJob } from '../bridge/jobFilesWire';
+import type { ArchivedJob } from '../bridge/generated/jobFiles.gen';
 import type { useArchivedJobs } from './useArchivedJobs';
 
 type Archived = ReturnType<typeof useArchivedJobs>;
