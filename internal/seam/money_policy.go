@@ -55,7 +55,6 @@ type MoneyPolicySummary struct {
 	EstimateReferences        []MoneyPolicyEstimateReference `json:"estimate_references"`
 	EstimateReferenceCount    int                            `json:"estimate_reference_count"`
 	EstimateReferencesHasMore bool                           `json:"estimate_references_has_more"`
-	EstimateSourceDigest      string                         `json:"estimate_source_digest,omitempty"`
 }
 
 type MoneyPolicyReader interface {

@@ -74,8 +74,7 @@ export const parseMoneyPolicySummary = (value: unknown): MoneyPolicySummary => {
     amount, valued_subtotal: subtotal, complete: row.complete, scanned_attempts: integer(row.scanned_attempts, 'money.summary.scanned_attempts'),
     valued_attempts: integer(row.valued_attempts, 'money.summary.valued_attempts'), no_effect_attempts: integer(row.no_effect_attempts, 'money.summary.no_effect_attempts'),
     gaps, has_more: row.has_more, estimate_references: references, estimate_reference_count: integer(row.estimate_reference_count, 'money.summary.estimate_reference_count'),
-    estimate_references_has_more: row.estimate_references_has_more,
-    ...(row.estimate_source_digest === undefined ? {} : { estimate_source_digest: text(row.estimate_source_digest, 'money.summary.estimate_source_digest') }) };
+    estimate_references_has_more: row.estimate_references_has_more };
 };
 export async function moneyPolicySummaryRequest(request: Request, schema: string, payload: { readonly scope: RequestLimitScope; readonly window_start: string; readonly window_end: string; readonly currency: string }): Promise<MoneyPolicySummary> {
   const start = Date.parse(payload.window_start), end = Date.parse(payload.window_end);
