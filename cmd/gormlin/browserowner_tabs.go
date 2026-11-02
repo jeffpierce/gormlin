@@ -54,8 +54,8 @@ func (b *browserWiring) inheritTabOwner(ctx context.Context, handle cef.Handle, 
 	return err
 }
 
-// inheritPageOwner labels a tab no operation asked for (a page's noopener link,
-// the restored final tab): the owning agent keeps it, any other state is human.
+// inheritPageOwner labels a tab no operation asked for (a page-opened tab, the
+// restored final tab): the owning agent keeps it, any other state is human.
 func (b *browserWiring) inheritPageOwner(ctx context.Context, handle cef.Handle, tabID, source string) error {
 	owner := b.ownerSnapshot()
 	label := ""

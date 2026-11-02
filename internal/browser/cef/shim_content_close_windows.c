@@ -3,20 +3,17 @@
 #include "shim_internal.h"
 #include "shim_content_close_windows.h"
 
-/* CEF's Chrome child-window close posts WM_CLOSE to GA_ROOT of the page HWND.
- * Each page teardown expects at most one: Gormlin's own close reparents the page
- * under a sink first (sink expectation); any other teardown holds one shell
- * expectation. A WM_CLOSE consumes the oldest; a fence posted at BeforeClose,
- * behind any WM_CLOSE CEF posted, retires an expectation nothing consumed. */
+/* A closing page posts WM_CLOSE to its root: the sink for Gormlin's own (detached)
+ * closes, else the shell, where one fenced expectation per teardown absorbs it. */
 
 extern void goCefContentCloseDetached(int handle, int outcome, unsigned int win32_error);
 extern void goCefContentCloseExpectation(int event, int target, int handle, unsigned int seq,
                                          int origin, unsigned int win32_error);
 
 enum { TARGET_SINK = 1, TARGET_SHELL = 2 };
-enum { ORIGIN_GORMLIN_CLOSE = 1, ORIGIN_BEFORE_CLOSE = 2, ORIGIN_LIVE_TEARDOWN = 3 };
-enum { EV_ABSORBED = 1, EV_RETIRED = 2, EV_PASSED = 3, EV_UNMATCHED = 4, EV_TABLE_FULL = 5,
-       EV_FENCE_FAILED = 6, EV_TARGET_GONE = 7 };
+enum { ORIGIN_BEFORE_CLOSE = 2, ORIGIN_LIVE_TEARDOWN = 3 };
+enum { EV_ABSORBED = 1, EV_RETIRED = 2, EV_PASSED = 3, EV_TABLE_FULL = 5,
+       EV_FENCE_FAILED = 6, EV_TARGET_GONE = 7, EV_DETACHED_CLOSE = 8 };
 
 #define EXPECT_MAX 32
 
@@ -59,12 +56,12 @@ static expect_t* expect_add(int handle, int target, int origin) {
   return NULL;
 }
 
-/* The oldest expectation for target that no WM_CLOSE has consumed yet. */
-static expect_t* expect_oldest(int target) {
+/* The oldest shell expectation that no WM_CLOSE has consumed yet. */
+static expect_t* expect_oldest(void) {
   expect_t* best = NULL;
   for (int i = 0; i < EXPECT_MAX; i++) {
     expect_t* e = &g_expect[i];
-    if (e->seq == 0 || e->target != target || e->consumed) continue;
+    if (e->seq == 0 || e->consumed) continue;
     if (best == NULL || e->seq < best->seq) best = e;
   }
   return best;
@@ -87,14 +84,12 @@ int shim_content_close_fence(UINT message, WPARAM wparam) {
   return 1;
 }
 
+/* Only detached pages are ever rooted here, so every WM_CLOSE is theirs. */
 static LRESULT CALLBACK sink_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
   if (message == WM_CLOSE) {
-    expect_t* e = expect_oldest(TARGET_SINK);
-    if (e != NULL) e->consumed = 1;
-    report(e != NULL ? EV_ABSORBED : EV_UNMATCHED, TARGET_SINK, e, 0);
+    report(EV_DETACHED_CLOSE, TARGET_SINK, NULL, 0);
     return 0; /* the sink lives until CEF shuts down */
   }
-  if (shim_content_close_fence(message, wparam)) return 0;
   return DefWindowProcW(hwnd, message, wparam, lparam);
 }
 
@@ -114,9 +109,10 @@ static HWND close_sink(void) {
   return g_sink;
 }
 
-/* Moves the content HWND under the sink. Returns 0 (with the cause) when it
- * is still rooted at the shell, so the close must not be issued. */
+/* Moves the content HWND under the sink and marks the slot detached. Returns 0
+ * (with the cause) when it is still rooted at the shell, so no close is issued. */
 static int detach(int handle, HWND hwnd, unsigned int* win32_error) {
+  shim_slot_t* slot = shim_slot_get(handle);
   HWND sink, focus;
   int was_visible;
   unsigned int err;
@@ -131,23 +127,24 @@ static int detach(int handle, HWND hwnd, unsigned int* win32_error) {
     goCefContentCloseDetached(handle, -1, err);
     return 0;
   }
-  if (GetAncestor(hwnd, GA_ROOT) == sink) return 1;
-  focus = GetFocus();
-  if (focus != NULL && (focus == hwnd || IsChild(hwnd, focus)))
-    SetFocus(GetAncestor(hwnd, GA_ROOT));
-  was_visible = IsWindowVisible(hwnd) != 0;
-  ShowWindow(hwnd, SW_HIDE);
-  SetLastError(0);
-  SetParent(hwnd, sink);
   if (GetAncestor(hwnd, GA_ROOT) != sink) {
-    err = GetLastError();
-    if (win32_error != NULL) *win32_error = err;
-    if (was_visible) ShowWindow(hwnd, SW_SHOWNA);
-    goCefContentCloseDetached(handle, -2, err);
-    return 0;
+    focus = GetFocus();
+    if (focus != NULL && (focus == hwnd || IsChild(hwnd, focus)))
+      SetFocus(GetAncestor(hwnd, GA_ROOT));
+    was_visible = IsWindowVisible(hwnd) != 0;
+    ShowWindow(hwnd, SW_HIDE);
+    SetLastError(0);
+    SetParent(hwnd, sink);
+    if (GetAncestor(hwnd, GA_ROOT) != sink) {
+      err = GetLastError();
+      if (win32_error != NULL) *win32_error = err;
+      if (was_visible) ShowWindow(hwnd, SW_SHOWNA);
+      goCefContentCloseDetached(handle, -2, err);
+      return 0;
+    }
+    goCefContentCloseDetached(handle, 1, 0);
   }
-  if (expect_for_handle(handle) == NULL) expect_add(handle, TARGET_SINK, ORIGIN_GORMLIN_CLOSE);
-  goCefContentCloseDetached(handle, 1, 0);
+  if (slot != NULL) slot->close_detached = 1; /* its teardown WM_CLOSE goes to the sink */
   return 1;
 }
 
@@ -195,14 +192,17 @@ void shim_content_close_operator(int entering) {
   if (g_operator_close < 0) g_operator_close = 0;
 }
 
-/* BeforeClose of a windowed page: any WM_CLOSE its teardown posted is already
- * queued, so a fence posted now arrives after it. */
+/* BeforeClose of a windowed page still rooted at the shell: any WM_CLOSE its
+ * teardown posted is already queued, so a fence posted now arrives after it. */
 void shim_content_close_teardown(int handle) {
-  expect_t* e = expect_for_handle(handle);
+  shim_slot_t* slot = shim_slot_get(handle);
+  expect_t* e;
   HWND target;
+  if (slot != NULL && slot->close_detached) return; /* the sink absorbs its WM_CLOSE */
+  e = expect_for_handle(handle);
   if (e == NULL) e = expect_add(handle, TARGET_SHELL, ORIGIN_BEFORE_CLOSE);
   if (e == NULL) return;
-  target = e->target == TARGET_SINK ? g_sink : (HWND)(ULONG_PTR)shim_views_window_handle();
+  target = (HWND)(ULONG_PTR)shim_views_window_handle();
   e->fenced = 1;
   if (target == NULL || !IsWindow(target)) { /* the window it would reach is gone (shutdown) */
     report(EV_TARGET_GONE, e->target, e, 0);
@@ -224,7 +224,7 @@ static int content_tearing_down(HWND shell) {
     cef_browser_host_t* host;
     HWND hwnd;
     if (slot == NULL || slot->context_kind != 1 || slot->view != NULL || slot->browser == NULL ||
-        expect_for_handle(handle) != NULL)
+        slot->close_detached || expect_for_handle(handle) != NULL)
       continue;
     host = slot->browser->get_host(slot->browser);
     if (host == NULL) return handle;
@@ -239,7 +239,7 @@ int shim_content_close_absorb_shell(HWND shell) {
   expect_t* e;
   int handle;
   if (g_operator_close > 0) return 0;
-  e = expect_oldest(TARGET_SHELL);
+  e = expect_oldest();
   if (e == NULL && (handle = content_tearing_down(shell)) != 0)
     e = expect_add(handle, TARGET_SHELL, ORIGIN_LIVE_TEARDOWN);
   if (e == NULL) {

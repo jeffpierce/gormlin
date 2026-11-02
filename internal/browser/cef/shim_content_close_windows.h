@@ -15,7 +15,7 @@ int shim_close_checked(int handle, unsigned int* win32_error);
 void shim_content_close_operator(int entering);
 int shim_content_close_absorb_shell(HWND shell);
 
-/* 1 when message is the teardown fence (handled); the shell and sink forward it. */
+/* 1 when message is the teardown fence (handled); the shell forwards it. */
 int shim_content_close_fence(UINT message, WPARAM wparam);
 
 /* A windowed page browser's slot is being freed (its BeforeClose). */

@@ -9,7 +9,7 @@
  * stated. */
 enum {
   /* str = target URL; aux = popup_id (20 bits) | gesture<<20 | no_javascript_access<<21 |
-   * as_tab<<22 | disposition<<23. as_tab: the popup was cancelled for a Gormlin tab. */
+   * as_tab<<22 | disposition<<23. as_tab: the popup is created as a Gormlin tab. */
   SHIM_EV_POPUP_REQUESTED = 40,
   SHIM_EV_POPUP_OPENED = 41,    /* str = target origin+path; aux = browser id | url source<<24 */
   SHIM_EV_POPUP_CLOSED = 42,

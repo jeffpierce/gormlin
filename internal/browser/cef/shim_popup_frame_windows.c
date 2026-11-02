@@ -24,8 +24,17 @@ typedef struct {
 } pending_frame_t;
 
 static pending_frame_t g_frames[FRAME_PENDING_MAX];
-static unsigned long long g_frame_seq;
 static const wchar_t k_frame_class[] = L"GormlinPopupFrame";
+
+/* The opener's oldest pending frame (its creation order), 0 when it has none. */
+unsigned long long shim_popup_frame_oldest(int opener_id) {
+  unsigned long long oldest = 0;
+  for (int i = 0; i < FRAME_PENDING_MAX; i++)
+    if (g_frames[i].frame != NULL && g_frames[i].opener_id == opener_id &&
+        (oldest == 0 || g_frames[i].seq < oldest))
+      oldest = g_frames[i].seq;
+  return oldest;
+}
 
 static UINT window_dpi(HWND hwnd) {
   typedef UINT (WINAPI *get_dpi_t)(HWND);
@@ -154,7 +163,7 @@ int shim_popup_frame_prepare(int opener_handle, int opener_id, int popup_id,
   slot->opener_id = opener_id;
   slot->opener_handle = opener_handle;
   slot->popup_id = popup_id;
-  slot->seq = ++g_frame_seq;
+  slot->seq = shim_popup_seq_next();
   window_info->parent_window = frame;
   window_info->style = WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | WS_CLIPSIBLINGS | WS_TABSTOP;
   window_info->ex_style = 0;

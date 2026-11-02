@@ -10,7 +10,7 @@ import "C"
 // Popup lifecycle events from shim_popup.c. Handle is the opener's tab handle
 // (0 when the opener is not a Gormlin tab). Page popups are real windows that
 // keep window.opener; Gormlin tracks them and closes them with the opener. A
-// requested event with AsTab is a cancelled noopener tab link for Gormlin to open.
+// requested event with AsTab is a tab-disposition popup CEF creates at the stage.
 const (
 	EventPopupRequested EventKind = 40
 	EventPopupOpened    EventKind = 41
@@ -19,6 +19,9 @@ const (
 	EventPopupAborted   EventKind = 44
 	EventPopupAddress   EventKind = 45
 	EventPopupTitle     EventKind = 46
+	// EventPopupTabAdopted: Handle is the new tab's own handle, already live
+	// with window.opener kept; Popup.OpenerHandle is the tab that opened it.
+	EventPopupTabAdopted EventKind = 49 // 47 and 48 are page permission events
 )
 
 // PopupInfo is the decoded payload of a popup event. URL is the raw page URL
@@ -32,8 +35,11 @@ type PopupInfo struct {
 	UserGesture bool
 	Disposition int
 	// NoJavaScriptAccess is CEF's declared no_javascript_access; AsTab means
-	// the shim cancelled the popup so Gormlin opens URL as a tab.
+	// the popup is created as a Gormlin tab (route tab_adopted).
 	NoJavaScriptAccess, AsTab bool
+	// OpenerHandle and MatchedBy describe a tab adoption (EventPopupTabAdopted).
+	OpenerHandle Handle
+	MatchedBy    string
 	// URLSource names where popup_opened's URL came from.
 	URLSource string
 	TrackedAt int // refused: popups already tracked at the cap
@@ -84,7 +90,9 @@ func decodePopupEvent(kind EventKind, str string, aux int64) PopupInfo {
 	}
 }
 
-func isPopupKind(k EventKind) bool { return k >= EventPopupRequested && k <= EventPopupTitle }
+func isPopupKind(k EventKind) bool {
+	return (k >= EventPopupRequested && k <= EventPopupTitle) || k == EventPopupTabAdopted
+}
 
 func popupKindName(k EventKind) string {
 	switch k {
@@ -102,6 +110,8 @@ func popupKindName(k EventKind) string {
 		return "popup_address"
 	case EventPopupTitle:
 		return "popup_title"
+	case EventPopupTabAdopted:
+		return "popup_tab_adopted"
 	}
 	return ""
 }

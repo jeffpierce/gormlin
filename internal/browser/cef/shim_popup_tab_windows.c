@@ -1,0 +1,170 @@
+//go:build windows
+
+#include "shim_internal.h"
+
+/* A page's NEW_FOREGROUND_TAB/NEW_BACKGROUND_TAB popup is created by CEF as a Chrome
+ * child of the shell, window.opener intact, and adopted into the slot table as a tab. */
+
+extern void goCefPopupTabAdopted(int handle, int opener_handle, int browser_id, int popup_id,
+    int disposition, int matched_by, unsigned short* url, int url_len);
+extern void goCefPopupTabFailed(int handle, int opener_handle, int popup_id, int cause,
+    char* detail);
+
+#define TAB_PENDING_MAX 16
+enum { TAB_SHELL_GONE = 1, TAB_TABLE_FULL = 2, TAB_EXTRA_UNAVAILABLE = 3, TAB_SLOT_FAILED = 4,
+       TAB_ABORTED = 5, TAB_UNREQUESTED_UNTRACKED = 6, TAB_OPENER_CLOSED = 7 };
+enum { MATCH_ROOT_SHELL = 1, MATCH_OPENER_ORDER = 2, MATCH_UNREQUESTED = 3 };
+
+typedef struct {
+  int handle, opener_id, opener_handle, popup_id, disposition; /* handle 0: free */
+  RECT rect; /* opener tab bounds in shell client pixels; empty when unknown */
+  unsigned long long seq;
+} pending_tab_t;
+
+static pending_tab_t g_tabs[TAB_PENDING_MAX];
+static unsigned long long g_popup_seq;
+
+/* One order across pending tabs and frames, for a popup with no widget yet. */
+unsigned long long shim_popup_seq_next(void) { return ++g_popup_seq; }
+
+static HWND shell_window(void) {
+  HWND shell = (HWND)(ULONG_PTR)shim_views_window_handle();
+  return shell != NULL && IsWindow(shell) ? shell : NULL;
+}
+
+static HWND browser_window(cef_browser_t* browser) {
+  cef_browser_host_t* host = browser != NULL ? browser->get_host(browser) : NULL;
+  HWND hwnd;
+  if (host == NULL) return NULL;
+  hwnd = (HWND)host->get_window_handle(host);
+  host->base.release(&host->base);
+  return hwnd;
+}
+
+static UINT shell_dpi(HWND shell) {
+  typedef UINT (WINAPI *get_dpi_t)(HWND);
+  get_dpi_t get_dpi = (get_dpi_t)(void*)GetProcAddress(GetModuleHandleW(L"user32.dll"), "GetDpiForWindow");
+  UINT dpi = get_dpi != NULL ? get_dpi(shell) : 96;
+  return dpi != 0 ? dpi : 96;
+}
+
+static int refuse(int opener_handle, int popup_id, int cause, const char* detail) {
+  goCefPopupTabFailed(0, opener_handle, popup_id, cause, (char*)detail);
+  return 0;
+}
+
+int shim_popup_tab_prepare(int opener_handle, int opener_id, int popup_id, int disposition,
+                           cef_window_info_t* wi, cef_dictionary_value_t** extra_info) {
+  HWND shell = shell_window(), opener = browser_window(shim_table_get(opener_handle));
+  pending_tab_t* p = NULL;
+  cef_dictionary_value_t* extra;
+  RECT r;
+  UINT dpi;
+  int handle;
+  for (int i = 0; i < TAB_PENDING_MAX && p == NULL; i++)
+    if (g_tabs[i].handle == 0) p = &g_tabs[i];
+  if (shell == NULL) return refuse(opener_handle, popup_id, TAB_SHELL_GONE, "");
+  if (p == NULL) return refuse(opener_handle, popup_id, TAB_TABLE_FULL, "");
+  extra = extra_info != NULL ? shim_webmcp_extra_info(WEBMCP_KIND_PAGE) : NULL; /* as every tab */
+  if (extra == NULL) return refuse(opener_handle, popup_id, TAB_EXTRA_UNAVAILABLE, "");
+  handle = shim_table_alloc();
+  if (handle == 0) {
+    extra->base.release(&extra->base);
+    return refuse(opener_handle, popup_id, TAB_SLOT_FAILED, shim_creation_error());
+  }
+  shim_slot_get(handle)->context_kind = 1;
+  if (*extra_info != NULL) (*extra_info)->base.release(&(*extra_info)->base);
+  *extra_info = extra; /* CEF takes this reference */
+  SetRectEmpty(&r);
+  if (opener != NULL && GetWindowRect(opener, &r)) MapWindowPoints(NULL, shell, (POINT*)&r, 2);
+  memset(p, 0, sizeof(*p));
+  p->handle = handle;
+  p->opener_id = opener_id;
+  p->opener_handle = opener_handle;
+  p->popup_id = popup_id;
+  p->disposition = disposition;
+  p->rect = r;
+  p->seq = shim_popup_seq_next();
+  dpi = shell_dpi(shell);
+  wi->parent_window = shell;
+  wi->style = WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS | WS_TABSTOP;
+  wi->ex_style = WS_EX_NOACTIVATE; /* CEF shows it unfocused; Gormlin presents and focuses */
+  wi->bounds.x = MulDiv(r.left, 96, (int)dpi);
+  wi->bounds.y = MulDiv(r.top, 96, (int)dpi);
+  wi->bounds.width = MulDiv(r.right - r.left, 96, (int)dpi);
+  wi->bounds.height = MulDiv(r.bottom - r.top, 96, (int)dpi);
+  wi->runtime_style = CEF_RUNTIME_STYLE_CHROME; /* must match the opener */
+  return 1;
+}
+
+static pending_tab_t* oldest_pending(int opener_id) {
+  pending_tab_t* best = NULL;
+  for (int i = 0; i < TAB_PENDING_MAX; i++)
+    if (g_tabs[i].handle != 0 && g_tabs[i].opener_id == opener_id &&
+        (best == NULL || g_tabs[i].seq < best->seq))
+      best = &g_tabs[i];
+  return best;
+}
+
+/* Returns 1 when browser is a tab popup: rooted at the shell, or (no widget yet)
+ * the opener's oldest pending popup is a tab. It is then in the slot table. */
+int shim_popup_tab_adopt(cef_browser_t* browser, int opener_id) {
+  static unsigned short url[SHIM_POPUP_URL_CAP];
+  HWND hwnd = browser_window(browser), shell = shell_window();
+  HWND root = hwnd != NULL ? GetAncestor(hwnd, GA_ROOT) : NULL;
+  pending_tab_t* p = oldest_pending(opener_id);
+  pending_tab_t t;
+  unsigned long long frame = shim_popup_frame_oldest(opener_id);
+  int id = browser->get_identifier(browser), match = MATCH_ROOT_SHELL, n;
+  shim_slot_t* slot;
+  if (root != NULL && root != shell) return 0; /* a popup frame, or CEF's own window */
+  if (root == NULL) {
+    if (p == NULL || (frame != 0 && frame < p->seq)) return 0;
+    match = MATCH_OPENER_ORDER;
+  }
+  memset(&t, 0, sizeof(t));
+  if (p != NULL) {
+    t = *p;
+    memset(p, 0, sizeof(*p));
+  } else { /* rooted at the shell with no request: still a tab, never a stray child */
+    match = MATCH_UNREQUESTED;
+    t.handle = shim_table_alloc();
+    t.opener_handle = shim_table_find_by_browser_id(opener_id);
+    if (t.opener_handle == 0) t.opener_handle = shim_popup_opener_handle(opener_id);
+    t.popup_id = -1;
+    if (t.handle != 0) shim_slot_get(t.handle)->context_kind = 1;
+  }
+  slot = shim_slot_get(t.handle);
+  if (slot == NULL || slot->retiring || slot->browser != NULL) {
+    goCefPopupTabFailed(t.handle, t.opener_handle, t.popup_id, TAB_UNREQUESTED_UNTRACKED,
+                        (char*)(t.handle == 0 ? shim_creation_error() : "tab_slot_not_available"));
+    return 1;
+  }
+  browser->base.add_ref(&browser->base); /* the slot's owned ref */
+  slot->browser = browser;
+  slot->browser_id = id;
+  /* Exact stage pixels; a background tab waits behind the active one. */
+  if (hwnd != NULL && !IsRectEmpty(&t.rect))
+    SetWindowPos(hwnd, t.disposition == CEF_WOD_NEW_BACKGROUND_TAB ? HWND_BOTTOM : HWND_TOP,
+                 t.rect.left, t.rect.top, t.rect.right - t.rect.left, t.rect.bottom - t.rect.top,
+                 SWP_NOACTIVATE);
+  n = t.popup_id >= 0 ? shim_popup_request_take(opener_id, t.popup_id, url) : -1;
+  shim_emit_event(t.handle, SHIM_EV_CREATED, NULL, id);
+  goCefPopupTabAdopted(t.handle, t.opener_handle, id, t.popup_id, t.disposition, match,
+                       n > 0 ? url : NULL, n > 0 ? n : 0);
+  return 1;
+}
+
+/* Releases reserved tab slots: one popup CEF aborted, or (popup_id < 0) all of
+ * a closing opener's, for which CEF reports no abort. */
+void shim_popup_tab_abort(int opener_id, int popup_id) {
+  for (int i = 0; i < TAB_PENDING_MAX; i++) {
+    pending_tab_t* p = &g_tabs[i];
+    if (p->handle == 0 || p->opener_id != opener_id || (popup_id >= 0 && p->popup_id != popup_id))
+      continue;
+    goCefPopupTabFailed(p->handle, p->opener_handle, p->popup_id,
+                        popup_id >= 0 ? TAB_ABORTED : TAB_OPENER_CLOSED, "");
+    shim_table_free(p->handle);
+    memset(p, 0, sizeof(*p));
+  }
+}
