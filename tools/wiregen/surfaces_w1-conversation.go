@@ -23,5 +23,12 @@ func init() {
 			Schemas: []string{"SchemaNoticeRecord", "SchemaNoticeList"},
 			Open:    []string{"OpaqueID"},
 		},
+		Surface{
+			Name:    "childResult",
+			Pkg:     seamPkg,
+			Roots:   []string{"ChildResultReadRequest", "ChildResultObservation", "ChildResultNavigation", "ChildResultCaptureRefusalPage"},
+			Schemas: []string{"ChildResultObservationSchema", "ChildResultNavigationSchema", "ChildResultCaptureRefusalSchema"},
+			Open:    []string{"OpaqueID"},
+		},
 	)
 }

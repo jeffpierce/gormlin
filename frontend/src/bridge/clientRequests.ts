@@ -7,7 +7,7 @@ import { alertsRequests } from './alertsClient';
 import { goalsRequests } from './goalsRequests';
 import { discordRequests } from './discordRequests';
 import { goalEfficiencyRequests } from './goalEfficiencyRequests';
-import { childResultRequests } from './childResultRequests';
+import { childResultRequests } from './childResultClient';
 import { contextStatusRequests } from './contextStatusWire';
 import { claudeCodeSetupRequests, type SchemaEvent } from './claudeCodeSetupRequests';
 import { codexInstallRequests } from './codexInstallRequests';

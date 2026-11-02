@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 import type { ChildResultOpenRequest } from './ChildResultInput';
-import type { ChildResultClient } from '../bridge/childResultRequests';
-import type { ChildResultNavigation } from '../bridge/childResultWire';
+import type { ChildResultClient } from '../bridge/childResultClient';
+import type { ChildResultNavigation } from '../bridge/generated/childResult.gen';
 import type { LiveControlClient } from '../bridge/liveControlWire';
 import WorkerControlsDisclosure from '../worker-control/WorkerControlsDisclosure';
 import { controlPlaneError } from '../control-plane/useControlPlane';

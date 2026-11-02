@@ -7,6 +7,8 @@ const (
 	ChildResultPublicationSchema = "gormlin.work.child-result-publication.v1"
 	ChildResultEventSchema       = "gormlin.conversation.child-result.v1"
 	ChildResultInputSchema       = "gormlin.work.child-result-input.v1"
+	// ChildResultObservationSchema is the page query that reads one captured child result.
+	ChildResultObservationSchema = "gormlin.conversation.child-result-observation.v1"
 )
 
 type ChildResultSource struct {

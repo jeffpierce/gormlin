@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { ChildResultCaptureRefusal } from '../bridge/childResultWire';
+import type { ChildResultCaptureRefusal } from '../bridge/generated/childResult.gen';
 import { stateFor } from '../state-vocab';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 import { TranscriptRow } from './TranscriptRow';

@@ -14,7 +14,7 @@ import (
 
 const (
 	SchemaChildResultNavigation      = seam.ChildResultNavigationSchema
-	SchemaChildResultObservation     = "gormlin.conversation.child-result-observation.v1"
+	SchemaChildResultObservation     = seam.ChildResultObservationSchema
 	SchemaChildResultCaptureRefusals = seam.ChildResultCaptureRefusalSchema
 )
 
@@ -35,13 +35,7 @@ func (r *Router) routeChildResult(env Envelope, deps Deps, log *slog.Logger) {
 		return
 	}
 	// Page payloads cannot choose the actor, endpoint, source operation or child.
-	var req struct {
-		ResultID             seam.OpaqueID `json:"result_id"`
-		ParentConversationID seam.OpaqueID `json:"parent_conversation_id,omitempty"`
-		ParentMessageID      seam.OpaqueID `json:"parent_message_id,omitempty"`
-		AfterSequence        int64         `json:"after_sequence,omitempty"`
-		Limit                int           `json:"limit,omitempty"`
-	}
+	var req seam.ChildResultReadRequest
 	decoder := json.NewDecoder(bytes.NewReader(env.Payload))
 	decoder.DisallowUnknownFields()
 	if decoder.Decode(&req) != nil || decoder.Decode(&struct{}{}) != io.EOF || !validChildResultRequest(env.SchemaVersion, req) {
@@ -78,7 +72,7 @@ func (r *Router) routeChildResult(env Envelope, deps Deps, log *slog.Logger) {
 			r.replyError(env, seam.CodeProtocolUnqualified, "The child result exceeds its read bound or could not be encoded.", log)
 			return
 		}
-		kind, payload := Outbound(KindReply, env.SchemaVersion, env.CorrelationID, out)
+		kind, payload := OutboundWire(KindReply, env.SchemaVersion, env.CorrelationID, out)
 		log.Info("child result read qualified", "module", "bridge", "schema", env.SchemaVersion, "correlation_id", env.CorrelationID, "result_id", req.ResultID, "parent_message_id", req.ParentMessageID, "parent_conversation_id", req.ParentConversationID)
 		r.post(kind, payload, env.CorrelationID)
 	})
@@ -87,13 +81,7 @@ func (r *Router) routeChildResult(env Envelope, deps Deps, log *slog.Logger) {
 	}
 }
 
-func validChildResultRequest(schema string, req struct {
-	ResultID             seam.OpaqueID `json:"result_id"`
-	ParentConversationID seam.OpaqueID `json:"parent_conversation_id,omitempty"`
-	ParentMessageID      seam.OpaqueID `json:"parent_message_id,omitempty"`
-	AfterSequence        int64         `json:"after_sequence,omitempty"`
-	Limit                int           `json:"limit,omitempty"`
-}) bool {
+func validChildResultRequest(schema string, req seam.ChildResultReadRequest) bool {
 	switch schema {
 	case SchemaChildResultNavigation:
 		return req.ResultID != "" && req.ParentConversationID != "" && req.ParentMessageID != "" && req.AfterSequence == 0 && req.Limit == 0
