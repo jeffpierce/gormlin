@@ -3,6 +3,7 @@ package standingagent
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
@@ -11,10 +12,14 @@ import (
 type Config struct {
 	Lifetime context.Context
 	Agents   seam.StandingAgentEntries
+	// Lifecycle retires and restores agents. Only Prime may call those actions.
+	Lifecycle seam.StandingAgentLifecycle
+	Log       *slog.Logger
 }
 
 type request struct {
-	Action string `json:"action"`
+	Action          string        `json:"action"`
+	StandingAgentID seam.OpaqueID `json:"standing_agent_id"`
 }
 
 type agentSummary struct {
@@ -35,6 +40,8 @@ type listReply struct {
 	Unreadable          []seam.StandingAgentRefusal `json:"unreadable,omitempty"`
 }
 
+const usage = `standing_agent takes {"action":"list"|"retired"} or {"action":"retire"|"restore","standing_agent_id":"..."}.`
+
 // Handler lists agents from their Palace entries. Changing an agent is plain
 // Palace editing of those entries (Jeff, 2026-10-27).
 func Handler(cfg Config) tools.RichHandler {
@@ -43,8 +50,15 @@ func Handler(cfg Config) tools.RichHandler {
 			return errorResult("The Palace agents database is unavailable."), nil
 		}
 		var p request
-		if err := json.Unmarshal(call.Arguments, &p); err != nil || p.Action != "list" {
-			return errorResult(`standing_agent takes {"action":"list"}.`), nil
+		if err := json.Unmarshal(call.Arguments, &p); err != nil {
+			return errorResult(usage), nil
+		}
+		switch p.Action {
+		case "list":
+		case "retired", "retire", "restore":
+			return lifecycleAction(ctx, cfg, p)
+		default:
+			return errorResult(usage), nil
 		}
 		agents, refusals, err := cfg.Agents.ListStandingAgents(ctx)
 		if err != nil {

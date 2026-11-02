@@ -53,6 +53,7 @@ type Deps struct {
 	PolicyParkRulings          seam.PolicyParkRulingAuthority
 	Orphans                    seam.OrphanRecovery
 	Conversations              seam.ConversationCatalogStore
+	AgentLifecycle             seam.StandingAgentLifecycle // retire and restore standing agents (route_agent_lifecycle.go)
 	ConversationPreferences    seam.ConversationAgentPreferenceReader
 	GlobalWork                 seam.GlobalWorkReader
 	WorkerRoster               seam.WorkerRosterReader

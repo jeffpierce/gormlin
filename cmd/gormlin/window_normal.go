@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/jeffpierce/gormlin/internal/agentlifecycle"
 
 	"github.com/jeffpierce/gormlin/internal/bridge"
 	"github.com/jeffpierce/gormlin/internal/dagcontrol"
@@ -199,7 +200,8 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	w.registerConversationTools(d, authority, goalHost, teamsInventory, palace, teamsHost, toastDelivery.store)
+	agentLifecycle := &agentlifecycle.Service{Entries: palace, Turns: authority, Jobs: w.jobs, Log: w.log}
+	w.registerConversationTools(d, authority, goalHost, teamsInventory, palace, teamsHost, toastDelivery.store, agentLifecycle)
 	dagStore, producerFactory, err := w.composeDAGStore(d, authority.IsOperatorWaiting, authority.ResolveWorkspaceSelection)
 	if err != nil {
 		return nil, err
@@ -258,6 +260,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 		Valuation:              usagevaluation.New(usageStore, prices, usagevaluation.DefaultComparisonTier),
 		SubscriptionComparison: economics.subscription,
 		GoalEfficiency:         economics.efficiency,
+		AgentLifecycle:         agentLifecycle,
 		ChildResultNavigation:  w.store, ChildResultObservations: w.store, ChildResultCaptureRefusals: w.store,
 		Lanes: w.lanes, Log: w.log, StageRect: browser.StageRect,
 		WindowControl: windowControlHandler(w.sh), BrowserControl: browser.BrowserControl, ClipboardResult: w.acceptShellClipboardResult,
