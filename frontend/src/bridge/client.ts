@@ -7,7 +7,7 @@ import { uiEventRequests } from './uiEventClient';
 import { asRefusalCause } from './refusalCause';
 import { composeClientRequests, recoveryRequests, type ClientRequest } from './clientRequests';
 import type { SchemaEvent } from './claudeCodeSetupClient';
-import type { HostDiagnosticsRequest, HostDiagnosticsReply } from './hostDiagnosticsWire';
+import type { HostDiagnosticsRequest, HostDiagnosticsReply } from './generated/hostDiagnostics.gen';
 import type { UIEventInput, UIEventReply } from './uiEventClient';
 import type { ConversationScope } from './conversationInboxClient';
 import type { BindingIntent } from './generated/expectedBinding.gen';

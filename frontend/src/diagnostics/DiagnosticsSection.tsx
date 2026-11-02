@@ -1,4 +1,4 @@
-import type { DiagnosticEntry, HostDiagnosticsReply } from '../bridge/hostDiagnosticsWire';
+import type { HostDiagnosticEntry, HostDiagnosticsReply } from '../bridge/generated/hostDiagnostics.gen';
 import { BuildIdentityPanel } from './BuildIdentityPanel';
 import { StorageDiagnosticsPanel } from './StorageDiagnosticsPanel';
 import { DebugModulesPanel } from './DebugModulesPanel';
@@ -17,7 +17,7 @@ function RecentProblemsPanel({ reply, error }: { readonly reply: HostDiagnostics
     {recent && <footer className="diagnostics__provenance">{recent.rolled_off > 0 && <span>{recent.rolled_off} older entries rolled off.</span>}<span>Full log path: <code>{recent.log_path || '—'}</code></span><span>Session: <code>{reply?.session_id || 'not reported'}</code></span></footer>}
   </section>;
 }
-function DiagnosticRow({ entry }: { readonly entry: DiagnosticEntry }) {
+function DiagnosticRow({ entry }: { readonly entry: HostDiagnosticEntry }) {
   const level = entry.level.toLocaleUpperCase();
   return <article className={`diagnostics__row${entry.previous_session ? ' diagnostics__row--previous' : ''}`}>
     <div className="diagnostics__rowTop"><span className={`diagnostics__level diagnostics__level--${level.toLowerCase()}`}><span aria-hidden="true">{level === 'ERROR' ? '●' : '▲'}</span> {level}</span><time dateTime={entry.time}>{new Date(entry.time).toLocaleString()}</time><span className="diagnostics__module">{entry.module || 'module not reported'}</span>{entry.previous_session && <span className="diagnostics__previous">Previous session</span>}</div>

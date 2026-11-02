@@ -10,7 +10,7 @@ import type { PalaceFaceState } from './configClient';
 import type { OperationId, TraceId, CommandId, ConversationId, HeadId, ModelBindingId, CorrelationId } from './wireIds';
 export type { OperationId, TraceId, CommandId, ConversationId, HeadId, ModelBindingId, CorrelationId } from './wireIds';
 import { Schema } from './schemaNames';
-import type { HostDiagnosticsReply, HostDiagnosticsRequest } from './hostDiagnosticsWire';
+import type { HostDiagnosticsReply, HostDiagnosticsRequest } from './generated/hostDiagnostics.gen';
 import { SchemaAskUserAnswer, SchemaAskUserPending } from './generated/askUser.gen';
 import { SchemaComputerUse } from './generated/computerUse.gen';
 import { SchemaMCPCatalog, SchemaMCPControl, SchemaMCPStatus } from './generated/mcpClient.gen';

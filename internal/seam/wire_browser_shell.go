@@ -135,7 +135,7 @@ type BrowserExtensionsCommand struct {
 // BrowserExtensionsListReply answers list with the full installed set.
 type BrowserExtensionsListReply struct {
 	Action     BrowserExtensionsAction `json:"action"`
-	Extensions []BrowserExtension `json:"extensions"`
+	Extensions []BrowserExtension      `json:"extensions"`
 }
 
 // BrowserExtensionsDoneReply answers every other action; which fields are
@@ -143,7 +143,7 @@ type BrowserExtensionsListReply struct {
 // folder or cancelled for pick_folder).
 type BrowserExtensionsDoneReply struct {
 	Action    BrowserExtensionsAction `json:"action"`
-	Extension *BrowserExtension  `json:"extension,omitempty"`
+	Extension *BrowserExtension       `json:"extension,omitempty"`
 	Folder    string                  `json:"folder,omitempty"`
 	Cancelled bool                    `json:"cancelled,omitempty"`
 }

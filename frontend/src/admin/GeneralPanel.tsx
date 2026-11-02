@@ -3,7 +3,7 @@ import { OllamaSetupPanel } from '../onboarding/OllamaSetupPanel';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { ConfigView } from '../bridge/configClient';
-import type { HostDiagnosticsReply } from '../bridge/hostDiagnosticsWire';
+import type { HostDiagnosticsReply } from '../bridge/generated/hostDiagnostics.gen';
 import { ConfigToggle, UnavailableToggle, type GeneralToggleSpec, type ToggleKey } from './GeneralToggle';
 import { ContextCompactionFields, compactionDirty, compactionDraft, compactionPolicy, type CompactionDraft } from './ContextCompactionFields';
 import { TextSizeFields } from './TextSizeFields';
