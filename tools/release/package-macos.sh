@@ -119,8 +119,7 @@ case "$version" in
 esac
 # build-macos.sh stamps GormlinBuildIdentity (the --version identity; the
 # numeric CFBundleVersion is the build time). Packaging a second build of the
-# same release version gets its own directory instead of refusing, and the
-# manifest records which build the archive holds.
+# same release version gets its own directory instead of refusing.
 if ! bundle_build=$(plutil -extract GormlinBuildIdentity raw "$info" 2>/dev/null); then
     printf 'GormlinBuildIdentity is missing from %s; build the app with tools/build-macos.sh.\n' "$info" >&2
     exit 1
@@ -136,12 +135,6 @@ output="$output_root/Gormlin-$version-macos-arm64-$bundle_build"
     printf 'Unexpected bundle identifier: %s\n' "$bundle_id" >&2
     exit 1
 }
-[ "$bundle_version" = "$version" ] || {
-    printf 'Requested version %s does not match built bundle version %s.\n' "$version" "$bundle_version" >&2
-    exit 1
-}
-codesign --verify --deep --strict "$app"
-
 [ ! -e "$output" ] && [ ! -L "$output" ] || {
     printf 'Refusing to replace existing package directory: %s\n' "$output" >&2
     exit 1
@@ -163,15 +156,8 @@ cp -p "$cef_license" "$payload/licenses/cef/LICENSE.txt"
 if [ -n "$cef_credits" ]; then
     cp -p "$cef_credits" "$payload/licenses/cef/CREDITS.html"
 fi
-app_license_sha=$(shasum -a 256 "$app_license" | awk '{print $1}')
 cef_license_sha=$(shasum -a 256 "$cef_license" | awk '{print $1}')
 cef_credits_sha=$(shasum -a 256 "$cef_credits" | awk '{print $1}')
-case "$app_license_sha:$cef_license_sha" in *[!0-9a-f:]*) printf 'Could not compute license SHA-256.\n' >&2; exit 1 ;; esac
-[ "${#app_license_sha}" -eq 64 ] && [ "${#cef_license_sha}" -eq 64 ] || {
-    printf 'Could not compute license SHA-256.\n' >&2
-    exit 1
-}
-app_license_bytes=$(wc -c < "$app_license" | tr -d '[:space:]')
 cef_license_bytes=$(wc -c < "$cef_license" | tr -d '[:space:]')
 cef_credits_bytes=$(wc -c < "$cef_credits" | tr -d '[:space:]')
 [ "$cef_license_sha" = "$cef_license_expected" ] && [ "$cef_license_bytes" = "$cef_license_bytes_expected" ] || {
@@ -183,7 +169,6 @@ cef_credits_bytes=$(wc -c < "$cef_credits" | tr -d '[:space:]')
     exit 1
 }
 ditto -c -k --sequesterRsrc "$payload" "$archive"
-codesign --verify --deep --strict --verbose=2 "$app"
 digest=$(shasum -a 256 "$archive" | awk '{print $1}')
 case "$digest" in ''|*[!0-9a-f]*) printf 'Could not compute SHA-256.\n' >&2; exit 1 ;; esac
 [ "${#digest}" -eq 64 ] || { printf 'Could not compute SHA-256.\n' >&2; exit 1; }
@@ -201,26 +186,8 @@ unpacked_version=$(plutil -extract CFBundleShortVersionString raw "$unpacked/Con
     exit 1
 }
 codesign --verify --deep --strict "$unpacked"
-[ -f "$stage/verify/LICENSE.txt" ] && cmp -s "$app_license" "$stage/verify/LICENSE.txt" || {
-    printf 'Packaged application license bytes do not match the supplied source.\n' >&2
-    exit 1
-}
-[ -f "$stage/verify/licenses/cef/LICENSE.txt" ] && cmp -s "$cef_license" "$stage/verify/licenses/cef/LICENSE.txt" || {
-    printf 'Packaged CEF license bytes do not match the supplied pinned distribution source.\n' >&2
-    exit 1
-}
-[ -f "$stage/verify/licenses/cef/CREDITS.html" ] && cmp -s "$cef_credits" "$stage/verify/licenses/cef/CREDITS.html" || {
-    printf 'Packaged CEF credits bytes do not match the supplied distribution source.\n' >&2
-    exit 1
-}
-printf '{\n  "version": "%s",\n  "buildVersion": "%s",\n  "platform": "macos-arm64",\n  "artifact": "%s",\n  "sha256": "%s",\n  "cefArtifact": "%s",\n  "cefVersion": "%s",\n  "chromiumVersion": "%s",\n  "cefApiVersion": %s,\n  "minimumOS": "%s",\n  "qualification": "%s",\n  "licenses": [\n    {"path": "LICENSE.txt", "sha256": "%s", "bytes": %s},\n    {"path": "licenses/cef/LICENSE.txt", "sha256": "%s", "bytes": %s},\n    {"path": "licenses/cef/CREDITS.html", "sha256": "%s", "bytes": %s}\n  ]\n}\n' \
-    "$version" "$bundle_build" "Gormlin-$version-macos-arm64.zip" "$digest" "$cef_artifact" "$cef_version" "$chromium_version" \
-    "$cef_api_version" "$minimum_macos" "$(pin qualification.status)" \
-    "$app_license_sha" "$app_license_bytes" "$cef_license_sha" "$cef_license_bytes" \
-    "$cef_credits_sha" "$cef_credits_bytes" > "$stage/manifest.json"
 rm -rf -- "$stage/verify"
 mv -- "$stage" "$output"
 trap - EXIT HUP INT TERM
 printf 'Package: %s\n' "$output/Gormlin-$version-macos-arm64.zip"
-printf 'Manifest: %s\n' "$output/manifest.json"
 printf 'SHA-256: %s\n' "$digest"

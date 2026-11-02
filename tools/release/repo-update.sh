@@ -38,21 +38,6 @@ origin=$(git -C "$repo_root" remote get-url origin 2>/dev/null) || {
     printf 'The origin remote is empty.\n' >&2
     exit 1
 }
-git_common=$(git -C "$repo_root" rev-parse --git-common-dir)
-case "$git_common" in
-    /*) ;;
-    *) git_common="$repo_root/$git_common" ;;
-esac
-lock_path="$git_common/gormlin-release-update.lock"
-[ ! -e "$lock_path" ] && [ ! -L "$lock_path" ] || {
-    printf 'Another release update is running or the lock path already exists: %s\n' "$lock_path" >&2
-    exit 1
-}
-mkdir "$lock_path" || {
-    printf 'Could not acquire the release update lock.\n' >&2
-    exit 1
-}
-lock_owned=true
 temp_root=
 worktree=
 checkout_changed=false
@@ -116,12 +101,6 @@ cleanup() {
     if [ -n "$temp_root" ] && [ -d "$temp_root" ]; then
         rmdir "$temp_root" 2>/dev/null || {
             printf 'Temporary update data retained at %s\n' "$temp_root" >&2
-        }
-    fi
-    if [ "$lock_owned" = true ]; then
-        rmdir "$lock_path" 2>/dev/null || {
-            printf 'Could not remove update lock directory: %s\n' "$lock_path" >&2
-            status=1
         }
     fi
     exit "$status"
