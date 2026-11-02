@@ -105,6 +105,8 @@ int shim_mac_page_windows_live(void);
 int shim_mac_page_window_is_key(void);
 void shim_mac_page_window_make_key(int handle);
 void shim_mac_shell_reclaim_key(void);
+void shim_mac_shell_take_key(const char* why);
+void shim_mac_shell_key_install(void);
 /* A tab popup's BrowserView, adopted by shim_popup_tab_adopt, gets a page
  * window. Returns 1 when the window now owns the view. */
 int shim_mac_page_window_for_popup(int handle, cef_browser_view_t* popup_view);

@@ -3,6 +3,7 @@
 #import <AppKit/AppKit.h>
 #include <stdio.h>
 #include "shim_mac_page_window.h"
+#include "shim_mac_key_route.h"
 
 extern void goCefMacPageReceipt(char* action, int handle, int browser_id,
                                 long window_id, int x, int y, int w, int h,
@@ -41,6 +42,9 @@ void shim_mac_page_window_bind(shim_mac_page_window_t* pw, cef_window_t* window)
                           "native_window_not_yet_available");
     return;
   }
+  /* CEF titles Chrome-style Views windows whatever is_frameless says. */
+  unsigned long mask_before = (unsigned long)[nw styleMask];
+  [nw setStyleMask:NSWindowStyleMaskBorderless];
   [nw setOpaque:NO];
   [nw setBackgroundColor:[NSColor clearColor]];
   [nw setHasShadow:NO];
@@ -60,10 +64,12 @@ void shim_mac_page_window_bind(shim_mac_page_window_t* pw, cef_window_t* window)
     r->window_id = pw->window_id;
     r->container = r->page = [nw contentView];
   }
-  char detail[160];
-  snprintf(detail, sizeof(detail), "class=%s style_mask=%lu opaque=%d level=%ld",
+  char detail[200];
+  snprintf(detail, sizeof(detail), "class=%s style_mask=%lu was_style_mask=%lu opaque=%d level=%ld",
            [NSStringFromClass([nw class]) UTF8String],
-           (unsigned long)[nw styleMask], [nw isOpaque] ? 1 : 0, (long)[nw level]);
+           (unsigned long)[nw styleMask], mask_before, [nw isOpaque] ? 1 : 0, (long)[nw level]);
+  shim_mac_shell_key_install();
+  shim_mac_key_route_reinstall(4);
   shim_mac_page_receipt("window_bound", pw->handle, 0, pw->window_id, 0, 0,
                         pw->init_w, pw->init_h, detail);
 }
@@ -89,7 +95,10 @@ int shim_mac_page_window_sync(shim_mac_content_t* r) {
   CGFloat y = [sv isFlipped] ? r->y : NSHeight([sv bounds]) - r->y - r->height;
   NSRect local = NSMakeRect(r->x, y, r->width, r->height);
   NSRect screen = [sw convertRectToScreen:[sv convertRect:local toView:nil]];
+  if ([nw styleMask] != NSWindowStyleMaskBorderless)
+    [nw setStyleMask:NSWindowStyleMaskBorderless];
   if (!NSEqualRects([nw frame], screen)) [nw setFrame:screen display:NO];
+  if (!NSEqualRects([nw frame], screen)) { r->failure = "content_frame_not_stage_rect"; return 0; }
   if ([nw isOpaque]) [nw setOpaque:NO];
   if (![[nw backgroundColor] isEqual:[NSColor clearColor]])
     [nw setBackgroundColor:[NSColor clearColor]];
@@ -134,14 +143,3 @@ int shim_mac_page_window_is_key(void) {
   return key;
 }
 
-/* A shell command (address bar) needs the shell keyed, not the page window. */
-void shim_mac_shell_reclaim_key(void) {
-  if (!shim_mac_page_window_is_key()) return;
-  NSView* sv = shell_view();
-  NSWindow* sw = sv ? [sv window] : nil;
-  if (sw) {
-    [sw makeKeyWindow];
-    shim_mac_page_receipt("shell_key", g_shell_handle, 0, (long)[sw windowNumber],
-                          0, 0, 0, 0, "page_window_was_key");
-  }
-}

@@ -18,7 +18,7 @@ import (
 // in shim_mac_key_route.h.
 var macKeyRouteStages = [...]string{1: "local_monitor", 2: "send_event", 3: "cef_pre_key", 4: "pump_dequeue"}
 
-var macKeyMonitorReasons = [...]string{1: "app_init", 2: "after_cef_window"}
+var macKeyMonitorReasons = [...]string{1: "app_init", 2: "after_cef_window", 3: "shell_key_install", 4: "page_window_created"}
 
 // goCefMacKeyMonitorInstalled is the receipt that Gormlin's AppKit key
 // monitor exists, so "no route line" can't mean "no monitor".
