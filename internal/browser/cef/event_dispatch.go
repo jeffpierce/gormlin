@@ -17,10 +17,6 @@ func (h *Host) dispatchEvent(ev Event) {
 		h.deliverFetchEvent(ev)
 		return
 	}
-	if ev.Kind == EventLoadStart || ev.Kind == EventBeforeClose ||
-		(ev.Kind == EventNativeNavigation && ev.Native != nil && ev.Native.Phase == NativeBeforeBrowse) {
-		h.clearAttachmentIntents(ev.Handle)
-	}
 	if ev.Kind == EventDownload {
 		level := slog.LevelDebug
 		if ev.Download.State == "awaiting_save_as" || ev.Download.State == "complete" || ev.Download.State == "cancelled" {

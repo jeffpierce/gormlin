@@ -1,4 +1,4 @@
-//go:build windows
+//go:build windows || darwin || linux
 
 package cef
 
@@ -8,8 +8,6 @@ package cef
 import "C"
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"io"
 	"net/url"
@@ -75,7 +73,7 @@ func externalResource(rawURL string, kind int) ([]byte, string, string, int) {
 		(kind != 2 && (u.RawQuery != "" || u.ForceQuery)) {
 		return externalError(404)
 	}
-	var root, mime, digest string
+	var root, mime string
 	download, filename := false, ""
 	parts := strings.Split(strings.TrimPrefix(u.Path, "/"), "/")
 	switch kind {
@@ -108,31 +106,21 @@ func externalResource(rawURL string, kind int) ([]byte, string, string, int) {
 		if !validQuery {
 			return externalError(404)
 		}
-		root, mime, digest = roots.objects, "application/octet-stream", parts[3]
+		root, mime = roots.objects, "application/octet-stream"
 	default:
 		return externalError(404)
 	}
 	path := filepath.Join(append([]string{root}, parts...)...)
-	canonical, err := filepath.EvalSymlinks(path)
-	if err != nil || !withinRoot(root, canonical) {
-		return externalError(404)
-	}
-	// Reject a symlink at the leaf as well. Parent symlinks are bounded by
-	// EvalSymlinks/withinRoot above; generated store paths do not use them.
-	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() {
-		return externalError(404)
-	}
-	if info.Size() > maxExternalResourceBytes {
-		return externalError(413)
-	}
 	file, err := os.Open(path)
 	if err != nil {
 		return externalError(404)
 	}
 	defer file.Close()
-	info, err = file.Stat()
-	if err != nil || !info.Mode().IsRegular() || info.Size() > maxExternalResourceBytes {
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		return externalError(404)
+	}
+	if info.Size() > maxExternalResourceBytes {
 		return externalError(413)
 	}
 	body, err := io.ReadAll(io.LimitReader(file, maxExternalResourceBytes+1))
@@ -141,12 +129,6 @@ func externalResource(rawURL string, kind int) ([]byte, string, string, int) {
 	}
 	if len(body) > maxExternalResourceBytes {
 		return externalError(413)
-	}
-	if digest != "" {
-		sum := sha256.Sum256(body)
-		if hex.EncodeToString(sum[:]) != digest {
-			return externalError(404)
-		}
 	}
 	if kind == 2 {
 		mime = externalResourceMIME(body)
@@ -173,12 +155,6 @@ func lowerHex(s string) bool {
 		}
 	}
 	return true
-}
-
-func withinRoot(root, target string) bool {
-	rel, err := filepath.Rel(root, target)
-	return err == nil && rel != "." && rel != ".." &&
-		!strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 func externalError(status int) ([]byte, string, string, int) {

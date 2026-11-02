@@ -16,7 +16,6 @@ import (
 type DispatchError struct {
 	Code          string
 	EffectStarted bool
-	Retryable     bool
 	Cause         error
 }
 
@@ -110,8 +109,8 @@ func (h *Host) doContext(ctx context.Context, fn func() error, duringShutdown, c
 		h.dispatchMu.Unlock()
 		h.log.Info("cef.dispatch.refused", "module", moduleBrowser,
 			"dispatch_id", r.id, "outcome", "shutting_down",
-			"retryable", true, "effect_started", false)
-		return &DispatchError{Code: "shutting_down", Retryable: true, Cause: err}
+			"effect_started", false)
+		return &DispatchError{Code: "shutting_down", Cause: err}
 	}
 	if h.dispatchClosedLocked() {
 		h.dispatchMu.Unlock()
@@ -188,7 +187,7 @@ func (h *Host) executeRequest(r *doRequest) {
 		return
 	}
 	if err := h.dispatchAdmissionErrorLocked(r.duringShutdown, r.contentCommand); err != nil {
-		h.cancelQueuedWithError(r, &DispatchError{Code: "shutting_down", Retryable: true, Cause: err})
+		h.cancelQueuedWithError(r, &DispatchError{Code: "shutting_down", Cause: err})
 		h.dispatchMu.Unlock()
 		return
 	}
@@ -261,8 +260,7 @@ func (h *Host) cancelQueuedWithError(r *doRequest, err error) {
 	if errors.As(err, &dispatchErr) {
 		outcome = dispatchErr.Code
 	}
-	retryable := dispatchErr != nil && dispatchErr.Retryable
-	h.log.Info("cef.dispatch.cancelled", "module", moduleBrowser, "dispatch_id", r.id, "outcome", outcome, "retryable", retryable, "effect_started", false, "queue_wait_ms", time.Since(r.queuedAt).Milliseconds(), "depth", len(h.cmdCh))
+	h.log.Info("cef.dispatch.cancelled", "module", moduleBrowser, "dispatch_id", r.id, "outcome", outcome, "effect_started", false, "queue_wait_ms", time.Since(r.queuedAt).Milliseconds(), "depth", len(h.cmdCh))
 }
 
 func (h *Host) dispatchClosedLocked() bool {
