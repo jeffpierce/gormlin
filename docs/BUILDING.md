@@ -41,9 +41,13 @@ a Developer ID signature and the script does not notarize the app.
 
 The script stamps the build into the bundle. `CFBundleVersion` is the UTC build
 time as `YYYY.MMDD.HHMM` (for example `2026.1021.1434`), so About Gormlin and macOS
-crash reports show `1.0.0 (2026.1021.1434)` and, when several copies share the
+crash reports show `0.9.1 (2026.1021.1434)` and, when several copies share the
 bundle id, LaunchServices compares a number and prefers the newer build. Apple
-requires this key to be period-separated integers. The full identity, the same
+requires this key to be period-separated integers. `CFBundleShortVersionString` is the numeric part of the most recent `v*` git
+tag (`v0.9.1-3-gabc` gives `0.9.1`). The full identity is the `git describe
+--always --dirty` string every build reports, which equals the tag exactly on a
+tagged commit; the source zip carries it as `source_version` in
+`MAC-SOURCE-MANIFEST.txt` because the Mac has no git. The full identity, the same
 one `gormlin --version` and the window title show (for example
 `cefd5084517c-source`), is in the `GormlinBuildIdentity` key and in the About
 Gormlin credits:

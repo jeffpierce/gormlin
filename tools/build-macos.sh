@@ -131,7 +131,9 @@ chmod 755 "$contents/MacOS/gormlin"
 # YYYY.MMDD.HHMM with leading zeros dropped, so a newer build compares newer.
 # The full identity (--version, the window title) goes in GormlinBuildIdentity
 # and in Resources/Credits.html, which About Gormlin shows under the version.
-# CFBundleShortVersionString stays the release version.
+# CFBundleShortVersionString is the numeric part of the most recent v* tag in
+# the build version (git describe), so v0.9.1 reports 0.9.1; the plist value
+# stays when the build version carries no tag.
 bundle_number() {
     trimmed=$(printf '%s' "$1" | sed 's/^0*//')
     printf '%s' "${trimmed:-0}"
@@ -144,9 +146,13 @@ case "$bundle_build" in
         ;;
 esac
 build_identity=$(printf '%s' "$build_version" | tr -c '0-9A-Za-z.+_-' '-')
+short_version=$(bundle_short_version "$build_version")
 for stamped_plist in "$contents/Info.plist" "$contents"/Frameworks/Gormlin\ Helper*.app/Contents/Info.plist; do
     test -f "$stamped_plist"
     plutil -replace CFBundleVersion -string "$bundle_build" "$stamped_plist"
+    if [ -n "$short_version" ]; then
+        plutil -replace CFBundleShortVersionString -string "$short_version" "$stamped_plist"
+    fi
     plutil -replace GormlinBuildIdentity -string "$build_identity" "$stamped_plist"
     plutil -replace GormlinBuildCommit -string "$build_commit" "$stamped_plist"
     plutil -replace GormlinCEFBuild -string "$cef_build" "$stamped_plist"

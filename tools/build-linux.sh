@@ -87,7 +87,7 @@ elif command -v git.exe >/dev/null 2>&1 && command -v wslpath >/dev/null 2>&1; t
     source_commit=$(git.exe -C "$source_win_root" rev-parse HEAD | tr -d '\r')
     source_description=$(git.exe -C "$source_win_root" describe --always --dirty | tr -d '\r')
     case "$source_description" in *-dirty) source_dirty=true ;; *) source_dirty=false ;; esac
-    printf 'source_commit=%s\nsource_dirty=%s\n' "$source_commit" "$source_dirty" \
+    printf 'source_commit=%s\nsource_dirty=%s\nsource_version=%s\n' "$source_commit" "$source_dirty" "$source_description" \
         > "$snapshot/MAC-SOURCE-MANIFEST.txt"
     set_build_source_identity "$snapshot"
 else
