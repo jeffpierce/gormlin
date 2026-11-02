@@ -76,8 +76,10 @@ export function useConversationInbox(client: HostClient, journal: ConversationJo
     } catch (error) {
       const failures = (backoff.current.get(id)?.failures ?? 0) + 1;
       backoff.current.set(id, { failures, after: Date.now() + Math.min(30_000, 1000 * 2 ** Math.min(failures, 5)) });
-      if (failures === 1) void client.uiEvent({ level: 'warn', event: 'conversation.inbox.read_failed', surface: 'chat', conversation_id: id,
-        cause: typedErrorOf(error)?.code ?? 'unavailable' }).catch(() => undefined);
+      // A read that expired in the admission queue is back-pressure the bridge already summarizes, not something to act on.
+      const cause = typedErrorOf(error)?.code ?? 'unavailable';
+      if (failures === 1) void client.uiEvent({ level: cause === 'reply-timeout' ? 'info' : 'warn', event: 'conversation.inbox.read_failed', surface: 'chat', conversation_id: id,
+        cause }).catch(() => undefined);
     } finally { refreshing.current.delete(id); }
   }, [announce, client, current, mutate]);
   useEffect(() => {

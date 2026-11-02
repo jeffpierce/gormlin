@@ -35,8 +35,8 @@ export function useGlobalWorkObservation(client: HostClient, ready: HostReady | 
         if (disposed) return;
         setCounts(value); apply(value);
       }).catch(() => {
-        if (disposed) return;
-        setCounts(undefined); apply(undefined);
+        // A failed background read keeps the last observed counts; their observed_at ages them out
+        // (globalWorkFreshnessMs) and the bridge already logged the cause.
       }).finally(() => {
         inFlight = false;
       });

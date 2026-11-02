@@ -3,7 +3,6 @@ import type { HostClient } from '../bridge/client';
 import type { ChildResultCaptureRefusal } from '../bridge/childResultWire';
 import { stateFor } from '../state-vocab';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
-import { TranscriptLocalNotice } from './TranscriptLocalNotice';
 import { TranscriptRow } from './TranscriptRow';
 
 export function ChildResultCaptureRefusalRows({ client, parentConversationId }: {
@@ -11,10 +10,9 @@ export function ChildResultCaptureRefusalRows({ client, parentConversationId }: 
   readonly parentConversationId?: string;
 }) {
   const [refusals, setRefusals] = useState<readonly ChildResultCaptureRefusal[]>([]);
-  const [error, setError] = useState(false);
   const inFlight = useRef(false);
   const refresh = useCallback(async () => {
-    if (!parentConversationId) { setRefusals([]); setError(false); return; }
+    if (!parentConversationId) { setRefusals([]); return; }
     if (inFlight.current) return;
     inFlight.current = true;
     try {
@@ -27,9 +25,9 @@ export function ChildResultCaptureRefusalRows({ client, parentConversationId }: 
         if (page.through_sequence <= after) throw new Error('The child capture status cursor did not advance.');
         after = page.through_sequence;
       }
-      setRefusals(found); setError(false);
+      setRefusals(found);
     } catch {
-      setError(true);
+      // A failed background read keeps the last observed refusals; the bridge already logged the cause.
     } finally {
       inFlight.current = false;
     }
@@ -41,7 +39,6 @@ export function ChildResultCaptureRefusalRows({ client, parentConversationId }: 
   }, [refresh]);
   return <>
     {refusals.map((refusal) => <CaptureRefusalRow key={refusal.refusal_id} refusal={refusal} />)}
-    {error && <TranscriptLocalNotice message="Child result capture status could not be loaded. The conversation can be refreshed to try again." action="Refresh child results" onAction={() => { void refresh(); }} />}
   </>;
 }
 

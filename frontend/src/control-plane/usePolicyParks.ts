@@ -38,7 +38,7 @@ export function usePolicyParks(client: HostClient, active: boolean): PolicyParkC
     if (!active || reading.current || mutating.current) return;
     reading.current = true; const token = ++epoch.current; setLoading(true);
     try { const next = await client.readPolicyParks(after); if (mounted.current && token === epoch.current) { setPage(next); setError(null); } }
-    catch (cause) { if (mounted.current && token === epoch.current) setError(message(cause)); }
+    catch { /* A failed background read keeps the last observed page; the bridge already logged the cause. */ }
     finally {
       reading.current = false;
       if (mounted.current && token === epoch.current) setLoading(false);

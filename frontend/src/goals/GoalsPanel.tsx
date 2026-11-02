@@ -58,7 +58,8 @@ export function GoalsPanel({ client, coordinate, enabled }: Props) {
         });
       }
     } catch (reason) {
-      if (currentScope.current.key === key && currentScope.current.epoch === epoch && openRef.current) setError(reason instanceof Error ? reason.message : 'Goals could not be loaded.');
+      // A failed quiet (background) poll keeps the last observed goals; the bridge already logged the cause.
+      if (!quiet && currentScope.current.key === key && currentScope.current.epoch === epoch && openRef.current) setError(reason instanceof Error ? reason.message : 'Goals could not be loaded.');
     } finally {
       requestsInFlight.current.delete(key);
       if (currentScope.current.key === key && currentScope.current.epoch === epoch) setLoading(false);

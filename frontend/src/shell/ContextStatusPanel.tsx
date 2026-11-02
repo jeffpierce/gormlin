@@ -29,7 +29,7 @@ function checkpointIdentity(value: ContextStatusReply | null): string | null {
 }
 
 export function useContextStatusPanel({ client, conversation, onSendIntent, onOpenConversation, nativeToolRefresh }: Props) {
-  const [statusSnapshot, setStatusSnapshot] = useState<{ readonly conversationID: string; readonly status: ContextStatusReply | null; readonly error: string; readonly loaded: boolean }>();
+  const [statusSnapshot, setStatusSnapshot] = useState<{ readonly conversationID: string; readonly status: ContextStatusReply | null; readonly loaded: boolean }>();
   const [actions, setActions] = useState<Record<string, { readonly actionNote: string; readonly pendingAction: { readonly itemID: string; readonly mode: 'handoff' | 'summarize'; readonly baseline: string | null; readonly baselineReady: boolean } | null }>>({});
   const [busy, setBusy] = useState(false);
   const followed = useRef(new Set<string>());
@@ -37,7 +37,6 @@ export function useContextStatusPanel({ client, conversation, onSendIntent, onOp
   const currentAction = actions[conversationID] ?? { actionNote: '', pendingAction: null };
   const statusMatches = statusSnapshot?.conversationID === conversationID;
   const status = statusMatches ? statusSnapshot.status : null;
-  const error = statusMatches ? statusSnapshot.error : '';
   const loaded = statusMatches && statusSnapshot.loaded;
   const { actionNote, pendingAction } = currentAction;
   const updateAction = (id: string, update: Partial<typeof currentAction>) => setActions((previous) => ({
@@ -56,10 +55,9 @@ export function useContextStatusPanel({ client, conversation, onSendIntent, onOp
       if (inFlight || disposed) return;
       inFlight = true;
       void client.readContextStatus(target).then((reply) => {
-        if (!disposed) setStatusSnapshot({ conversationID: target.conversation_id, status: reply, error: '', loaded: true });
-      }).catch((reason: unknown) => {
-        if (!disposed) setStatusSnapshot({ conversationID: target.conversation_id, status: null,
-          error: reason instanceof Error ? reason.message : 'Context status could not be read.', loaded: true });
+        if (!disposed) setStatusSnapshot({ conversationID: target.conversation_id, status: reply, loaded: true });
+      }).catch(() => {
+        // A failed background read keeps the last observed status; the bridge already logged the cause.
       }).finally(() => { inFlight = false; });
     };
     refresh(); const timer = setInterval(refresh, 5000);
@@ -121,8 +119,7 @@ export function useContextStatusPanel({ client, conversation, onSendIntent, onOp
     <section className="contextStatus" aria-labelledby="usage-context-heading">
       <h3 id="usage-context-heading">Context</h3>
       <div className="contextStatus__body">
-        {error ? <p role="status" className="contextStatus__notice">Status unavailable: {error}</p>
-          : !conversation?.attachment ? <p role="status" className="contextStatus__notice">Open this conversation in Chat to read its context status.</p>
+        {!conversation?.attachment ? <p role="status" className="contextStatus__notice">Open this conversation in Chat to read its context status.</p>
             : <p role="status" className="contextStatus__notice">{loaded ? statusText(status) : 'Loading saved context status…'}</p>}
         {checkpoint && <p className="contextStatus__meta">Saved {new Date(checkpoint.created_at).toLocaleString()} · checkpoint {checkpoint.id}</p>}
         {nativeCheckpoint && <p className="contextStatus__meta">Provider confirmation {new Date(nativeCheckpoint.observed_at).toLocaleString()} · checkpoint {nativeCheckpoint.id}</p>}

@@ -90,7 +90,7 @@ export function DAGRuns({ client, ready = null, onResumeConversation, selectedRu
   const inspect = useCallback(async () => {
     if (!expanded || queryInFlight.current || mutationInFlight.current) return; const key = queryKey; const token = ++querySequence.current; queryInFlight.current = true; setQueryBusy(true);
     try { const next = await client.queryDAG(query); if (ownsQuery(key, token)) { setQueryError(null); setSnapshot(next); if (!selectedRunId && next.runs[0]) setSelectedRunId(next.runs[0].run_id); } }
-    catch (cause) { if (ownsQuery(key, token)) setQueryError(errorText(cause)); }
+    catch { /* A failed background read keeps the last observed snapshot; the bridge already logged the cause. */ }
     finally { queryInFlight.current = false; if (mounted.current && querySequence.current === token) setQueryBusy(false); if (mounted.current && queryContextRef.current !== key && expanded && !mutationInFlight.current) inspectRef.current(); }
   }, [client, expanded, ownsQuery, query, queryKey, selectedRunId]);
   const loadConfig = useCallback(async () => {

@@ -26,7 +26,7 @@ export function useTeamsController(client: HostClient, enabled: boolean, active:
   const pendingChanged = useCallback(() => { setPendingCount(pendingSends.current.size); }, []);
   const setPage = useCallback((next: Page) => { generation.current++; pageRef.current = next; selectionRef.current = { ...selectionRef.current, page: next }; setPageState(next); }, []);
   const refresh = useCallback(async (nextChannel: TeamsChannelKind, nextTarget = '', nextChannelID = '', requestedPage: Page = pageRef.current) => {
-    const current = ++generation.current; setError('');
+    const current = ++generation.current;
     try {
       const next = await client.teamsRead({ channel: nextChannel, ...(nextTarget ? { target_agent_id: nextTarget } : {}), ...(nextChannelID ? { channel_id: nextChannelID } : {}), ...requestedPage, limit: 100 });
       const selected = selectionRef.current;
@@ -40,7 +40,7 @@ export function useTeamsController(client: HostClient, enabled: boolean, active:
         }
         setProjection({ ...next, active_channel: { kind: nextChannel, ...(nextTarget ? { target_agent_id: nextTarget } : {}), ...(nextChannelID ? { channel_id: nextChannelID } : {}) } });
       }
-    } catch (cause) { if (current === generation.current) setError(teamsErrorMessage(cause, 'Teams host authority could not be read.')); }
+    } catch { /* A failed background read keeps the last observed projection; the bridge already logged the cause. */ }
   }, [client, pendingChanged]);
   const replayPending = useCallback(async () => {
     for (const pending of pendingSends.current.values()) {
@@ -72,6 +72,7 @@ export function useTeamsController(client: HostClient, enabled: boolean, active:
     if (action === 'newer' && bounds.has_newer && bounds.newest_sequence > 0) setPage({ after_sequence: bounds.newest_sequence });
   }, [projection, setPage]);
   const send = useCallback(async (command: SendInput) => {
+    setError('');
     let pending = [...pendingSends.current.values()].find((item) => sameSend(item, command));
     if (pending?.inFlight) throw new Error('Teams is checking whether this message was sent.');
     if (!pending) {
@@ -103,8 +104,8 @@ export function useTeamsController(client: HostClient, enabled: boolean, active:
       if (current !== generation.current) return;
       const selected = selectionRef.current;
       setProjection((previous) => previous ? { ...previous, directory: next.directory } : { ...next, active_channel: { kind: selected.channel, ...(selected.target ? { target_agent_id: selected.target } : {}), ...(selected.channelId ? { channel_id: selected.channelId } : {}) } });
-    } catch (cause) { if (current === generation.current) setError(teamsErrorMessage(cause, 'Teams directory could not be observed.')); }
+    } catch { /* A failed background read keeps the last observed directory; the bridge already logged the cause. */ }
   }, [client]);
-  const selectChannel = useCallback((nextChannel: TeamsChannelKind, nextTarget = '', nextChannelID = '') => { generation.current++; selectionRef.current = { channel: nextChannel, target: nextTarget, channelId: nextChannelID, page: {} }; setChannel(nextChannel); setTargetAgent(nextTarget); setChannelId(nextChannelID); setPage({}); setProjection(undefined); setError(''); }, [setPage]);
+  const selectChannel = useCallback((nextChannel: TeamsChannelKind, nextTarget = '', nextChannelID = '') => { generation.current++; setError(''); selectionRef.current = { channel: nextChannel, target: nextTarget, channelId: nextChannelID, page: {} }; setChannel(nextChannel); setTargetAgent(nextTarget); setChannelId(nextChannelID); setPage({}); setProjection(undefined); setError(''); }, [setPage]);
   return { projection, error, resolvedSend, pendingCount, channel, targetAgent, channelId, refresh, refreshDirectory, onTeamsSelectChannel: selectChannel, onTeamsHistory: history, onTeamsSend: send, onTeamsMarkRead: markRead };
 }

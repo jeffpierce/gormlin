@@ -12,15 +12,8 @@ export interface RulingBannerState {
   readonly pageBound: boolean;
   readonly loading: boolean;
   readonly stale: boolean;
-  readonly error: string | null;
   readonly onRule: () => void;
 }
-
-const readableError = (cause: unknown): string => {
-  if (cause instanceof Error && cause.message) return cause.message;
-  if (typeof cause === 'object' && cause !== null && 'message' in cause && typeof cause.message === 'string') return cause.message;
-  return 'The hold observation is unavailable. Refresh to check saved state.';
-};
 
 const targetOf = (hold: DAGHoldSnapshot): HoldTarget => ({
   runId: hold.run_id, taskId: hold.task_id, attemptId: hold.attempt_id,
@@ -35,7 +28,6 @@ export function useRulingBanner(client: HostClient, ready: boolean, onNavigate: 
   const [pageBound, setPageBound] = useState(false);
   const [loading, setLoading] = useState(false);
   const [stale, setStale] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const mounted = useRef(false);
   const inFlight = useRef(false);
   const pollGeneration = useRef(0);
@@ -51,9 +43,10 @@ export function useRulingBanner(client: HostClient, ready: boolean, onNavigate: 
       const actionable = snapshot.holds.filter((hold) => hold.state === 'open' && (hold.can_reply || hold.can_approve));
       observedClient.current = client;
       setObservedHolds(snapshot.holds); setAsOf(snapshot.generated_at);
-      setHolds(actionable); setPageBound(snapshot.holds_has_more); setObserved(true); setStale(false); setError(null);
-    } catch (cause) {
-      if (mounted.current && pollGeneration.current === generation) { setStale(true); setError(readableError(cause)); }
+      setHolds(actionable); setPageBound(snapshot.holds_has_more); setObserved(true); setStale(false);
+    } catch {
+      // A failed background poll keeps the last observed holds and shows nothing; the bridge already logged the cause.
+      // Ruling on a hold that changed meanwhile is refused by the host with its own typed failure.
     } finally {
       inFlight.current = false;
       if (mounted.current && pollGeneration.current === generation) setLoading(false);
@@ -61,7 +54,7 @@ export function useRulingBanner(client: HostClient, ready: boolean, onNavigate: 
   }, [client, ready]);
   useEffect(() => {
     mounted.current = true;
-    setStale(true); setLoading(ready); setError(ready ? null : 'The host observation is unavailable. Refresh to check saved state.');
+    setStale(true); setLoading(ready);
     if (ready) void poll();
     const timer = window.setInterval(() => { void poll(); }, 2000);
     return () => { mounted.current = false; pollGeneration.current += 1; window.clearInterval(timer); };
@@ -73,5 +66,5 @@ export function useRulingBanner(client: HostClient, ready: boolean, onNavigate: 
   }, [client, holds, onNavigate, ready, stale]);
   const sameClient = observedClient.current === client;
   return { holds, observedHolds: sameClient ? observedHolds : [], asOf: sameClient ? asOf : null,
-    count: holds.length, observed: observed && sameClient, pageBound, loading, stale: stale || !ready || !sameClient, error, onRule };
+    count: holds.length, observed: observed && sameClient, pageBound, loading, stale: stale || !ready || !sameClient, onRule };
 }

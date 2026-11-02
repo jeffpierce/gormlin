@@ -13,7 +13,6 @@ export interface PlanDecisionInput {
 export interface PlanSurface {
   readonly conversationId: string | undefined;
   readonly state: ConversationPlanState | null;
-  readonly error: string | null;
   readonly accessTier: ResolvedPermissionTier | null;
   readonly defaultTier: PermissionTier | null;
   /** Why Approve cannot move this conversation out of Plan, or null. */
