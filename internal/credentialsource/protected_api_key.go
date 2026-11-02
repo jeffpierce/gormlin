@@ -19,6 +19,9 @@ const (
 	// cloud API key instead, verified against https://ollama.com and stored the
 	// same way the OpenAI/Anthropic/Gemini keys already are.
 	OllamaProtectedAPIKeySource = "ollama.protected-api-key.v1"
+	// OpenAICompatProtectedAPIKeySource stores one pasted key per OpenAI-format
+	// host account (RT-OPENAI-COMPAT-HTTP); two accounts never share material.
+	OpenAICompatProtectedAPIKeySource = "openai-compat.protected-api-key.v1"
 )
 
 // ProtectedAPIKeyReader is implemented by CredentialReferenceAuthority's
@@ -94,6 +97,8 @@ func providerForName(provider string) providerKind {
 		return providerAnthropicAPI
 	case "ollama":
 		return providerOllamaCloud
+	case "openai-compat":
+		return providerOpenAICompat
 	default:
 		return providerGemini
 	}
