@@ -52,9 +52,10 @@ static inline void shim_popup_frame_release(void* f) { (void)f; }
 static inline void shim_popup_frame_abort(int o, int p, int h) { (void)o; (void)p; (void)h; }
 #endif
 
-/* Tab-disposition popups adopted as Gormlin tabs (shim_popup_tab_windows.c), and
- * the page canvas (shim_page_canvas_windows.c). Other platforms keep CEF's default. */
-#if defined(_WIN32)
+/* Tab-disposition popups adopted as Gormlin tabs (shim_popup_tab_windows.c on
+ * Windows, shim_popup_tab_darwin.m on the Mac), and the page canvas
+ * (shim_page_canvas_windows.c). Linux keeps CEF's default. */
+#if defined(_WIN32) || defined(__APPLE__)
 #define SHIM_POPUP_TABS 1
 int shim_popup_tab_prepare(int opener_handle, int opener_id, int popup_id, int disposition,
     cef_window_info_t* window_info, cef_dictionary_value_t** extra_info);
@@ -62,7 +63,6 @@ int shim_popup_tab_adopt(cef_browser_t* browser, int opener_id);
 void shim_popup_tab_abort(int opener_id, int popup_id);
 unsigned long long shim_popup_frame_oldest(int opener_id); /* seq, 0 when none */
 unsigned long long shim_popup_seq_next(void);
-void shim_page_canvas_apply(cef_browser_t* browser, int phase);
 #else
 #define SHIM_POPUP_TABS 0
 static inline int shim_popup_tab_prepare(int h, int o, int p, int d, cef_window_info_t* w,
@@ -72,6 +72,10 @@ static inline int shim_popup_tab_prepare(int h, int o, int p, int d, cef_window_
 }
 static inline int shim_popup_tab_adopt(cef_browser_t* b, int o) { (void)b; (void)o; return 0; }
 static inline void shim_popup_tab_abort(int o, int p) { (void)o; (void)p; }
+#endif
+#if defined(_WIN32)
+void shim_page_canvas_apply(cef_browser_t* browser, int phase);
+#else
 static inline void shim_page_canvas_apply(cef_browser_t* b, int phase) { (void)b; (void)phase; }
 #endif
 

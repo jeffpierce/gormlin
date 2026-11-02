@@ -49,6 +49,8 @@ static int pasteFocusedCEFFrame(int* selectedHandle) {
 }
 
 static BOOL cefWindowIsKey(NSApplication* app) {
+  /* A page window keyed by a click is as good as the shell for paste. */
+  if (shim_mac_page_window_is_key()) return YES;
   if (g_window == NULL || g_window->get_window_handle == NULL) return NO;
   /* CEF's macOS window handle is an NSView*, not an NSWindow*. */
   NSView* nativeView = (NSView*)g_window->get_window_handle(g_window);

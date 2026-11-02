@@ -213,3 +213,10 @@ void shim_ext_dialog_install(cef_client_t* client) {
   }
   client->get_dialog_handler = get_dialog_handler;
 }
+
+/* Mac page browsers appear after creation returns. The control browser is
+ * marked here, while its creation window is open, so its first load events
+ * are not lost before the Go-side bind (which still checks the style). */
+void shim_ext_adopt_pending(int handle) {
+  if (g_ext_creating && handle != 0) g_ext_handle = handle;
+}

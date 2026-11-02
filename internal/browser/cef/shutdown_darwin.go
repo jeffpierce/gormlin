@@ -56,11 +56,28 @@ func (h *Host) Shutdown(ctx context.Context) error {
 	}); err != nil {
 		return fmt.Errorf("cef: shutdown close ordering unavailable: %w", err)
 	}
-	for _, handle := range append(content, shell...) {
+	closeHandle := func(handle Handle) error {
 		if err := h.Close(ctx, handle); err != nil {
 			h.log.Error("cef.shutdown.close_failed", "module", moduleBrowser, "receipt", true,
-				"handle", handle, "error", err, "cef_shutdown_called", false)
+				"handle", handle, "error", err, "cef_shutdown_called", false,
+				"cause", "page_close_not_completed_operator_declined_or_prompt_open", "effect", "quit_cancelled")
 			return fmt.Errorf("cef: before-close receipt missing for handle %d: %w", handle, err)
+		}
+		return nil
+	}
+	for _, handle := range content {
+		if err := closeHandle(handle); err != nil {
+			return err
+		}
+	}
+	// Page windows are children of the shell window: each must report
+	// on_window_destroyed before the shell closes or CEF shuts down.
+	if err := h.waitPageWindowsDestroyed(ctx); err != nil {
+		return fmt.Errorf("cef: page windows not destroyed before native shutdown: %w", err)
+	}
+	for _, handle := range shell {
+		if err := closeHandle(handle); err != nil {
+			return err
 		}
 	}
 	// Native CEF shutdown is irreversible once entered. Observe its actual

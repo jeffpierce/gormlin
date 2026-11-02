@@ -27,6 +27,7 @@ int shim_ext_browser_message(cef_browser_t* browser, cef_frame_t* frame,
 void shim_ext_load_end(cef_browser_t* browser, cef_frame_t* frame, int handle);
 void shim_ext_dialog_install(cef_client_t* client);
 int shim_ext_is_control(int handle);
+void shim_ext_adopt_pending(int handle); /* Mac: mark the control browser at creation */
 void shim_ext_load_error(int handle, int code, const cef_string_t* text);
 
 /* shim_ext_render.c (renderer process): returns 1 when handled */
