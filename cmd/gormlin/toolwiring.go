@@ -135,12 +135,12 @@ func buildToolRegistry(ctx context.Context, cfg config.Config, standingID string
 		execHandler = toolsexec.HandlerWithRuntimeResolver(policy, runtimeCache.resolve, nil, confiner, execContainerMode(authority, confiner, log), jobs, resultMapper)
 	}
 	reg.RegisterRich(toolsexec.Definition(), stamp(execHandler))
-	reg.RegisterRich(toolsjobs.Definition(), stamp(toolsjobs.Handler(policy, jobs, jobFiles)))
+	reg.MustMountFamily(tools.JobsFamily, tools.Member{Def: toolsjobs.Definition(), Handler: stamp(toolsjobs.Handler(policy, jobs, jobFiles))})
 	reg.RegisterRich(toolswebsearch.Definition(), stamp(toolswebsearch.Handler(policy, configuredBraveKey(authority, log))))
 	reg.RegisterRich(toolsfs.FamilyDefinition(), stamp(func(callCtx context.Context, call tools.ToolCall) (tools.ToolResult, error) {
 		return toolsfs.Dispatch(callCtx, policy, call.Arguments)
 	}))
-	reg.RegisterRich(toolsskill.Definition(), stamp(toolsskill.Handler()))
+	reg.MustMountFamily(tools.IntrospectFamily, tools.Member{Prefix: "skill_", Def: toolsskill.Definition(), Handler: stamp(toolsskill.Handler())})
 	return reg, artifactsDir, root, nil
 }
 

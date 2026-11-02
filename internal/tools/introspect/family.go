@@ -32,7 +32,7 @@ func Definition() tools.ToolDefinition {
 }
 
 func Register(registry *tools.Registry, controller *Controller, logs ...LogSource) {
-	registry.RegisterRich(Definition(), func(ctx context.Context, call tools.ToolCall) (tools.ToolResult, error) {
+	registry.MustMountFamily(tools.IntrospectFamily, tools.Member{Def: Definition(), Handler: func(ctx context.Context, call tools.ToolCall) (tools.ToolResult, error) {
 		var req familyRequest
 		decoder := json.NewDecoder(bytes.NewReader(call.Arguments))
 		decoder.DisallowUnknownFields()
@@ -83,5 +83,5 @@ func Register(registry *tools.Registry, controller *Controller, logs ...LogSourc
 			return tools.ToolResult{}, fmt.Errorf("encode introspect result: %w", err)
 		}
 		return tools.ToolResult{Content: string(body)}, nil
-	})
+	}})
 }

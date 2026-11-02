@@ -108,7 +108,7 @@ func (h *hostDispatch) execute(call seam.ToolCall, requestCtx context.Context) {
 	defer func() { stopRequest(); cancelBase() }()
 	cancel := func() {}
 	hostDeadline := false
-	if h.control.WaitForOperator == nil || !h.control.WaitForOperator(string(call.Name)) {
+	if h.control.WaitForOperator == nil || !h.control.WaitForOperator(waitSubject(call)) {
 		ctx, cancel = context.WithTimeout(ctx, 30*time.Second)
 		hostDeadline = true
 	}
@@ -280,4 +280,18 @@ func (h *hostDispatch) observe(msg InboundMessage) bool {
 	}
 	h.log.Info("codex: host tool provider lifecycle", "receipt", true, "thread_id", h.session.ProviderSessionID, "turn_id", h.session.ProviderTurnID, "call_id", p.Item.ID, "method", msg.Method, "status", p.Item.Status, "host_call_known", h.calls[p.Item.ID] != nil)
 	return true
+}
+
+// waitSubject is the call's operator-wait class key: "tool.action" when the
+// arguments carry an action (a family action such as dag.task_hold waits on the
+// operator while its siblings do not), else the tool name.
+func waitSubject(call seam.ToolCall) string {
+	var head struct {
+		Action string `json:"action"`
+	}
+	_ = json.Unmarshal(call.Arguments, &head)
+	if head.Action == "" {
+		return string(call.Name)
+	}
+	return string(call.Name) + "." + head.Action
 }

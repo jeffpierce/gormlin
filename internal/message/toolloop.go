@@ -162,7 +162,7 @@ func RunToolLoop(ctx context.Context, p ToolLoopParams, initial ToolLoopOutcome)
 
 			callCtx := ctx
 			cancel := func() {}
-			if p.CallTimeout > 0 && !p.Registry.IsOperatorWait(call.Name) && !toolOwnsExecutionDeadline(call.Name) {
+			if p.CallTimeout > 0 && !p.Registry.IsOperatorWait(tools.WaitSubject(call)) && !toolOwnsExecutionDeadline(call.Name) {
 				callCtx, cancel = context.WithTimeout(ctx, p.CallTimeout)
 			}
 			// One completion point: the call's usage attempt, tool call id and the

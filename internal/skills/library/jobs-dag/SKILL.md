@@ -1,13 +1,13 @@
 ---
 name: jobs-dag
-description: "Use dag (spec_submit, status, cancel, retry, stop_run, and log_completed / log_suggested from inside a task) for multi-step work with dependencies, jobs for retained background exec commands, and subagent for single independent helpers. Load before submitting or monitoring a job."
+description: "Use dag (spec_submit, status, cancel, retry, stop_run, and task_hold / log_completed / log_suggested from inside a task) for multi-step work with dependencies, jobs for retained background exec commands, and spawn_agent for single independent helpers. Load before submitting or monitoring a job."
 ---
-# Jobs: dag, jobs, subagent
+# Jobs: dag, jobs, spawn_agent
 
 Three different things; do not mix them up.
 - `dag`: the Jobs system, for sequencing, fan-out and fan-in.
 - `jobs`: inspects retained background `exec` commands (`exec background:true`). Not the Jobs system.
-- `subagent`: one independent conversation (`spawn`, `status`, `cancel`).
+- `spawn_agent`: one independent conversation. Read or stop it with `jobs` actions `spawn_status` and `spawn_cancel`.
 
 ## dag
 - `spec_submit` with `title` and `tasks` (1 to 32). Each task: unique `key`, `title`, `standing_agent_id`, `instructions`, `depends_on` (task keys; roots use `[]`). Find agents first; never invent an id.
@@ -16,13 +16,13 @@ Three different things; do not mix them up.
 - The submit reply is a receipt, not completion. Poll `status` with `run_id` (omit `run_id` to list recent runs) and read the actual task results.
 - `cancel` and `retry` need `run_id`, `task_id`, and `expected_attempt_id` from the latest `status`. `retry` works only after a source-backed failed or cancelled outcome. `stop_run` needs `run_id` and `expected_run_revision`. Stale expected ids are refused; re-read status.
 - The plan and project tiers refuse `spec_submit` with `ERR-TOOL-TIER-DENIED` and the reason.
-- As a worker inside a task, record what you finished with `log_completed` and what you suggest next with `log_suggested`. Each takes `text` (up to 4096 bytes, at most 32 per attempt); the host identifies you from the call, so do not pass a run or task id. They appear in `status` under your attempt's `reports`.
+- As a worker inside a task, `task_hold` pauses the task and waits for the operator's ruling (`question`, optional `evidence` and `proposal`); do not continue the disputed work until it returns. Record what you finished with `log_completed` and what you suggest next with `log_suggested`. Each takes `text` (up to 4096 bytes, at most 32 per attempt); the host identifies you from the call, so do not pass a run or task id. They appear in `status` under your attempt's `reports`.
 - When the run workspace is a git repository, each worker attempt edits in its own git worktree and branch off the run's base commit; `status` shows it as the attempt's `worktree`. At task end the branch is offered as the task's one review changeset; approving it merges it onto the base branch. A conflict is `ERR-REVIEW-CONFLICT` naming the files: nothing is merged and the worktree stays. A dependent task starts from the base commit too, so it sees upstream results, not upstream file edits.
 
 ## jobs
-Actions: `list`, `status`, `output`, `cancel`, `archive`, `unarchive`, `delete`, `archived`. `status`, `output` and `cancel` need `job_id` and `job_attempt_id`. `output` takes a byte `cursor` (start 0) and `max_bytes`; output arrives as base64 parts with explicit gaps, so never treat a gap as empty. `archive`, `unarchive` and `delete` take `job_id` only; a running or held job is refused with the reason, so stop it first. `delete` is permanent. `ERR-JOBS-UNAVAILABLE` and `ERR-JOB-ORIGIN-MISSING` mean the host cannot answer; report them.
+Actions: `list`, `status`, `output`, `cancel`, `archive`, `unarchive`, `delete`, `archived`; the same tool also carries `spawn_status`, `spawn_cancel`, the `worker_*` controls and the `goal_*` actions. `status`, `output` and `cancel` need `job_id` and `job_attempt_id`. `output` takes a byte `cursor` (start 0) and `max_bytes`; output arrives as base64 parts with explicit gaps, so never treat a gap as empty. `archive`, `unarchive` and `delete` take `job_id` only; a running or held job is refused with the reason, so stop it first. `delete` is permanent. `ERR-JOBS-UNAVAILABLE` and `ERR-JOB-ORIGIN-MISSING` mean the host cannot answer; report them.
 
-## subagent
-`spawn` needs `standing_agent_id` and `input`. Admission is not completion: poll `status`. Never respawn to retry something uncertain. The plan and project tiers do not start subagents.
+## spawn_agent
+`spawn_agent` needs `standing_agent_id` and `input`. Admission is not completion: poll `jobs` action `spawn_status` (with `work_origin_id`). Never respawn to retry something uncertain. The plan and project tiers do not start subagents.
 
 Report only observed states. "Submitted" is not "done".

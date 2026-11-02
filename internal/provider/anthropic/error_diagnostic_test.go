@@ -26,7 +26,7 @@ func TestProviderErrorDiagnosticExtractsOnlyToolPath(t *testing.T) {
 }
 
 func TestProviderErrorDiagnosticJoinsToolIndexWithoutRetainingProviderText(t *testing.T) {
-	names := []string{"ask_user", "browser", "subagent", "clock", "computer_use", "context_compact", "dag_hold", "exec", "fs", "harness_screenshot", "jobs", "palace", "provider_models", "recent_actions", "review", "standing_agent", "web_search", "worker_control", "worker_recovery"}
+	names := []string{"agents", "ask_user", "browser", "computer_use", "dag", "exec", "fs", "harness_screenshot", "introspect", "jobs", "mcp", "notify", "palace", "permission", "plan", "spawn_agent", "teams", "todo", "web_search"}
 	request, err := json.Marshal(struct {
 		Tools []diagnosticTool `json:"tools"`
 	}{Tools: toolNameEntries(names)})
@@ -35,7 +35,7 @@ func TestProviderErrorDiagnosticJoinsToolIndexWithoutRetainingProviderText(t *te
 	}
 	e := &providerError{bodyPrefix: []byte(`{"error":{"type":"invalid_request_error","message":"tools.15.custom.input_schema: unsupported oneOf; user-secret-example"}}`)}
 	path, name, cause := e.diagnosticToolFailure(request)
-	if path != "tools.15.custom.input_schema" || name != "standing_agent" || cause != "unsupported_schema_feature" {
+	if path != "tools.15.custom.input_schema" || name != "spawn_agent" || cause != "unsupported_schema_feature" {
 		t.Fatalf("diagnostic = (%q, %q, %q)", path, name, cause)
 	}
 	if strings.Contains(path+name+cause, "user-secret") {

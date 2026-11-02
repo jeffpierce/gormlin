@@ -30,8 +30,9 @@ func composeContextControl(cfg *message.Config, store *conversation.Store, palac
 }
 
 func (h contextControlHost) register(registry *tools.Registry, authority *message.Authority) {
-	registry.RegisterRich(toolscontext.Definition(), toolscontext.Handler(toolscontext.Config{Store: h.store, Bootstrap: h.bootstrap,
-		RequestControlled: authority.RequestControlledCompaction, RequestSummarize: authority.RequestSummarizeCompaction}))
+	registry.MustMountFamily(tools.IntrospectFamily, tools.Member{Rename: map[string]string{"controlled": "compact_controlled", "summarize": "compact_summarize"}, Text: "Request context compaction. compact_controlled is preferred: provide a concise session_summary and handoff (each at most 64 KiB). The host applies its captured workspace .palace.toon route, then an optional configured profile and explicit role overrides. Without any profile route, the resolved scope must include both sessions and handoff roles, which are where closeout records are stored. The host records the request now and performs the handoff/new-conversation/bootstrap after this operation ends; a requested result is not completion. compact_summarize asks the host to summarize the current operation before its next provider request. Do not invoke compact_summarize to start a new human turn.", Def: toolscontext.Definition(),
+		Handler: toolscontext.Handler(toolscontext.Config{Store: h.store, Bootstrap: h.bootstrap,
+			RequestControlled: authority.RequestControlledCompaction, RequestSummarize: authority.RequestSummarizeCompaction})})
 }
 
 func (h contextControlHost) recover(ctx context.Context, authority *message.Authority, endpoint seam.SurfaceEndpoint) {

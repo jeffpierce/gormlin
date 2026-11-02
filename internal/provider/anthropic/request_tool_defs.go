@@ -32,6 +32,13 @@ func translateTools(value any) ([]apiTool, error) {
 		if len(definition.InputSchema) == 0 || !json.Valid(definition.InputSchema) {
 			return nil, refuseDetail("invalid_tool_definition", fmt.Sprintf("tool %q has invalid input schema", definition.Name))
 		}
+		var root map[string]json.RawMessage
+		_ = json.Unmarshal(definition.InputSchema, &root)
+		for _, combinator := range []string{"oneOf", "anyOf", "allOf"} {
+			if _, present := root[combinator]; present {
+				return nil, refuseDetail("invalid_tool_definition", fmt.Sprintf("tool %q input schema has a top-level %s, which Anthropic rejects for the whole request; use one flat object with an action enum", definition.Name, combinator))
+			}
+		}
 		tools = append(tools, apiTool{
 			Name: definition.Name, Description: definition.Description,
 			InputSchema: definition.InputSchema, DeferLoading: definition.DeferLoading,
