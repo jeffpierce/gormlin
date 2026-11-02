@@ -67,6 +67,10 @@ func (a *Adapter) BindingID() seam.OpaqueID { return a.binding.ModelBindingID }
 // attachment Gemini cannot take becomes a text placeholder, never a refusal.
 func (*Adapter) SupportsImageInput() bool { return true }
 
+// SupportsPDFInput: a PDF attachment goes out as application/pdf inlineData
+// (request_media.go inlineTypes, 50 MB inline limit).
+func (*Adapter) SupportsPDFInput() bool { return true }
+
 // DeliversAssistantImagesFor: model-role media are replayed as the shared
 // text note (request_parts.go), so the host never reads them for this route,
 // except this binding's own signed generated images, decided per block by

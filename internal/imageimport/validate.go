@@ -16,6 +16,7 @@ import (
 const maxImagePixels int64 = 16 * 1024 * 1024
 
 type imageInfo struct {
+	kind      seam.ContentBlockType
 	mediaType string
 	width     int
 	height    int
@@ -40,7 +41,10 @@ func inspect(data []byte) (imageInfo, error) {
 	if _, _, err := image.Decode(bytes.NewReader(data)); err != nil {
 		return imageInfo{}, imageFailure{"invalid_image", "image bytes could not be decoded"}
 	}
-	return imageInfo{mediaType: mediaType, width: cfg.Width, height: cfg.Height}, nil
+	if int64(len(data)) > MaxImageBytes {
+		return imageInfo{}, imageFailure{"image_too_large", "image is larger than the 7,500,000 byte image limit"}
+	}
+	return imageInfo{kind: seam.ContentBlockImage, mediaType: mediaType, width: cfg.Width, height: cfg.Height}, nil
 }
 
 func safeBasename(name string) string {
@@ -48,7 +52,7 @@ func safeBasename(name string) string {
 	name = strings.ReplaceAll(name, "\\", "/")
 	name = filepath.Base(name)
 	if name == "." || name == ".." || name == "" {
-		return "image"
+		return "attachment"
 	}
 	var b strings.Builder
 	for _, r := range name {
@@ -61,11 +65,11 @@ func safeBasename(name string) string {
 		}
 	}
 	if b.Len() == 0 {
-		return "image"
+		return "attachment"
 	}
 	return b.String()
 }
 
-func contentBlock(uri, mediaType string, size int64, filename string) seam.ContentBlock {
-	return seam.ContentBlock{Type: seam.ContentBlockImage, URI: uri, MediaType: mediaType, Size: size, Filename: filename}
+func contentBlock(kind seam.ContentBlockType, uri, mediaType string, size int64, filename string) seam.ContentBlock {
+	return seam.ContentBlock{Type: kind, URI: uri, MediaType: mediaType, Size: size, Filename: filename}
 }

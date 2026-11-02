@@ -79,6 +79,7 @@ type apiContentBlock struct {
 	Content      json.RawMessage `json:"content,omitempty"`
 	IsError      *bool           `json:"is_error,omitempty"`
 	Source       *apiImageSource `json:"source,omitempty"`
+	Title        string          `json:"title,omitempty"`
 	CacheControl *cacheControl   `json:"cache_control,omitempty"`
 }
 

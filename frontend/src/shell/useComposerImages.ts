@@ -6,11 +6,12 @@ import type { ConversationController } from './conversationControllerState';
 import type { ComposerImage, ImageChooserCapture } from './composerTypes';
 import type { ConversationJournal } from './useConversationJournal';
 
-const MAX_FILE = 7_500_000;
-const MAX_IMAGES = 8;
-// One provider request carries at most 18 MiB of images (base64 in a ~32 MB
-// JSON body); the host refuses a larger message by name (image_attachment_limit).
-const MAX_TOTAL = 18 * 1024 * 1024;
+// The host (internal/imageimport) enforces the same per-file limits: 8 MiB for
+// any file, 7,500,000 bytes for an image.
+const MAX_FILE = 8 * 1024 * 1024;
+const MAX_IMAGE = 7_500_000;
+const MAX_FILES = 8;
+const MAX_TOTAL = 20 * 1024 * 1024;
 const CHUNK = 256 * 1024;
 type Announce = (level: 'polite' | 'assertive', text: string) => void;
 type Update = (image: ComposerImage) => ComposerImage;
@@ -27,12 +28,29 @@ function captureStillValid(item: ConversationController | undefined, capture: Im
   return item !== undefined && item.id === capture.controllerId && item.coordinate.conversation_id === capture.conversation_id
     && item.attachment?.attachment_id === capture.attachment_id && item.attachment.attachment_revision === capture.attachment_revision;
 }
+const mib = (bytes: number): string => `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
+/** Whole-batch refusal: nothing is attached unless every file fits. Names the offending files. */
+function refuseBatch(selected: readonly File[], existing: readonly ComposerImage[]): string | null {
+  const limit = (file: File): number => (file.type.startsWith('image/') ? MAX_IMAGE : MAX_FILE);
+  const oversized = selected.filter((file) => file.size > limit(file));
+  if (oversized.length > 0) {
+    return `Nothing was attached. Too large: ${oversized.map((file) => `${file.name || 'Unnamed file'} (${mib(file.size)}, limit ${mib(limit(file))})`).join(', ')}.`;
+  }
+  const empty = selected.filter((file) => file.size === 0);
+  if (empty.length > 0) return `Nothing was attached. Empty: ${empty.map((file) => file.name || 'Unnamed file').join(', ')}.`;
+  if (existing.length + selected.length > MAX_FILES) {
+    return `Nothing was attached. A message takes at most ${MAX_FILES} files; this draft has ${existing.length} and you added ${selected.length}.`;
+  }
+  const total = existing.reduce((sum, image) => sum + image.size, 0) + selected.reduce((sum, file) => sum + file.size, 0);
+  if (total > MAX_TOTAL) return `Nothing was attached. A message takes at most ${mib(MAX_TOTAL)} of files; these would make ${mib(total)}.`;
+  return null;
+}
 function replyError(reply: ImageImportReply): { readonly message: string; readonly code?: string } {
-  return { message: reply.error ?? reply.error_code ?? 'Image import failed.', ...(reply.error_code === undefined ? {} : { code: reply.error_code }) };
+  return { message: reply.error ?? reply.error_code ?? 'Attachment import failed.', ...(reply.error_code === undefined ? {} : { code: reply.error_code }) };
 }
 function errorMessage(error: unknown): string {
   if (typeof error === 'object' && error !== null && typeof (error as { message?: unknown }).message === 'string') return (error as { message: string }).message;
-  return error instanceof Error && error.message !== '' ? error.message : 'Image import failed.';
+  return error instanceof Error && error.message !== '' ? error.message : 'Attachment import failed.';
 }
 
 export function useComposerImages(
@@ -105,18 +123,18 @@ export function useComposerImages(
         if (!owned(image)) throw new StaleImport();
         update(image, (current) => ({ ...current, state: status.state, offset: status.offset }));
       }
-      if (status.state !== 'ready' || status.image === undefined) throw replyError(status);
+      if (status.state !== 'ready' || status.attachment === undefined) throw replyError(status);
       terminal = true;
-      update(image, (current) => ({ ...current, state: 'ready', canonical: status.image,
+      update(image, (current) => ({ ...current, state: 'ready', canonical: status.attachment,
         width: status.width, height: status.height, offset: status.offset, error: undefined, errorCode: undefined }));
-      announce?.('polite', `Image ${image.filename} is ready to send.`);
+      announce?.('polite', `${image.filename} is ready to send.`);
     } catch (error: unknown) {
       stale = error instanceof StaleImport || !owned(image);
       if (!stale) {
         const message = errorMessage(error);
         terminal = false;
         update(image, (current) => ({ ...current, state: 'failed', error: message }));
-        announce?.('assertive', `Image ${image.filename} failed: ${message}`);
+        announce?.('assertive', `${image.filename} failed: ${message}`);
       }
     } finally {
       if (uploadId !== undefined && !terminal) {
@@ -127,30 +145,23 @@ export function useComposerImages(
   const enqueue = useCallback((image: ComposerImage) => {
     queue.current = queue.current.then(() => run(image)).catch(() => undefined);
   }, [run]);
-  const addFiles = useCallback((files: readonly File[], capture: ImageChooserCapture | null) => {
-    if (capture === null) return;
+  const addFiles = useCallback((files: readonly File[], capture: ImageChooserCapture | null): string | null => {
+    if (capture === null) return null;
     const item = current.current[capture.controllerId];
-    if (!captureStillValid(item, capture)) return;
-    const existing = item.images;
-    let total = existing.reduce((sum, image) => sum + image.size, 0);
-    const added: ComposerImage[] = [];
+    if (!captureStillValid(item, capture)) return null;
     const selected = Array.from(files);
-    const slots = Math.max(0, MAX_IMAGES - existing.length);
-    selected.slice(0, slots).forEach((file) => {
-      const id = uuid('image'); const fileCapture = { ...capture, draft_id: uuid('draft') };
-      const valid = file.size <= MAX_FILE && total + file.size <= MAX_TOTAL;
-      const error = file.size > MAX_FILE ? 'Image exceeds the 7,500,000 byte limit.'
-        : total + file.size > MAX_TOTAL ? 'This draft exceeds the 18 MiB image limit for one message.' : undefined;
-      const image: ComposerImage = { id, file, filename: file.name || 'Unnamed image', size: file.size,
-        mediaType: file.type, capture: fileCapture, requestId: uuid('request'), offset: 0,
-        state: valid ? 'receiving' : 'failed', ...(error === undefined ? {} : { error }) };
-      added.push(image); if (valid) { total += file.size; enqueue(image); }
+    const refusal = refuseBatch(selected, item.images);
+    if (refusal !== null) { announce?.('assertive', refusal); return refusal; }
+    const added: ComposerImage[] = selected.map((file) => {
+      const image: ComposerImage = { id: uuid('image'), file, filename: file.name || 'Unnamed file', size: file.size,
+        mediaType: file.type, capture: { ...capture, draft_id: uuid('draft') }, requestId: uuid('request'), offset: 0, state: 'receiving' };
+      enqueue(image);
+      return image;
     });
-    const excess = selected.length - Math.min(selected.length, slots);
-    if (excess > 0) announce?.('assertive', `${excess} additional image${excess === 1 ? '' : 's'} were not attached; this draft allows eight images.`);
     if (added.length > 0) mutate(capture.controllerId, (latest) => captureStillValid(latest, capture)
       ? { ...latest, images: [...latest.images, ...added] } : latest);
-  }, [current, enqueue, mutate]);
+    return null;
+  }, [announce, current, enqueue, mutate]);
   const remove = useCallback((image: ComposerImage) => {
     mutate(image.capture.controllerId, (item) => ({ ...item, images: item.images.filter((entry) => entry.id !== image.id) }));
     if (image.uploadId !== undefined && (image.state === 'receiving' || image.state === 'processing')) {
@@ -160,10 +171,10 @@ export function useComposerImages(
   }, [client, mutate]);
   const retry = useCallback((image: ComposerImage) => {
     const item = current.current[image.capture.controllerId];
-    if (item === undefined || !item.images.some((entry) => entry.id === image.id && entry.requestId === image.requestId) || item.attachment == null) { announce?.('assertive', 'Image retry is unavailable because its conversation attachment is closed.'); return; }
+    if (item === undefined || !item.images.some((entry) => entry.id === image.id && entry.requestId === image.requestId) || item.attachment == null) { announce?.('assertive', 'Retry is unavailable because its conversation attachment is closed.'); return; }
     const total = item.images.reduce((sum, entry) => sum + entry.size, 0);
-    if (item.images.length > MAX_IMAGES || total > MAX_TOTAL || image.size > MAX_FILE) {
-      announce?.('assertive', 'Image retry is unavailable because the draft image limits were exceeded.'); return;
+    if (item.images.length > MAX_FILES || total > MAX_TOTAL || image.size > MAX_FILE) {
+      announce?.('assertive', 'Retry is unavailable because the draft file limits were exceeded.'); return;
     }
     const capture: ImageChooserCapture = { ...image.capture, conversation_id: item.coordinate.conversation_id,
       standing_agent_id: item.coordinate.standing_agent_id, head_id: item.coordinate.head_id, generation: item.coordinate.generation,

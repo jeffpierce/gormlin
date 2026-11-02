@@ -56,6 +56,8 @@ func translateContentBlock(block seam.ContentBlock, binding seam.BindingCoordina
 		return apiContentBlock{Type: "tool_use", ID: call.ID, Name: call.Name, Input: input}, nil
 	case seam.ContentBlockImage:
 		return translateImageBlock(block)
+	case seam.ContentBlockDocument:
+		return translatePDFBlock(block)
 	case seam.ContentBlockToolResult:
 		result, err := readToolResult(block)
 		if err != nil {

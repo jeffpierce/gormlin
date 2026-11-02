@@ -1,5 +1,5 @@
 import type { HostReady } from '../bridge/client';
-import type { CanonicalImageBlock, ImageImportState } from '../bridge/imageImportWire';
+import type { CanonicalAttachmentBlock, ImageImportState } from '../bridge/imageImportWire';
 
 /** The host-owned binding coordinates exposed by host.ready. */
 export type ComposerBinding = HostReady['bindings'][number];
@@ -33,6 +33,6 @@ export interface ComposerImage {
   readonly id: string; readonly file: File; readonly filename: string; readonly size: number;
   readonly mediaType: string; readonly capture: ImageChooserCapture; readonly requestId: string;
   readonly uploadId?: string; readonly offset: number; readonly state: ImageImportState;
-  readonly canonical?: CanonicalImageBlock; readonly width?: number; readonly height?: number;
+  readonly canonical?: CanonicalAttachmentBlock; readonly width?: number; readonly height?: number;
   readonly errorCode?: string; readonly error?: string;
 }
