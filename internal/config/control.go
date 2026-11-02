@@ -56,13 +56,9 @@ func (a *Authority) ApplyConfig(ctx context.Context, cmd seam.ConfigApplyCommand
 	if a.homes == nil {
 		return seam.ConfigApplyReceipt{}, configError(seam.CodePolicyUnavailable, "homes_missing", "Durable configuration is unavailable.")
 	}
-	prepared, resolved, err := a.PrepareCurrentControlChange(ctx, cmd)
+	prepared, _, err := a.PrepareCurrentControlChange(ctx, cmd)
 	if err != nil {
 		return seam.ConfigApplyReceipt{}, err
-	}
-	if resolved.ExpectedRevision != cmd.ExpectedRevision {
-		a.log.Info("configuration action rebased on current settings", "module", "config", "command_id", cmd.CommandID,
-			"submitted_revision", cmd.ExpectedRevision, "current_revision", resolved.ExpectedRevision)
 	}
 	receipt, err := a.ApplyPreparedControl(ctx, prepared)
 	if err != nil {
@@ -85,7 +81,7 @@ func (a *Authority) completeApply(ctx context.Context, r seam.ConfigApplyReceipt
 	}
 	if _, err := a.readWithConsumerErrors(ctx); err != nil {
 		r.ConsumerErrors = append(r.ConsumerErrors, err.Error())
-		a.log.Error("configuration local apply failed", "module", "config", "receipt", true, "command_id", r.CommandID, "receipt_id", r.ReceiptID, "cause", err.Error())
+		a.log.Error("configuration local apply failed", "module", "config", "receipt", true, "command_id", r.CommandID, "cause", err.Error())
 	}
 	return r, nil
 }

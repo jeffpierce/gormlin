@@ -59,8 +59,8 @@ func TestEnrollmentRetainsWrapperAndDiscoveryResolvesItsCurrentExecutable(t *tes
 		t.Fatal(err)
 	}
 	stored, err := saved.SelectedInstallation()
-	if err != nil || stored != selection || saved.Executable != "" {
-		t.Fatalf("saved route selection = %+v, legacy executable %q, error %v; want stable locator %+v", stored, saved.Executable, err, selection)
+	if err != nil || stored != selection {
+		t.Fatalf("saved route selection = %+v, error %v; want stable locator %+v", stored, err, selection)
 	}
 	settings, err := json.Marshal(saved)
 	if err != nil {

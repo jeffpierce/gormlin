@@ -230,16 +230,14 @@ type ConfigApplyCommand struct {
 }
 
 type ConfigApplyReceipt struct {
-	CommandID         OpaqueID  `json:"command_id"`
-	ReceiptID         OpaqueID  `json:"receipt_id"`
-	ExpectedRevision  uint64    `json:"expected_revision"`
-	ObservedRevision  uint64    `json:"observed_revision"`
-	ResultingRevision *uint64   `json:"resulting_revision"`
-	Outcome           string    `json:"outcome"`
-	ErrorCode         Code      `json:"error_code,omitempty"`
-	Message           string    `json:"message"`
-	CreatedAt         time.Time `json:"created_at"`
-	ConsumerErrors    []string  `json:"consumer_errors"`
+	CommandID         OpaqueID `json:"command_id"`
+	ExpectedRevision  uint64   `json:"expected_revision"`
+	ObservedRevision  uint64   `json:"observed_revision"`
+	ResultingRevision *uint64  `json:"resulting_revision"`
+	Outcome           string   `json:"outcome"`
+	ErrorCode         Code     `json:"error_code,omitempty"`
+	Message           string   `json:"message"`
+	ConsumerErrors    []string `json:"consumer_errors"`
 }
 
 type ConfigControl interface {

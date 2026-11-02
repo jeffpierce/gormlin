@@ -67,7 +67,7 @@ func (a *Authority) logSecurityApplied(cmd seam.ConfigApplyCommand, receipt seam
 	}
 	s := cmd.Patch.Security
 	a.log.Info("security settings committed", "module", "config", "receipt", true, "source", cmd.Source,
-		"command_id", cmd.CommandID, "receipt_id", receipt.ReceiptID, "resulting_revision", resulting,
+		"command_id", cmd.CommandID, "resulting_revision", resulting,
 		"rules", len(s.Permissions), "sandboxes", len(s.Sandboxes), "egress", len(s.Egress))
 }
 

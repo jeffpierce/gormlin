@@ -54,7 +54,7 @@ func TestForegroundRecoveryCoalescesUntilSavedExecutableReturns(t *testing.T) {
 }
 
 func recoveryAuthority(executable string) *config.Authority {
-	settings, _ := json.Marshal(processSettings{SchemaVersion: 1, Executable: executable})
+	settings, _ := json.Marshal(processSettings{SchemaVersion: 1, Installation: &providerconfig.NativeInstallation{Kind: providerconfig.InstallationEntrypoint, Path: executable}})
 	return config.NewAuthority(config.Config{Providers: &config.ProviderState{Desired: providerconfig.Desired{
 		SchemaVersion: providerconfig.SchemaVersion,
 		Routes: []providerconfig.Route{{ID: "route-a", AccountID: "account-a",
