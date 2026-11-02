@@ -30,7 +30,7 @@ func (l *Launcher) ObserveVersion(ctx context.Context) (string, string) {
 	var mu sync.Mutex
 	var output []byte
 	truncated := false
-	process, err := jobprocess.NewWithLogger(l.log).Start(ctx, seam.JobProcessSpec{
+	process, err := jobprocess.NewWithOptions(l.log, jobprocess.Options{GuardLogPath: l.guardLogPath}).Start(ctx, seam.JobProcessSpec{
 		Executable: l.binary, Args: []string{"--version"}, Env: append([]string(nil), l.env...),
 	}, func(source seam.JobOutputSource, chunk []byte) {
 		if source != seam.JobStdout {

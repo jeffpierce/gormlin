@@ -7,13 +7,16 @@ import { mergeNoticeHistory, noticeFromRow } from './conversationNotices';
 import { scopeOf } from './conversationControllerState';
 import { ConversationPollScheduler } from './conversationPollScheduler';
 
-function journalFailureMessage(error: unknown, fallback: string): string {
-  const typed = typedErrorOf(error);
-  if (typed) return typed.message;
-  if (!(error instanceof Error)) return fallback;
-  const message = error.message.replace(/[\r\n\t]+/g, ' ').trim();
-  return /^The host returned (?:an incomplete|malformed) [a-z0-9 .-]+\.$/i.test(message)
-    ? message.slice(0, 240) : fallback;
+/**
+ * A failed or expired background read (a typed host failure such as reply-timeout) keeps the last observed
+ * conversation and shows nothing; the bridge already logged the cause. Only a host reply that violates the wire
+ * contract is a fault the operator must see.
+ */
+function journalContractFault(error: unknown): string | null {
+  if (typedErrorOf(error) || !(error instanceof Error)) return null;
+  const message = error.message.replace(/\s+/g, ' ').trim();
+  return /^(?:The host returned (?:an incomplete|malformed) [a-z0-9 .-]+|Saved frame replay returned an invalid scan cursor)\.$/i.test(message)
+    ? message.slice(0, 240) : null;
 }
 
 export function useConversationJournal(client: HostClient,
@@ -80,8 +83,8 @@ export function useConversationJournal(client: HostClient,
         surface: 'chat', conversation_id: id, cause: 'schema_invalid' }).catch(() => undefined);
       await acknowledge(id);
     } catch (error) {
-      if (epochs.current.get(id) === epoch) mutate(id, (item) => ({ ...item,
-        stale: journalFailureMessage(error, 'Saved conversation could not be refreshed.') }));
+      const fault = journalContractFault(error);
+      if (fault && epochs.current.get(id) === epoch) mutate(id, (item) => ({ ...item, stale: fault }));
     } finally { hydrating.current.delete(id); }
   }, [acknowledge, client, mutate, onCommittedHeadAdvanced]);
   const refreshChoice = useCallback(async (id: string) => {
@@ -93,8 +96,9 @@ export function useConversationJournal(client: HostClient,
       mutate(id, (item) => sameAttachment(item.attachment, a) && sameModelChoiceObservation(item, before)
         ? observedModelChoice(item, choice) : item);
     } catch (error) {
-      if (alive.current) void client.uiEvent({ level: 'warn', event: 'conversation.model_choice.read_failed',
-        surface: 'chat', conversation_id: id, cause: typedErrorOf(error)?.code ?? 'unavailable' }).catch(() => undefined);
+      const cause = typedErrorOf(error)?.code ?? 'unavailable';
+      if (alive.current) void client.uiEvent({ level: cause === 'reply-timeout' ? 'info' : 'warn', event: 'conversation.model_choice.read_failed',
+        surface: 'chat', conversation_id: id, cause }).catch(() => undefined);
     }
   }, [client, mutate]);
   const pollSweep = useCallback(async (id: string, generation: number) => {
@@ -145,7 +149,8 @@ export function useConversationJournal(client: HostClient,
         mutate(id, (latest) => mergeControllerFrames({ ...latest, notices: mergeNoticeHistory(latest, notices) }, []));
       }
     } catch (error) {
-      if (isLive()) mutate(id, (item) => ({ ...item, stale: journalFailureMessage(error, 'Saved frame replay is unavailable.') }));
+      const fault = journalContractFault(error);
+      if (fault && isLive()) mutate(id, (item) => ({ ...item, stale: fault }));
     } finally { polling.current.delete(id); }
   }, [acknowledge, client, hydrate, ingest, mutate, refreshChoice]);
   const poll = useCallback((id: string) => {

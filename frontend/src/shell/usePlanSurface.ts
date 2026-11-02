@@ -6,28 +6,27 @@ import { approveBlockedReason, type PlanSurface } from './planSurface';
 
 /** Re-read cadence while an operation is live; the read also follows every transcript change. */
 const LIVE_REFRESH_MS = 3000;
-const messageOf = (cause: unknown): string => cause instanceof Error ? cause.message : 'The host could not be reached.';
 
 /**
  * The conversation's plan and todo facts, read from the host (they are
  * transcript lines there, so a restart shows the same cards). Re-read when the
  * transcript changes and, while an operation is live, on a bounded cadence so a
- * Codex plan update reaches the checklist.
+ * Codex plan update reaches the checklist. A failed background read keeps the
+ * last observed state and renders nothing.
  */
 export function usePlanSurface(client: HostClient, ready: boolean, conversationId: string | undefined, revision: string, live: boolean,
   accessTier: ResolvedPermissionTier | null, defaultTier: PermissionTier | null, send: (text: string) => string | null): PlanSurface {
-  const [loaded, setLoaded] = useState<{ readonly id: string | undefined; readonly state: ConversationPlanState | null; readonly error: string | null }>(
-    { id: conversationId, state: null, error: null });
+  const [loaded, setLoaded] = useState<{ readonly id: string | undefined; readonly state: ConversationPlanState | null }>(
+    { id: conversationId, state: null });
   const epoch = useRef(0);
   const refresh = useCallback(async () => {
     if (!ready || !conversationId) return;
     const mine = epoch.current;
     try {
       const state = await client.planState(conversationId);
-      if (epoch.current === mine) setLoaded({ id: conversationId, state, error: null });
-    } catch (cause) {
-      if (epoch.current === mine) setLoaded((prior) => ({ id: conversationId, state: prior.id === conversationId ? prior.state : null,
-        error: `Plan and todo state could not be read: ${messageOf(cause)}` }));
+      if (epoch.current === mine) setLoaded({ id: conversationId, state });
+    } catch {
+      // A failed background read keeps the last observed plan; the bridge already logged the cause.
     }
   }, [client, ready, conversationId]);
   useEffect(() => { epoch.current += 1; }, [conversationId]);
@@ -52,7 +51,7 @@ export function usePlanSurface(client: HostClient, ready: boolean, conversationI
     return decided;
   }, [client, conversationId, accessTier, defaultTier, state?.return_tier, refresh]);
 
-  return useMemo(() => ({ conversationId, state, error: mine ? loaded.error : null, accessTier, defaultTier,
+  return useMemo(() => ({ conversationId, state, accessTier, defaultTier,
     approveBlocked: approveBlockedReason(accessTier, state?.return_tier, defaultTier), decide, send }),
-  [conversationId, state, mine, loaded.error, accessTier, defaultTier, decide, send]);
+  [conversationId, state, accessTier, defaultTier, decide, send]);
 }

@@ -7,10 +7,9 @@ export interface GlobalRulingObservation {
   readonly pageBound: boolean;
   readonly loading: boolean;
   readonly stale: boolean;
-  readonly error: string | null;
 }
 
 export function isCompleteGlobalRulingEmpty(observation: GlobalRulingObservation): boolean {
-  return observation.observed && !observation.loading && !observation.stale && !observation.error
+  return observation.observed && !observation.loading && !observation.stale
     && !observation.pageBound && observation.count === 0 && observation.observedHolds.length === 0;
 }

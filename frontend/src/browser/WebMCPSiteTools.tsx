@@ -35,8 +35,9 @@ export function WebMCPSiteTools(): ReactElement | null {
   const tab = view.state?.active ?? null;
   // A tab with nothing to report (for example a data: URL) has no site tools to show, so the button is not drawn.
   if (tab?.registry_state === 'none') return null;
-  const unavailable = view.error !== null && view.state === null;
-  const label = unavailable ? 'Site tools: host unavailable' : `Site tools (${tab?.tools.length ?? 0})`;
+  // Before the host has ever reported, there is nothing to show.
+  if (view.state === null) return null;
+  const label = `Site tools (${tab?.tools.length ?? 0})`;
 
   const forget = async (grant: WebMCPGrantView): Promise<void> => {
     if (!tab?.origin || busy) return;
@@ -51,12 +52,11 @@ export function WebMCPSiteTools(): ReactElement | null {
 
   return <span className="webmcpSiteTools">
     <button ref={button} type="button" className="webmcpSiteTools__button target-size" aria-expanded={open} aria-haspopup="dialog"
-      title={unavailable ? view.error?.text : undefined} onClick={() => (open ? close() : setOpen(true))}>{label}</button>
+      onClick={() => (open ? close() : setOpen(true))}>{label}</button>
     {open && <section className="webmcpSiteTools__panel" role="dialog" aria-label="Site tools" data-browser-overlay="site-tools" data-browser-overlay-rect="site-tools"
       onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); } }}>
       <header><h2 ref={heading} tabIndex={-1}>SITE TOOLS</h2><button type="button" onClick={close}>Close</button></header>
-      {view.error && <p className="webmcpSiteTools__reason" role="alert">{unavailable ? 'Site tools: host unavailable. ' : 'Could not refresh. '}{view.error.text}</p>}
-      {tab === null ? <p className="webmcpSiteTools__reason">{view.state === null ? '' : 'There is no active tab.'}</p> : <>
+      {tab === null ? <p className="webmcpSiteTools__reason">There is no active tab.</p> : <>
         <p className="webmcpSiteTools__origin"><code>{tab.origin ?? '(this page has no origin)'}</code></p>
         <Reason tab={tab} />
         {tab.registry_state === 'ready' && tab.tools.length === 0 && <p className="webmcpSiteTools__reason">This page registered no tools.</p>}

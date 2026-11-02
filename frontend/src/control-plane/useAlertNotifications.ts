@@ -6,7 +6,6 @@ import { alertPresentation, batchAlertAnnouncement, type AlertAnnouncementLevel,
 export interface AlertNotice extends AlertPresentation { readonly event: AlertEvent }
 export interface AlertNotifications {
   readonly view: AlertsView | null;
-  readonly error: string | null;
   readonly stale: boolean;
   readonly notice: AlertNotice | null;
   readonly dismiss: () => void;
@@ -14,14 +13,8 @@ export interface AlertNotifications {
 }
 export type AlertNotificationsState = AlertNotifications;
 type Announce = (level: AlertAnnouncementLevel, text: string) => void;
-const readableError = (cause: unknown): string => {
-  if (cause instanceof Error && cause.message) return cause.message;
-  if (typeof cause === 'object' && cause !== null && 'message' in cause && typeof cause.message === 'string') return cause.message;
-  return 'Alert notifications are unavailable. Refresh to check the host state.';
-};
-
 export function useAlertNotifications(client: HostClient, enabled: boolean, announce: Announce): AlertNotifications {
-  const [view, setView] = useState<AlertsView | null>(null); const [error, setError] = useState<string | null>(null); const [stale, setStale] = useState(true); const [notice, setNotice] = useState<AlertNotice | null>(null);
+  const [view, setView] = useState<AlertsView | null>(null); const [stale, setStale] = useState(true); const [notice, setNotice] = useState<AlertNotice | null>(null);
   const observedOwner = useRef<{ client: HostClient } | null>(null);
   const seen = useRef(new Set<string>()); const baseline = useRef(false); const generation = useRef(0); const inFlight = useRef<{ readonly token: number; readonly promise: Promise<void> } | null>(null);
   const poll = useCallback((): Promise<void> => {
@@ -33,7 +26,7 @@ export function useAlertNotifications(client: HostClient, enabled: boolean, anno
       const next = await client.readAlerts();
       if (generation.current !== token) return;
       const isBaseline = !baseline.current; const fresh = isBaseline ? [] : next.events.filter((event) => !seen.current.has(event.id));
-      next.events.forEach((event) => seen.current.add(event.id)); baseline.current = true; observedOwner.current = { client }; setView(next); setStale(false); setError(null);
+      next.events.forEach((event) => seen.current.add(event.id)); baseline.current = true; observedOwner.current = { client }; setView(next); setStale(false);
       setNotice((current) => {
         if (!current) return null;
         if (!next.preferences.some((pref) => pref.event_kind === current.event.event_kind && pref.channel === 'in_app' && pref.enabled)) return null;
@@ -44,8 +37,9 @@ export function useAlertNotifications(client: HostClient, enabled: boolean, anno
       const enabledEvents = fresh.filter((event) => next.preferences.some((pref) => pref.event_kind === event.event_kind && pref.channel === 'in_app' && pref.enabled));
       if (enabledEvents.length === 0) return;
       const latest = enabledEvents.find((event) => alertPresentation(event).level === 'assertive') ?? enabledEvents[0]; const presentation = alertPresentation(latest); setNotice({ event: latest, ...presentation }); const batch = batchAlertAnnouncement(enabledEvents); announce(batch.level, batch.text);
-    } catch (cause) {
-      if (generation.current === token) { setStale(true); setError(readableError(cause)); }
+    } catch {
+      // A failed background poll keeps the last observed view, marked stale; the bridge already logged the cause.
+      if (generation.current === token) setStale(true);
       }
     })();
     inFlight.current = { token, promise };
@@ -54,7 +48,7 @@ export function useAlertNotifications(client: HostClient, enabled: boolean, anno
     return promise;
   }, [announce, client, enabled]);
   useEffect(() => {
-    generation.current += 1; seen.current = new Set(); baseline.current = false; setView(null); setNotice(null); setError(null); setStale(true);
+    generation.current += 1; seen.current = new Set(); baseline.current = false; setView(null); setNotice(null); setStale(true);
     if (!enabled || typeof window === 'undefined') return;
     void poll(); const timer = window.setInterval(() => { void poll(); }, 2000);
     return () => { generation.current += 1; window.clearInterval(timer); };
@@ -67,6 +61,6 @@ export function useAlertNotifications(client: HostClient, enabled: boolean, anno
     await poll();
   }, [poll]);
   const currentOwner = enabled && observedOwner.current?.client === client;
-  return { view: currentOwner ? view : null, error, stale: stale || !currentOwner,
+  return { view: currentOwner ? view : null, stale: stale || !currentOwner,
     notice: currentOwner ? notice : null, dismiss, refresh };
 }

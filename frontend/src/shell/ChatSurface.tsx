@@ -177,7 +177,6 @@ export function ChatSurface({
           {compact && controlPanels.inlineReview && <div className="layout__inlineReview">{controlPanels.inlineReview.content}</div>}
         </TranscriptViewport>
       </div>
-      {planSurface.error && <TranscriptLocalNotice message={planSurface.error} />}
       <TodoChecklist items={planSurface.state?.todo ?? []} />
       <Composer
         onSend={(text, interrupt) => host.send(text, interrupt)}

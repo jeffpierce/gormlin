@@ -24,8 +24,6 @@ type guardClient struct {
 	started bool
 }
 
-func guardApplicable() bool { return true }
-
 func newGuardClient(path string, log *slog.Logger) *guardClient {
 	return &guardClient{path: path, log: log}
 }

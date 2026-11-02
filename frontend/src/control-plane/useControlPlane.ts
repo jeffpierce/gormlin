@@ -11,6 +11,8 @@ export interface HoldTarget {
   readonly nonce: string;
 }
 
+class RunMismatch extends Error {}
+
 export function controlPlaneError(error: unknown): string {
   if (error instanceof Error && error.message) return error.message;
   if (typeof error === 'object' && error !== null && 'message' in error && typeof error.message === 'string') return error.message;
@@ -99,7 +101,7 @@ export function useControlPlane(client: HostClient, enabled: boolean) {
         ...(holdSelection.current.after === undefined ? {} : { holds_after_sequence: holdSelection.current.after }),
         include_settled_holds: holdSelection.current.includeSettled, limit: 32, hold_limit: 100 });
       if (!mounted.current || token !== generation.current) return;
-      if (selected.runId && next.run?.run_id !== selected.runId) throw new Error('The host returned a different run; refresh the selected run.');
+      if (selected.runId && next.run?.run_id !== selected.runId) throw new RunMismatch('The host returned a different run; refresh the selected run.');
       setSnapshot(next); setError(null);
       if (!selected.runId && next.runs.length > 0) {
         const autoRunId = next.runs[0].run_id;
@@ -120,7 +122,10 @@ export function useControlPlane(client: HostClient, enabled: boolean) {
         }
       }
     } catch (failure) {
-      if (mounted.current && token === generation.current) setError(controlPlaneError(failure));
+      // A failed or expired background read keeps the last observed snapshot and shows nothing (the bridge already
+      // logged the cause); only a reply for the wrong run is a fault the operator must see. Stop commands carry the
+      // run revision, so the host refuses a stale one with its own typed failure.
+      if (failure instanceof RunMismatch && mounted.current && token === generation.current) setError(controlPlaneError(failure));
     } finally {
       if (inFlight.current === flight) {
         inFlight.current = null;

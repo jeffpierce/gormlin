@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -79,7 +80,14 @@ func (s *Store) recordFailure(ctx context.Context, vendor, source string, at tim
 	if err := s.saveFailure(ctx, status); err != nil {
 		return seam.PricingRefreshReply{}, err
 	}
-	s.log.Warn("published pricing source refresh failed", "module", "pricing", "operation_id", string(observationID),
+	// A page that could not be fetched (offline, vendor unreachable) leaves the last good snapshot in
+	// force and clears itself on the next refresh: INFO. A page that fetched but no longer parses
+	// means the vendor changed its layout and the parser needs fixing: WARN.
+	level := slog.LevelWarn
+	if code == "fetch_failed" {
+		level = slog.LevelInfo
+	}
+	s.log.Log(ctx, level, "published pricing source refresh failed", "module", "pricing", "operation_id", string(observationID),
 		"vendor_id", vendor, "failure_code", code, "failure_cause", cause, "content_sha256", hash,
 		"last_good_snapshot_id", string(status.SnapshotID))
 	return seam.PricingRefreshReply{Status: status, Snapshot: old}, nil

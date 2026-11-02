@@ -93,7 +93,7 @@ func (r *Resources) readNativeVersion(path string) NativeBinaryDiagnostic {
 
 func (o *nativeResourceOwner) versionLauncher(path string) (*managedprocess.Launcher, string, string) {
 	o.mu.RLock()
-	closed, env, readEnvironment, log := o.closed, append([]string(nil), o.baseEnv...), o.nativeEnvironment, o.log
+	closed, env, readEnvironment, log, guardLogPath := o.closed, append([]string(nil), o.baseEnv...), o.nativeEnvironment, o.log, o.guardLogPath
 	o.mu.RUnlock()
 	if closed {
 		return nil, "", "resource_owner_closed"
@@ -109,7 +109,7 @@ func (o *nativeResourceOwner) versionLauncher(path string) (*managedprocess.Laun
 	if err != nil {
 		return nil, "", "binary_unavailable"
 	}
-	launcher, err := managedprocess.New(managedprocess.Options{Binary: path, BaseEnv: env, ClientVersion: "gormlin-diagnostics", Logger: log})
+	launcher, err := managedprocess.New(managedprocess.Options{Binary: path, BaseEnv: env, ClientVersion: "gormlin-diagnostics", Logger: log, GuardLogPath: guardLogPath})
 	if err != nil {
 		return nil, "", "version_launch_inputs_unavailable"
 	}

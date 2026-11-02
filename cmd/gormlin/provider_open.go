@@ -57,6 +57,7 @@ func openHostProviderResources(ctx context.Context, authority *config.Authority,
 		RequestCodec: anthropicRequestCodec{maxTokens: maxTokens, definitions: definitions, logger: log},
 		StreamCodec:  provanthropic.NewSSECodec(log), CodexExecutable: binary,
 		ManagedHomeRoot:   filepath.Join(snapshot.Config.DataRoot, "providers", "native-homes"),
+		GuardLogPath:      filepath.Join(snapshot.Config.DataRoot, "logs", "jobguard.log.jsonl"),
 		NativeEnvironment: providerHostEnvironment, Logger: log, Usage: usageStore,
 		ToolDefinitions: func() []seam.ToolDefinition {
 			var out []seam.ToolDefinition

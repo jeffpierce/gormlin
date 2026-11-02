@@ -71,8 +71,8 @@ export class ModelDefaultOwner {
   private complete(pending: Pending, observed: ConversationModelDefault): void {
     const recovered = this.attempts > 0;
     this.current = observed; this.pending = undefined; this.error = ''; this.rearm();
-    // A recovery after failures is reported at warn so it rides the durable outbox like the failure did.
-    this.report({ level: recovered ? 'warn' : 'info', event: 'onboarding.model_saved', surface: 'onboarding', operation_id: pending.command,
+    // The save succeeded, so this is a receipt (info) whether or not earlier attempts failed; the failures were warned.
+    this.report({ level: 'info', event: 'onboarding.model_saved', surface: 'onboarding', operation_id: pending.command,
       fields: { recovered, revision: observed.revision, route: pending.choice.route_instance_id, model: pending.choice.vendor_model_id, mode: pending.choice.execution_mode } });
     if (this.queued && !sameRouteModelSelection(this.queued, pending.choice)) this.pending = { choice: this.queued, command: this.mint(), baseline: observed.revision };
     this.queued = undefined; this.publish();
@@ -80,7 +80,7 @@ export class ModelDefaultOwner {
   private async run(): Promise<void> {
     if (!this.alive || !this.ready || this.working || this.exhausted) return;
     this.working = true; const epoch = this.epoch; let stage = this.pending ? 'persist' : 'read';
-    if (this.attempts > 0) this.report({ level: 'warn', event: `onboarding.model_${stage}_retry`, surface: 'onboarding', operation_id: this.pending?.command,
+    if (this.attempts > 0) this.report({ level: 'info', event: `onboarding.model_${stage}_retry`, surface: 'onboarding', operation_id: this.pending?.command,
       fields: { attempt: this.attempts + 1, max_attempts: MAX_ATTEMPTS, revision: this.current?.revision ?? null } });
     try {
       stage = 'read';

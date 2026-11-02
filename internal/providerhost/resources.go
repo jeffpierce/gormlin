@@ -23,13 +23,15 @@ import (
 )
 
 type Options struct {
-	Homes             *homes.Homes
-	Config            *config.Authority
-	FingerprintKey    credentialauthority.FingerprintKeyProvider
-	RequestCodec      anthropic.RequestCodec
-	StreamCodec       anthropic.StreamCodec
-	CodexExecutable   string
-	ManagedHomeRoot   string
+	Homes           *homes.Homes
+	Config          *config.Authority
+	FingerprintKey  credentialauthority.FingerprintKeyProvider
+	RequestCodec    anthropic.RequestCodec
+	StreamCodec     anthropic.StreamCodec
+	CodexExecutable string
+	ManagedHomeRoot string
+	// GuardLogPath is the job-guard log the host's crash-containment guard writes to.
+	GuardLogPath      string
 	BaseEnv           []string
 	NativeEnvironment func() ([]string, error)
 	ToolDefinitions   func() []seam.ToolDefinition

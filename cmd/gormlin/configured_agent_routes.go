@@ -39,7 +39,9 @@ func readConfiguredAgentRoutes(ctx context.Context, configuration *config.Author
 	}
 	refusals := make(map[seam.OpaqueID]string, len(listed))
 	for _, refusal := range listed {
-		refusals[refusal.StandingAgentID] = string(refusal.Code)
+		// The log must name what is wrong with the definition (unreadable body, missing or
+		// archived layer entry, duplicate agent_def), not only the shared refusal code.
+		refusals[refusal.StandingAgentID] = string(refusal.Code) + ": " + refusal.Cause
 	}
 	sort.Slice(definitions, func(i, j int) bool { return definitions[i].StandingAgentID < definitions[j].StandingAgentID })
 	resolvedIDs := make([]seam.OpaqueID, 0, len(definitions))

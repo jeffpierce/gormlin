@@ -112,7 +112,15 @@ func (p *pump) fire() {
 			if last := p.lastWork.Load(); last != 0 {
 				attrs = append(attrs, "since_last_work_ms", now.Sub(time.Unix(0, last)).Milliseconds())
 			}
-			p.log.Warn("cef.pump.starvation", append(attrs, watch.takeLongest()...)...)
+			// Starvation under AppKit menu tracking or a live resize is normal macOS
+			// behavior (INFO); anything else froze the pump and is a fault (WARN).
+			expected := watch.expectedStall()
+			attrs = append(attrs, watch.takeLongest()...)
+			if expected {
+				p.log.Info("cef.pump.starvation", append(attrs, "expected_cause", "appkit_menu_tracking_or_live_resize")...)
+			} else {
+				p.log.Warn("cef.pump.starvation", attrs...)
+			}
 		}
 		p.dueAt.Store(0)
 	}

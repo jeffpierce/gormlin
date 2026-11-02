@@ -57,6 +57,34 @@ type mainThreadWatch struct {
 	menuSessions func() int
 	sequence     uint64
 	longest      mainThreadStall
+	// resizing is true between the live-resize begin and end events. A window
+	// drag-resize runs AppKit's tracking loop on the main thread, so long stages
+	// during it are the platform's normal behavior, not a fault to act on.
+	resizing atomic.Bool
+}
+
+// setResizing records the live-resize gesture state for stall classification.
+func (w *mainThreadWatch) setResizing(active bool) {
+	if w != nil {
+		w.resizing.Store(active)
+	}
+}
+
+// expectedStall reports whether the longest stage since the last CEF work call
+// ran under AppKit menu tracking or a live resize: normal macOS behavior that a
+// desktop operator cannot act on, so it is logged at INFO, not WARN. Main thread only.
+func (w *mainThreadWatch) expectedStall() bool {
+	return w != nil && (w.longest.menu || w.resizing.Load())
+}
+
+// logStall logs one stall line at INFO when AppKit menu tracking or a live
+// resize holds the main thread (normal macOS behavior) and at WARN otherwise.
+func (w *mainThreadWatch) logStall(msg string, expected bool, attrs []any) {
+	if expected {
+		slog.Default().Info(msg, append(attrs, "expected_cause", "appkit_menu_tracking_or_live_resize")...)
+		return
+	}
+	slog.Default().Warn(msg, attrs...)
 }
 
 func newMainThreadWatch(menuDepth, menuSessions func() int) *mainThreadWatch {
@@ -99,7 +127,7 @@ func (w *mainThreadWatch) end() {
 	}
 	attrs := mainThreadFields(op, elapsed, "menu_tracked", menu)
 	if op.warned.CompareAndSwap(false, true) {
-		slog.Default().Warn("cef.mainthread.slow_return", attrs...)
+		w.logStall("cef.mainthread.slow_return", menu || w.resizing.Load(), attrs)
 	} else {
 		slog.Default().Info("cef.mainthread.recovered", attrs...)
 	}
@@ -119,8 +147,9 @@ func (w *mainThreadWatch) run(stop <-chan struct{}) {
 			}
 			elapsed := time.Since(op.started)
 			if elapsed >= mainStallThreshold && op.warned.CompareAndSwap(false, true) {
-				slog.Default().Warn("cef.mainthread.stalled",
-					mainThreadFields(op, elapsed, "menu_tracking", w.menuDepth() > 0)...)
+				menu := w.menuDepth() > 0
+				w.logStall("cef.mainthread.stalled", menu || w.resizing.Load(),
+					mainThreadFields(op, elapsed, "menu_tracking", menu))
 			}
 		}
 	}

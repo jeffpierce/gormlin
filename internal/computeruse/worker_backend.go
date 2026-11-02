@@ -46,7 +46,7 @@ func NewWorkerBackend(executable, dataRoot string, log *slog.Logger) Backend {
 		log = slog.Default()
 	}
 	return &workerBackend{exe: executable, dataRoot: dataRoot, log: log.With("module", "computer"),
-		launcher: jobprocess.NewWithLogger(log), active: make(map[*workerRun]struct{})}
+		launcher: jobprocess.NewWithOptions(log, jobprocess.Options{GuardLogPath: filepath.Join(dataRoot, "logs", "jobguard.log.jsonl")}), active: make(map[*workerRun]struct{})}
 }
 
 func (b *workerBackend) Execute(ctx context.Context, req Request) (Response, error) {

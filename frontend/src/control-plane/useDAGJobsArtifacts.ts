@@ -44,7 +44,7 @@ export function useDAGJobsArtifacts(client: HostClient, options: {
     const read = async () => {
       while (queryFlight.current) await queryFlight.current;
       if (!current()) return;
-      patch(scope, (previous) => ({ ...previous, loading: true, error: '' }));
+      patch(scope, (previous) => ({ ...previous, loading: true }));
       const request = readRunArtifactsSnapshot(client, runId, current);
       const flight = request.then(() => undefined, () => undefined);
       queryFlight.current = flight;
@@ -52,7 +52,9 @@ export function useDAGJobsArtifacts(client: HostClient, options: {
         const snapshot = await request;
         if (current()) patch(scope, (previous) => ({ ...previous, snapshot, error: '' }));
       } catch (cause) {
-        if (cause !== ARTIFACT_READ_SUPERSEDED && current()) patch(scope, (previous) => ({ ...previous, error: controlPlaneError(cause) }));
+        // A typed host failure or expiry keeps the last observed snapshot and shows nothing (the bridge logged it);
+        // only a reply this page could not parse (an Error) is a fault the operator must see.
+        if (cause !== ARTIFACT_READ_SUPERSEDED && cause instanceof Error && current()) patch(scope, (previous) => ({ ...previous, error: controlPlaneError(cause) }));
       } finally {
         if (queryFlight.current === flight) queryFlight.current = null;
         if (current()) {

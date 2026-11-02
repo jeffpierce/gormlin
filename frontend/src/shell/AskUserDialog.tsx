@@ -28,9 +28,8 @@ export function AskUserDialog({ client, enabled }: { readonly client: HostClient
     reading.current = true;
     try {
       setQuestions(await client.askUserPending());
-      setError((current) => current?.startsWith('Question list:') ? null : current);
-    } catch (cause) {
-      setError(`Question list: ${messageOf(cause)}`);
+    } catch {
+      // A failed background poll keeps the last observed questions; the bridge already logged the cause.
     } finally {
       reading.current = false;
     }

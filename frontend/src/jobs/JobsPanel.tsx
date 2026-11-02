@@ -68,12 +68,12 @@ export function useJobsPanel(client: HostClient | undefined): ReactElement {
   const resetOutput = useCallback(() => { outputCursorRef.current = 0; decoderRef.current = new Map(); sourceTextRef.current = {}; clippedRef.current = false; setOutput(null); setSourceText({}); setOutputCoverage(null); setOutputHasMore(false); setOutputClipped(false); }, []);
   const selectTarget = useCallback((job: JobRecord): void => { const target = { job_id: job.job_id, job_attempt_id: job.job_attempt_id }; generationRef.current += 1; selectedRef.current = target; setSelected(target); setStatus(null); setNotice(null); setDetailError(null); setCancelError(null); resetOutput(); }, [resetOutput]);
 
-  const loadList = useCallback(async (cursor: string | undefined, history: readonly (string | undefined)[]): Promise<void> => {
+  const loadList = useCallback(async (cursor: string | undefined, history: readonly (string | undefined)[], background = false): Promise<void> => {
     if (client === undefined || listBusyRef.current || !mountedRef.current) return; listBusyRef.current = true; setListBusy(true);
     try { const page = await client.jobsList({ limit: 50, ...(cursor === undefined ? {} : { cursor }) }); if (!mountedRef.current) return; pageCursorRef.current = cursor; pageHistoryRef.current = history; setPageCursor(cursor); setPageHistory(history); setJobs(page.jobs); setNextCursor(page.next_cursor || undefined); setListError(null); setListLoaded(true); if (selectedRef.current === null && page.jobs[0]) selectTarget(page.jobs[0]); }
-    catch (cause: unknown) { if (mountedRef.current) { setListError(messageOf(cause)); setListLoaded(true); } } finally { listBusyRef.current = false; if (mountedRef.current) setListBusy(false); }
+    catch (cause: unknown) { /* A failed background poll keeps the last observed list and shows nothing; the bridge already logged the cause. */ if (!background && mountedRef.current) { setListError(messageOf(cause)); setListLoaded(true); } } finally { listBusyRef.current = false; if (mountedRef.current) setListBusy(false); }
   }, [client, selectTarget]);
-  const refreshList = useCallback(() => loadList(pageCursorRef.current, pageHistoryRef.current), [loadList]);
+  const refreshList = useCallback(() => loadList(pageCursorRef.current, pageHistoryRef.current, true), [loadList]);
   const appendOutput = useCallback((page: JobOutputPage, cursor: number): void => {
     if (page.next_cursor <= cursor) {
       let finalText = sourceTextRef.current; let finalClipped = clippedRef.current;
@@ -86,14 +86,15 @@ export function useJobsPanel(client: HostClient | undefined): ReactElement {
     outputCursorRef.current = page.next_cursor; sourceTextRef.current = nextText; clippedRef.current = clipped; setOutput(page); setOutputCoverage(page.coverage); setSourceText(nextText); setOutputClipped(clipped); setOutputHasMore(page.has_more && page.next_cursor > cursor);
   }, []);
   const fetchOutput = useCallback(async (target: JobTarget, generation: number, reset: boolean): Promise<void> => { const cursor = reset ? 0 : outputCursorRef.current; const page = await client?.jobsOutput({ job_id: target.job_id, job_attempt_id: target.job_attempt_id, cursor, max_bytes: 64 * 1024 }); if (page !== undefined && isCurrent(target, generation)) { if (reset) resetOutput(); appendOutput(page, cursor); } }, [appendOutput, client, isCurrent, resetOutput]);
-  const refreshDetail = useCallback(async (target: JobTarget, generation: number): Promise<void> => {
+  const refreshDetail = useCallback(async (target: JobTarget, generation: number, background = false): Promise<void> => {
     if (client === undefined || detailBusyRef.current || !isCurrent(target, generation)) return; detailBusyRef.current = true; setBusy(true);
     try { const nextStatus = await client.jobsStatus({ job_id: target.job_id, job_attempt_id: target.job_attempt_id }); if (!isCurrent(target, generation)) return; setStatus(nextStatus); setDetailError(null); if (!nextStatus.output_unavailable) await fetchOutput(target, generation, false); }
     catch (cause: unknown) {
       if (!isCurrent(target, generation)) return;
       // An archived or deleted job leaves the active jobs home; polling its status would repeat the refusal every 2 s.
       if (typeof cause === 'object' && cause !== null && 'code' in cause && cause.code === 'ERR-JOB-MISSING') { generationRef.current += 1; selectedRef.current = null; setSelected(null); setStatus(null); resetOutput(); setDetailError(null); setNotice('The selected job was archived or deleted.'); return; }
-      setDetailError(messageOf(cause));
+      // A failed background poll keeps the last observed status and output; the bridge already logged the cause.
+      if (!background) setDetailError(messageOf(cause));
     } finally { detailBusyRef.current = false; if (mountedRef.current) setBusy(false); }
   }, [client, fetchOutput, isCurrent, resetOutput]);
   const loadOutput = useCallback(async (reset: boolean): Promise<void> => {
@@ -101,7 +102,7 @@ export function useJobsPanel(client: HostClient | undefined): ReactElement {
     try { await fetchOutput(target, generation, reset); if (isCurrent(target, generation)) setDetailError(null); } catch (cause: unknown) { if (isCurrent(target, generation)) setDetailError(messageOf(cause)); } finally { detailBusyRef.current = false; if (mountedRef.current) setBusy(false); }
   }, [client, fetchOutput, isCurrent]);
   useEffect(() => { if (selected !== null) void refreshDetail(selected, generationRef.current); }, [refreshDetail, selected]);
-  useEffect(() => { if (client === undefined) return undefined; void loadList(pageCursorRef.current, pageHistoryRef.current); const timer = window.setInterval(() => { void refreshList(); const target = selectedRef.current; if (target) void refreshDetail(target, generationRef.current); }, 2_000); return () => window.clearInterval(timer); }, [client, loadList, refreshDetail, refreshList]);
+  useEffect(() => { if (client === undefined) return undefined; void loadList(pageCursorRef.current, pageHistoryRef.current); const timer = window.setInterval(() => { void refreshList(); const target = selectedRef.current; if (target) void refreshDetail(target, generationRef.current, true); }, 2_000); return () => window.clearInterval(timer); }, [client, loadList, refreshDetail, refreshList]);
 
   const cancel = async (): Promise<void> => {
     const currentStatus = status; if (client === undefined || currentStatus === null) return;
