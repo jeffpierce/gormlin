@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
-import type { PalaceClient } from '../bridge/palaceRequests';
-import type { PalaceMemoryArchive } from '../bridge/palaceWire';
+import type { PalaceClient } from '../bridge/palaceClient';
+import type { PalaceArchive as PalaceMemoryArchive } from '../bridge/generated/palace.gen';
 import { GRAPH_VIEW_EDGES_PER_NODE, GRAPH_VIEW_NODE_LIMIT, useMemoryGraphView } from './useMemoryGraphView';
 import { layoutGraph } from './memoryGraphLayout';
 import './memoryGraphView.css';

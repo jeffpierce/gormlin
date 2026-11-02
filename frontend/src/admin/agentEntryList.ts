@@ -1,5 +1,5 @@
 import type { HostClient } from '../bridge/client';
-import type { PalaceMemorySummary } from '../bridge/palaceWire';
+import type { PalaceMemorySummary } from '../bridge/generated/palace.gen';
 import { AGENT_LAYERS, AGENTS_DATABASE, type AgentLayer } from './agentEntries';
 
 const PAGE = 100;

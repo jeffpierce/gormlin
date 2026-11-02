@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { PalaceClient } from '../bridge/palaceRequests';
-import type { PalaceMemoryArchive } from '../bridge/palaceWire';
+import type { PalaceClient } from '../bridge/palaceClient';
+import type { PalaceArchive as PalaceMemoryArchive } from '../bridge/generated/palace.gen';
 
 /** The whole-graph view draws at most this many memories; the rest are named as truncated. */
 export const GRAPH_VIEW_NODE_LIMIT = 40;
