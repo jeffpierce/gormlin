@@ -1,4 +1,4 @@
-[CmdletBinding(SupportsShouldProcess)]
+[CmdletBinding()]
 param(
     [string] $RepoRoot = (Split-Path -Parent $PSScriptRoot),
     [string] $OutputPath
@@ -20,10 +20,8 @@ function Invoke-CheckedGit([string[]] $Arguments, [string] $Purpose) {
 $branch = (Invoke-CheckedGit @('branch', '--show-current') 'reading the source branch' | Select-Object -First 1).Trim()
 $commit = (Invoke-CheckedGit @('rev-parse', 'HEAD') 'reading the source commit' | Select-Object -First 1).Trim()
 if ($commit -notmatch '^[0-9a-fA-F]{40,64}$') { throw 'Could not read the source commit from this checkout.' }
-$version = (Invoke-CheckedGit @('describe', '--always', '--dirty') 'reading the source version' | Select-Object -First 1).Trim()
 $status = @(Invoke-CheckedGit @('status', '--porcelain', '--untracked-files=all') 'reading the dirty source state')
 $sourceDirty = $status.Count -gt 0
-$builtAt = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ')
 $shortCommit = $commit.Substring(0, 12).ToLowerInvariant()
 if ([string]::IsNullOrWhiteSpace($branch)) { $branch = 'detached' }
 $safeBranch = [regex]::Replace($branch, '[^A-Za-z0-9._-]+', '-')
@@ -104,12 +102,6 @@ $instructions = @(
     "The build script fetches CEF $($cefPin.cefVersion) / Chromium $($cefPin.chromiumVersion), validates SHA-1 and SHA-256 against tools/cef/pin.json, checks API $($cefPin.apiVersion) and package notices, and refuses to replace a mismatched SDK.",
     'The build script builds the frontend and Go application locally for darwin/arm64; this bundle is source, not a native Mac build.'
 )
-if ($WhatIfPreference) {
-    Write-Output "Would package $($sourceFiles.Count) source files from $resolvedRoot"
-    Write-Output "Would write $resolvedOutput"
-    Write-Output "source_commit=$commit source_dirty=$($sourceDirty.ToString().ToLowerInvariant())"
-    return
-}
 if (Test-Path -LiteralPath $resolvedOutput) { throw "Output already exists: $resolvedOutput" }
 [void][System.IO.Directory]::CreateDirectory((Split-Path -Parent $resolvedOutput))
 $temporaryOutput = "$resolvedOutput.partial"
@@ -118,60 +110,20 @@ Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $archive = [System.IO.Compression.ZipFile]::Open($temporaryOutput, [System.IO.Compression.ZipArchiveMode]::Create)
 try {
-    $hashLines = [System.Collections.Generic.List[string]]::new()
     foreach ($sourceFile in $sourceFiles) {
-        $entryName = "Gormlin-Mac-Source/$($sourceFile.RelativePath)"
-        $fileStream = $null
-        $entryStream = $null
-        $sha = $null
         try {
-            # Hash the bytes written to this ZIP entry. FileShare.Read also
-            # prevents a Windows writer/deleter from changing this file while
-            # its captured payload stream is open.
-            $fileStream = [System.IO.File]::Open($sourceFile.FullName, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read)
-            $entry = $archive.CreateEntry($entryName, [System.IO.Compression.CompressionLevel]::Optimal)
-            $entryStream = $entry.Open()
-            $sha = [System.Security.Cryptography.IncrementalHash]::CreateHash([System.Security.Cryptography.HashAlgorithmName]::SHA256)
-            $buffer = [byte[]]::new(65536)
-            while (($read = $fileStream.Read($buffer, 0, $buffer.Length)) -gt 0) {
-                $entryStream.Write($buffer, 0, $read)
-                $sha.AppendData($buffer, 0, $read)
-            }
-            $hash = [Convert]::ToHexString($sha.GetHashAndReset()).ToLowerInvariant()
-            $hashLines.Add("sha256`t$hash`t$($sourceFile.RelativePath)")
+            [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $sourceFile.FullName, "Gormlin-Mac-Source/$($sourceFile.RelativePath)", [System.IO.Compression.CompressionLevel]::Optimal)
         }
         catch {
             throw "Could not read source file '$($sourceFile.RelativePath)' into the archive; it may have changed or disappeared: $($_.Exception.Message)"
         }
-        finally {
-            if ($entryStream) { $entryStream.Dispose() }
-            if ($fileStream) { $fileStream.Dispose() }
-            if ($sha) { $sha.Dispose() }
-        }
     }
-    $afterBranch = (Invoke-CheckedGit @('branch', '--show-current') 'verifying the source branch stayed stable during packaging' | Select-Object -First 1).Trim()
-    $afterCommit = (Invoke-CheckedGit @('rev-parse', 'HEAD') 'verifying the source commit stayed stable during packaging' | Select-Object -First 1).Trim()
-    # This detects Git identity or porcelain transitions; payload hashes above
-    # are the authority for the exact bytes actually placed in the archive.
-    $afterStatus = @(Invoke-CheckedGit @('status', '--porcelain', '--untracked-files=all') 'checking Git status after payload capture')
-    if ($afterBranch -ne $branch -or $afterCommit -ne $commit) { throw 'The Git branch or commit changed during packaging; no archive will be kept.' }
-    if (($afterStatus -join "`n") -ne ($status -join "`n")) { throw 'Git porcelain status changed during payload capture; no archive will be kept.' }
-    $manifestHashLines = [string]::Join("`n", $hashLines)
     $manifest = @(
         'schema=Gormlin-Mac-Source-Manifest-v1',
-        "source_branch=$branch",
         "source_commit=$commit",
-        "source_version=$version",
         "source_dirty=$($sourceDirty.ToString().ToLowerInvariant())",
-        "bundle_created_utc=$builtAt",
-        "target=macOS $minimumMacOS or newer; Apple Silicon arm64 (darwin/arm64)",
-        "source_file_count=$($sourceFiles.Count)",
-        'manifest_self_hash=omitted (the manifest contains the payload file hashes)',
         '',
-        $instructions,
-        '',
-        'SOURCE FILE SHA-256',
-        $manifestHashLines
+        ($instructions -join "`n")
     ) -join "`n"
     $manifestEntry = $archive.CreateEntry('Gormlin-Mac-Source/MAC-SOURCE-MANIFEST.txt', [System.IO.Compression.CompressionLevel]::Optimal)
     $writer = [System.IO.StreamWriter]::new($manifestEntry.Open(), [System.Text.UTF8Encoding]::new($false))
