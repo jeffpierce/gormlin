@@ -14,6 +14,7 @@ import type { HostDiagnosticsReply, HostDiagnosticsRequest } from './hostDiagnos
 import { ASK_USER } from './askUserWire';
 import { SchemaComputerUse } from './generated/computerUse.gen';
 import { SchemaMCPCatalog, SchemaMCPControl, SchemaMCPStatus } from './generated/mcpClient.gen';
+import { SchemaNativeOrphanAbandon, SchemaOrphanInspect, SchemaOrphanRelease } from './generated/orphanRecovery.gen';
 import { SchemaPermissionGrants, SchemaPermissionRevoke } from './generated/security.gen';
 import { WEBMCP } from './webmcpWire';
 import { PLAN } from './planWire';
@@ -269,7 +270,7 @@ const INBOUND_SCHEMA_VALUES: ReadonlySet<string> = new Set([
   Schema.NativeCatalog, Schema.NativeRefresh,
   Schema.DAGSnapshot, Schema.DAGMutation, Schema.DAGLogExported, Schema.DAGHoldMutation,
   Schema.LiveControlQuery, Schema.LiveControlCommand, Schema.LiveControlRead, Schema.LiveControlHistory,
-  Schema.OrphanInspect, Schema.OrphanRelease, Schema.OrphanReleased, Schema.NativeOrphanAbandon, Schema.NativeOrphanAbandoned,
+  SchemaOrphanInspect, SchemaOrphanRelease, Schema.OrphanReleased, SchemaNativeOrphanAbandon, Schema.NativeOrphanAbandoned,
   Schema.ImageImport,
   Schema.TeamsRead, Schema.TeamsSend, Schema.TeamsMarkRead, Schema.TeamsRecover,
   Schema.TeamsChannelsList, Schema.TeamsChannelsManage,

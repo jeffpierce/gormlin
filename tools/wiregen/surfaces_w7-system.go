@@ -23,5 +23,12 @@ func init() {
 			Schemas: []string{"SchemaMCPStatus", "SchemaMCPControl", "SchemaMCPCatalog"},
 			Open:    []string{"OpaqueID"},
 		},
+		Surface{
+			Name:    "orphanRecovery",
+			Pkg:     seamPkg,
+			Roots:   []string{"OrphanInspectRequest", "OrphanReleaseCommand", "OrphanInspection", "OrphanReleaseReply"},
+			Schemas: []string{"SchemaOrphanInspect", "SchemaOrphanRelease", "SchemaNativeOrphanAbandon"},
+			Open:    []string{"OpaqueID"},
+		},
 	)
 }

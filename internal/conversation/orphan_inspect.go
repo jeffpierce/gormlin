@@ -130,7 +130,7 @@ func (s *Store) InspectOrphan(ctx context.Context, req seam.OrphanInspectRequest
 }
 
 func saveOrphanObservation(_ context.Context, req seam.OrphanInspectRequest, c orphanCandidate, o seam.HostProcessObservation, purpose string) (seam.OrphanInspection, error) {
-	view := seam.OrphanInspection{ObservationID: seam.NewOpaqueID(), OperationID: req.OperationID, ConversationID: req.ConversationID, HeadID: req.ExpectedHeadID, Generation: req.ExpectedGeneration, Owner: o, RemoteOutcome: "unobserved", ReleaseAction: "", ReleaseAllowed: c.ordinary && c.identityKnown && o.State == "dead"}
+	view := seam.OrphanInspection{ObservationID: seam.NewOpaqueID(), OperationID: req.OperationID, ConversationID: req.ConversationID, HeadID: req.ExpectedHeadID, Generation: req.ExpectedGeneration, Owner: o.Wire(), RemoteOutcome: "unobserved", ReleaseAction: "", ReleaseAllowed: c.ordinary && c.identityKnown && o.State == "dead"}
 	if c.native && c.nativeValid {
 		view.ReleaseAction = "abandon_native"
 		view.ReleaseAllowed = c.identityKnown && o.State == "dead"

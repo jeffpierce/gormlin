@@ -10,9 +10,9 @@ import (
 )
 
 const (
-	SchemaOrphanInspect       = "gormlin.conversation.orphan-inspect.v1"
-	SchemaOrphanRelease       = "gormlin.conversation.orphan-release.v1"
-	SchemaNativeOrphanAbandon = "gormlin.conversation.native-orphan-abandon.v1"
+	SchemaOrphanInspect       = seam.SchemaOrphanInspect
+	SchemaOrphanRelease       = seam.SchemaOrphanRelease
+	SchemaNativeOrphanAbandon = seam.SchemaNativeOrphanAbandon
 )
 
 func init() {
@@ -42,7 +42,7 @@ func (r *Router) routeOrphan(env Envelope, deps Deps, log *slog.Logger) {
 			r.replyTypedError(env, err, seam.CodeOrphanHeld, err.Error(), log)
 			return
 		}
-		kind, payload := Outbound(KindReply, env.SchemaVersion, env.CorrelationID, body)
+		kind, payload := OutboundWire(KindReply, env.SchemaVersion, env.CorrelationID, body)
 		r.post(kind, payload, env.CorrelationID)
 	})
 	if !ok {
@@ -69,7 +69,13 @@ func orphanRequest(ctx context.Context, env Envelope, deps Deps) (any, error) {
 		if !ok {
 			return nil, seam.TypedError{Code: seam.CodeRouteUnavailable, Message: "Native orphan abandonment is unavailable."}
 		}
-		return native.AbandonNativeOrphan(ctx, command)
+		// The retained native context (authority, credential source) stays in the
+		// host; the page receives only the abandonment receipt.
+		reply, err := native.AbandonNativeOrphan(ctx, command)
+		if err != nil {
+			return nil, err
+		}
+		return reply.OrphanReleaseReply, nil
 	}
 	return deps.Orphans.ReleaseOrphan(ctx, command)
 }

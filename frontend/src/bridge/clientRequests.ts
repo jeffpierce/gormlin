@@ -30,7 +30,7 @@ import { nativeZoomRequests } from './nativeZoomRequests';
 import { onboardingAPIKeyRequests } from './onboardingAPIKeyRequests';
 import { onboardingLocalRequests } from './onboardingLocalRequests';
 import { onboardingWorkspaceRequests } from './onboardingWorkspaceRequests';
-import { orphanRecoveryRequests } from './orphanRecoveryRequests';
+import { orphanRecoveryRequests } from './orphanRecoveryClient';
 import { palaceRequests } from './palaceClient';
 import { providerAdminRequests } from './providerAdminRequests';
 import { providerModelsRequests } from './providerModelsRequests';
