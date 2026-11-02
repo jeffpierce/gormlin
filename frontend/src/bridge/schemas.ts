@@ -15,7 +15,7 @@ import { ASK_USER } from './askUserWire';
 import { SchemaPermissionGrants, SchemaPermissionRevoke } from './generated/permissionGrants.gen';
 import { SchemaImageImport } from './generated/imageImport.gen';
 import { SchemaClipboardRequest, SchemaClipboardOutcome } from './generated/clipboard.gen';
-import { WEBMCP } from './webmcpWire';
+import { SchemaWebMCPState, SchemaWebMCPConsentAnswer, SchemaWebMCPInteractionAnswer, SchemaWebMCPGrantForget } from './generated/webmcp.gen';
 import { PLAN } from './planWire';
 import { PROVIDER_TOPOLOGY_SCHEMA, type ProviderTopologyPayload } from './providerAdminWire';
 import { ONBOARDING_API_KEY } from './onboardingAPIKeyWire';
@@ -242,7 +242,7 @@ export interface BridgeParseError {
 }
 const INBOUND_SCHEMA_VALUES: ReadonlySet<string> = new Set([
   ASK_USER.pending, ASK_USER.answer, SchemaPermissionGrants, SchemaPermissionRevoke, PLAN.state, PLAN.decide,
-  WEBMCP.state, WEBMCP.consentAnswer, WEBMCP.interactionAnswer, WEBMCP.grantForget,
+  SchemaWebMCPState, SchemaWebMCPConsentAnswer, SchemaWebMCPInteractionAnswer, SchemaWebMCPGrantForget,
   Schema.ReviewQuery,
   Schema.ReviewCommand,
   Schema.MessageAccepted, Schema.MessageStream, Schema.MessageResult, Schema.MessageError,

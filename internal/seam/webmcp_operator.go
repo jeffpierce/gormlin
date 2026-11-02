@@ -226,21 +226,23 @@ type WebMCPConsentReply struct {
 
 // WebMCPInteractionDecline is the one operator answer to an open interaction.
 // Show browser is a frontend stage switch and sends nothing.
-const WebMCPInteractionDecline = "decline"
+type WebMCPInteractionDecision string
+
+const WebMCPInteractionDecline WebMCPInteractionDecision = "decline"
 
 // WebMCPInteractionAnswer declines one open interaction; the page's promise
 // rejects with NotAllowedError.
 type WebMCPInteractionAnswer struct {
-	InteractionID OpaqueID `json:"interaction_id"`
-	CommandID     OpaqueID `json:"command_id"`
-	Decision      string   `json:"decision"`
+	InteractionID OpaqueID                  `json:"interaction_id"`
+	CommandID     OpaqueID                  `json:"command_id"`
+	Decision      WebMCPInteractionDecision `json:"decision"`
 }
 
 // WebMCPInteractionReply confirms the decline.
 type WebMCPInteractionReply struct {
-	InteractionID OpaqueID `json:"interaction_id"`
-	CommandID     OpaqueID `json:"command_id"`
-	Decision      string   `json:"decision"`
+	InteractionID OpaqueID                  `json:"interaction_id"`
+	CommandID     OpaqueID                  `json:"command_id"`
+	Decision      WebMCPInteractionDecision `json:"decision"`
 }
 
 // WebMCPGrantForget removes one stored grant. Origin and Tool are exactly the
@@ -251,17 +253,20 @@ type WebMCPGrantForget struct {
 	CommandID OpaqueID `json:"command_id"`
 }
 
+// WebMCPForgetOutcome is what a forget did.
+type WebMCPForgetOutcome string
+
 // Outcomes of a forget.
 const (
-	WebMCPForgetRemoved    = "removed"                    // settings.json no longer holds it
-	WebMCPForgetOverridden = "overridden_by_gormlin_json" // gormlin.json still supplies it
+	WebMCPForgetRemoved    WebMCPForgetOutcome = "removed"                    // settings.json no longer holds it
+	WebMCPForgetOverridden WebMCPForgetOutcome = "overridden_by_gormlin_json" // gormlin.json still supplies it
 )
 
 // WebMCPGrantForgetReply reports what the forget did. An overridden origin is
 // reported, never treated as removed.
 type WebMCPGrantForgetReply struct {
-	Origin    string   `json:"origin"`
-	Tool      string   `json:"tool"`
-	CommandID OpaqueID `json:"command_id"`
-	Outcome   string   `json:"outcome"`
+	Origin    string              `json:"origin"`
+	Tool      string              `json:"tool"`
+	CommandID OpaqueID            `json:"command_id"`
+	Outcome   WebMCPForgetOutcome `json:"outcome"`
 }

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useWebMCP } from '../browser/useWebMCPState';
-import { webmcpFailure, type WebMCPInteractionAnswer } from '../bridge/webmcpWire';
+import { webmcpFailure } from '../bridge/webmcpClient';
+import type { WebMCPInteractionAnswer } from '../bridge/generated/webmcp.gen';
 import './WebMCPInteractionNotice.css';
 
 /**

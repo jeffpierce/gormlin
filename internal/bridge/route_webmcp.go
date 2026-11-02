@@ -105,7 +105,7 @@ func (r *Router) routeWebMCP(env Envelope, deps Deps, log *slog.Logger) {
 			log.Info("webmcp operator answer", "module", string(seam.ModuleBrowserWebMCP), "receipt", true,
 				"schema", env.SchemaVersion, "command_id", commandID, "elapsed_ms", time.Since(started).Milliseconds())
 		}
-		kind, payload := Outbound(KindReply, env.SchemaVersion, env.CorrelationID, reply)
+		kind, payload := OutboundWire(KindReply, env.SchemaVersion, env.CorrelationID, reply)
 		r.post(kind, payload, env.CorrelationID)
 	})
 	if !ok {

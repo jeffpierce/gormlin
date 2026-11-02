@@ -96,7 +96,7 @@ func TestNativeFilePickReportsChosenPath(t *testing.T) {
 	if reply.Status != "selected" || reply.Path != `C:\Programs\codex\current.exe` || reply.InstallationPath != `C:\ProgramData\npm\codex.cmd` {
 		t.Fatalf("unexpected selection: %+v", reply)
 	}
-	if reply.Provenance != string(seam.ProvenanceUserPicked) || reply.CauseType != seam.RefusalUnclassified {
+	if reply.Provenance != seam.ProvenanceUserPicked || reply.CauseType != seam.RefusalUnclassified {
 		t.Fatalf("a picked path must be user-picked and unclassified: %+v", reply)
 	}
 }

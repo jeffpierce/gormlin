@@ -1,7 +1,7 @@
 import { askUserRequests } from './askUserRequests';
 import { containerRuntimeRequests } from './containerRuntimeRequests';
 import { permissionGrantsRequests } from './permissionGrantsClient';
-import { webmcpRequests } from './webmcpRequests';
+import { webmcpRequests } from './webmcpClient';
 import { planRequests } from './planRequests';
 import { alertsRequests } from './alertsClient';
 import { goalsRequests } from './goalsRequests';
@@ -26,7 +26,7 @@ import { jobFilesRequests } from './jobFilesRequests';
 import { liveControlRequests } from './liveControlRequests';
 import { mcpClientRequests } from './mcpClientRequests';
 import { nativeCatalogRequests } from './nativeCatalogRequests';
-import { nativeFilePickRequests } from './nativeFilePickRequests';
+import { nativeFilePickRequests } from './nativeFilePickClient';
 import { nativeZoomRequests } from './nativeZoomClient';
 import { onboardingAPIKeyRequests } from './onboardingAPIKeyRequests';
 import { onboardingLocalRequests } from './onboardingLocalRequests';

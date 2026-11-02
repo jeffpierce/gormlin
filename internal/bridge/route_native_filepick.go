@@ -25,7 +25,7 @@ import (
 )
 
 // SchemaNativeFilePick is the command and its reply.
-const SchemaNativeFilePick = "gormlin.native.file-pick.v1"
+const SchemaNativeFilePick = seam.SchemaNativeFilePick
 
 // nativeFilePickDeadline bounds one opening. An operator browsing for a program
 // is slow; a dialog nobody ever answers still ends.
@@ -33,44 +33,27 @@ const nativeFilePickDeadline = 10 * time.Minute
 
 // NativeFilePickPurposeCodexExecutable is the only purpose this route defines
 // today: choosing the Codex program for native enrollment.
-const NativeFilePickPurposeCodexExecutable = "codex-executable"
+const NativeFilePickPurposeCodexExecutable = string(seam.FilePickPurposeCodexExecutable)
 
 // nativeFilePickPurposes is the closed purpose vocabulary. A purpose decides the
 // dialog's own title and filter inside the host, so the page supplies neither.
-var nativeFilePickPurposes = map[string]struct{}{
-	NativeFilePickPurposeCodexExecutable: {},
+var nativeFilePickPurposes = map[seam.FilePickPurpose]struct{}{
+	seam.FilePickPurposeCodexExecutable: {},
 }
 
 // nativeFilePickProvenance is what a path from this route always is, matching the
 // closed provenance set of credential-discovery.v1.md.
-const nativeFilePickProvenance = string(seam.ProvenanceUserPicked)
+const nativeFilePickProvenance = seam.ProvenanceUserPicked
 
 func init() {
 	schemaTable[KindCommand][SchemaNativeFilePick] = struct{}{}
 	schemaTable[KindReply][SchemaNativeFilePick] = struct{}{}
 }
 
-// nativeFilePickCommand is the whole page-supplied body: an identity for this
-// opening and one purpose.
-type nativeFilePickCommand struct {
-	CommandID string `json:"command_id"`
-	Purpose   string `json:"purpose"`
-}
-
-// NativeFilePickReply is one outcome. Status is one word a surface renders as
-// glyph+word: selected, cancelled or failed. Path and Provenance are present only
-// on selected; CauseType only on failed.
-type NativeFilePickReply struct {
-	SchemaVersion    string            `json:"schema_version"`
-	CommandID        string            `json:"command_id"`
-	Purpose          string            `json:"purpose"`
-	Status           string            `json:"status"`
-	Path             string            `json:"path,omitempty"`
-	InstallationPath string            `json:"installation_path,omitempty"`
-	Provenance       string            `json:"provenance,omitempty"`
-	CauseType        seam.RefusalCause `json:"cause_type,omitempty"`
-	ObservedAt       string            `json:"observed_at"`
-}
+type (
+	NativeFilePickCommand = seam.NativeFilePickCommand
+	NativeFilePickReply   = seam.NativeFilePickReply
+)
 
 // routeNativeFilePick admits one picker opening.
 func (r *Router) routeNativeFilePick(env Envelope, deps Deps, log *slog.Logger) {
@@ -82,7 +65,7 @@ func (r *Router) routeNativeFilePick(env Envelope, deps Deps, log *slog.Logger) 
 		r.replyErrorCause(env, seam.CodeBridgeUnknownSchema, "The file chooser accepts a command message.", seam.RefusalUnknownSchema, log)
 		return
 	}
-	var command nativeFilePickCommand
+	var command NativeFilePickCommand
 	if !decodeDiscovery(env.Payload, &command) {
 		r.replyErrorCause(env, seam.CodeProtocolUnqualified, "The file chooser takes one command_id and one purpose.", seam.RefusalMalformedRequest, log)
 		return
@@ -99,7 +82,7 @@ func (r *Router) routeNativeFilePick(env Envelope, deps Deps, log *slog.Logger) 
 		r.replyErrorCause(env, seam.CodeRouteUnavailable, "This host has no native file chooser installed.", seam.RefusalCapabilityNotWired, log)
 		return
 	}
-	log.Info("bridge: native file-pick received", "command_id", command.CommandID, "purpose", command.Purpose)
+	log.Info("bridge: native file-pick received", "command_id", command.CommandID, "purpose", string(command.Purpose))
 	ok, rejection := deps.Lanes.SubmitRecovery(seam.LaneCommand, env.CorrelationID, func(ctx context.Context) {
 		r.runNativeFilePick(ctx, env, deps.NativeFilePick, command, log)
 	})
@@ -112,30 +95,30 @@ func (r *Router) routeNativeFilePick(env Envelope, deps Deps, log *slog.Logger) 
 // The reply asserts only that: a cancel is reported as a cancel, never as a
 // failure, and a refusal carries one closed cause instead of platform text.
 func (r *Router) runNativeFilePick(ctx context.Context, env Envelope, handler NativeFilePickHandler,
-	command nativeFilePickCommand, log *slog.Logger) {
+	command NativeFilePickCommand, log *slog.Logger) {
 	pickCtx, cancel := context.WithTimeout(ctx, nativeFilePickDeadline)
 	defer cancel()
 	started := time.Now()
-	selection, cancelled, err := handler(pickCtx, command.Purpose)
+	selection, cancelled, err := handler(pickCtx, string(command.Purpose))
 	reply := NativeFilePickReply{SchemaVersion: SchemaNativeFilePick, CommandID: command.CommandID,
-		Purpose: command.Purpose, Status: "selected", ObservedAt: time.Now().UTC().Format(time.RFC3339Nano)}
+		Purpose: command.Purpose, Status: seam.FilePickSelected, ObservedAt: time.Now().UTC().Format(time.RFC3339Nano)}
 	switch {
 	case err != nil:
-		reply.Status, reply.CauseType = "failed", filePickCause(err)
+		reply.Status, reply.CauseType = seam.FilePickFailed, filePickCause(err)
 		if reply.CauseType == seam.RefusalCancelled {
-			reply.Status, reply.CauseType = "cancelled", seam.RefusalUnclassified
+			reply.Status, reply.CauseType = seam.FilePickCancelled, seam.RefusalUnclassified
 		}
 	case cancelled:
-		reply.Status = "cancelled"
+		reply.Status = seam.FilePickCancelled
 	case selection.Path == "" || selection.InstallationPath == "":
-		reply.Status, reply.CauseType = "failed", seam.RefusalTargetNotFound
+		reply.Status, reply.CauseType = seam.FilePickFailed, seam.RefusalTargetNotFound
 	default:
 		reply.Path, reply.InstallationPath, reply.Provenance = selection.Path, selection.InstallationPath, nativeFilePickProvenance
 	}
-	log.Info("bridge: native file-pick observed", "command_id", command.CommandID, "purpose", command.Purpose,
-		"status", reply.Status, "path", reply.Path, "installation_path", reply.InstallationPath, "provenance", reply.Provenance,
+	log.Info("bridge: native file-pick observed", "command_id", command.CommandID, "purpose", string(command.Purpose),
+		"status", string(reply.Status), "path", reply.Path, "installation_path", reply.InstallationPath, "provenance", string(reply.Provenance),
 		"cause_type", string(reply.CauseType), "duration_ms", time.Since(started).Milliseconds())
-	kind, payload := Outbound(KindReply, SchemaNativeFilePick, env.CorrelationID, reply)
+	kind, payload := OutboundWire(KindReply, SchemaNativeFilePick, env.CorrelationID, reply)
 	r.post(kind, payload, env.CorrelationID)
 }
 

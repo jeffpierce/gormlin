@@ -29,6 +29,19 @@ func init() {
 			Open:    []string{"OpaqueID"},
 		},
 		Surface{
+			Name:    "nativeFilePick",
+			Pkg:     seamPkg,
+			Roots:   []string{"NativeFilePickCommand", "NativeFilePickReply"},
+			Schemas: []string{"SchemaNativeFilePick"},
+		},
+		Surface{
+			Name:    "webmcp",
+			Pkg:     seamPkg,
+			Roots:   []string{"WebMCPState", "WebMCPConsentAnswer", "WebMCPConsentReply", "WebMCPInteractionAnswer", "WebMCPInteractionReply", "WebMCPGrantForget", "WebMCPGrantForgetReply"},
+			Schemas: []string{"SchemaWebMCPState", "SchemaWebMCPConsentAnswer", "SchemaWebMCPInteractionAnswer", "SchemaWebMCPGrantForget"},
+			Open:    []string{"OpaqueID"},
+		},
+		Surface{
 			Name:    "browserExtensions",
 			Pkg:     seamPkg,
 			Roots:   []string{"BrowserExtensionsCommand", "BrowserExtensionsListReply", "BrowserExtensionsDoneReply", "BrowserExtensionsEvent"},
