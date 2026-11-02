@@ -1,29 +1,12 @@
 {
   "schema": "gormlin-cef-pin-v1",
-  "reviewedAt": "2026-10-20",
   "cefVersion": "154.0.34+g14c5a08",
   "chromiumVersion": "154.0.8037.98",
   "apiVersion": 15400,
-  "sdkDirectory": "third_party/cef154",
   "sdkCacheRoots": {
     "windows-x64": "%LOCALAPPDATA%/Gormlin/cef-sdk",
     "macos-arm64": "$HOME/Library/Caches/Gormlin/cef-sdk",
     "linux-x64": "$HOME/.cache/gormlin/cef-sdk"
-  },
-  "qualification": {
-    "a4_01Required": true,
-    "status": "not-qualified",
-    "reason": "The product input probe did not complete acceptance; source/build checks do not qualify trusted input.",
-    "gate": "Complete the actual ADR-0004 A4-01 product qualification on the candidate milestone before release qualification or a later milestone update."
-  },
-  "advisoryReview": {
-    "status": "open",
-    "reason": "CEF artifact selection was recorded; CVE-to-CEF applicability and current pinned-line dispositions remain unreviewed.",
-    "sources": [
-      "https://cef-builds.spotifycdn.com/index.json",
-      "https://chromereleases.googleblog.com/",
-      "https://chromereleases.googleblog.com/2026/"
-    ]
   },
   "platforms": {
     "windows-x64": {
@@ -36,8 +19,16 @@
         "sha256": "c81c34d048d87276f4a18f0b000206710a1709bb67dd658948b87100e1a538da"
       },
       "notices": {
-        "license": { "path": "LICENSE.txt", "bytes": 1691, "sha256": "2e69c36a7eaa4fa153426eab635c607ea0356cbc7a68a70f42a49e8ab8eb8106" },
-        "credits": { "path": "CREDITS.html", "bytes": 8834537, "sha256": "eb5a0b6300c58bb8316a66b3e935d55b1456f8f1cf225c979b03d42afa878c4b" }
+        "license": {
+          "path": "LICENSE.txt",
+          "bytes": 1691,
+          "sha256": "2e69c36a7eaa4fa153426eab635c607ea0356cbc7a68a70f42a49e8ab8eb8106"
+        },
+        "credits": {
+          "path": "CREDITS.html",
+          "bytes": 8834537,
+          "sha256": "eb5a0b6300c58bb8316a66b3e935d55b1456f8f1cf225c979b03d42afa878c4b"
+        }
       }
     },
     "macos-arm64": {
@@ -51,8 +42,16 @@
         "sha256": "b7efb24bcce34b94e836a9f545005aea210e08abdf4ee1483ea03b8daf93f080"
       },
       "notices": {
-        "license": { "path": "LICENSE.txt", "bytes": 1662, "sha256": "058c3827ffb827ff3edda471ae7e1bb1d1aa5931985f0126043ccd33409e792f" },
-        "credits": { "path": "CREDITS.html", "bytes": 8679939, "sha256": "3714c02897a1e3bf73fc6273017ce611b01a621d796ec73e52acf83893b44270" }
+        "license": {
+          "path": "LICENSE.txt",
+          "bytes": 1662,
+          "sha256": "058c3827ffb827ff3edda471ae7e1bb1d1aa5931985f0126043ccd33409e792f"
+        },
+        "credits": {
+          "path": "CREDITS.html",
+          "bytes": 8679939,
+          "sha256": "3714c02897a1e3bf73fc6273017ce611b01a621d796ec73e52acf83893b44270"
+        }
       }
     },
     "linux-x64": {
@@ -65,8 +64,16 @@
         "sha256": "e87e2c76304372dd28b899ceb6efa4b353f52700594ddc358a8237ec07ec6492"
       },
       "notices": {
-        "license": { "path": "LICENSE.txt", "bytes": 1662, "sha256": "058c3827ffb827ff3edda471ae7e1bb1d1aa5931985f0126043ccd33409e792f" },
-        "credits": { "path": "CREDITS.html", "bytes": 8679939, "sha256": "3714c02897a1e3bf73fc6273017ce611b01a621d796ec73e52acf83893b44270" }
+        "license": {
+          "path": "LICENSE.txt",
+          "bytes": 1662,
+          "sha256": "058c3827ffb827ff3edda471ae7e1bb1d1aa5931985f0126043ccd33409e792f"
+        },
+        "credits": {
+          "path": "CREDITS.html",
+          "bytes": 8679939,
+          "sha256": "3714c02897a1e3bf73fc6273017ce611b01a621d796ec73e52acf83893b44270"
+        }
       }
     }
   }

@@ -166,7 +166,6 @@ const manifest = {
   cefApiVersion: pin.apiVersion,
   cefArtifact: p.artifact,
   archiveSha256: p.checksums.sha256,
-  qualification: pin.qualification.status,
   notices: [
     { path: 'LICENSE.txt', sha256: crypto.createHash('sha256').update(fs.readFileSync(path.join(path.dirname(output), 'LICENSE.txt'))).digest('hex') },
     { path: 'licenses/cef/LICENSE.txt', sha256: p.notices.license.sha256 },

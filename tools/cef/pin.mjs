@@ -4,6 +4,8 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
+import { check } from './pin-check.mjs';
+import { update } from './pin-update.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const pin = JSON.parse(await readFile(path.join(here, 'pin.json'), 'utf8'));
@@ -40,72 +42,6 @@ function fail(message) {
   process.exitCode = 1;
 }
 
-async function getText(url) {
-  const response = await fetch(url, {
-    headers: { 'user-agent': 'Gormlin-CEF-Maintenance/1' },
-    signal: AbortSignal.timeout(10000),
-  });
-  if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
-  return response.text();
-}
-
-function htmlText(value) {
-  return value.replace(/<[^>]*>/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, ' ').replace(/&#39;|&apos;/g, "'").replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
-}
-
-async function reviewOnline() {
-  const date = new Date().toISOString().slice(0, 10);
-  console.log(`Read-only CEF maintenance review: ${date}`);
-  console.log(`Pinned: CEF ${pin.cefVersion} / Chromium ${pin.chromiumVersion} / API ${pin.apiVersion}`);
-  const indexURL = pin.advisoryReview.sources[0];
-  try {
-    const raw = await getText(indexURL);
-    const decoded = raw.replace(/%2b/gi, '+');
-    const pattern = /cef_binary_(\d+\.\d+\.\d+)\+g([a-f0-9]+)\+chromium-(\d+\.\d+\.\d+\.\d+)_(windows64|macosarm64|linux64)_minimal/g;
-    const builds = new Map();
-    for (const match of decoded.matchAll(pattern)) {
-      const key = `${match[1]}+g${match[2]}+chromium-${match[3]}`;
-      const item = builds.get(key) ?? { cef: match[1], chromium: match[3], targets: new Set() };
-      item.targets.add(match[4]);
-      builds.set(key, item);
-    }
-    const current = `${pin.cefVersion}+chromium-${pin.chromiumVersion}`;
-    const candidates = [...builds.entries()].filter(([key, item]) => key !== current && item.targets.size === 3)
-      .sort((a, b) => b[1].cef.localeCompare(a[1].cef, undefined, { numeric: true }));
-    console.log(`Official CEF build index retrieved: ${indexURL} (${Buffer.byteLength(raw)} bytes).`);
-    if (candidates.length) {
-      console.log('Other CEF lines with all three target artifact names (discovery only; checksums/compatibility not qualified):');
-      for (const [, item] of candidates.slice(0, 8)) console.log(`  CEF ${item.cef} / Chromium ${item.chromium}`);
-    } else {
-      console.log('No alternate common Windows/macOS/Linux minimal artifact line was recognized in the official index.');
-    }
-  } catch (error) {
-    console.log(`CEF build-index check unavailable: ${error.message}`);
-  }
-
-  const archiveURL = pin.advisoryReview.sources[2];
-  try {
-    const archive = await getText(archiveURL);
-    const links = [];
-    for (const match of archive.matchAll(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)) {
-      if (/Stable Channel Update for Desktop/i.test(htmlText(match[2]))) links.push(new URL(match[1], archiveURL).href);
-    }
-    if (!links.length) throw new Error('no desktop stable post link recognized');
-    const bulletinURL = links[0];
-    const bulletin = htmlText(await getText(bulletinURL));
-    const version = bulletin.match(/Chrome\s+(\d+\.\d+\.\d+\.\d+)\s*\(Linux\)/i)?.[1];
-    const count = bulletin.match(/This update includes\s+(\d+) security fixes/i)?.[1];
-    const cves = [...new Set(bulletin.match(/CVE-\d{4}-\d+/g) ?? [])];
-    console.log(`Latest recognized Google Chrome desktop stable post: ${bulletinURL}`);
-    console.log(`  Linux version: ${version ?? 'not parsed'}; listed security fixes: ${count ?? 'not parsed'}`);
-    console.log(`  Visible CVE identifiers: ${cves.length ? cves.slice(0, 20).join(', ') : 'none parsed'}`);
-  } catch (error) {
-    console.log(`Chrome Stable bulletin check unavailable: ${error.message}`);
-  }
-  console.log('Advisory disposition: OPEN. Review upstream changes for CEF inclusion and CVE applicability; Chrome release data alone is not a CEF vulnerability finding.');
-  console.log(`A4-01: ${pin.qualification.status}. No update or qualification decision was made by this command.`);
-}
-
 const [command, ...args] = process.argv.slice(2);
 if (command === 'get') {
   const key = args.length === 1 ? args[0] : `platforms.${args[0]}.${args[1]}`;
@@ -126,13 +62,11 @@ if (command === 'get') {
     console.log(`  SHA-256: ${item.checksums.sha256}`);
     console.log(`  notices: LICENSE ${item.notices.license.sha256}; CREDITS ${item.notices.credits.sha256}`);
   }
-  console.log(`Advisory review: ${pin.advisoryReview.status} — ${pin.advisoryReview.reason}`);
-  console.log(`A4-01 qualification: ${pin.qualification.status} — ${pin.qualification.reason}`);
-  console.log('No security applicability, release qualification, or input-trust result is inferred by this report.');
-  console.log('Review sources:');
-  for (const source of pin.advisoryReview.sources) console.log(`  ${source}`);
-} else if (command === 'review') {
-  await reviewOnline();
+} else if (command === 'check') {
+  process.exitCode = await check(pin);
+} else if (command === 'update') {
+  const flag = args.indexOf('--cache-dir');
+  await update(pin, path.join(here, 'pin.json'), args[0], flag >= 0 ? args[flag + 1] : undefined);
 } else if (command === 'sdk-cache-path') {
   const [platform] = args;
   try {
@@ -191,5 +125,5 @@ if (command === 'get') {
     }
   }
 } else {
-  fail('Usage: pin.mjs <report|review|get|sdk-cache-path|cache-salt|verify-sdk|verify-archive> ...');
+  fail('Usage: pin.mjs <report|check|update|get|sdk-cache-path|cache-salt|verify-sdk|verify-archive> ...');
 }

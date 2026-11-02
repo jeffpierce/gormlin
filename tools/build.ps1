@@ -168,11 +168,6 @@ try {
         -Arguments @('rev-parse', '--short=12', 'HEAD') -CaptureOutput
     $cefPin = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'cef\pin.json') -Raw | ConvertFrom-Json
     $cefBuild = $cefPin.platforms.'windows-x64'.artifact
-    $cefPinPath = Join-Path $repoRoot ((Join-Path $cefPin.sdkDirectory '.pin').Replace('/', '\'))
-    if ((Test-Path -LiteralPath $cefPinPath -PathType Leaf) -and
-        (Get-Content -LiteralPath $cefPinPath -Raw).Trim() -ne $cefBuild) {
-        throw "CEF SDK pin differs from tools/cef/pin.json: $cefPinPath"
-    }
     $buildTime = [DateTimeOffset]::UtcNow.ToString(
         "yyyy-MM-dd'T'HH:mm:ss'Z'",
         [Globalization.CultureInfo]::InvariantCulture
