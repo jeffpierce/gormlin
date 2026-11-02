@@ -1,4 +1,4 @@
-import type { AlertEvent, AlertEventKind } from '../bridge/alertsWire';
+import type { AlertEvent, AlertEventKind } from '../bridge/generated/alerts.gen';
 import { stateFor, type PresentationState, type StateKind } from '../state-vocab';
 
 export type AlertAnnouncementLevel = 'polite' | 'assertive';

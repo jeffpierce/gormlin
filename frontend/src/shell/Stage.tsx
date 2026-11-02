@@ -1,5 +1,5 @@
 import type { ReactElement, ReactNode } from 'react';
-import type { AlertBadge } from '../bridge/alertsWire';
+import type { AlertBadgeObservation } from '../bridge/generated/alerts.gen';
 import { StageTabBar, stagePanelDomId, stageTabDomId } from './StageTabBar';
 import type { StageTab, SurfaceTab } from './StageTabBar';
 import { useStageRect } from './useStageRect';
@@ -41,7 +41,7 @@ export interface StageProps {
   /** Board-only controls live in the stage strip, beside the surface tabs. */
   toolbar?: ReactNode;
   /** Alerts badge for the Board tab in the compact strip. */
-  boardBadge?: AlertBadge;
+  boardBadge?: AlertBadgeObservation;
   browser: BrowserControlApi;
   browserAsk?: (prompt: string, observedURL: string, conversationId?: string) => string | null;
   browserAskTargets?: readonly BrowserAskTarget[];

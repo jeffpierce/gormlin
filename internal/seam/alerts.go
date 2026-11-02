@@ -66,10 +66,23 @@ type AlertEvent struct {
 	DiscordDelivery *AlertDeliveryReceipt `json:"discord_delivery,omitempty"`
 }
 
+// AlertDeliveryState is the closed set of Discord delivery states the page renders.
+type AlertDeliveryState string
+
+const (
+	AlertDeliveryPending         AlertDeliveryState = "pending"
+	AlertDeliverySending         AlertDeliveryState = "sending"
+	AlertDeliveryDelivered       AlertDeliveryState = "delivered"
+	AlertDeliveryFailed          AlertDeliveryState = "failed"
+	AlertDeliveryInterrupted     AlertDeliveryState = "interrupted"
+	AlertDeliverySkippedStartup  AlertDeliveryState = "skipped_startup"
+	AlertDeliverySkippedDisabled AlertDeliveryState = "skipped_disabled"
+)
+
 type AlertDeliveryReceipt struct {
-	State      string `json:"state"`
-	ObservedAt string `json:"observed_at,omitempty"`
-	Reason     string `json:"reason,omitempty"`
+	State      AlertDeliveryState `json:"state"`
+	ObservedAt string             `json:"observed_at,omitempty"`
+	Reason     string             `json:"reason,omitempty"`
 }
 type AlertPreferenceCommand struct {
 	ExpectedRevision uint64         `json:"expected_revision"`

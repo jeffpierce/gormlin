@@ -1,6 +1,6 @@
 import type { ReactElement, ReactNode } from 'react';
 import { useEffect, useRef } from 'react';
-import type { AlertBadge } from '../bridge/alertsWire';
+import type { AlertBadgeObservation } from '../bridge/generated/alerts.gen';
 import { useRovingTabIndex } from '../primitives/focus';
 import '../primitives/target-size/target-size.css';
 import { StageTabBadge, boardBadgeText } from './StageTabBadge';
@@ -43,7 +43,7 @@ export interface StageTabBarProps {
   onNaturalWidth?: (px: number) => void;
   toolbar?: ReactNode;
   /** Compact (surface) strip only: the alerts badge, shown on the Board tab so a parked ceiling or hold is visible from Chat. */
-  boardBadge?: AlertBadge;
+  boardBadge?: AlertBadgeObservation;
 }
 
 // Keep Admin in the roving sequence at every width. Removing it from the

@@ -1,4 +1,4 @@
-import type { AlertChannel, AlertChannelCapability } from '../bridge/alertsWire';
+import type { AlertChannel, AlertChannelCapability } from '../bridge/generated/alerts.gen';
 
 const LABELS: Readonly<Record<AlertChannel, string>> = { in_app: 'In-app', badge: 'Badge', os_toast: 'OS toast', discord: 'Discord' };
 
