@@ -14,6 +14,10 @@ interface Window {
 }
 const counts = (): Counts => ({ queued: 0, started: 0, completed: 0, queue_full: 0, expired: 0, unavailable: 0 });
 const failed = (event: ReadAdmissionEvent): boolean => ['queue_full', 'expired', 'unavailable'].includes(event.reason);
+// A background poll that waited too long is back-pressure: the panel keeps its last observed state and the next
+// poll replaces it. A lost foreground read, or a host that cannot be reached, is a failure an operator acts on.
+const actionable = (lane: Lane, reason: ReadAdmissionEvent['reason']): boolean =>
+  lane === 'foreground' ? ['queue_full', 'expired', 'unavailable'].includes(reason) : reason === 'unavailable';
 
 /** Body-free admission observations. Aggregate routine traffic so diagnostics
  * cannot reproduce the read flood; retain the first exact refusal per window. */
@@ -24,9 +28,11 @@ export function createReadAdmissionDiagnostics(report: (event: UIEventInput) => 
   const flush = (): void => {
     timer = undefined;
     for (const [lane, window] of windows) {
-      const errors = window.counts.queue_full + window.counts.expired + window.counts.unavailable;
-      // A window without a refusal reports nothing an operator acts on, so it is debug (--debug=ui.events).
-      report({ level: errors > 0 ? 'warn' : 'debug', event: 'bridge.read_admission.summary', surface: 'shell', fields: {
+      const errors = lane === 'foreground' ? window.counts.queue_full + window.counts.expired + window.counts.unavailable
+        : window.counts.unavailable;
+      const refused = window.counts.queue_full + window.counts.expired + window.counts.unavailable;
+      // Only an actionable refusal is a warning; background back-pressure is info and a clean window is debug (--debug=ui.events).
+      report({ level: errors > 0 ? 'warn' : refused > 0 ? 'info' : 'debug', event: 'bridge.read_admission.summary', surface: 'shell', fields: {
         lane, ...window.counts, high_inflight: window.highInflight, high_waiting: window.highWaiting,
         max_wait_ms: window.maxWait, max_age_ms: window.maxAge, host_state: hostState(),
         last_schema: window.last.schema, last_correlation_id: window.last.correlation_id,
@@ -50,7 +56,7 @@ export function createReadAdmissionDiagnostics(report: (event: UIEventInput) => 
     window.maxAge = Math.max(window.maxAge, event.age_ms);
     if (failed(event) && !window.reportedFailures.has(event.reason)) {
       window.reportedFailures.add(event.reason);
-      report({ level: 'warn', event: 'bridge.read_admission.refused', surface: 'shell', cause: event.reason,
+      report({ level: actionable(lane, event.reason) ? 'warn' : 'info', event: 'bridge.read_admission.refused', surface: 'shell', cause: event.reason,
         fields: { lane, schema: event.schema, read_correlation_id: event.correlation_id, reason: event.reason,
           inflight: event.inflight, waiting: event.waiting, max_inflight: event.max_inflight, max_waiting: event.max_waiting,
           age_ms: event.age_ms, wait_ms: event.wait_ms, dispatch_gate: event.dispatch_gate, host_state: hostState() } });

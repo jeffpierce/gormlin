@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { useId, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
 import '../primitives/focus';
 import '../primitives/target-size/target-size.css';
 import './a11y.css';
@@ -140,13 +140,26 @@ export function Composer({
     const files = clipboardImages(event.clipboardData);
     if (files.length === 0) return;
     event.preventDefault();
+    attachImages(files, 'pasting');
+  }
+
+  // A dropped image is attached like a pasted one. Any other dropped file is swallowed by
+  // blockFileDropNavigation so the shell document is never navigated to it.
+  function handleDrop(event: DragEvent<HTMLTextAreaElement>): void {
+    const files = clipboardImages(event.dataTransfer);
+    if (files.length === 0) return;
+    event.preventDefault();
+    attachImages(files, 'dropping');
+  }
+
+  function attachImages(files: File[], verb: 'pasting' | 'dropping'): void {
     if (attachDisabled) {
-      onImagePasteFeedback?.('Image paste is unavailable until Chat can import images.');
+      onImagePasteFeedback?.(`Image ${verb === 'pasting' ? 'paste' : 'drop'} is unavailable until Chat can import images.`);
       return;
     }
     const capture = onAttach?.() ?? null;
     if (capture === null) {
-      onImagePasteFeedback?.('Open a conversation before pasting an image.');
+      onImagePasteFeedback?.(`Open a conversation before ${verb} an image.`);
       return;
     }
     onImagePasteFeedback?.(null);
@@ -188,6 +201,7 @@ export function Composer({
             }}
             onKeyDown={handleKeyDown}
             onPaste={handlePaste}
+            onDrop={handleDrop}
           />
           <button
             type="button"
