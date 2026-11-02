@@ -32,14 +32,7 @@ func (r *Router) routeWorkerRoster(env Envelope, deps Deps, log *slog.Logger) {
 		r.replyError(env, seam.CodeRouteUnavailable, "Spawned worker roster is unavailable.", log)
 		return
 	}
-	var req struct {
-		Cursor               string        `json:"cursor"`
-		Limit                int           `json:"limit"`
-		ParentConversationID seam.OpaqueID `json:"parent_conversation_id"`
-		Action               string        `json:"action"`
-		WorkOriginID         seam.OpaqueID `json:"work_origin_id"`
-		OperationID          seam.OpaqueID `json:"operation_id"`
-	}
+	var req seam.WorkerRosterRequest
 	decoder := json.NewDecoder(bytes.NewReader(env.Payload))
 	decoder.DisallowUnknownFields()
 	if len(env.Payload) > 4096 || decoder.Decode(&req) != nil || decoder.Decode(&struct{}{}) != io.EOF {
@@ -48,7 +41,7 @@ func (r *Router) routeWorkerRoster(env Envelope, deps Deps, log *slog.Logger) {
 	}
 	principal := deps.Endpoint.PrincipalID
 	if env.Kind == KindCommand {
-		if req.Action != "stop" || req.WorkOriginID == "" || req.Cursor != "" || req.Limit != 0 || req.ParentConversationID != "" {
+		if req.Action != seam.WorkerRosterActionStop || req.WorkOriginID == "" || req.Cursor != "" || req.Limit != 0 || req.ParentConversationID != "" {
 			r.replyError(env, seam.CodeProtocolUnqualified, "Worker stop requires action stop and one exact work_origin_id.", log)
 			return
 		}
@@ -76,16 +69,12 @@ func (r *Router) routeWorkerRoster(env Envelope, deps Deps, log *slog.Logger) {
 				}
 				log.Info("worker roster stop routed", "decision_point", "message_authority_cancel",
 					"work_origin_id", req.WorkOriginID, "target_operation_id", operation, "outcome", outcome)
-				kind, payload := Outbound(KindReply, env.SchemaVersion, env.CorrelationID, struct {
-					Disposition   string                        `json:"disposition"`
-					OperationID   seam.OpaqueID                 `json:"operation_id,omitempty"`
-					WorkStop      *seam.WorkOperatorStopReceipt `json:"work_stop,omitempty"`
-					CancelOutcome seam.CancelOutcome            `json:"cancel_outcome"`
-				}{"cancel_requested", operation, result.WorkStop, outcome})
+				kind, payload := OutboundWire(KindReply, env.SchemaVersion, env.CorrelationID, seam.WorkerRosterStopOutcome{
+					Disposition: "cancel_requested", OperationID: operation, WorkStop: result.WorkStop, CancelOutcome: outcome})
 				r.post(kind, payload, env.CorrelationID)
 				return
 			}
-			kind, payload := Outbound(KindReply, env.SchemaVersion, env.CorrelationID, result)
+			kind, payload := OutboundWire(KindReply, env.SchemaVersion, env.CorrelationID, seam.WorkerRosterStopOutcome{Disposition: result.Disposition, WorkStop: result.WorkStop})
 			r.post(kind, payload, env.CorrelationID)
 		})
 		if !ok {
@@ -120,7 +109,7 @@ func (r *Router) routeWorkerRoster(env Envelope, deps Deps, log *slog.Logger) {
 			"parent_conversation_id", req.ParentConversationID, "cursor_present", req.Cursor != "",
 			"cursor_bytes", len(req.Cursor), "limit", req.Limit, "rows", len(page.Rows),
 			"next_cursor_present", page.NextCursor != "", "duration_ms", time.Since(started).Milliseconds())
-		kind, payload := Outbound(KindReply, env.SchemaVersion, env.CorrelationID, page)
+		kind, payload := OutboundWire(KindReply, env.SchemaVersion, env.CorrelationID, page)
 		r.post(kind, payload, env.CorrelationID)
 	})
 	if !ok {

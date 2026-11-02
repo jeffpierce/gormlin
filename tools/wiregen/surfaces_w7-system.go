@@ -51,5 +51,12 @@ func init() {
 			Schemas: []string{"SchemaAgentRetire", "SchemaAgentRestore", "SchemaAgentRetired"},
 			Open:    []string{"OpaqueID"},
 		},
+		Surface{
+			Name:    "workerRoster",
+			Pkg:     seamPkg,
+			Roots:   []string{"WorkerRosterRequest", "WorkerRosterPage", "WorkerRosterStopOutcome"},
+			Schemas: []string{"WorkerRosterSchema"},
+			Open:    []string{"OpaqueID"},
+		},
 	)
 }

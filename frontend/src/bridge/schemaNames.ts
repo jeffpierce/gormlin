@@ -61,7 +61,6 @@ export const Schema = {
   NativeOrphanAbandoned: 'gormlin.conversation.native-orphan-abandoned.v1',
   LiveControlQuery: 'gormlin.worker.control.query.v1', LiveControlCommand: 'gormlin.worker.control.command.v1',
   LiveControlRead: 'gormlin.worker.control.read.v1', LiveControlHistory: 'gormlin.worker.control.history.v1',
-  WorkerRoster: 'gormlin.worker.roster.read.v1',
   ImageImport: 'gormlin.image.import.v1',
   JobsList: 'gormlin.jobs.list.v1', JobsStatus: 'gormlin.jobs.status.v1',
   JobsOutput: 'gormlin.jobs.output.v1', JobsCancel: 'gormlin.jobs.cancel.v1',

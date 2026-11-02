@@ -49,7 +49,7 @@ import { usageRequests } from '../usage/usageRequests';
 import { usageHistoryRequests } from '../usage/usageHistoryRequests';
 import { subscriptionComparisonRequests } from '../usage/subscriptionComparisonRequests';
 import { billingReportRequests } from '../usage/billingReportRequests';
-import { workerRosterRequests } from './workerRosterRequests';
+import { workerRosterRequests } from './workerRosterClient';
 import { uiEventRequests } from './uiEventClient';
 import { clipboardRequests } from './clipboardRequests';
 export type RecoveryClient = ReturnType<typeof recoveryRequests>;

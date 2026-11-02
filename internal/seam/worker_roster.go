@@ -89,3 +89,29 @@ type WorkerRosterStopReply struct {
 	WorkStop    *WorkOperatorStopReceipt `json:"work_stop,omitempty"`
 	Invocation  *WorkInvocation          `json:"invocation,omitempty"`
 }
+
+// WorkerRosterAction is the one command the roster accepts.
+type WorkerRosterAction string
+
+const WorkerRosterActionStop WorkerRosterAction = "stop"
+
+// WorkerRosterRequest is a roster read (Cursor, Limit, ParentConversationID)
+// or a child stop (Action and WorkOriginID). The route refuses any mix.
+type WorkerRosterRequest struct {
+	Cursor               string             `json:"cursor,omitempty"`
+	Limit                int                `json:"limit,omitempty"`
+	ParentConversationID OpaqueID           `json:"parent_conversation_id,omitempty"`
+	Action               WorkerRosterAction `json:"action,omitempty"`
+	WorkOriginID         OpaqueID           `json:"work_origin_id,omitempty"`
+	OperationID          OpaqueID           `json:"operation_id,omitempty"`
+}
+
+// WorkerRosterStopOutcome is the page's view of a settled child stop: how the
+// stop was disposed and, when a running operation was cancelled, what the
+// cancel observed. The retained invocation and receipts stay in the host.
+type WorkerRosterStopOutcome struct {
+	Disposition   string                   `json:"disposition"`
+	OperationID   OpaqueID                 `json:"operation_id,omitempty"`
+	WorkStop      *WorkOperatorStopReceipt `json:"work_stop,omitempty"`
+	CancelOutcome CancelOutcome            `json:"cancel_outcome,omitempty"`
+}

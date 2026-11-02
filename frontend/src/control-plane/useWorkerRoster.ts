@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { WorkerRosterPage } from '../bridge/workerRosterWire';
-import type { WorkerRosterRow } from '../bridge/workerRosterWire';
+import type { WorkerRosterPage } from '../bridge/workerRosterClient';
+import type { WorkerRosterRow } from '../bridge/workerRosterClient';
 
 type ScopedPage = { readonly client: HostClient; readonly scope: string; readonly page: WorkerRosterPage; readonly loadedPages: number };
 type ScopedError = { readonly client: HostClient; readonly scope: string; readonly message: string };

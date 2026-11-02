@@ -5,7 +5,7 @@ import type { DAGRunSummary } from '../bridge/dagWire';
 import type { ActiveConversationWork } from '../bridge/globalWorkRequests';
 import type { HeartbeatOccurrence, HeartbeatSchedule } from '../bridge/heartbeatWire';
 import type { JobRecord } from '../bridge/jobsWire';
-import type { WorkerRosterRow } from '../bridge/workerRosterWire';
+import type { WorkerRosterRow } from '../bridge/workerRosterClient';
 import { useArchivedJobs } from './useArchivedJobs';
 import { conversationRows, dagRunRow, heartbeatRow, jobRow, rosterRow, splitRows, type BoardRow } from './boardWork';
 

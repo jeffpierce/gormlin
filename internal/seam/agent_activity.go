@@ -34,9 +34,12 @@ type ActiveWorkItem struct {
 }
 
 // ProviderRouteWait reasons.
+// ProviderWaitReason is why a provider-route wait exists.
+type ProviderWaitReason string
+
 const (
-	ProviderWaitCooldown = "provider_cooldown" // an observed 429/5xx paused the exact route
-	ProviderWaitPace     = "account_pace"      // ordinary per-account request spacing
+	ProviderWaitCooldown ProviderWaitReason = "provider_cooldown" // an observed 429/5xx paused the exact route
+	ProviderWaitPace     ProviderWaitReason = "account_pace"      // ordinary per-account request spacing
 )
 
 // ProviderRouteWait is the current-host observation of a provider-route wait:
@@ -44,10 +47,10 @@ const (
 // request may start. Until is the host's current schedule; a later 429 on the
 // same route may extend it. A restart clears it (the pacer is in memory).
 type ProviderRouteWait struct {
-	Reason          string   `json:"reason"`
-	AccountID       OpaqueID `json:"account_id"`
-	RouteInstanceID OpaqueID `json:"route_instance_id"`
-	ProviderStatus  int      `json:"provider_status,omitempty"`
+	Reason          ProviderWaitReason `json:"reason"`
+	AccountID       OpaqueID           `json:"account_id"`
+	RouteInstanceID OpaqueID           `json:"route_instance_id"`
+	ProviderStatus  int                `json:"provider_status,omitempty"`
 	// ProviderCause is qualified_temporary_rate_limit, unconfirmed_429 or
 	// server_error, from the observed evidence.
 	ProviderCause string `json:"provider_cause,omitempty"`
