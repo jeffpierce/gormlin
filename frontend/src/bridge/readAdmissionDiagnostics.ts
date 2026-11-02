@@ -1,5 +1,5 @@
 import type { ReadAdmissionEvent } from './readAdmission';
-import type { UIEventInput } from './uiEventWire';
+import type { UIEventInput } from './uiEventClient';
 
 type Lane = 'background' | 'foreground';
 type Counts = Record<ReadAdmissionEvent['reason'], number>;

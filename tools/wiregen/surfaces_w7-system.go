@@ -30,5 +30,12 @@ func init() {
 			Schemas: []string{"SchemaOrphanInspect", "SchemaOrphanRelease", "SchemaNativeOrphanAbandon"},
 			Open:    []string{"OpaqueID"},
 		},
+		Surface{
+			Name:    "uiEvent",
+			Pkg:     seamPkg,
+			Roots:   []string{"UIEvent", "UIEventAck"},
+			Schemas: []string{"SchemaUIEvent"},
+			Open:    []string{"OpaqueID"},
+		},
 	)
 }

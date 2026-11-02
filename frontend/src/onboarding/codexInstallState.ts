@@ -1,5 +1,5 @@
 import { codexInstallActive, type CodexInstallClient, type CodexInstallObservation } from '../bridge/codexInstallWire';
-import type { UIEventInput, UISurface } from '../bridge/uiEventWire';
+import type { UIEventInput, UISurface } from '../bridge/uiEventClient';
 import { setupCause } from './setupDiagnostics';
 
 export interface CodexInstallView { readonly panelOpen: boolean; readonly observation?: CodexInstallObservation; readonly busy: boolean; readonly error: string }

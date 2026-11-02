@@ -15,6 +15,7 @@ import { ASK_USER } from './askUserWire';
 import { SchemaComputerUse } from './generated/computerUse.gen';
 import { SchemaMCPCatalog, SchemaMCPControl, SchemaMCPStatus } from './generated/mcpClient.gen';
 import { SchemaNativeOrphanAbandon, SchemaOrphanInspect, SchemaOrphanRelease } from './generated/orphanRecovery.gen';
+import { SchemaUIEvent } from './generated/uiEvent.gen';
 import { SchemaPermissionGrants, SchemaPermissionRevoke } from './generated/security.gen';
 import { WEBMCP } from './webmcpWire';
 import { PLAN } from './planWire';
@@ -111,7 +112,7 @@ export interface SendCommandPayload {
 }
 export interface CancelCommandPayload { readonly target_operation_id: string }
 export interface HostDiagnosticsQuery { readonly kind: 'query'; readonly schema_version: typeof Schema.HostDiagnostics; readonly correlation_id: CorrelationId; readonly payload: HostDiagnosticsRequest }
-export interface UIEventCommand { readonly kind: 'command'; readonly schema_version: typeof Schema.UIEvent; readonly correlation_id: CorrelationId; readonly payload: import('./uiEventWire').UIEventInput }
+export interface UIEventCommand { readonly kind: 'command'; readonly schema_version: typeof SchemaUIEvent; readonly correlation_id: CorrelationId; readonly payload: import('./generated/uiEvent.gen').UIEvent }
 export interface TranscriptLoadQueryPayload { readonly conversation_id: ConversationId | null }
 export interface MessageSendCommand { readonly kind: 'command'; readonly schema_version: typeof Schema.MessageSend; readonly correlation_id: CorrelationId; readonly payload: SendCommandPayload }
 export interface MessageCancelCommand { readonly kind: 'command'; readonly schema_version: typeof Schema.MessageCancel; readonly correlation_id: CorrelationId; readonly payload: CancelCommandPayload }

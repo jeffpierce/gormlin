@@ -64,6 +64,9 @@ func (m *mapper) expr(t types.Type, where string) (string, error) {
 				return "unknown", nil
 			}
 		}
+		if ts, ok := wireOverrides[obj.Name()]; ok {
+			return ts, nil
+		}
 		if mk := hasMarshaler(n); mk != "" {
 			return "", fmt.Errorf("wiregen: %s: type %s has a custom %s; add an explicit mapping before using it on the wire", where, obj.Name(), mk)
 		}

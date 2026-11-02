@@ -1,12 +1,17 @@
-import { Schema } from './schemaNames';
-import type { UIEventInput, UIEventReply } from './uiEventWire';
+import { SchemaUIEvent } from './generated/uiEvent.gen';
+import type { UIEvent, UIEventAck } from './generated/uiEvent.gen';
+import type { ClientRequest } from './clientRequests';
 
-type Request = (kind: string, schema: string, payload: Record<string, unknown>, replies: readonly string[], deadlineMs?: number) => Promise<unknown>;
+export type { UIEventLevel, UISurface } from './generated/uiEvent.gen';
+export type UIEventInput = UIEvent;
+export type UIEventReply = UIEventAck;
+
 const sensitive = /(token|secret|password|credential|authorization|api[_-]?key|cookie)/i;
 const credentialValue = /(bearer\s+\S+|sk-[a-z0-9_-]{8,}|gh[pousr]_[a-z0-9_]{8,})/ig;
 const scrub = (value: string): string => value.replace(credentialValue, '[REDACTED]');
 
-function bounded(input: UIEventInput): Record<string, unknown> {
+// The page bounds and redacts what it sends; the host validates it again.
+function bounded(input: UIEventInput): UIEventInput {
   const fields: Record<string, string | number | boolean | null> = {};
   Object.entries(input.fields ?? {}).slice(0, 16).forEach(([key, value]) => {
     // A context-menu token is a small integer counter, not a credential; the host allows it too.
@@ -25,12 +30,8 @@ function bounded(input: UIEventInput): Record<string, unknown> {
   };
 }
 
-export function uiEventRequests(request: Request) {
+export function uiEventRequests(request: ClientRequest) {
   return { async uiEvent(input: UIEventInput): Promise<UIEventReply> {
-    if (!/^[a-z0-9._-]{1,64}$/.test(input.event)) throw new Error('Invalid UI event name.');
-    if (!['debug', 'info', 'warn', 'error'].includes(input.level)) throw new Error('Invalid UI event level.');
-    const value = await request('command', Schema.UIEvent, bounded(input), [Schema.UIEvent], 10_000);
-    if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length !== 0) throw new Error('Malformed UI event acknowledgement.');
-    return value as UIEventReply;
+    return (await request('command', SchemaUIEvent, { ...bounded(input) }, [SchemaUIEvent], 10_000)) as UIEventReply;
   } };
 }
