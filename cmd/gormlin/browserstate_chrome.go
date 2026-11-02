@@ -13,7 +13,7 @@ func (b *browserWiring) routeChromeEvent(ev cef.Event) bool {
 	case cef.EventFindResult:
 		b.observeFindResult(ev)
 	default:
-		return false
+		return b.routePageAccessEvent(ev)
 	}
 	return true
 }
@@ -22,4 +22,5 @@ func (b *browserWiring) routeChromeEvent(ev cef.Event) bool {
 func (b *browserWiring) addChromeState(state map[string]any) {
 	state["downloads"] = b.chrome.downloadsCopy()
 	state["find"] = b.chrome.findCopy()
+	state["page_permissions"], state["popups"], state["page_permission_rules"] = b.pageAccessLocked()
 }

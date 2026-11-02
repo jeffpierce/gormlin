@@ -267,6 +267,7 @@ enum {
   SHIM_EV_DOWNLOAD = 15 /* download id/progress/state, no URL or path */
 };
 
+#include "shim_page_access.h" /* popup event codes and the permission answer call */
 #include "shim_fetch.h" /* web_fetch's windowless browsers and their event codes */
 
 /* Native navigation observations are a separate provenance channel. They

@@ -33,6 +33,11 @@ func (w *windowStartup) startNormalBrowser(d windowDeps, browser *browserWiring,
 	}
 	browser.egress = newEgressGuard(d.configAuthority, w.log)
 	browser.agentTools = agentRoleTools(d.configAuthority)
+	browser.pageAccess.config = d.configAuthority
+	browser.pageAccess.current = func() ([]seam.PagePermissionRule, uint64) {
+		snapshot := d.configAuthority.Current()
+		return snapshot.Config.PagePermissions, snapshot.Revision
+	}
 	browser.toolbarOrigin = tools.Origin{Kind: "local-gui-browser-controls", ID: string(w.surface.Endpoint.EndpointID)}
 	// Outbound posts are safe before normal ingress is published.
 	browser.SetRouter(w.gate.OutboundRouter())

@@ -304,5 +304,6 @@ void shim_set_str(cef_string_t* out, const unsigned short* s, int n);
 
 #include "shim_webmcp.h"
 #include "shim_ext.h"
+#include "shim_page_access_internal.h"
 
 #endif /* CEF_SHIM_INTERNAL_H */

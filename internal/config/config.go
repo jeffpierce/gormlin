@@ -27,6 +27,9 @@ type Config struct {
 	// ComputerUseHolders lists the standing agents allowed to hold computer_use.
 	// An explicit empty list means no agent may.
 	ComputerUseHolders []string `json:"computer_use_holders"`
+	// PagePermissions are the operator's stored web-page permission decisions
+	// (Always allow / Block per origin and permission); see page_permissions.go.
+	PagePermissions []seam.PagePermissionRule `json:"page_permissions,omitempty"`
 	// Nil keeps the profile-local default; an explicit empty slice disables roots.
 	SkillsDirectories []string `json:"SkillsDirectories,omitempty"`
 	ShellUDF          string

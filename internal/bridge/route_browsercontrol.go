@@ -44,6 +44,8 @@ var browserControlActions = map[string]struct{}{
 	"take_wheel": {}, "resume_agent": {}, "allow_agent": {}, "stop_agent": {},
 	BrowserActionReloadHard: {}, BrowserActionCloseOtherTabs: {}, BrowserActionFind: {}, BrowserActionStopFind: {},
 	BrowserActionDownloadOpen: {}, BrowserActionDownloadShow: {}, BrowserActionDownloadCancel: {}, BrowserActionDownloadClear: {},
+	BrowserActionPagePermissionAllowOnce: {}, BrowserActionPagePermissionAlways: {}, BrowserActionPagePermissionBlock: {},
+	BrowserActionPagePermissionDismiss: {}, BrowserActionPagePermissionForget: {},
 }
 
 type BrowserControlEvent struct {
@@ -64,6 +66,8 @@ type BrowserControlEvent struct {
 	ObservedURL              string               `json:"observed_url,omitempty"`
 	AnswerState              string               `json:"answer_state,omitempty"`
 	DownloadID               *uint32              `json:"download_id,omitempty"`
+	Origin                   string               `json:"origin,omitempty"`
+	Permission               string               `json:"permission,omitempty"`
 	Query                    string               `json:"query,omitempty"`
 	Forward                  *bool                `json:"forward,omitempty"`
 	FindNext                 *bool                `json:"find_next,omitempty"`
@@ -108,6 +112,11 @@ type BrowserControlResult struct {
 	Keyboard      *BrowserKeyboardShortcut       `json:"keyboard_shortcut,omitempty"`
 	Downloads     []BrowserDownload              `json:"downloads,omitempty"`
 	Find          *BrowserFind                   `json:"find,omitempty"`
+	// PagePermissions are requests waiting on the operator; Popups are open
+	// page popup windows; PagePermissionRules are the stored decisions.
+	PagePermissions     []BrowserPagePermission   `json:"page_permissions,omitempty"`
+	Popups              []BrowserPopup            `json:"popups,omitempty"`
+	PagePermissionRules []seam.PagePermissionRule `json:"page_permission_rules,omitempty"`
 	// SourceProgress is absent until the host has observed a qualified page
 	// read by an accepted operation against this exact target/generation.
 	SourceProgress *seam.BrowserSourceProgress `json:"source_progress,omitempty"`
@@ -146,6 +155,14 @@ func (r *Router) routeBrowserControl(env Envelope, deps Deps, log *slog.Logger) 
 	}
 	if (cmd.Action == BrowserActionDownloadOpen || cmd.Action == BrowserActionDownloadShow || cmd.Action == BrowserActionDownloadCancel) && cmd.DownloadID == nil {
 		r.replyError(env, seam.CodeProtocolUnqualified, "browser download id is required", log)
+		return
+	}
+	if pagePermissionAction(cmd.Action) && cmd.RequestID == "" {
+		r.replyError(env, seam.CodeProtocolUnqualified, "browser page permission request id is required", log)
+		return
+	}
+	if cmd.Action == BrowserActionPagePermissionForget && (cmd.Origin == "" || cmd.Permission == "") {
+		r.replyError(env, seam.CodeProtocolUnqualified, "browser page permission origin and permission are required", log)
 		return
 	}
 	if cmd.Action == BrowserActionMoveTab && cmd.ToIndex == nil {

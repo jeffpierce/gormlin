@@ -1,0 +1,18 @@
+package seam
+
+// PagePermissionRule is one stored operator decision for a web page's
+// permission request, keyed by exact origin and permission name.
+// Decision is "allow" (Always allow) or "block".
+type PagePermissionRule struct {
+	Origin     string `json:"origin"`
+	Permission string `json:"permission"`
+	Decision   string `json:"decision"`
+}
+
+// PagePermissionEdit sets or clears one rule. An empty Decision removes the
+// rule so the next request prompts again.
+type PagePermissionEdit struct {
+	Origin     string `json:"origin"`
+	Permission string `json:"permission"`
+	Decision   string `json:"decision,omitempty"`
+}

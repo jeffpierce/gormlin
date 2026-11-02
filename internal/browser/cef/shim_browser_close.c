@@ -12,6 +12,8 @@ int CEF_CALLBACK shim_on_do_close(cef_life_span_handler_t* self,
   (void)self;
   if (browser == NULL) return 1;
   handle = shim_table_find_by_browser_id(browser->get_identifier(browser));
+  /* A popup window is closed by CEF; only tab browsers are closed by the shim. */
+  if (handle == 0 && shim_popup_tracked(browser->get_identifier(browser))) return 0;
   if (handle > 0 && shim_views_is_handle(handle) &&
       shim_slot_get(handle)->context_kind == 2) return 0;
   return 1;

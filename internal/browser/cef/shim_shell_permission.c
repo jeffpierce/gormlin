@@ -14,7 +14,8 @@
  * TimeoutError after 4 s). A clipboard-only prompt from the shell is granted
  * once, within 3 s of a clipboard menu choice in that shell browser. Any other
  * shell clipboard prompt is denied, so it fails fast instead of hanging. Other
- * prompts, and every prompt from page browsers, keep CEF's default handling.
+ * shell prompts keep CEF's default handling. Page browsers (tabs and their
+ * popups) are handed to shim_page_permission.c, which defers to Go.
  */
 
 extern void goCefPermissionPrompt(int handle, int context_kind,
@@ -47,7 +48,24 @@ static int CEF_CALLBACK show_permission_prompt(
   shim_slot_t* slot = handle > 0 ? shim_slot_get(handle) : NULL;
   int context_kind = slot != NULL ? slot->context_kind : 0;
   int handled = 0, decision = 0, cause = 0;
-  (void)self; (void)prompt_id; (void)requesting_origin;
+  int popup = handle == 0 && browser != NULL && browser->get_identifier != NULL &&
+              shim_popup_tracked(browser->get_identifier(browser));
+  (void)self;
+  /* Web pages (tabs and their popups) are answered by Go, from the stored
+   * per-origin decision or Jeff's prompt; the callback is kept until then. */
+  if ((context_kind == 1 || popup) && callback != NULL && browser != NULL) {
+    int owner = popup ? shim_popup_opener_handle(browser->get_identifier(browser)) : handle;
+    if (shim_page_permission_request(browser, owner, popup, 0, prompt_id,
+            requesting_origin, requested_permissions, callback)) {
+      browser->base.release(&browser->base);
+      return 1;
+    }
+    callback->cont(callback, CEF_PERMISSION_RESULT_DENY);
+    goCefPermissionPrompt(handle, context_kind, (unsigned int)requested_permissions, 2, 4);
+    callback->base.release(&callback->base);
+    browser->base.release(&browser->base);
+    return 1;
+  }
   if (context_kind == 2 && requested_permissions == CEF_PERMISSION_TYPE_CLIPBOARD &&
       callback != NULL && callback->cont != NULL) {
     int armed = g_armed_handle == handle && GetTickCount64() <= g_armed_until;
@@ -68,6 +86,44 @@ static int CEF_CALLBACK show_permission_prompt(
   return handled;
 }
 
+/* getUserMedia and screen capture arrive here, not at the prompt callback.
+ * Tabs and popups are answered by Go; the shell keeps CEF's default (deny). */
+static int CEF_CALLBACK request_media_access(
+    cef_permission_handler_t* self, cef_browser_t* browser, cef_frame_t* frame,
+    const cef_string_t* requesting_origin, uint32_t requested_permissions,
+    cef_media_access_callback_t* callback) {
+  int handle = prompt_handle(browser);
+  shim_slot_t* slot = handle > 0 ? shim_slot_get(handle) : NULL;
+  int context_kind = slot != NULL ? slot->context_kind : 0;
+  int popup = handle == 0 && browser != NULL &&
+              shim_popup_tracked(browser->get_identifier(browser));
+  int handled = 0;
+  (void)self;
+  if ((context_kind == 1 || popup) && callback != NULL && browser != NULL) {
+    int owner = popup ? shim_popup_opener_handle(browser->get_identifier(browser)) : handle;
+    handled = 1;
+    if (!shim_page_permission_request(browser, owner, popup, 1, 0,
+            requesting_origin, requested_permissions, callback)) {
+      callback->cancel(callback);
+      goCefPermissionPrompt(handle, context_kind, (unsigned int)requested_permissions, 2, 4);
+      callback->base.release(&callback->base);
+    }
+  } else if (callback != NULL) {
+    callback->base.release(&callback->base);
+  }
+  if (frame != NULL) frame->base.release(&frame->base);
+  if (browser != NULL) browser->base.release(&browser->base);
+  return handled;
+}
+
+static void CEF_CALLBACK dismiss_permission_prompt(
+    cef_permission_handler_t* self, cef_browser_t* browser, uint64_t prompt_id,
+    cef_permission_request_result_t result) {
+  (void)self;
+  shim_page_permission_withdraw_prompt(browser, prompt_id, (int)result);
+  if (browser != NULL) browser->base.release(&browser->base);
+}
+
 static cef_permission_handler_t* CEF_CALLBACK get_permission_handler(
     cef_client_t* self) {
   (void)self;
@@ -83,6 +139,8 @@ void shim_shell_permission_install(cef_client_t* client) {
         sizeof(*g_permission_handler));
     if (g_permission_handler == NULL) return;
     g_permission_handler->on_show_permission_prompt = show_permission_prompt;
+    g_permission_handler->on_request_media_access_permission = request_media_access;
+    g_permission_handler->on_dismiss_permission_prompt = dismiss_permission_prompt;
   }
   client->get_permission_handler = get_permission_handler;
 }

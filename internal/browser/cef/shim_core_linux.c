@@ -251,6 +251,7 @@ int shim_start(const unsigned short* content, int content_len,
 
 void shim_do_work(void) { if (p_cef_do_message_loop_work) p_cef_do_message_loop_work(); }
 void shim_shutdown(void) {
+  shim_popup_close_all();
   shim_home_unregister();
   shim_contexts_stop();
   if (p_cef_shutdown) p_cef_shutdown();

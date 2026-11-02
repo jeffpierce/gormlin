@@ -117,6 +117,10 @@ func cloneControlCommand(cmd seam.ConfigApplyCommand) seam.ConfigApplyCommand {
 		}
 		cmd.Patch.ConversationPermissionTier = &v
 	}
+	if cmd.Patch.PagePermission != nil {
+		v := *cmd.Patch.PagePermission
+		cmd.Patch.PagePermission = &v
+	}
 	if cmd.Patch.General != nil {
 		v := *cmd.Patch.General
 		if v.DefaultPermissionTier != nil {
