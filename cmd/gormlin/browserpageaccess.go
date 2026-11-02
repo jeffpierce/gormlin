@@ -59,6 +59,8 @@ func (b *browserWiring) routePageAccessEvent(ev cef.Event) bool {
 	case cef.EventPopupRequested, cef.EventPopupOpened, cef.EventPopupClosed, cef.EventPopupRefused,
 		cef.EventPopupAborted, cef.EventPopupAddress, cef.EventPopupTitle:
 		b.observePopup(ev)
+	case cef.EventPopupTabAdopted:
+		b.adoptPopupTab(ev)
 	default:
 		return false
 	}
@@ -84,7 +86,7 @@ func (b *browserWiring) observePopup(ev cef.Event) {
 	case cef.EventPopupRequested:
 		route := "page_popup"
 		if p.AsTab {
-			route = "gormlin_tab"
+			route = "tab_adopted"
 		}
 		args = append(args, "popup_id", p.PopupID, "user_gesture", p.UserGesture, "disposition", p.Disposition,
 			"disposition_name", cef.DispositionName(p.Disposition), "no_javascript_access", p.NoJavaScriptAccess,
@@ -135,9 +137,6 @@ func (b *browserWiring) observePopup(ev cef.Event) {
 		level = b.log.Debug // page-driven and frequent; page titles are never logged
 	}
 	level("browser popup", args...)
-	if ev.Kind == cef.EventPopupRequested && p.AsTab {
-		b.openPopupTab(ev)
-	}
 	if changed && !b.browserWindowTearingDown() {
 		b.postState()
 	}

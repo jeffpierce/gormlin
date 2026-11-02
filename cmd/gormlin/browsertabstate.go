@@ -18,6 +18,7 @@ type browserTabState struct {
 	pendingHistoryRequest              uint64
 	pendingHistoryNavigation           bool
 	lastHistoryAddress                 string
+	openerHandle                       cef.Handle // the tab a page opened this one from
 }
 
 func (b *browserWiring) activeTabLocked() *browserTabState { return b.tabs[b.activeHandle] }

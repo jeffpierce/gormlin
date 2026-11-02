@@ -11,6 +11,7 @@
  * that can retire that lifetime. Iterate by handle and re-lookup each record. */
 typedef struct shim_slot_t {
   int handle, browser_id, context_kind, retiring;
+  int close_detached; /* Windows: page window moved under the close sink */
   int shell_menu_surface_valid, shell_menu_surface_token, shell_menu_surface_count;
   int shell_menu_open_token, shell_menu_open_count;
   unsigned long long shell_menu_received_tick;

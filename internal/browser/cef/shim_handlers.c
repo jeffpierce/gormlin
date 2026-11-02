@@ -175,8 +175,8 @@ static void CEF_CALLBACK on_load_start(cef_load_handler_t* self,
                                        cef_browser_t* browser, cef_frame_t* frame,
                                        cef_transition_type_t transitionType) {
   (void)self;
-  (void)transitionType;
   if (frame == NULL || !frame->is_main(frame)) return;
+  shim_page_canvas_apply(browser, 2); /* a theme change since may have reset it */
   int h = shim_table_find_by_browser_id(browser->get_identifier(browser));
   if (h != 0) shim_emit_event(h, SHIM_EV_LOADSTART, NULL, 0);
   if (h != 0) shim_native_document_commit(h, browser, frame, transitionType);

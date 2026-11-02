@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
@@ -11,39 +12,169 @@ import (
 
 const popupTabTimeout = 20 * time.Second
 
-// openPopupTab opens a page's noopener tab link as a Gormlin tab. The shim has
-// already cancelled the popup on CEF's declared disposition and
-// no_javascript_access; a background disposition leaves the opener active.
-func (b *browserWiring) openPopupTab(ev cef.Event) {
+// adoptPopupTab registers a tab-disposition popup CEF created at the stage, opener
+// kept, as a tab. It runs on the fan-out so the tab exists before its own events.
+func (b *browserWiring) adoptPopupTab(ev cef.Event) {
 	p := ev.Popup
 	background := p.Disposition == cef.DispositionNewBackgroundTab
-	args := []any{"module", string(seam.ModuleBrowser), "receipt", true, "opener_handle", ev.Handle,
-		"popup_id", p.PopupID, "disposition", cef.DispositionName(p.Disposition), "background", background,
-		"target_url", shell.RedactNavigationURL(p.URL)}
+	tabID := string(seam.NewOpaqueID())
+	args := []any{"module", string(seam.ModuleBrowser), "receipt", true, "route", "tab_adopted",
+		"disposition", cef.DispositionName(p.Disposition), "background", background, "tab_id", tabID,
+		"native_handle", ev.Handle, "popup_browser_id", p.BrowserID, "opener_handle", p.OpenerHandle,
+		"matched_by", p.MatchedBy, "target_url", shell.RedactNavigationURL(p.URL)}
+	url := p.URL
+	if url == "" {
+		url = "about:blank"
+	}
 	b.mu.Lock()
-	opener := b.tabs[ev.Handle]
-	stopping := b.shuttingDown
-	if opener != nil {
+	stopping, duplicate := b.shuttingDown || b.adapter == nil, b.tabs[ev.Handle] != nil
+	if opener := b.tabs[p.OpenerHandle]; opener != nil {
 		args = append(args, "opener_tab_id", opener.ID)
+	}
+	if !stopping && !duplicate {
+		b.tabs[ev.Handle] = &browserTabState{ID: tabID, Handle: ev.Handle, URL: url, Title: "New tab",
+			Loading: true, NativeBrowserID: int(p.BrowserID), openerHandle: p.OpenerHandle}
+		b.insertAdoptedTabLocked(ev.Handle, p.OpenerHandle)
 	}
 	b.mu.Unlock()
 	switch {
-	case opener == nil:
-		b.log.Warn("browser popup tab refused", append(args, "reason", "opener_not_a_tab")...)
-		return
 	case stopping || b.browserWindowTearingDown():
-		b.log.Warn("browser popup tab refused", append(args, "reason", "browser_shutting_down")...)
+		b.log.Warn("browser popup tab adoption refused", append(args, "reason", "browser_shutting_down",
+			"effect", "host_shutdown_closes_it")...)
+		return
+	case duplicate:
+		b.log.Warn("browser popup tab adoption refused", append(args, "reason", "handle_already_a_tab")...)
 		return
 	}
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), popupTabTimeout)
-		defer cancel()
-		tabID, err := b.createTabWith(ctx, p.URL, false,
-			tabCreateOptions{cause: causePagePopupTab, background: background, pageOwner: true})
-		if err != nil {
-			b.log.Warn("browser popup tab failed", append(args, "error", err)...)
-			return
+	b.log.Info("browser popup tab registered", args...)
+	b.postState()
+	go b.presentAdoptedTab(ev.Handle, tabID, background, args)
+}
+
+// insertAdoptedTabLocked puts the tab right of its opener and the opener's
+// earlier page-opened tabs, as Chrome does. Caller holds b.mu.
+func (b *browserWiring) insertAdoptedTabLocked(handle, opener cef.Handle) {
+	at := len(b.tabOrder)
+	for i, candidate := range b.tabOrder {
+		if candidate != opener {
+			continue
 		}
-		b.log.Info("browser popup opened as tab", append(args, "tab_id", tabID)...)
-	}()
+		for at = i + 1; at < len(b.tabOrder); at++ {
+			if tab := b.tabs[b.tabOrder[at]]; tab == nil || tab.openerHandle != opener {
+				break
+			}
+		}
+		break
+	}
+	b.tabOrder = append(b.tabOrder, 0)
+	copy(b.tabOrder[at+1:], b.tabOrder[at:])
+	b.tabOrder[at] = handle
+	b.pinnedFirstLocked()
+}
+
+// presentAdoptedTab gives the adopted child the owner, geometry and visibility
+// of any tab; a foreground tab becomes active and takes focus like a new tab.
+func (b *browserWiring) presentAdoptedTab(handle cef.Handle, tabID string, background bool, args []any) {
+	ctx, cancel := context.WithTimeout(context.Background(), popupTabTimeout)
+	defer cancel()
+	b.presentationMu.Lock()
+	b.mu.Lock()
+	host, rect, visible := b.adapter.host, b.stageRect, b.stageVisible
+	occlusions := cloneStageOcclusions(b.stageOcclusions)
+	old, oldID := b.activeHandle, b.activeTabID
+	_, live := b.tabs[handle]
+	b.mu.Unlock()
+	if !live {
+		b.presentationMu.Unlock()
+		b.log.Info("browser popup tab closed before presentation", args...)
+		return
+	}
+	hidOld := false
+	err := b.readyAdoptedTab(ctx, host, handle, tabID, background || !visible)
+	if err == nil && !background && old != 0 && old != handle {
+		if err = host.Show(old, false); err == nil {
+			hidOld = true
+			b.logNativeVisibility(old, oldID, "adopt.previous_hide", causePagePopupTab, false)
+		}
+	}
+	if err == nil {
+		err = b.applyTabPresentation(handle, rect, occlusions, visible && !background)
+	}
+	if err != nil {
+		b.dropAdoptedTab(ctx, host, handle, old, oldID, hidOld, visible)
+		b.presentationMu.Unlock()
+		b.log.Warn("browser popup tab adoption failed", append(args, "error", err, "effect", "tab_closed")...)
+		b.postState()
+		return
+	}
+	b.logNativeVisibility(handle, tabID, "adopt.present", causePagePopupTab, visible && !background)
+	if !background {
+		b.mu.Lock()
+		if tab := b.tabs[handle]; tab != nil {
+			b.activeHandle, b.activeTabID = handle, tabID
+			b.url, b.title, b.loading = tab.URL, tab.Title, tab.Loading
+			b.observation.NativeBrowserID = tab.NativeBrowserID
+			if !b.attached { // the first tab after none remained
+				b.attached, b.reason, b.stateError = true, "", ""
+			}
+			b.refreshNavFlagsLocked()
+		}
+		b.mu.Unlock()
+		b.logNativeOcclusion(handle, tabID, "adopt.present", len(occlusions), nil)
+		_ = b.focusNativeTab(ctx, host, handle, tabID, "page_tab_adopted", visible)
+	}
+	b.presentationMu.Unlock()
+	if !background {
+		b.stopFindOnTabChange(old)
+	}
+	b.postState()
+	b.saveLibrary()
+	b.log.Info("browser popup tab adopted", append(args, "activated", !background, "stage_visible", visible)...)
+}
+
+// readyAdoptedTab checks the child runs in the content profile and gives it the
+// current owner's label; CEF shows it, so one that stays out of sight is hidden first.
+func (b *browserWiring) readyAdoptedTab(ctx context.Context, host *cef.Host, handle cef.Handle, tabID string, hideFirst bool) error {
+	if hideFirst {
+		if err := host.Show(handle, false); err != nil {
+			return err
+		}
+		b.logNativeVisibility(handle, tabID, "adopt.initial_hide", causePagePopupTab, false)
+	}
+	actual, err := host.ReadContext(handle)
+	if err != nil {
+		return err
+	}
+	if actual.Context != cef.ContentContext || !actual.SameExpected || actual.SharesOtherStorage {
+		return fmt.Errorf("browser popup tab context isolation failed: context=%s same_expected=%t shares_other_storage=%t",
+			actual.Context, actual.SameExpected, actual.SharesOtherStorage)
+	}
+	return b.inheritPageOwner(ctx, handle, tabID, causePagePopupTab)
+}
+
+// dropAdoptedTab unregisters a tab that could not be presented, closes its child
+// and restores the previous tab. Caller holds presentationMu.
+func (b *browserWiring) dropAdoptedTab(ctx context.Context, host *cef.Host, handle, old cef.Handle, oldID string, hidOld, visible bool) {
+	b.mu.Lock()
+	delete(b.tabs, handle)
+	for i, candidate := range b.tabOrder {
+		if candidate == handle {
+			b.tabOrder = append(b.tabOrder[:i], b.tabOrder[i+1:]...)
+			break
+		}
+	}
+	b.mu.Unlock()
+	closeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if err := host.Close(closeCtx, handle); err != nil {
+		b.log.Warn("browser popup tab cleanup close failed", "module", string(seam.ModuleBrowser),
+			"receipt", true, "native_handle", handle, "error", err)
+	}
+	if hidOld {
+		if err := host.Show(old, visible); err != nil {
+			b.log.Warn("browser popup tab restore failed", "module", string(seam.ModuleBrowser),
+				"receipt", true, "native_handle", old, "error", err)
+		}
+		b.logNativeVisibility(old, oldID, "adopt.restore_previous", causeRestore, visible)
+	}
 }
