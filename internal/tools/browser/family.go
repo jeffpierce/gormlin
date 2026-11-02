@@ -88,7 +88,8 @@ func FamilyDefinition() tools.ToolDefinition {
 			"list_tabs returns each open tab's id, url, title, loading, pinned and active state. switch_tab (tab_id) makes that tab the one every other action drives and the operator sees. close_tab (tab_id) closes it; a pinned tab must be unpinned first, and closing the last tab navigates it to the Home page instead. " +
 			"stop cancels the active tab's load; home navigates it to the operator's configured home page. " +
 			"select_option picks an option of a native select element by option_text and/or option_value (match_mode exact or contains, default exact) and reports whether the select's value read back as that option; for a custom dropdown use click_selector on it and then on its option. " +
-			"evaluate runs script in the active page: one JavaScript expression, or an immediately-invoked function for several statements. It returns the value as JSON text with its type; a Promise is not awaited, a throw comes back as an error message, and a script that does not parse fails as evaluation_failed. It acts with the page's own authority, so use it deliberately.",
+			"evaluate runs script in the active page: one JavaScript expression, or an immediately-invoked function for several statements. It returns the value as JSON text with its type; a Promise is not awaited, a throw comes back as an error message, and a script that does not parse fails as evaluation_failed. It acts with the page's own authority, so use it deliberately." +
+			"Interactive and root runs drive the operator's visible browser. A spawned child or DAG worker drives an invisible one-page browser of its own with a fresh profile (no operator logins or tabs), released when its run ends; there new_tab, read_accessibility_tree, audit_accessibility and measure_contrast are unavailable.",
 		InputSchema: []byte(browserSchema),
 	}
 }

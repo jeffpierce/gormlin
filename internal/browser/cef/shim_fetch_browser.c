@@ -2,8 +2,9 @@
 
 #include "shim_internal.h"
 #include "shim_slot_state.h"
+#include "shim_fetch.h"
 
-/* Windowless browsers for the agent web_fetch tool. Each one gets its own
+/* Windowless browsers for the agent web_fetch tool and for headless agent browsing. Each one gets its own
  * client (so popups, downloads and rendering are decided here and the
  * daily-driver client is untouched) and its own in-memory request context
  * (empty cache_path: no cookies, cache, logins or storage reach disk, and
@@ -39,8 +40,9 @@ static void CEF_CALLBACK f_paint(cef_render_handler_t* self, cef_browser_t* brow
                                  cef_paint_element_type_t type, size_t n,
                                  cef_rect_t const* dirty, const void* buffer,
                                  int width, int height) {
-  (void)self; (void)browser; (void)type; (void)n; (void)dirty;
-  (void)buffer; (void)width; (void)height; /* pixels are never used */
+  (void)self; (void)n; (void)dirty;
+  /* web_fetch never uses pixels; only agent browsers keep their last frame. */
+  if (type == PET_VIEW) shim_agent_store_frame(fetch_handle(browser), buffer, width, height);
 }
 
 static int CEF_CALLBACK f_before_popup(
@@ -185,41 +187,7 @@ static void fetch_client_init(void) {
   g_fclient->on_process_message_received = shim_read_client_process_message;
 }
 
-/* The browser's actual context must be neither the content nor the shell
- * profile, must not share storage with them, and must be in memory. */
-static int fetch_context_isolated(cef_browser_t* browser) {
-  cef_browser_host_t* host = browser->get_host(browser);
-  cef_request_context_t* actual;
-  cef_string_userfree_t path;
-  int isolated = 0, k;
-  if (host == NULL) return 0;
-  actual = host->get_request_context(host);
-  if (actual != NULL) {
-    isolated = 1;
-    for (k = 1; k <= 2; k++) {
-      cef_request_context_t* other = shim_context_for_kind(k);
-      if (other == NULL) {
-        isolated = 0;
-        break;
-      }
-      /* is_same / is_sharing_with each consume one reference. */
-      other->base.base.add_ref(&other->base.base);
-      if (actual->is_same(actual, other)) isolated = 0;
-      other->base.base.add_ref(&other->base.base);
-      if (actual->is_sharing_with(actual, other)) isolated = 0;
-    }
-    path = actual->get_cache_path(actual);
-    if (path != NULL) {
-      if (path->length != 0) isolated = 0;
-      p_cef_string_userfree_utf16_free((void*)path);
-    }
-    actual->base.base.release(&actual->base.base);
-  }
-  host->base.release(&host->base);
-  return isolated;
-}
-
-int shim_create_fetch_browser(const unsigned short* url, int url_len) {
+static int create_windowless(const unsigned short* url, int url_len, int kind) {
   cef_request_context_settings_t rs;
   cef_request_context_t* context;
   cef_window_info_t wi;
@@ -241,7 +209,7 @@ int shim_create_fetch_browser(const unsigned short* url, int url_len) {
     context->base.base.release(&context->base.base);
     return 0;
   }
-  shim_slot_get(handle)->context_kind = 3;
+  shim_slot_get(handle)->context_kind = kind;
   memset(&wi, 0, sizeof(wi));
   wi.size = sizeof(wi);
   wi.runtime_style = CEF_RUNTIME_STYLE_ALLOY;
@@ -250,7 +218,8 @@ int shim_create_fetch_browser(const unsigned short* url, int url_len) {
   wi.bounds.height = FETCH_VIEW_H;
   memset(&bs, 0, sizeof(bs));
   bs.size = sizeof(bs);
-  bs.windowless_frame_rate = 5;
+  bs.windowless_frame_rate = kind == SHIM_CONTEXT_AGENT ? 10 : 5;
+  if (kind == SHIM_CONTEXT_AGENT) bs.background_color = 0xFFFFFFFFu; /* opaque white page background */
   shim_set_str(&u, url, url_len);
   g_fclient->base.add_ref(&g_fclient->base); /* consumed by the call */
   previous = g_pending_handle;
@@ -274,11 +243,19 @@ int shim_create_fetch_browser(const unsigned short* url, int url_len) {
   }
   browser = shim_table_get(handle);
   if (browser == NULL) return shim_creation_fail("fetch_browser_retired_during_creation");
-  if (!fetch_context_isolated(browser)) {
+  if (!shim_fetch_context_isolated(browser)) {
     shim_close_fetch_browser(handle);
     return shim_creation_fail("fetch_context_not_isolated");
   }
   return handle;
+}
+
+int shim_create_fetch_browser(const unsigned short* url, int url_len) {
+  return create_windowless(url, url_len, SHIM_CONTEXT_FETCH);
+}
+
+int shim_create_agent_browser(const unsigned short* url, int url_len) {
+  return create_windowless(url, url_len, SHIM_CONTEXT_AGENT);
 }
 
 void shim_close_fetch_browser(int handle) {

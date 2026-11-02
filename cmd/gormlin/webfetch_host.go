@@ -10,7 +10,6 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/browser/cef"
 	"github.com/jeffpierce/gormlin/internal/browser/dom"
-	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools/webfetch"
 )
 
@@ -73,10 +72,7 @@ func (s *cefFetchSession) pump() {
 func (s *cefFetchSession) Events() <-chan webfetch.Event { return s.out }
 
 func (s *cefFetchSession) Read(ctx context.Context) (webfetch.Page, error) {
-	eval := func(ctx context.Context, _ *seam.BrowserReadContext, expression string) (string, seam.BrowserReadContext, error) {
-		return s.session.Eval(ctx, expression)
-	}
-	page, err := dom.NativeReadPage(ctx, eval, "text", nil)
+	page, err := dom.NativeReadPage(ctx, s.session.Eval, "text", nil)
 	if err != nil {
 		return webfetch.Page{}, err
 	}

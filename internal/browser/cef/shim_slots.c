@@ -91,6 +91,8 @@ void shim_table_free(int handle) {
   slot->browser = NULL;
   free(slot->owner_state);
   slot->owner_state = NULL;
+  free(slot->agent_frame);
+  slot->agent_frame = NULL;
   /* Cleanup can retire other slots. Find our predecessor afresh afterward. */
   shim_slot_t* previous = NULL;
   for (shim_slot_t* current = first_slot; current != slot; current = current->next)

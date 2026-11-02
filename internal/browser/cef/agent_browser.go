@@ -1,0 +1,202 @@
+//go:build windows || darwin || linux
+
+package cef
+
+/*
+#include "shim.h"
+*/
+import "C"
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"image"
+	"image/png"
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/browser/capture"
+)
+
+// agentFrameWait bounds how long Capture waits for a frame painted after the
+// request; the windowless browser paints on its own timer.
+const agentFrameWait = 2 * time.Second
+
+// AgentSession is one headless agent browser: the windowless, in-memory-context
+// browser of web_fetch, plus native input and screenshots. It has no view and
+// no window, so nothing an agent does with it reaches the operator's screen,
+// cursor, focus or profile.
+type AgentSession struct{ *FetchSession }
+
+// OpenAgentBrowser creates a headless agent browser that starts loading url.
+// The native layer verifies its request context is neither profile's and is in
+// memory; otherwise the browser is closed and the cause returned.
+func (h *Host) OpenAgentBrowser(ctx context.Context, url string) (*AgentSession, error) {
+	s, err := h.openWindowless(ctx, url, true)
+	if err != nil {
+		return nil, err
+	}
+	return &AgentSession{s}, nil
+}
+
+// Handle is the native handle, for logs and read correlation only.
+func (s *AgentSession) Handle() Handle { return s.handle }
+
+func (s *AgentSession) agentCall(ctx context.Context, unit string, call func(C.int) C.int) error {
+	return s.host.DoContext(ctx, func() error {
+		if call(C.int(s.handle)) == 0 {
+			return &DispatchError{Code: "agent_browser_gone", Cause: fmt.Errorf("cef: agent browser %d is closed (%s)", s.handle, unit)}
+		}
+		return nil
+	})
+}
+
+func (s *AgentSession) Navigate(ctx context.Context, url string) error {
+	return s.host.DoContext(ctx, func() error {
+		u := utf16Units(url)
+		accepted := C.shim_load_url(C.int(s.handle), u16ptr(u), C.int(len(u)))
+		if accepted == 0 {
+			return fmt.Errorf("cef: navigation refused: agent browser %d main frame unavailable", s.handle)
+		}
+		return nil
+	})
+}
+
+func (s *AgentSession) Back(ctx context.Context) error {
+	return s.history(ctx, "back", func(h C.int) C.int { return C.shim_go_back(h) })
+}
+
+func (s *AgentSession) Forward(ctx context.Context) error {
+	return s.history(ctx, "forward", func(h C.int) C.int { return C.shim_go_forward(h) })
+}
+
+func (s *AgentSession) history(ctx context.Context, direction string, call func(C.int) C.int) error {
+	return s.host.DoContext(ctx, func() error {
+		if call(C.int(s.handle)) == 0 {
+			return &DispatchError{Code: "no_history", Cause: fmt.Errorf("cef: no %s history", direction)}
+		}
+		return nil
+	})
+}
+
+func (s *AgentSession) Reload(ctx context.Context) error {
+	return s.host.DoContext(ctx, func() error { C.shim_reload(C.int(s.handle)); return nil })
+}
+
+func (s *AgentSession) MouseMove(ctx context.Context, x, y int32) error {
+	return s.agentCall(ctx, "mouse_move", func(h C.int) C.int { return C.shim_agent_mouse_move(h, C.int(x), C.int(y)) })
+}
+
+func (s *AgentSession) Click(ctx context.Context, x, y int32) error {
+	return s.agentCall(ctx, "click", func(h C.int) C.int { return C.shim_agent_mouse_click(h, C.int(x), C.int(y)) })
+}
+
+func (s *AgentSession) Wheel(ctx context.Context, x, y, dx, dy int32) error {
+	return s.agentCall(ctx, "wheel", func(h C.int) C.int {
+		return C.shim_agent_mouse_wheel(h, C.int(x), C.int(y), C.int(dx), C.int(dy))
+	})
+}
+
+// Keys dispatches one coherent stroke (or surrogate pair) as one native unit.
+func (s *AgentSession) Keys(ctx context.Context, events []KeyInput) error {
+	sequence := append([]KeyInput(nil), events...)
+	return s.host.DoContext(ctx, func() error {
+		for _, e := range sequence {
+			if C.shim_agent_key(C.int(s.handle), C.int(e.EventType), C.int(e.WindowsKeyCode), C.int(e.Modifiers), C.ushort(e.Character)) == 0 {
+				return &DispatchError{Code: "agent_browser_gone", Cause: fmt.Errorf("cef: agent browser %d is closed (key)", s.handle)}
+			}
+		}
+		return nil
+	})
+}
+
+type agentFrame struct {
+	width, height int
+	seq           uint64
+	bgra          []byte
+}
+
+// Capture returns the page as a PNG of the browser's own view, taken from a
+// frame painted after this call began. No window, screen or compositor of the
+// operator is involved.
+func (s *AgentSession) Capture(ctx context.Context) (capture.Result, error) {
+	started := time.Now().UTC()
+	floor, err := s.frameSeq(ctx)
+	if err != nil {
+		return capture.Result{}, err
+	}
+	if err := s.agentCall(ctx, "invalidate", func(h C.int) C.int { return C.shim_agent_invalidate(h) }); err != nil {
+		return capture.Result{}, err
+	}
+	deadline := time.NewTimer(agentFrameWait)
+	defer deadline.Stop()
+	for {
+		frame, ok, err := s.readFrame(ctx, floor)
+		if err != nil {
+			return capture.Result{}, err
+		}
+		if ok {
+			return encodeAgentFrame(frame, s.handle, started)
+		}
+		select {
+		case <-time.After(50 * time.Millisecond):
+		case <-deadline.C:
+			return capture.Result{}, errors.New("cef: agent browser painted no new frame within the capture wait")
+		case <-ctx.Done():
+			return capture.Result{}, ctx.Err()
+		}
+	}
+}
+
+// frameSeq is the sequence of the stored frame, zero before the first paint.
+func (s *AgentSession) frameSeq(ctx context.Context) (uint64, error) {
+	var seq uint64
+	err := s.host.DoContext(ctx, func() error {
+		var w, h C.int
+		var n C.ulonglong
+		if C.shim_agent_frame_info(C.int(s.handle), &w, &h, &n) != 0 {
+			seq = uint64(n)
+		}
+		return nil
+	})
+	return seq, err
+}
+
+// readFrame copies the stored frame when its sequence is above floor.
+func (s *AgentSession) readFrame(ctx context.Context, floor uint64) (agentFrame, bool, error) {
+	var f agentFrame
+	var ok bool
+	err := s.host.DoContext(ctx, func() error {
+		var w, h C.int
+		var n C.ulonglong
+		if C.shim_agent_frame_info(C.int(s.handle), &w, &h, &n) == 0 || uint64(n) <= floor {
+			return nil
+		}
+		buf := make([]byte, int(w)*int(h)*4)
+		if C.shim_agent_frame_copy(C.int(s.handle), (*C.uchar)(&buf[0]), C.int(len(buf))) == 0 {
+			return fmt.Errorf("cef: agent browser %d frame copy failed", s.handle)
+		}
+		f, ok = agentFrame{width: int(w), height: int(h), seq: uint64(n), bgra: buf}, true
+		return nil
+	})
+	return f, ok, err
+}
+
+func encodeAgentFrame(f agentFrame, handle Handle, started time.Time) (capture.Result, error) {
+	img := image.NewNRGBA(image.Rect(0, 0, f.width, f.height))
+	for i := 0; i+3 < len(f.bgra); i += 4 {
+		img.Pix[i], img.Pix[i+1], img.Pix[i+2], img.Pix[i+3] = f.bgra[i+2], f.bgra[i+1], f.bgra[i], 255
+	}
+	var out bytes.Buffer
+	if err := png.Encode(&out, img); err != nil {
+		return capture.Result{}, fmt.Errorf("cef: agent browser %d frame PNG encode: %w", handle, err)
+	}
+	return capture.Result{PNG: out.Bytes(), Width: f.width, Height: f.height, Metadata: capture.Metadata{
+		Source: "cef-offscreen-frame", BrowserID: int64(handle), StartedAt: started, CompletedAt: time.Now().UTC(),
+		TimestampBasis: "host_request_interval; frame_painted_after_request",
+		PixelFormat:    "PNG", ColorLimitation: "offscreen_paint_buffer; HDR_fidelity_unqualified",
+		HostAnnotationsIncluded: false, OSCursorExcluded: true,
+		Consistency: "frame_painted_after_request; DOM_and_pixels_not_atomic",
+	}}, nil
+}

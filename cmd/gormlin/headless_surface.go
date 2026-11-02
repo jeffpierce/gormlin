@@ -1,0 +1,202 @@
+package main
+
+// headless_surface.go -- one agent run's invisible browser. Spawned children
+// and DAG workers browse here, never in the operator's visible browser (DESIGN
+// section 5.2 visible-profile authority). It is a windowless CEF browser with
+// its own in-memory request context, so it shares no cookies, logins, cache or
+// tabs with the operator and owns no window, focus or cursor. It is driven by
+// native CEF input and read through the same renderer read bridge as the
+// visible browser; ADR-0004 A4-02 holds, no CDP is involved.
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"sync"
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/browser/capture"
+	"github.com/jeffpierce/gormlin/internal/browser/cef"
+	"github.com/jeffpierce/gormlin/internal/browser/wheel"
+	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/tools"
+	browsertools "github.com/jeffpierce/gormlin/internal/tools/browser"
+)
+
+type headlessSurface struct {
+	session   *cef.AgentSession
+	log       *slog.Logger
+	operation seam.OpaqueID
+	targetID  string
+
+	mu           sync.Mutex
+	loading      bool
+	revision     uint64 // every observed native event
+	document     uint64 // completed main-frame loads
+	httpStatus   int
+	lastEvent    string
+	rendererGone *int // termination status once the renderer died
+	changed      chan struct{}
+}
+
+func newHeadlessSurface(session *cef.AgentSession, operation seam.OpaqueID, log *slog.Logger) *headlessSurface {
+	s := &headlessSurface{session: session, log: log, operation: operation, loading: true,
+		targetID: fmt.Sprintf("headless:%d", session.Handle()), changed: make(chan struct{})}
+	go s.pump()
+	return s
+}
+
+// pump folds the browser's load, refusal and renderer events into the state the
+// navigation receipt and the liveness check read. It ends when the browser is
+// destroyed.
+func (s *headlessSurface) pump() {
+	for ev := range s.session.Events() {
+		s.mu.Lock()
+		s.revision++
+		s.lastEvent = ev.Kind.String()
+		switch ev.Kind {
+		case cef.EventFetchLoadEnd:
+			s.loading, s.httpStatus = false, ev.FetchAux
+			s.document++
+		case cef.EventFetchLoadError:
+			s.loading, s.httpStatus = false, 0
+			s.document++
+		case cef.EventFetchRenderGone:
+			status := ev.FetchAux
+			s.rendererGone, s.loading = &status, false
+		}
+		close(s.changed)
+		s.changed = make(chan struct{})
+		s.mu.Unlock()
+		switch ev.Kind {
+		case cef.EventFetchDownload, cef.EventFetchPopup:
+			s.log.Info("headless browser refused page request", "module", "browser", "receipt", true,
+				"operation_id", s.operation, "handle", s.session.Handle(), "kind", ev.Kind.String(),
+				"cause", "headless browsers have one page and no download destination")
+		case cef.EventFetchLoadError:
+			s.log.Info("headless browser load failed", "module", "browser", "operation_id", s.operation,
+				"handle", s.session.Handle(), "net_error_code", ev.FetchAux)
+		case cef.EventFetchRenderGone:
+			s.log.Warn("headless browser renderer gone", "module", "browser", "receipt", true,
+				"operation_id", s.operation, "handle", s.session.Handle(), "termination_status", ev.FetchAux)
+		}
+		if ev.Kind == cef.EventFetchClosed {
+			return
+		}
+	}
+}
+
+// alive refuses work on a browser whose renderer died; the lease stays until the
+// run ends, so the agent gets the cause rather than a silent blank page.
+func (s *headlessSurface) alive() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.rendererGone != nil {
+		return fmt.Errorf("headless browser renderer terminated (status %d); it cannot be reused in this run", *s.rendererGone)
+	}
+	return nil
+}
+
+func (s *headlessSurface) observation() seam.BrowserObservation {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return seam.BrowserObservation{Revision: s.revision, DocumentRevision: s.document,
+		NativeBrowserID: int(s.session.Handle()), NativeEvent: s.lastEvent, HTTPStatus: s.httpStatus,
+		Loading: s.loading, ObservedAt: time.Now().UTC()}
+}
+
+func (s *headlessSurface) Navigate(ctx context.Context, url string) error {
+	s.markLoading()
+	return s.session.Navigate(ctx, url)
+}
+
+func (s *headlessSurface) Back(ctx context.Context) error {
+	s.markLoading()
+	return s.session.Back(ctx)
+}
+
+func (s *headlessSurface) Forward(ctx context.Context) error {
+	s.markLoading()
+	return s.session.Forward(ctx)
+}
+
+func (s *headlessSurface) Reload(ctx context.Context) error {
+	s.markLoading()
+	return s.session.Reload(ctx)
+}
+
+func (s *headlessSurface) markLoading() {
+	s.mu.Lock()
+	s.loading = true
+	s.mu.Unlock()
+}
+
+func (s *headlessSurface) MouseMove(ctx context.Context, x, y float64) error {
+	return s.session.MouseMove(ctx, int32(x), int32(y))
+}
+
+func (s *headlessSurface) MouseClick(ctx context.Context, x, y float64) error {
+	return s.session.Click(ctx, int32(x), int32(y))
+}
+
+func (s *headlessSurface) MouseWheel(ctx context.Context, x, y, dx, dy float64) error {
+	return s.session.Wheel(ctx, int32(x), int32(y), int32(dx), int32(dy))
+}
+
+func (s *headlessSurface) ResolvePixelWheel(ctx context.Context, dx, dy int32) (wheel.Resolution, error) {
+	if err := ctx.Err(); err != nil {
+		return wheel.Resolution{}, err
+	}
+	return wheel.Resolve(dx, dy)
+}
+
+func (s *headlessSurface) Capture(ctx context.Context) (capture.Result, error) {
+	if err := s.alive(); err != nil {
+		return capture.Result{}, err
+	}
+	return s.session.Capture(ctx)
+}
+
+// Events is unused: the family reads page state through the DOM port and
+// navigation state through Navigation, never from this stream.
+func (s *headlessSurface) Events() <-chan browsertools.HostEvent { return nil }
+
+// HWND is zero: a headless browser has no window.
+func (s *headlessSurface) HWND() uintptr { return 0 }
+
+// Eval is retained for the BrowserHost port; measurement only.
+func (s *headlessSurface) Eval(ctx context.Context, expression string) (string, error) {
+	value, _, err := s.nativeRead(ctx, nil,
+		`(function(){var value=(`+expression+`);return value==null?"":String(value);})()`)
+	return value, err
+}
+
+// nativeRead evaluates expression through the renderer read bridge and logs
+// the settled read like the visible browser's.
+func (s *headlessSurface) nativeRead(ctx context.Context, expected *seam.BrowserReadContext, expression string) (string, seam.BrowserReadContext, error) {
+	if err := s.alive(); err != nil {
+		return "", seam.BrowserReadContext{}, err
+	}
+	started := time.Now()
+	value, read, err := s.session.Eval(ctx, expected, expression)
+	provenance := tools.ExecutionContextFrom(ctx)
+	outcome := "observed"
+	if err != nil {
+		outcome = "read_failed"
+		var nativeError *cef.ReadError
+		if errors.As(err, &nativeError) {
+			outcome = nativeError.Code
+		}
+	}
+	s.log.InfoContext(ctx, "headless browser native read settled", "module", "browser", "receipt", true,
+		"operation_id", provenance.OperationID, "tool_call_id", provenance.ToolCallID,
+		"config_revision", provenance.ConfigRevision, "handle", s.session.Handle(),
+		"expected_context", expected != nil, "outcome", outcome, "browser_id", read.BrowserID,
+		"frame_id", read.FrameID, "renderer_id", read.RendererID, "context_id", read.ContextID,
+		"result_bytes", len(value), "elapsed_ms", time.Since(started).Milliseconds())
+	if err != nil {
+		return "", seam.BrowserReadContext{}, err
+	}
+	return value, read, nil
+}
