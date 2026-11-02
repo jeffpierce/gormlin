@@ -12,9 +12,9 @@ import (
 // restoring brings it back (Jeff, 2026-11-02: "Approved"). From the window
 // these are always the operator's.
 const (
-	SchemaAgentRetire  = "gormlin.agent.retire.v1"
-	SchemaAgentRestore = "gormlin.agent.restore.v1"
-	SchemaAgentRetired = "gormlin.agent.retired.v1"
+	SchemaAgentRetire  = seam.SchemaAgentRetire
+	SchemaAgentRestore = seam.SchemaAgentRestore
+	SchemaAgentRetired = seam.SchemaAgentRetired
 )
 
 func init() {
@@ -44,12 +44,10 @@ func (r *Router) routeAgentLifecycle(env Envelope, deps Deps, log *slog.Logger) 
 			var list []seam.RetiredStandingAgent
 			if err = continuityDecode(env, &struct{}{}); err == nil {
 				list, err = deps.AgentLifecycle.ListRetiredStandingAgents(ctx)
-				body = map[string]any{"retired_agents": list}
+				body = seam.RetiredAgentsReply{RetiredAgents: list}
 			}
 		} else {
-			var req struct {
-				StandingAgentID seam.OpaqueID `json:"standing_agent_id"`
-			}
+			var req seam.AgentLifecycleRequest
 			if err = continuityDecode(env, &req); err == nil && req.StandingAgentID == "" {
 				err = seam.TypedError{Code: seam.CodeProtocolUnqualified, Message: "Retire and restore name one standing_agent_id."}
 			}
@@ -67,7 +65,7 @@ func (r *Router) routeAgentLifecycle(env Envelope, deps Deps, log *slog.Logger) 
 			r.replyTypedError(env, err, seam.CodeRouteUnavailable, err.Error(), log)
 			return
 		}
-		kind, payload := Outbound(KindReply, env.SchemaVersion, env.CorrelationID, body)
+		kind, payload := OutboundWire(KindReply, env.SchemaVersion, env.CorrelationID, body)
 		r.post(kind, payload, env.CorrelationID)
 	})
 	if !ok {

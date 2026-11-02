@@ -4,7 +4,7 @@ import { conversationInboxRequests } from './conversationInboxRequests';
 import { conversationNoticeRequests } from './conversationNoticeClient';
 import { conversationBranchRequests } from './conversationBranchClient';
 import { conversationArchiveRequests } from './conversationArchiveClient';
-import { agentLifecycleRequests } from './agentLifecycleRequests';
+import { agentLifecycleRequests } from './agentLifecycleClient';
 import type {
   ConversationAckRequest,
   ConversationAckReply,

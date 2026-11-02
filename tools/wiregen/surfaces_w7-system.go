@@ -44,5 +44,12 @@ func init() {
 			Schemas: []string{"SchemaAskUserPending", "SchemaAskUserAnswer"},
 			Open:    []string{"OpaqueID"},
 		},
+		Surface{
+			Name:    "agentLifecycle",
+			Pkg:     seamPkg,
+			Roots:   []string{"AgentLifecycleRequest", "StandingAgentRetirement", "RetiredAgentsReply"},
+			Schemas: []string{"SchemaAgentRetire", "SchemaAgentRestore", "SchemaAgentRetired"},
+			Open:    []string{"OpaqueID"},
+		},
 	)
 }
