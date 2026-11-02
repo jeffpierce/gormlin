@@ -44,7 +44,7 @@ export interface BrowserInputOwnerPayload {
   readonly revision: number; readonly state: BrowserInputOwnerState; readonly auto_acquire: boolean;
   readonly owner: BrowserActor | null; readonly previous_owner: BrowserActor | null;
   readonly resumable: boolean; readonly expires_at: string | null; readonly cause: string;
-  readonly receipt_id: string; readonly changed_at?: string; readonly effect_unobserved: boolean;
+  readonly changed_at?: string; readonly effect_unobserved: boolean;
 }
 
 export type BrowserNavigationOutcome = 'issued' | 'effect_interrupted' | 'rejected';

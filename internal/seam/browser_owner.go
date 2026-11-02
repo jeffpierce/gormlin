@@ -22,21 +22,6 @@ type BrowserOwnership struct {
 	Resumable        bool          `json:"resumable"`
 	ExpiresAt        *time.Time    `json:"expires_at"`
 	Cause            string        `json:"cause"`
-	ReceiptID        OpaqueID      `json:"receipt_id"`
 	ChangedAt        *time.Time    `json:"changed_at,omitempty"`
 	EffectUnobserved bool          `json:"effect_unobserved"`
-}
-
-type BrowserOwnershipReceipt struct {
-	ReceiptID           OpaqueID         `json:"receipt_id"`
-	RecoveryOfReceiptID OpaqueID         `json:"recovery_of_receipt_id,omitempty"`
-	OperationID         OpaqueID         `json:"operation_id"`
-	ParentOperationID   OpaqueID         `json:"parent_operation_id"`
-	TargetID            string           `json:"target_id"`
-	Generation          uint64           `json:"generation"`
-	Operator            SurfaceEndpoint  `json:"operator"`
-	Before              BrowserOwnership `json:"before"`
-	After               BrowserOwnership `json:"after"`
-	Cause               string           `json:"cause"`
-	CreatedAt           time.Time        `json:"created_at"`
 }

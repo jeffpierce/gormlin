@@ -7,7 +7,6 @@ export type BrowserActorPayload = BrowserActor;
 export type BrowserInputOwner = BrowserInputOwnerPayload;
 
 export interface BrowserControlOptions {
-  readonly expected_owner_operation_id?: string;
   readonly tab_id?: string;
   readonly pinned?: boolean;
   readonly to_index?: number;
@@ -31,9 +30,6 @@ export interface BrowserControlPayload {
   readonly url?: string;
   readonly target_id: string;
   readonly generation: number;
-  readonly expected_document_revision?: number;
-  readonly expected_owner_revision: number;
-  readonly expected_owner_operation_id: string;
   readonly tab_id?: string;
   readonly pinned?: boolean;
   readonly to_index?: number;

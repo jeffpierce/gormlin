@@ -49,30 +49,27 @@ var browserControlActions = map[string]struct{}{
 }
 
 type BrowserControlEvent struct {
-	Endpoint                 seam.SurfaceEndpoint `json:"-"`
-	ExpectedOwnerRevision    *uint64              `json:"expected_owner_revision,omitempty"`
-	ExpectedOwnerOperationID seam.OpaqueID        `json:"expected_owner_operation_id"`
-	Action                   string               `json:"action"`
-	ExpectedDocumentRevision *uint64              `json:"expected_document_revision,omitempty"`
-	URL                      string               `json:"url,omitempty"`
-	TabID                    string               `json:"tab_id,omitempty"`
-	Pinned                   *bool                `json:"pinned,omitempty"`
-	ToIndex                  *int                 `json:"to_index,omitempty"`
-	ActiveTabID              string               `json:"active_tab_id,omitempty"`
-	AnswerID                 string               `json:"answer_id,omitempty"`
-	ConversationID           string               `json:"conversation_id,omitempty"`
-	RequestID                string               `json:"request_id,omitempty"`
-	OperationID              string               `json:"operation_id,omitempty"`
-	ObservedURL              string               `json:"observed_url,omitempty"`
-	AnswerState              string               `json:"answer_state,omitempty"`
-	DownloadID               *uint32              `json:"download_id,omitempty"`
-	Origin                   string               `json:"origin,omitempty"`
-	Permission               string               `json:"permission,omitempty"`
-	Query                    string               `json:"query,omitempty"`
-	Forward                  *bool                `json:"forward,omitempty"`
-	FindNext                 *bool                `json:"find_next,omitempty"`
-	TargetID                 string               `json:"target_id"`
-	Generation               uint64               `json:"generation"`
+	Endpoint       seam.SurfaceEndpoint `json:"-"`
+	Action         string               `json:"action"`
+	URL            string               `json:"url,omitempty"`
+	TabID          string               `json:"tab_id,omitempty"`
+	Pinned         *bool                `json:"pinned,omitempty"`
+	ToIndex        *int                 `json:"to_index,omitempty"`
+	ActiveTabID    string               `json:"active_tab_id,omitempty"`
+	AnswerID       string               `json:"answer_id,omitempty"`
+	ConversationID string               `json:"conversation_id,omitempty"`
+	RequestID      string               `json:"request_id,omitempty"`
+	OperationID    string               `json:"operation_id,omitempty"`
+	ObservedURL    string               `json:"observed_url,omitempty"`
+	AnswerState    string               `json:"answer_state,omitempty"`
+	DownloadID     *uint32              `json:"download_id,omitempty"`
+	Origin         string               `json:"origin,omitempty"`
+	Permission     string               `json:"permission,omitempty"`
+	Query          string               `json:"query,omitempty"`
+	Forward        *bool                `json:"forward,omitempty"`
+	FindNext       *bool                `json:"find_next,omitempty"`
+	TargetID       string               `json:"target_id"`
+	Generation     uint64               `json:"generation"`
 }
 
 type BrowserKeyboardShortcut struct {
@@ -187,10 +184,6 @@ func (r *Router) routeBrowserControl(env Envelope, deps Deps, log *slog.Logger) 
 	}
 	if deps.Endpoint != nil {
 		cmd.Endpoint = *deps.Endpoint
-	}
-	if (cmd.Action == "resume_agent" || cmd.Action == "allow_agent") && cmd.ExpectedOwnerRevision == nil {
-		r.replyError(env, seam.CodeProtocolUnqualified, "browser owner revision is required", log)
-		return
 	}
 	lane := seam.LaneCommand
 	if cmd.Action == BrowserActionState || cmd.Action == BrowserActionRetryHistory || cmd.Action == BrowserActionAnswerPalaceState || cmd.Action == BrowserActionPrepareAnswerPrime || cmd.Action == BrowserActionAnswerPrimeState {
