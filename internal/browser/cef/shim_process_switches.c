@@ -19,11 +19,15 @@
  * runs on a goroutine stack has no Windows unwind data to follow and faults
  * inside ntdll (0xc0000005 at RtlpUnwindPrologue+0x11a on every launch,
  * observed under cdb on 2026-10-22). Chrome's browser-process profiler
- * configuration returns "disabled" when this switch is present. */
+ * configuration returns "disabled" when this switch is present.
+ *
+ * disable-default-apps: Chrome creates no external extension providers (registry
+ * Software\Google\Chrome\Extensions, default apps); only Gormlin installs load. */
 static const char* const k_process_switches[] = {
     "disable-gpu",
     "disable-gpu-compositing",
     "disable-stack-profiler",
+    "disable-default-apps",
 };
 enum {
   k_process_switch_count =

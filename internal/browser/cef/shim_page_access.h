@@ -22,4 +22,8 @@ enum {
  * answered, 0 when it is unknown or already gone. CEF UI thread only. */
 int shim_page_permission_respond(unsigned long long request_id, int decision);
 
+/* Closes every popup whose opener tab is handle (the tab itself stays).
+ * Returns the number of popup closes issued. CEF UI thread only. */
+int shim_popup_close_for_opener(int handle);
+
 #endif

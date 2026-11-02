@@ -2,6 +2,11 @@
 
 package cef
 
+/*
+#include "shim.h"
+*/
+import "C"
+
 // Popup lifecycle events from shim_popup.c. Handle is the opener's tab handle
 // (0 when the opener is not a Gormlin tab). Page popups are real windows that
 // keep window.opener; Gormlin only tracks them and closes them with the opener.
@@ -26,6 +31,9 @@ type PopupInfo struct {
 	UserGesture bool
 	Disposition int
 	TrackedAt   int // refused: popups already tracked at the cap
+	// WindowError is set on a refusal because Gormlin's popup window could
+	// not be created: the Win32 error (refusals at the cap leave it -1).
+	WindowError int64
 }
 
 func decodePopupEvent(kind EventKind, str string, aux int64) PopupInfo {
@@ -34,7 +42,10 @@ func decodePopupEvent(kind EventKind, str string, aux int64) PopupInfo {
 		return PopupInfo{PopupID: aux & 0xffffff, UserGesture: aux>>24&1 != 0,
 			Disposition: int(aux >> 25 & 0x3f), URL: str}
 	case EventPopupRefused:
-		return PopupInfo{URL: str, TrackedAt: int(aux)}
+		if aux < 0 {
+			return PopupInfo{URL: str, TrackedAt: -1, WindowError: -aux - 1}
+		}
+		return PopupInfo{URL: str, TrackedAt: int(aux), WindowError: -1}
 	case EventPopupAborted:
 		return PopupInfo{PopupID: aux}
 	case EventPopupTitle:
@@ -64,4 +75,15 @@ func popupKindName(k EventKind) string {
 		return "popup_title"
 	}
 	return ""
+}
+
+// ClosePagePopups closes the popups of a tab that stays open (final tab going
+// Home) and returns the closes issued; each still arrives as EventPopupClosed.
+func (h *Host) ClosePagePopups(handle Handle) (int, error) {
+	var n int
+	err := h.Do(func() error {
+		n = int(C.shim_popup_close_for_opener(C.int(handle)))
+		return nil
+	})
+	return n, err
 }

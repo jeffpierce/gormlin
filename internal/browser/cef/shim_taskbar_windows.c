@@ -5,6 +5,7 @@
 #include "shim_views_private.h"
 #include "shim_caption_windows.h"
 #include "shim_window_chrome_windows.h"
+#include "shim_content_close_windows.h"
 #include <commctrl.h>
 
 void shim_focus_getmessage_install(void);
@@ -32,7 +33,12 @@ static LRESULT CALLBACK taskbar_subclass(HWND hwnd, UINT message,
     shim_focus_getmessage_uninstall();
     if (taskbar_window == hwnd) taskbar_window = NULL;
   }
+  /* A bare WM_CLOSE from a page browser's teardown must not close the shell. */
+  if (message == WM_CLOSE && shim_content_close_absorb_shell(hwnd)) return 0;
+  int operator_close = message == WM_SYSCOMMAND && (wparam & 0xFFF0) == SC_CLOSE;
+  if (operator_close) shim_content_close_operator(1);
   LRESULT result = DefSubclassProc(hwnd, message, wparam, lparam);
+  if (operator_close) shim_content_close_operator(0);
   shim_window_border_message(hwnd, message);
   shim_caption_native_after(hwnd, message, lparam, result);
   return result;

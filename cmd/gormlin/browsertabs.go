@@ -102,6 +102,7 @@ func (b *browserWiring) closeTab(ctx context.Context, tabID string) (*seam.Brows
 		// The last tab is never destroyed. Navigate its existing native child to
 		// the fixed local Home document, leaving its identity and history intact.
 		// The configurable toolbar Home action remains a separate command.
+		b.closePopupsWithTab(target.Handle, tabID, "final_tab_home")
 		r := b.issueNavigation(tools.WithOrigin(ctx, b.toolbarOrigin), bridge.BrowserActionNavigate, localBrowserHomeURL)
 		b.presentationMu.Unlock()
 		b.log.Info("browser final tab Home navigation", "module", string(seam.ModuleBrowser), "receipt", true,

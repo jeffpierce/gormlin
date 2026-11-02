@@ -10,6 +10,7 @@
 
 #include "shim_internal.h"
 #include "shim_display_loader.h"
+#include "shim_content_close_windows.h"
 #include <stdio.h>
 
 fp_execute_process_t p_cef_execute_process = NULL;
@@ -263,29 +264,7 @@ unsigned long long shim_get_hwnd(int handle) {
   return (unsigned long long)(ULONG_PTR)hwnd; /* ULONG_PTR: from windows.h, no <stdint.h> dependency */
 }
 
-void shim_close(int handle) {
-  if (shim_views_is_handle(handle)) {
-    shim_views_request_close(handle);
-    return;
-  }
-  shim_owner_forget(handle);
-  cef_browser_t* br = shim_table_get(handle);
-  if (br == NULL) return;
-  cef_browser_host_t* host = br->get_host(br);
-  if (host == NULL) return;
-  cef_window_handle_t hwnd = host->get_window_handle(host);
-  /* JOIN FIX (w5b): close_browser alone never completed for this embedded
-   * WS_CHILD browser -- observed on launch: no SHIM_EV_BEFORECLOSE for the
-   * whole 5 s teardown budget until cef_shutdown forced the close. CEF's
-   * embedded-window close contract expects the CLIENT to destroy the
-   * window; do exactly that here, on this thread (the child window's
-   * owner), after telling CEF the close is forced. force_close=1 because
-   * this wave has no beforeunload-grace requirement (D5 minimum) and a
-   * deterministic teardown is what the shutdown sequence needs. */
-  host->close_browser(host, 1);
-  if (hwnd != NULL) DestroyWindow((HWND)hwnd);
-  host->base.release(&host->base);
-}
+/* shim_close lives in shim_content_close_windows.c beside the shell detach. */
 
 void shim_shutdown(void) {
   /* Contract (browser-host-admission.v1.md CEF section): caller must have
@@ -295,4 +274,5 @@ void shim_shutdown(void) {
   shim_home_unregister();
   shim_contexts_stop();
   if (p_cef_shutdown) p_cef_shutdown();
+  shim_content_close_sink_release();
 }
