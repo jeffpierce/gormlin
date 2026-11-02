@@ -78,9 +78,9 @@ function parseUpdate(value: unknown, commandID: string, accountID: string): Prov
 export function providerAccountRequests(request: Request) {
   return {
     /** One account Save. `secret` is only sent for replace_key. */
-    async updateProviderAccount(input: { accountID: string; action: ProviderAccountAction; expectedRevision: number; secret?: string }): Promise<ProviderAccountUpdateReply> {
+    async updateProviderAccount(input: { accountID: string; action: ProviderAccountAction; secret?: string }): Promise<ProviderAccountUpdateReply> {
       const commandID = crypto.randomUUID();
-      const payload: Record<string, unknown> = { command_id: commandID, expected_revision: input.expectedRevision, account_id: input.accountID, action: input.action };
+      const payload: Record<string, unknown> = { command_id: commandID, account_id: input.accountID, action: input.action };
       if (input.action === 'replace_key') payload.secret = input.secret ?? '';
       const raw = await request('command', PROVIDER_ACCOUNT_UPDATE, payload, [PROVIDER_ACCOUNT_UPDATE], 130_000);
       const reply = parseUpdate(raw, commandID, input.accountID);

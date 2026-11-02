@@ -66,7 +66,7 @@ func (a *AccountAdmin) UpdateProviderAccount(ctx context.Context, request seam.P
 	}
 	started := time.Now()
 	a.log.Info("provider account update admitted", "module", "config", "receipt", true, "command_id", request.CommandID,
-		"account_id", request.AccountID, "action", request.Action, "expected_revision", request.ExpectedRevision)
+		"account_id", request.AccountID, "action", request.Action)
 	var plan accountUpdatePlan
 	for attempt := 1; ; attempt++ {
 		snapshot, readErr := a.config.Read(ctx)
