@@ -12,20 +12,20 @@ import { OnboardingStateRow } from '../../src/onboarding/OnboardingStateRow';
 import { modelChoices, type RouteModels } from '../../src/onboarding/useRouteModels';
 import { routeScreen } from '../../src/onboarding/providerRouteScreen';
 import { PROVIDER_ROUTES, providerRoute, type ProviderRouteId } from '../../src/providers/providerRoutes';
-import type { DiscoveredCredentialSource } from '../../src/bridge/credentialDiscoveryWire';
-import type { DiscoveredModel } from '../../src/bridge/providerModelsWire';
+import type { DiscoveredCredentialSource } from '../../src/bridge/generated/providers.gen';
+import type { ProviderModel } from '../../src/bridge/generated/providers.gen';
 
 export { modelChoices, routeScreen, providerRoute, PROVIDER_ROUTES };
-export { INSTALL_COMMAND_LINE } from '../../src/bridge/claudeCodeSetupWire';
-export { credentialDiscoveryRequests } from '../../src/bridge/credentialDiscoveryRequests';
-export { sourceModelsRequests } from '../../src/bridge/sourceModelsRequests';
+export { ClaudeCodeInstallCommandLine, ClaudeCodeInstallCommandLine as INSTALL_COMMAND_LINE } from '../../src/bridge/generated/providers.gen';
+export { credentialDiscoveryRequests } from '../../src/bridge/credentialDiscoveryClient';
+export { sourceModelsRequests } from '../../src/bridge/sourceModelsClient';
 export { sourceModelsCauseText } from '../../src/admin/providerAddAccount';
 
 export const renderConsentPanel = (props: ClaudeCodeConsentPanelProps): string =>
   renderToStaticMarkup(<ClaudeCodeConsentPanel {...props} />);
 
 /** Question 2 with a listing that came from a mocked host, and nothing else supplied. */
-export function renderModelQuestion(routeId: ProviderRouteId, models: readonly DiscoveredModel[], modelId: string): string {
+export function renderModelQuestion(routeId: ProviderRouteId, models: readonly ProviderModel[], modelId: string): string {
   const listing: RouteModels = { choices: modelChoices(models), listing: false, observed: true, failure: null };
   const noop = () => undefined;
   return renderToStaticMarkup(<OnboardingModelQuestion route={providerRoute(routeId)} models={listing}

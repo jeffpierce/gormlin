@@ -53,7 +53,7 @@ func setAccountRoutesEnabled(d *providerconfig.Desired, accountID string, enable
 			route.Enabled = true
 			continue
 		}
-		left = append(left, seam.ProviderAccountRouteNotice{RouteInstanceID: route.ID, Label: route.Label, Cause: cause})
+		left = append(left, seam.ProviderAccountRouteNotice{RouteInstanceID: route.ID, Label: route.Label, Cause: seam.ProviderAccountRouteNoticeCause(cause)})
 	}
 	return left
 }
@@ -61,16 +61,16 @@ func setAccountRoutesEnabled(d *providerconfig.Desired, accountID string, enable
 // clearAccountDefault clears the conversation default when it names one of
 // the account's models. The default is cleared, never moved: moving it would
 // pick a different payer for the operator.
-func clearAccountDefault(d *providerconfig.Desired, accountID string) []string {
+func clearAccountDefault(d *providerconfig.Desired, accountID string) []seam.ProviderAccountNotice {
 	if d.Defaults.Conversation == nil || !accountBindingIDs(*d, accountID)[d.Defaults.Conversation.BindingID] {
-		return []string{}
+		return []seam.ProviderAccountNotice{}
 	}
 	d.Defaults.Conversation = nil
-	return []string{seam.AccountNoticeDefaultCleared}
+	return []seam.ProviderAccountNotice{seam.AccountNoticeDefaultCleared}
 }
 
 type removedAccount struct {
-	notices   []string
+	notices   []seam.ProviderAccountNotice
 	sourceIDs []string
 }
 

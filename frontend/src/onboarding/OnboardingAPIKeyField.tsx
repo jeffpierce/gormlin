@@ -1,6 +1,6 @@
 import { StatusIndicator } from '../primitives/status-indicator/StatusIndicator';
 import { stateFor } from '../state-vocab';
-import type { APIKeyProvider } from '../bridge/onboardingAPIKeyWire';
+import type { APIKeyProvider } from '../bridge/generated/providers.gen';
 import type { OnboardingAPIKeyController } from './useOnboardingAPIKeys';
 import { providerKeyGuidance } from '../providers/providerKeyGuidance';
 

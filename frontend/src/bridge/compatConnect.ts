@@ -2,22 +2,13 @@
  * The non-secret registration block of an OpenAI-compatible host, and its
  * client-side check. Mirrors internal/seam CompatConnect and
  * internal/provider/compatdialect/presets.go. No value imports: this file is
- * loaded directly by node tests. Nothing here ever sees the API key.
+ * loaded directly by node tests (the type imports are erased). Nothing here ever sees the API key.
  */
-export type CompatHostKind = 'openrouter' | 'fireworks' | 'custom';
-export type CompatPriceSource = 'listing' | 'operator' | 'unpriced';
+import type { CompatConnect, CompatHostKind, CompatPriceSource } from './generated/providers.gen';
+export type { CompatConnect, CompatHostKind, CompatPriceSource };
 export const COMPAT_HOST_KINDS: readonly CompatHostKind[] = ['openrouter', 'fireworks', 'custom'];
 export const COMPAT_PRICE_SOURCES: readonly CompatPriceSource[] = ['listing', 'operator', 'unpriced'];
 export const COMPAT_ROUTE_TYPE_ID = 'RT-OPENAI-COMPAT-HTTP' as const;
-
-export interface CompatConnect {
-  readonly base_url: string;
-  readonly host_kind: CompatHostKind;
-  readonly display_name: string;
-  readonly price_source: CompatPriceSource;
-  readonly operator_input_per_million?: string;
-  readonly operator_output_per_million?: string;
-}
 
 export interface CompatPreset {
   readonly kind: CompatHostKind; readonly label: string; readonly baseURL: string; readonly priceSource: CompatPriceSource;

@@ -17,7 +17,7 @@
  *  - No line says what a control will not do.
  */
 import { sourceCauseText, sourceIndicatorState } from '../admin/providerAddAccount';
-import type { DiscoveredCredentialSource } from '../bridge/credentialDiscoveryWire';
+import type { DiscoveredCredentialSource } from '../bridge/generated/providers.gen';
 import { prerequisiteRow, routeObservation, routeSource, type ProviderRoute, type ProviderRouteLink } from '../providers/providerRoutes';
 import { stateFor, type PresentationState } from '../state-vocab';
 

@@ -15,15 +15,16 @@ import { ASK_USER } from './askUserWire';
 import { PERMISSION } from './securityWire';
 import { WEBMCP } from './webmcpWire';
 import { SchemaPlanDecide, SchemaPlanState } from './generated/plan.gen';
-import { PROVIDER_TOPOLOGY_SCHEMA, type ProviderTopologyPayload } from './providerAdminWire';
-import { ONBOARDING_API_KEY } from './onboardingAPIKeyWire';
-import { ONBOARDING_LOCAL } from './onboardingLocalWire';
-import { ONBOARDING_WORKSPACE } from './onboardingWorkspaceRequests';
+import {
+  ClaudeCodeInstallSchema, ClaudeCodeSignInSchema, CodexInstallSchema, CredentialDiscoverySchema, OnboardingAPIKeySchema,
+  ProviderModelsReadSchema, ProviderModelsRefreshSchema, ProviderTopologySchema, SourceModelsSchema, type ProviderTopology,
+} from './generated/providers.gen';
+import { OnboardingLocalModelsSchema } from './generated/onboardingLocal.gen';
+import { OnboardingWorkspaceSchema } from './generated/onboardingWorkspace.gen';
 import { SchemaConversationWorkspace as CONVERSATION_WORKSPACE } from './generated/conversationWorkspace.gen';
 import { SchemaConversationSelection as CONVERSATION_SELECTION, SchemaAgentRoute as AGENT_ROUTE } from './generated/conversationContinuity.gen'; import { HeartbeatControlSchema } from './generated/heartbeat.gen';
-import { MODEL_READ, MODEL_REFRESH } from './providerModelsWire';
 import type { HostBinding } from './hostBindingWire';
-import type { ExpectedBinding } from './expectedBindingWire';
+import type { BindingIntent } from './generated/expectedBinding.gen';
 import { SchemaPalaceIndexControl, SchemaPalaceIndexStart, SchemaPalaceIndexStatus, SchemaPalaceMemoryGet, SchemaPalaceMemoryMutate, SchemaPalaceMemoryQuery, SchemaPalaceSemanticEmbed, SchemaPalaceSemanticSearch } from './generated/palace.gen';
 export { Schema, type SchemaValue } from './schemaNames';
 /** Stable errors from the message, bridge and conversation seams. */
@@ -96,7 +97,7 @@ export interface SendCommandPayload {
   readonly standing_agent_id: string; readonly conversation_id: ConversationId;
   readonly conversation_head_id: HeadId; readonly expected_conversation_generation: number;
   readonly message_id: string; readonly message_generation: number;
-  readonly model_binding_id: ModelBindingId; readonly execution_mode: ExecutionMode; readonly expected_binding: ExpectedBinding;
+  readonly model_binding_id: ModelBindingId; readonly execution_mode: ExecutionMode; readonly expected_binding: BindingIntent;
   readonly attachment_id?: string; readonly attachment_revision?: number;
   readonly input: unknown; readonly stream: boolean; readonly client_capabilities: ClientCapabilities;
 }
@@ -214,7 +215,7 @@ export interface TranscriptLoadReply { readonly kind: 'reply'; readonly schema_v
 export interface MessageCancelReply { readonly kind: 'reply'; readonly schema_version: typeof Schema.MessageCancel; readonly correlation_id: CorrelationId; readonly payload: MessageCancelReplyPayload }
 export interface ShellZoomReplyEnvelope { readonly kind: 'reply'; readonly schema_version: typeof Schema.ShellZoom; readonly correlation_id: CorrelationId; readonly payload: ShellZoomReply }
 export interface BridgeErrorReply { readonly kind: 'reply'; readonly schema_version: typeof Schema.BridgeError; readonly correlation_id: CorrelationId; readonly payload: BridgeErrorPayload }
-export interface ProviderTopologyReply { readonly kind: 'reply'; readonly schema_version: typeof PROVIDER_TOPOLOGY_SCHEMA; readonly correlation_id: CorrelationId; readonly payload: ProviderTopologyPayload }
+export interface ProviderTopologyReply { readonly kind: 'reply'; readonly schema_version: typeof ProviderTopologySchema; readonly correlation_id: CorrelationId; readonly payload: ProviderTopology }
 export interface NativeCatalogReply { readonly kind: 'reply'; readonly schema_version: typeof Schema.NativeCatalog; readonly correlation_id: CorrelationId; readonly payload: NativeCatalogOffer }
 export interface NativeRefreshReply { readonly kind: 'reply'; readonly schema_version: typeof Schema.NativeRefresh; readonly correlation_id: CorrelationId; readonly payload: NativeCatalogMutationReply }
 export type InboundEnvelope =
@@ -242,8 +243,8 @@ const INBOUND_SCHEMA_VALUES: ReadonlySet<string> = new Set([
   Schema.UsageSummary,
   Schema.UsageHistory,
   Schema.BillingReport,
-  PROVIDER_TOPOLOGY_SCHEMA,
-  MODEL_READ, MODEL_REFRESH, ONBOARDING_API_KEY, ONBOARDING_LOCAL, ONBOARDING_WORKSPACE, CONVERSATION_WORKSPACE, CONVERSATION_SELECTION, AGENT_ROUTE, HeartbeatControlSchema,
+  ProviderTopologySchema,
+  ProviderModelsReadSchema, ProviderModelsRefreshSchema, OnboardingAPIKeySchema, OnboardingLocalModelsSchema, OnboardingWorkspaceSchema, CONVERSATION_WORKSPACE, CONVERSATION_SELECTION, AGENT_ROUTE, HeartbeatControlSchema,
   Schema.ConfigRead, Schema.ConfigApply, Schema.ConfigFileStatus, Schema.RequestPolicySummary, Schema.TimePolicySummary, Schema.MoneyPolicySummary, Schema.PolicyParksRead, Schema.PolicyParkRule, Schema.RequestTargetsRead,
   Schema.MCPStatus, Schema.MCPControl, Schema.MCPCatalog,
   Schema.ConversationCatalog, Schema.ConversationNew, Schema.ConversationRename, Schema.AgentConversationNew, Schema.ConversationResume,
@@ -258,8 +259,8 @@ const INBOUND_SCHEMA_VALUES: ReadonlySet<string> = new Set([
   Schema.TeamsRead, Schema.TeamsSend, Schema.TeamsMarkRead, Schema.TeamsRecover,
   Schema.TeamsChannelsList, Schema.TeamsChannelsManage,
   Schema.AlertsRead, Schema.AlertsApply,
-  Schema.CredentialDiscovery, Schema.SourceModels, Schema.NativeFilePick,
-  Schema.CodexInstall, Schema.ClaudeCodeInstall, Schema.ClaudeCodeSignIn,
+  CredentialDiscoverySchema, SourceModelsSchema, Schema.NativeFilePick,
+  CodexInstallSchema, ClaudeCodeInstallSchema, ClaudeCodeSignInSchema,
   Schema.PalaceDatabases, Schema.PalaceDatabaseCreate, Schema.PalaceRecent, Schema.PalaceSet,
   SchemaPalaceMemoryQuery, SchemaPalaceMemoryGet, SchemaPalaceMemoryMutate, Schema.PalaceGraphQuery, Schema.PalaceGraphMutate, SchemaPalaceSemanticEmbed, SchemaPalaceSemanticSearch, SchemaPalaceIndexStart, SchemaPalaceIndexStatus, SchemaPalaceIndexControl,
   Schema.PalaceRecallQuery,

@@ -29,7 +29,7 @@ func adminError(code seam.Code, cause string) error {
 		UnderlyingCause: seam.UnderlyingCause{Source: "provider-admin", Type: cause, Message: message}}
 }
 
-func runtimeState(configRevision uint64, d providerruntime.Diagnostics) string {
+func runtimeState(configRevision uint64, d providerruntime.Diagnostics) seam.ProviderTopologyState {
 	if d.Closed {
 		return seam.TopologyStateClosed
 	}

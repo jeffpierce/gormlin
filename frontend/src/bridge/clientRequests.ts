@@ -9,13 +9,13 @@ import { discordRequests } from './discordRequests';
 import { goalEfficiencyRequests } from './goalEfficiencyClient';
 import { childResultRequests } from './childResultClient';
 import { contextStatusRequests } from './contextStatusClient';
-import { claudeCodeSetupRequests, type SchemaEvent } from './claudeCodeSetupRequests';
-import { codexInstallRequests } from './codexInstallRequests';
+import { claudeCodeSetupRequests, type SchemaEvent } from './claudeCodeSetupClient';
+import { codexInstallRequests } from './codexInstallClient';
 import { conversationRequests } from './conversationRequests';
 import { computerUseRequests } from './computerUseRequests';
 import { conversationModelChoiceRequests } from './conversationModelChoiceRequests';
 import { conversationWorkspaceRequests } from './conversationWorkspaceClient';
-import { credentialDiscoveryRequests } from './credentialDiscoveryRequests';
+import { credentialDiscoveryRequests } from './credentialDiscoveryClient';
 import { dagRequests } from './dagClient';
 import { globalWorkRequests } from './globalWorkClient';
 import { heartbeatRequests } from './heartbeatClient';
@@ -28,14 +28,15 @@ import { mcpClientRequests } from './mcpClientRequests';
 import { nativeCatalogRequests } from './nativeCatalogRequests';
 import { nativeFilePickRequests } from './nativeFilePickRequests';
 import { nativeZoomRequests } from './nativeZoomRequests';
-import { onboardingAPIKeyRequests } from './onboardingAPIKeyRequests';
-import { onboardingLocalRequests } from './onboardingLocalRequests';
-import { onboardingWorkspaceRequests } from './onboardingWorkspaceRequests';
+import { onboardingAPIKeyRequests } from './onboardingAPIKeyClient';
+import { onboardingLocalRequests } from './onboardingLocalClient';
+import { onboardingWorkspaceRequests } from './onboardingWorkspaceClient';
 import { orphanRecoveryRequests } from './orphanRecoveryRequests';
 import { palaceRequests } from './palaceClient';
-import { providerAdminRequests } from './providerAdminRequests';
-import { providerModelsRequests } from './providerModelsRequests';
-import { providerAccountRequests } from './providerAccountRequests';
+import { providerAdminRequests } from './providerAdminClient';
+import { providerModelsRequests } from './providerModelsClient';
+import { providerRouteEnrollmentRequests } from './providerRouteEnrollmentClient';
+import { providerAccountRequests } from './providerAccountClient';
 import { turnRouteRequests } from './turnRouteClient';
 import { pricingRequests } from '../pricing/pricingClient';
 import { recoveryRequests } from './recoveryRequests';
@@ -44,7 +45,7 @@ import { policyParkRequests } from './policyParkClient';
 import { reviewRequests } from './reviewClient';
 import { runArtifactsRequests } from './runArtifactsClient';
 import { runReviewRequests } from './runReviewClient';
-import { sourceModelsRequests } from './sourceModelsRequests';
+import { sourceModelsRequests } from './sourceModelsClient';
 import { teamsRequests } from './teamsRequests';
 import { usageRequests } from '../usage/usageClient';
 import { usageHistoryRequests } from '../usage/usageHistoryClient';
@@ -107,6 +108,7 @@ export function composeClientRequests(request: ClientRequest, subscribeEvents: (
     ...liveControlRequests(request),
     ...mcpClientRequests(request),
     ...providerModelsRequests(request),
+    ...providerRouteEnrollmentRequests(request),
     ...providerAccountRequests(request),
     ...turnRouteRequests(request),
     ...credentialDiscoveryRequests(request),

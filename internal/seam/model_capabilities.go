@@ -55,11 +55,19 @@ type ModelThinkingCapability struct {
 	Default   *ModelThinkingValue               `json:"default,omitempty"`
 }
 
+// ModelThinkingValueType is how a provider-native thinking control is typed.
+type ModelThinkingValueType string
+
+const (
+	ThinkingValueBoolean ModelThinkingValueType = "boolean"
+	ThinkingValueString  ModelThinkingValueType = "string"
+)
+
 // ModelThinkingValue retains a provider-native thinking control without
 // coercing booleans into strings. Type is exactly "boolean" or "string".
 type ModelThinkingValue struct {
-	Type  string `json:"type"`
-	Value string `json:"value"`
+	Type  ModelThinkingValueType `json:"type"`
+	Value string                 `json:"value"`
 }
 
 // ProviderDefaultEffort is an explicit configuration choice, not a native

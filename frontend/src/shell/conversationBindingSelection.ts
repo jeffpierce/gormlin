@@ -1,10 +1,10 @@
 import type { ConversationHydrationReply } from '../bridge/conversationWire';
 import type { HostBinding } from '../bridge/hostBindingWire';
-import type { ModelRouteBinding } from '../bridge/providerModelsWire';
+import type { BindingCoordinate } from '../bridge/generated/providers.gen';
 
 export interface BindingSelectionHold {
   readonly message: string;
-  readonly recorded: ModelRouteBinding;
+  readonly recorded: BindingCoordinate;
   readonly current?: HostBinding;
 }
 
@@ -22,7 +22,7 @@ export function lastAcceptedBinding(reply: ConversationHydrationReply) {
   return observation;
 }
 
-export function restoredBindingHold(selection: { readonly selectedBindingId: string; readonly restoredBinding: ModelRouteBinding | null },
+export function restoredBindingHold(selection: { readonly selectedBindingId: string; readonly restoredBinding: BindingCoordinate | null },
   bindings: readonly HostBinding[]): BindingSelectionHold | null {
   const recorded = selection.restoredBinding;
   if (recorded == null) return null;

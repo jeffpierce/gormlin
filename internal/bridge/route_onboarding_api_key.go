@@ -32,7 +32,7 @@ func (r *Router) RouteOnboardingAPIKey(env Envelope, handler seam.OnboardingAPIK
 				r.replyTypedError(env, err, code, message, log)
 				return
 			}
-			kind, payload := Outbound(KindReply, seam.OnboardingAPIKeySchema, env.CorrelationID, reply)
+			kind, payload := OutboundWire(KindReply, seam.OnboardingAPIKeySchema, env.CorrelationID, reply)
 			r.post(kind, payload, env.CorrelationID)
 		})
 		if !ok {
@@ -41,7 +41,7 @@ func (r *Router) RouteOnboardingAPIKey(env Envelope, handler seam.OnboardingAPIK
 		return
 	}
 	var request seam.APIKeyConnectRequest
-	if env.Kind != KindCommand || !decodeAPIKey(env.Payload, &request) || request.Action != "connect" || request.CommandID == "" || request.Secret == "" {
+	if env.Kind != KindCommand || !decodeAPIKey(env.Payload, &request) || request.Action != "connect" || !validAPIKeyConnect(request) {
 		r.replyError(env, seam.CodeProtocolUnqualified, "API-key Connect requires a complete selected command.", log)
 		return
 	}
@@ -62,7 +62,7 @@ func (r *Router) RouteOnboardingAPIKey(env Envelope, handler seam.OnboardingAPIK
 			r.replyTypedError(env, err, code, message, log)
 			return
 		}
-		kind, payload := Outbound(KindReply, seam.OnboardingAPIKeySchema, env.CorrelationID, reply)
+		kind, payload := OutboundWire(KindReply, seam.OnboardingAPIKeySchema, env.CorrelationID, reply)
 		r.post(kind, payload, env.CorrelationID)
 	})
 	if !ok {

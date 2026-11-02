@@ -1,6 +1,6 @@
-import type { ProviderTopologyPayload, ProviderTopologyRoute } from '../bridge/providerAdminWire';
+import type { ProviderTopology, ProviderTopologyRoute } from '../bridge/generated/providers.gen';
 import { validRouteModelChoice, type RouteModelChoice } from '../bridge/routeModelChoiceWire';
-import type { SourceModelsReply } from '../bridge/sourceModelsWire';
+import type { SourceModelsReply } from '../bridge/generated/providers.gen';
 import type { ProviderRouteId } from '../providers/providerRoutes';
 
 const fail = (): never => { throw Object.assign(new Error('The exact provider route observation is incomplete.'), { code: 'onboarding_route_identity_unobserved' }); };
@@ -18,7 +18,7 @@ export function onboardingModelSelection(inventory: SourceModelsReply, route: Pr
   if (!validRouteModelChoice(choice)) return fail();
   return choice;
 }
-export function desiredDefaultPresent(choice: RouteModelChoice | null, topology: ProviderTopologyPayload): boolean {
+export function desiredDefaultPresent(choice: RouteModelChoice | null, topology: ProviderTopology): boolean {
   return Boolean(choice && topology.routes.some((route) => route.enabled && route.account_id === choice.account_id
     && route.route_instance_id === choice.route_instance_id && route.route_type_id === choice.route_type_id
     && route.credential_reference_id === choice.credential_reference_id && route.billing_lane_id === choice.billing_lane_id

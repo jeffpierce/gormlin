@@ -6,8 +6,8 @@
  * The host is the authority (it refuses a duplicate source with the holder's
  * name); this only lets the screen say so before Connect instead of after.
  */
-import type { DiscoveredCredentialSource } from '../bridge/credentialDiscoveryWire';
-import type { ProviderTopologyPayload } from '../bridge/providerAdminWire';
+import type { DiscoveredCredentialSource } from '../bridge/generated/providers.gen';
+import type { ProviderTopology } from '../bridge/generated/providers.gen';
 import type { RouteScreen } from '../onboarding/providerRouteScreen';
 import type { ProviderRouteId } from '../providers/providerRoutes';
 import { stateFor } from '../state-vocab';
@@ -17,11 +17,11 @@ export type KeyChoice = 'found' | 'paste';
 const CLAUDE_SIGNIN_KIND = 'anthropic.vendor-oauth-observer.v1';
 const CODEX_ROUTES = new Set(['RT-OPENAI-SUBSCRIPTION-APPSERVER', 'openai.subscription.app-server']);
 
-const accountName = (view: ProviderTopologyPayload, accountID: string): string =>
+const accountName = (view: ProviderTopology, accountID: string): string =>
   view.accounts.find((account) => account.account_id === accountID)?.label ?? accountID;
 
 /** The name of the account that already reads this found credential, if any. */
-export function sourceInUse(view: ProviderTopologyPayload | null | undefined, source: DiscoveredCredentialSource | undefined): string | undefined {
+export function sourceInUse(view: ProviderTopology | null | undefined, source: DiscoveredCredentialSource | undefined): string | undefined {
   if (!view || !source) return undefined;
   const holder = view.credentials.find((credential) => {
     if (source.kind === 'env') return credential.source_class === 'environment' && credential.environment_name === source.env_name;
@@ -31,7 +31,7 @@ export function sourceInUse(view: ProviderTopologyPayload | null | undefined, so
   return holder ? accountName(view, holder.account_id) : undefined;
 }
 
-export const codexAccountCount = (view: ProviderTopologyPayload | null | undefined): number =>
+export const codexAccountCount = (view: ProviderTopology | null | undefined): number =>
   view ? view.routes.filter((route) => CODEX_ROUTES.has(route.route_type_id)).length : 0;
 
 /** What a new Codex account will sign in to, in one sentence. */

@@ -31,7 +31,7 @@ func validatePlanCredit(report *ValidationReport, desired Desired) {
 		if !cloudRoute {
 			report.errorf(ErrorSchema, path+".plan_credit_plan", "plan credit applies to Ollama cloud accounts")
 		}
-		switch plan {
+		switch seam.PlanCreditPlan(plan) {
 		case seam.PlanCreditFree, seam.PlanCreditPro, seam.PlanCreditMax, seam.PlanCreditTeam:
 			if account.PlanCreditCustomAmount != "" {
 				report.errorf(ErrorSchema, path+".plan_credit_custom_amount", "published plans do not accept a custom credit amount")

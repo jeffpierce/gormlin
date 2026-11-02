@@ -48,7 +48,7 @@ func projectedPlanCredit(ctx context.Context, reader seam.UsageReader, valuator 
 	}
 	total := window.EstimatedAPICost
 	out.UnpricedAttempts = total.UnpricedAttempts
-	out.Coverage = total.Coverage
+	out.Coverage = seam.PlanCreditCoverage(total.Coverage)
 	if total.ValuedAttempts > 0 {
 		out.EstimatedSpend = total.ValuedSubtotal
 	}
@@ -125,7 +125,7 @@ func clampBillingDay(year int, month time.Month, day int) int {
 	return day
 }
 
-func planCreditState(spend, credit string) string {
+func planCreditState(spend, credit string) seam.PlanCreditState {
 	spendValue, okSpend := new(big.Rat).SetString(spend)
 	creditValue, okCredit := new(big.Rat).SetString(credit)
 	if !okSpend || !okCredit {

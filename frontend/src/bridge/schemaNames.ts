@@ -81,24 +81,13 @@ export const Schema = {
   DiscordAdminApply: 'gormlin.discord.admin.apply.v1',
   DiscordDeliveryHistory: 'gormlin.discord.delivery.history.v1',
   DiscordDeliveryReroute: 'gormlin.discord.delivery.reroute.v1',
-  // Additive onboarding/Admin machine-fact seams: the host reports what this
-  // machine has (contracts/catalog/credential-discovery.v1.md) and lists a
-  // discovered source's models (contracts/catalog/source-models.v1.md), so no
-  // surface asks for an env var name, server address, exe path or model ID.
-  CredentialDiscovery: 'gormlin.credential-discovery.v1', SourceModels: 'gormlin.source-models.v1',
   // Opens the native OS GUI file picker so a person can point Codex discovery
   // at a different executable (contracts/catalog/credential-discovery.v1.md's
   // 2026-09-21 "Known-location search and operator override" ruling); reply
   // carries a discovery-shaped row, never a page-supplied path.
   NativeFilePick: 'gormlin.native.file-pick.v1',
-  // The Claude subscription lane's two consented setup commands
-  // (contracts/catalog/claude-code-setup.v1.md), which exist because of Jeff's
-  // 2026-09-21 12:49 ruling: that route is the Claude Code sign-in file, so when
-  // nobody is signed in the app offers to install the CLI and launch its
-  // sign-in, each behind a screen showing exactly what will run. Install carries
-  // command/event/reply; sign-in carries a direct command/reply.
-  CodexInstall: 'gormlin.codex.install.v1',
-  ClaudeCodeInstall: 'gormlin.claude-code.install.v1', ClaudeCodeSignIn: 'gormlin.claude-code.signin.v1',
+  // Credential discovery, source models, the Codex install and the Claude Code
+  // setup commands are generated from Go (generated/providers.gen.ts).
   PalaceDatabases: 'gormlin.palace.databases.v1', PalaceDatabaseCreate: 'gormlin.palace.database.create.v1', PalaceRecent: 'gormlin.palace.recent.v1', PalaceSet: 'gormlin.palace.set.v1', PalaceGraphQuery: 'gormlin.palace.graph.query.v1', PalaceGraphMutate: 'gormlin.palace.graph.mutate.v1', PalaceSemanticEmbed: 'gormlin.palace.semantic.embed.v1', PalaceSemanticSearch: 'gormlin.palace.semantic.search.v1', PalaceIndexStart: 'gormlin.palace.index.start.v1', PalaceIndexStatus: 'gormlin.palace.index.status.v1', PalaceIndexControl: 'gormlin.palace.index.control.v1',
   // Both recall actions (single and many) travel on this one query schema and
   // are told apart by the request's own action field

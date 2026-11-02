@@ -1,4 +1,4 @@
-import type { SourceModelsCause, SourceModelsReply } from './sourceModelsWire';
+import type { SourceModelsCause, SourceModelsReply } from './generated/providers.gen';
 
 /** Plain status text when the host reused a listing instead of starting a new one. */
 export function modelInventoryReuseText(reply: Pick<SourceModelsReply, 'served_from' | 'age'>): string | undefined {

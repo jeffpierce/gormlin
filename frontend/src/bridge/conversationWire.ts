@@ -1,4 +1,4 @@
-import type { ModelRouteBinding } from './providerModelsWire';
+import type { BindingCoordinate } from './generated/providers.gen';
 import type { ConversationModelChoice } from './conversationModelChoiceRequests';
 
 export interface ConversationCoordinate {
@@ -93,7 +93,7 @@ export interface ConversationFrame {
 }
 
 export interface ConversationHydrationReply {
-  readonly last_accepted_binding?: { readonly binding: ModelRouteBinding; readonly conversation_sequence: number } | null;
+  readonly last_accepted_binding?: { readonly binding: BindingCoordinate; readonly conversation_sequence: number } | null;
   readonly model_choice?: ConversationModelChoice | null;
   readonly attachment: ConversationAttachment;
   readonly transcript: { readonly conversation_id: string; readonly standing_agent_id: string; readonly head_id: string; readonly generation: number; readonly messages: readonly unknown[] };

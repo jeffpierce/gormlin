@@ -104,7 +104,7 @@ func (c *SourceModelsCommand) List(ctx context.Context, request seam.SourceModel
 		ConfigRevision: route.ConfigRevision, CredentialReferenceID: route.CredentialReferenceID,
 		CredentialGeneration: route.CredentialGeneration,
 		ObservationID:        route.ObservationID,
-		ServedFrom:           route.ServedFrom,
+		ServedFrom:           seam.SourceModelsServedFrom(route.ServedFrom),
 		Age:                  route.Age,
 		ObservedAt:           c.now().UTC().Format(time.RFC3339Nano),
 		Models:               []seam.ProviderModel{}, InventoryObserved: cause == ""}

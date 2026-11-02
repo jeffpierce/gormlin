@@ -6,7 +6,7 @@ import { planCreditMoneyText, planCreditPercent, planCreditReasonText } from './
 import './planCredit.css';
 
 const planLabel: Record<PlanCreditProjection['plan'], string> = {
-  pro: 'Pro', max: 'Max', team: 'Team', custom: 'Custom',
+  free: 'Free', pro: 'Pro', max: 'Max', team: 'Team', custom: 'Custom',
 };
 
 function subtractMoney(left: string, right: string): string {

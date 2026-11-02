@@ -1,4 +1,4 @@
-import type { ProviderTopologyCredential } from '../bridge/providerAdminWire';
+import type { ProviderTopologyCredential } from '../bridge/generated/providers.gen';
 
 /**
  * What the Credentials row says about expiry, from what the host observed.

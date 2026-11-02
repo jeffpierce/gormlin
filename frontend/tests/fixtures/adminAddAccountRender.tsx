@@ -23,14 +23,14 @@ import { providerChoiceForRoute, routeKeyProvider } from '../../src/admin/addAcc
 import { routeScreen } from '../../src/onboarding/providerRouteScreen';
 import type { SetupPanel, SetupProgress } from '../../src/onboarding/useClaudeCodeSetup';
 import { modelChoices, type RouteModels } from '../../src/onboarding/useRouteModels';
-import { INSTALL_COMMAND_LINE } from '../../src/bridge/claudeCodeSetupWire';
-import type { APIKeyProvider } from '../../src/bridge/onboardingAPIKeyWire';
-import type { DiscoveredCredentialSource } from '../../src/bridge/credentialDiscoveryWire';
-import type { DiscoveredModel } from '../../src/bridge/providerModelsWire';
+import { ClaudeCodeInstallCommandLine } from '../../src/bridge/generated/providers.gen';
+import type { APIKeyProvider } from '../../src/bridge/generated/providers.gen';
+import type { DiscoveredCredentialSource } from '../../src/bridge/generated/providers.gen';
+import type { ProviderModel } from '../../src/bridge/generated/providers.gen';
 import { PROVIDER_ROUTES, providerRoute, type ProviderRouteId } from '../../src/providers/providerRoutes';
 
-export { INSTALL_COMMAND_LINE, PROVIDER_ROUTES, providerChoiceForRoute, providerRoute, routeKeyProvider, routeScreen };
-export { credentialDiscoveryRequests } from '../../src/bridge/credentialDiscoveryRequests';
+export { ClaudeCodeInstallCommandLine, ClaudeCodeInstallCommandLine as INSTALL_COMMAND_LINE, PROVIDER_ROUTES, providerChoiceForRoute, providerRoute, routeKeyProvider, routeScreen };
+export { credentialDiscoveryRequests } from '../../src/bridge/credentialDiscoveryClient';
 
 const noop = () => undefined;
 const never = async () => undefined as never;
@@ -44,7 +44,7 @@ export interface FormCase {
   readonly routeId: ProviderRouteId;
   readonly sources: readonly DiscoveredCredentialSource[];
   /** The provider's own model list, as question 2 would have listed it. */
-  readonly models?: readonly DiscoveredModel[];
+  readonly models?: readonly ProviderModel[];
   readonly ticked?: readonly string[];
   readonly modelsFailure?: string;
   readonly panel?: SetupPanel;
@@ -75,7 +75,7 @@ export function controllerFor(probe: FormCase): AddAccountController {
   const panel = probe.panel ?? 'none';
   return {
     route, setRoute: noop, screen, discoveryReading: false,
-    setup: { panel, commandLine: probe.commandLine ?? (panel === 'install' ? INSTALL_COMMAND_LINE : ''),
+    setup: { panel, commandLine: probe.commandLine ?? (panel === 'install' ? ClaudeCodeInstallCommandLine : ''),
       busy: false, progress: probe.progress ?? null,
       openInstall: noop, launchSignIn: never, close: noop, run: async () => false },
     codexInstall: { panelOpen: false, open: noop },

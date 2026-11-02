@@ -19,10 +19,7 @@ func (r *Router) routeOnboardingWorkspace(env Envelope, deps Deps, log *slog.Log
 		r.replyError(env, seam.CodeRouteUnavailable, "The repository chooser is unavailable for this window.", log)
 		return
 	}
-	var request struct {
-		Action    string `json:"action"`
-		CommandID string `json:"command_id,omitempty"`
-	}
+	var request seam.RepositoryRequest
 	if !decodeLocal(env.Payload, &request) || (env.Kind == KindQuery && request.Action != "read") || (env.Kind == KindCommand && (request.CommandID == "" || request.Action != "choose" && request.Action != "cancel")) {
 		r.replyError(env, seam.CodeProtocolUnqualified, "Repository selection requires a qualified read, choose or cancel action.", log)
 		return
@@ -55,7 +52,7 @@ func (r *Router) routeOnboardingWorkspace(env Envelope, deps Deps, log *slog.Log
 			r.replyError(env, seam.CodeRouteUnavailable, err.Error(), log)
 			return
 		}
-		kind, payload := Outbound(KindReply, seam.OnboardingWorkspaceSchema, env.CorrelationID, result)
+		kind, payload := OutboundWire(KindReply, seam.OnboardingWorkspaceSchema, env.CorrelationID, result)
 		r.post(kind, payload, env.CorrelationID)
 	})
 	if !ok {

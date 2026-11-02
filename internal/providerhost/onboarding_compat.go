@@ -26,9 +26,9 @@ func compatConnectSettings(c *seam.CompatConnect) (providerconfig.CompatSettings
 	}
 	settings := providerconfig.CompatSettings{
 		SchemaVersion: providerconfig.SchemaVersion, BaseURL: strings.TrimRight(c.BaseURL, "/"),
-		DisplayName: c.DisplayName, HostKind: c.HostKind, PriceSource: c.PriceSource,
+		DisplayName: c.DisplayName, HostKind: string(c.HostKind), PriceSource: string(c.PriceSource),
 	}
-	if preset, ok := compatdialect.PresetByKind(c.HostKind); ok {
+	if preset, ok := compatdialect.PresetByKind(string(c.HostKind)); ok {
 		settings.Dialect = preset.Dialect
 	} else {
 		settings.Dialect = compatdialect.Dialect{}.Normalize()

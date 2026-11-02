@@ -1,5 +1,4 @@
-import { PROVIDER_ROUTE_ENROLL } from './providerRouteEnrollmentRequests';
-import { ONBOARDING_API_KEY } from './onboardingAPIKeyWire';
+import { OnboardingAPIKeySchema, ProviderRouteEnrollmentSchema } from './generated/providers.gen';
 import { createTransport, type FlatEnvelope, type Transport } from './transport';
 import { readReady } from './clientReady';
 import { createReadAdmission, isPollingRead } from './readAdmission';
@@ -7,11 +6,11 @@ import { createReadAdmissionDiagnostics } from './readAdmissionDiagnostics';
 import { uiEventRequests } from './uiEventRequests';
 import { asRefusalCause } from './refusalCause';
 import { composeClientRequests, recoveryRequests, type ClientRequest } from './clientRequests';
-import type { SchemaEvent } from './claudeCodeSetupRequests';
+import type { SchemaEvent } from './claudeCodeSetupClient';
 import type { HostDiagnosticsRequest, HostDiagnosticsReply } from './hostDiagnosticsWire';
 import type { UIEventInput, UIEventReply } from './uiEventWire';
 import type { ConversationScope } from './conversationWire';
-import type { ExpectedBinding } from './expectedBindingWire';
+import type { BindingIntent } from './generated/expectedBinding.gen';
 import type { BrowserAnswerForward } from '../browser/browserAnswerPrimeWire';
 import { Schema, parseInbound, type InboundEnvelope } from './schemas';
 import { createOperationTracker, type InboundEnvelope as TrackerEnvelope, type OperationHandle, type OperationTracker } from './sequence';
@@ -62,7 +61,7 @@ export function createHostClient(options: HostClientOptions = {}): HostClient {
     onEvent: (event) => observeAdmission('foreground', event) });
   const requestNow = (kind: string, schema_version: string, payload: JsonObject, schemas: readonly string[], deadlineMs: number, correlation_id: string): Promise<unknown> => {
     if (hostState() === 'no-host') return Promise.reject(noHost(schema_version, correlation_id));
-    return new Promise((resolve, reject) => { const timer = kind === 'command' && (schema_version === ONBOARDING_API_KEY && payload.action === 'connect' || schema_version === PROVIDER_ROUTE_ENROLL) && deadlineMs === 0 ? undefined : setTimeout(() => { pending.delete(correlation_id); reject(failure('reply-timeout', schema_version, correlation_id, 'No correlated host reply arrived before the deadline.')); }, deadlineMs);
+    return new Promise((resolve, reject) => { const timer = kind === 'command' && (schema_version === OnboardingAPIKeySchema && payload.action === 'connect' || schema_version === ProviderRouteEnrollmentSchema) && deadlineMs === 0 ? undefined : setTimeout(() => { pending.delete(correlation_id); reject(failure('reply-timeout', schema_version, correlation_id, 'No correlated host reply arrived before the deadline.')); }, deadlineMs);
       pending.set(correlation_id, { schemas, resolve, reject, timer }); const sent = transport.send({ kind, schema_version, correlation_id, payload });
       if (!sent.ok) { pending.delete(correlation_id); clearTimeout(timer); reject(noHost(schema_version, correlation_id)); }
     });

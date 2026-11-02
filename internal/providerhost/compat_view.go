@@ -17,10 +17,10 @@ func compatRouteView(route providerconfig.Route) *seam.CompatRouteView {
 	if err != nil {
 		return nil
 	}
-	view := &seam.CompatRouteView{DisplayName: settings.DisplayName, HostKind: settings.HostKind,
-		BaseURL: settings.BaseURL, PriceSource: settings.PriceSource}
+	view := &seam.CompatRouteView{DisplayName: settings.DisplayName, HostKind: seam.CompatHostKind(settings.HostKind),
+		BaseURL: settings.BaseURL, PriceSource: seam.CompatPriceSource(settings.PriceSource)}
 	for _, nf := range settings.Dialect.Fields() {
-		view.Dialect = append(view.Dialect, seam.CompatDialectView{Name: nf.Name, State: string(nf.Field.State), Value: nf.Field.Value})
+		view.Dialect = append(view.Dialect, seam.CompatDialectView{Name: seam.CompatDialectName(nf.Name), State: seam.CompatDialectState(nf.Field.State), Value: nf.Field.Value})
 	}
 	return view
 }
@@ -43,7 +43,7 @@ func logCompatAccounts(log *slog.Logger, routes []seam.ProviderTopologyRoute) {
 				known++
 			}
 		}
-		signature := route.Compat.DisplayName + "|" + route.Availability + "|" + dialectSignature(route.Compat.Dialect)
+		signature := route.Compat.DisplayName + "|" + string(route.Availability) + "|" + dialectSignature(route.Compat.Dialect)
 		if previous, seen := compatListed.Swap(route.ID, signature); seen && previous == signature {
 			continue
 		}
@@ -61,7 +61,7 @@ var compatListed sync.Map
 func dialectSignature(fields []seam.CompatDialectView) string {
 	parts := make([]string, 0, len(fields))
 	for _, f := range fields {
-		parts = append(parts, f.Name+"="+f.State+":"+f.Value)
+		parts = append(parts, string(f.Name)+"="+string(f.State)+":"+f.Value)
 	}
 	return strings.Join(parts, ",")
 }

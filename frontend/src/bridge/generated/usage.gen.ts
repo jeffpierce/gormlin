@@ -235,9 +235,11 @@ export interface ModelThinkingCapability {
 }
 
 export interface ModelThinkingValue {
-  readonly type: string;
+  readonly type: ModelThinkingValueType;
   readonly value: string;
 }
+
+export type ModelThinkingValueType = 'boolean' | 'string';
 
 export interface MoneyLimitRule {
   readonly policy_id: string;
@@ -328,8 +330,12 @@ export interface NativeStandingInstructionState {
 
 export type Phase = '' | 'validation' | 'routing' | 'credential' | 'transport' | 'provider' | 'stream' | 'commit' | 'cancellation' | 'reconciliation';
 
+export type PlanCreditCoverage = 'complete' | 'partial' | 'unavailable';
+
+export type PlanCreditPlan = 'free' | 'pro' | 'max' | 'team' | 'custom';
+
 export interface PlanCreditProjection {
-  readonly plan: string;
+  readonly plan: PlanCreditPlan;
   readonly billing_day?: number;
   readonly credit_amount: string;
   readonly period_start?: string;
@@ -339,10 +345,12 @@ export interface PlanCreditProjection {
   readonly currency: string;
   readonly attempt_count: number;
   readonly unpriced_attempts: number;
-  readonly coverage: string;
-  readonly state: string;
+  readonly coverage: PlanCreditCoverage;
+  readonly state: PlanCreditState;
   readonly reason?: string;
 }
+
+export type PlanCreditState = '' | 'normal' | 'warning' | 'over_credit';
 
 export interface PolicyAdmissionAuthorization {
   readonly source_park_id?: string;

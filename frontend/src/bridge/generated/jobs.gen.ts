@@ -336,9 +336,11 @@ export interface ModelThinkingCapability {
 }
 
 export interface ModelThinkingValue {
-  readonly type: string;
+  readonly type: ModelThinkingValueType;
   readonly value: string;
 }
+
+export type ModelThinkingValueType = 'boolean' | 'string';
 
 export interface RouteModelCoordinate {
   readonly account_id: string;

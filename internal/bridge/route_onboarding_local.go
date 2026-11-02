@@ -19,19 +19,10 @@ func init() {
 	schemaTable[KindReply][seam.OnboardingLocalModelsSchema] = struct{}{}
 }
 
-type localModelQuery struct {
-	Action         string `json:"action"`
-	OperationID    string `json:"operation_id,omitempty"`
-	ModelBindingID string `json:"model_binding_id,omitempty"`
-}
-
-type localModelCommand struct {
-	Action         string `json:"action"`
-	CommandID      string `json:"command_id,omitempty"`
-	OperationID    string `json:"operation_id,omitempty"`
-	ModelBindingID string `json:"model_binding_id,omitempty"`
-	Model          string `json:"model,omitempty"`
-}
+type (
+	localModelQuery   = seam.LocalModelQuery
+	localModelCommand = seam.LocalModelCommand
+)
 
 func (r *Router) routeOnboardingLocal(env Envelope, deps Deps, log *slog.Logger) {
 	if deps.OnboardingLocal == nil || deps.Endpoint == nil {
@@ -95,9 +86,9 @@ func (r *Router) routeOnboardingLocal(env Envelope, deps Deps, log *slog.Logger)
 			r.replyError(env, code, message, log)
 			return
 		}
-		kind, payload := Outbound(KindReply, seam.OnboardingLocalModelsSchema, env.CorrelationID, snapshot)
+		kind, payload := OutboundWire(KindReply, seam.OnboardingLocalModelsSchema, env.CorrelationID, snapshot)
 		r.post(kind, payload, env.CorrelationID)
-		log.Info("onboarding local model bridge reply", "action", actionName(env.Kind, command.Action), "inventory_observed", snapshot.InventoryObserved, "inventory_error", snapshot.InventoryError)
+		log.Info("onboarding local model bridge reply", "action", actionName(env.Kind, string(command.Action)), "inventory_observed", snapshot.InventoryObserved, "inventory_error", snapshot.InventoryError)
 	})
 	if !ok {
 		r.replyRejection(env, rejection, log)

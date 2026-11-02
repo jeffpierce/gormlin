@@ -1,4 +1,4 @@
-import type { CompatDialectView } from '../bridge/compatProbeWire';
+import type { CompatDialectView } from '../bridge/generated/providers.gen';
 import { DIALECT_FIELD_WORDS, dialectCell } from './compatHostWords';
 
 /** The six dialect fields. Unknown reads as a plain assumption; a changed value shows what it was before. */

@@ -18,40 +18,19 @@ const (
 	MaxConcurrentRefreshes = 8
 )
 
-type Outcome string
-
-const (
-	Success     Outcome = "success"
-	Failed      Outcome = "failed"
-	Unavailable Outcome = "unavailable"
+// The outcome, observation and snapshot wire types live in seam
+// (seam/provider_models_wire.go) so the generated TypeScript layer shares them.
+type (
+	Outcome     = seam.ModelOutcome
+	Observation = seam.ModelObservation
+	Snapshot    = seam.ModelSnapshot
 )
 
-type Observation struct {
-	ID                    seam.OpaqueID              `json:"observation_id"`
-	StartedAt             time.Time                  `json:"started_at"`
-	FinishedAt            *time.Time                 `json:"finished_at,omitempty"`
-	ConfigurationRevision uint64                     `json:"configuration_revision"`
-	Binding               seam.BindingCoordinate     `json:"binding"`
-	CredentialReference   seam.CredentialReferenceID `json:"credential_reference"`
-	CredentialGeneration  int64                      `json:"credential_generation"`
-	Outcome               Outcome                    `json:"outcome"`
-	Cause                 string                     `json:"cause"`
-	Models                []seam.ProviderModel       `json:"models,omitempty"`
-	ModelCount            int                        `json:"model_count"`
-	ProviderRequestID     string                     `json:"provider_request_id,omitempty"`
-}
-
-// Current is relative to ObservedConfigurationRevision, never a perpetual
-// readiness assertion. Refreshing is local activity, not a persisted live flag.
-type Snapshot struct {
-	RequestedBinding              seam.BindingCoordinate `json:"requested_binding"`
-	ObservedConfigurationRevision uint64                 `json:"observed_configuration_revision"`
-	Current                       bool                   `json:"current"`
-	Refreshing                    bool                   `json:"refreshing"`
-	Stale                         bool                   `json:"stale"`
-	LatestAttempt                 *Observation           `json:"latest_attempt,omitempty"`
-	LastSuccess                   *Observation           `json:"last_success,omitempty"`
-}
+const (
+	Success     = seam.ModelOutcomeSuccess
+	Failed      = seam.ModelOutcomeFailed
+	Unavailable = seam.ModelOutcomeUnavailable
+)
 
 // Error contains a fixed coordinator cause, never a provider body or credential.
 type Error struct{ Cause string }

@@ -35,7 +35,7 @@ func annotateCodexSignIns(snapshot config.Snapshot, rows []seam.ProviderTopology
 		row := &rows[item.index]
 		entry, known := records[row.SourceID]
 		if known {
-			row.SignInState = entry.State
+			row.SignInState = seam.ProviderSignInState(entry.State)
 			if entry.LoginFP != "" {
 				row.SignInLogin, row.SignInLoginSince = entry.LoginFP, entry.LoginSince
 				row.SignInPreviousLogin, row.SignInLoginChanged = entry.PreviousLoginFP, entry.ChangedAt
@@ -96,5 +96,5 @@ func codexPeers(snapshot config.Snapshot, rows []seam.ProviderTopologyCredential
 }
 
 func setSignInNotice(row *seam.ProviderTopologyCredential, cause, message string) {
-	row.SignInNoticeCause, row.SignInNotice = cause, message
+	row.SignInNoticeCause, row.SignInNotice = seam.ProviderSignInNoticeCause(cause), message
 }

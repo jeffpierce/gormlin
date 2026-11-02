@@ -19,7 +19,7 @@ type accountUpdatePlan struct {
 	rollback           func(context.Context) (bool, error)
 	settle             func()
 	keySource          string
-	notices            []string
+	notices            []seam.ProviderAccountNotice
 	routeNotices       []seam.ProviderAccountRouteNotice
 	removed            []removedSource
 	keyVerified        bool

@@ -53,7 +53,7 @@ func (a *AccountAdmin) afterApplied(ctx context.Context, request seam.ProviderAc
 // eraseCodexSignIn deletes the per-account Codex sign-in folder. A codex
 // refresh or a process that is still closing can hold the file briefly, so
 // it retries a few times before reporting the folder as left behind.
-func (a *AccountAdmin) eraseCodexSignIn(request seam.ProviderAccountUpdate, item removedSource) string {
+func (a *AccountAdmin) eraseCodexSignIn(request seam.ProviderAccountUpdate, item removedSource) seam.ProviderAccountNotice {
 	var err error
 	for attempt := 1; attempt <= 5; attempt++ {
 		if err = os.RemoveAll(item.signInHome); err == nil {

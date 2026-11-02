@@ -30,6 +30,14 @@ const (
 	SourceModelsCauseUnsupported          SourceModelsCause = "unsupported"
 )
 
+// SourceModelsServedFrom says an answer was reused rather than freshly listed.
+type SourceModelsServedFrom string
+
+const (
+	SourceModelsServedRetained  SourceModelsServedFrom = "retained"
+	SourceModelsServedCoalesced SourceModelsServedFrom = "coalesced"
+)
+
 // SourceModelsRequest names ONE source, in exactly one of two forms.
 //
 // The DISCOVERY form names one row of a CredentialDiscoverySnapshot and nothing
@@ -117,7 +125,7 @@ type SourceModelsReply struct {
 	CauseDetail string `json:"cause_detail,omitempty"`
 	// ServedFrom is set when the command coalesces with an in-flight listing or
 	// reuses an inventory inside its retention interval.
-	ServedFrom string `json:"served_from,omitempty"`
+	ServedFrom SourceModelsServedFrom `json:"served_from,omitempty"`
 	// Age is a compact duration (for example "42s") for a retained observation.
 	Age string `json:"age,omitempty"`
 }

@@ -13,7 +13,7 @@ func (m *Manager) setStatus(op *operation, status, cause string) {
 		if op.cancelRequested && status == "running" {
 			cause = "cancel_requested"
 		}
-		op.view.Status, op.view.Cause, op.view.ObservedAt = status, cause, now()
+		op.view.Status, op.view.Cause, op.view.ObservedAt = seam.LocalModelOperationStatus(status), cause, now()
 	}
 	m.mu.Unlock()
 }

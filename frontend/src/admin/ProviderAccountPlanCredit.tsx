@@ -1,12 +1,11 @@
 import { useEffect, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { ProviderTopologyAccount } from '../bridge/providerAdminWire';
-import type { OllamaPlanCreditPlan } from '../bridge/planCreditWire';
+import type { PlanCreditPlan, ProviderTopologyAccount } from '../bridge/generated/providers.gen';
 import { isFiniteMoneyDecimal } from '../bridge/moneyDecimal';
 import { adminErrorText } from './adminErrorText';
 import './providerPlanCredit.css';
 
-type PlanChoice = OllamaPlanCreditPlan | '';
+type PlanChoice = PlanCreditPlan | '';
 const PLAN_OPTIONS: readonly { value: PlanChoice; label: string }[] = [
   { value: '', label: 'Plan not set' }, { value: 'free', label: 'Free' }, { value: 'pro', label: 'Pro' },
   { value: 'max', label: 'Max' }, { value: 'team', label: 'Team' }, { value: 'custom', label: 'Custom' },

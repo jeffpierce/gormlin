@@ -49,7 +49,7 @@ func (r *Router) routeProviderTopology(env Envelope, deps Deps, log *slog.Logger
 					"estimated_spend", credit.EstimatedSpend, "credit", credit.CreditAmount, "attempt_count", credit.AttemptCount)
 			}
 		}
-		kind, payload := Outbound(KindReply, env.SchemaVersion, env.CorrelationID, view)
+		kind, payload := OutboundWire(KindReply, env.SchemaVersion, env.CorrelationID, view)
 		r.post(kind, payload, env.CorrelationID)
 		log.Info("provider topology read completed", "duration_ms", time.Since(started).Milliseconds(),
 			"config_revision", view.ConfigRevision, "runtime_revision", view.RuntimeRevision,

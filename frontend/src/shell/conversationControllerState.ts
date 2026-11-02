@@ -8,7 +8,7 @@ import { projectConversationFrames } from './conversationFrameProjection';
 import { entryRows } from './transcriptCanonical';
 import type { ShellMessage } from './transcriptModel';
 import type { ActiveWorkItem } from '../bridge/generated/globalWork.gen';
-import type { ModelRouteBinding } from '../bridge/providerModelsWire';
+import type { BindingCoordinate } from '../bridge/generated/providers.gen';
 import { lastAcceptedBinding } from './conversationBindingSelection';
 import { parseConversationModelChoice, type ConversationModelChoice } from '../bridge/conversationModelChoiceRequests';
 import type { RouteModelChoice } from './routeModelChoice';
@@ -42,7 +42,7 @@ export interface ConversationController {
   readonly selectedRouteModel: RouteModelChoice | null;
   /** Binding-era fields survive only for the preserved browser-answer callback. */
   readonly selectedBindingId: string;
-  readonly restoredBinding: ModelRouteBinding | null;
+  readonly restoredBinding: BindingCoordinate | null;
   readonly restoredBindingSequence: number | null;
   readonly modelChoiceSource: ConversationModelChoice['source'];
   readonly modelChoiceEffort: string;

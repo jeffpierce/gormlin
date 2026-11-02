@@ -1,4 +1,4 @@
-import type { ProviderTopologyPayload } from '../bridge/providerAdminWire';
+import type { ProviderTopology } from '../bridge/generated/providers.gen';
 import type { RouteModelChoice } from './routeModelChoice';
 import type { ComposerModelOption } from './useComposerModelOptions';
 
@@ -26,7 +26,7 @@ const coordinateKey = (choice: RouteModelChoice) => JSON.stringify([
 
 // A model name may fill only the model part of a qualified Chat option. It
 // cannot silently choose an account, payer, route, or execution mode.
-export function resolveAgentModelPreference(options: readonly ComposerModelOption[], view: ProviderTopologyPayload | null,
+export function resolveAgentModelPreference(options: readonly ComposerModelOption[], view: ProviderTopology | null,
   preference: AgentModelPreference | null, conversationId: string | null, agentId: string | null,
   inventoryReady: boolean, stale: boolean): AgentPreferenceResolution {
   if (!preference || !conversationId || !agentId || preference.agentId !== agentId || !preference.modelId.trim()) return none;
