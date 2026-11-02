@@ -1,0 +1,14 @@
+.goalSteps { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-xs); }
+.goalSteps__item { display: flex; gap: var(--space-sm); align-items: baseline; color: var(--color-text-primary); }
+.goalSteps__item[data-status='done'] .goalSteps__text { color: var(--color-text-secondary); text-decoration: line-through; }
+.goalSteps__item[data-status='in_progress'] .goalSteps__text { color: var(--color-text-emphasis); font-weight: 600; }
+.goalSteps__glyph { flex: 0 0 auto; }
+.goalSteps__sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+.goalRuns { display: grid; gap: var(--space-xs); }
+.goalRuns__title { margin: 0; font-size: var(--font-size-14); color: var(--color-text-emphasis); }
+.goalRuns__list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-xs); }
+.goalRuns__item { display: flex; gap: var(--space-md); align-items: baseline; justify-content: space-between; }
+.goalRuns__link { padding: 0; border: 0; background: transparent; color: var(--color-text-link, var(--color-text-emphasis)); font: inherit; text-decoration: underline; cursor: pointer; text-align: left; }
+.goalRuns__state { color: var(--color-text-secondary); white-space: nowrap; }
+.goalRuns__more { margin: 0; color: var(--color-text-secondary); font-size: var(--font-size-14); }

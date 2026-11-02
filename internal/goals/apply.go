@@ -74,7 +74,7 @@ func (s *Store) ApplyGoal(ctx context.Context, command seam.GoalCommand, caller 
 		State: g.body.State, Action: command.Action, Actor: caller.Actor, SourceOperation: caller.SourceOperationID,
 		SourceConversation: caller.SourceConversationID, SourceHumanMessage: caller.SourceHumanMessageID,
 		ObservedGoalRevision: command.GoalRevision, CreatedAt: now, OperationRefs: refs, Cancellation: "not_requested",
-		Completion: command.Completion, Blocker: command.Blocker}
+		Completion: command.Completion, Blocker: command.Blocker, Reason: command.Reason}
 	if command.Action == seam.GoalStop {
 		receipt.Cancellation = "cancellation_dispatch_pending"
 		receipt.ChildOriginRefs = append([]seam.GoalChildOriginReference(nil), caller.ChildOriginRefs...)
@@ -107,6 +107,11 @@ func (s *Store) newGoal(command seam.GoalCommand, caller seam.GoalCommandContext
 	if err := validateSpec(spec, caller.PrincipalID); err != nil {
 		return nil, err
 	}
+	if caller.Actor == seam.GoalActorPrimaryAgent {
+		if err := s.refuseSecondGoal(spec); err != nil {
+			return nil, err
+		}
+	}
 	normalizeSpecTarget(&spec, caller.PrincipalID)
 	original := spec.Target.Original
 	spec.Target.Current = original
@@ -129,8 +134,15 @@ func (s *Store) applyToExisting(g *goal, command seam.GoalCommand, caller seam.G
 		if command.Action == seam.GoalRevise && (command.Spec.Target.StandingAgentID != g.body.Spec.Target.StandingAgentID || command.Spec.Target.Original != g.body.Spec.Target.Original) {
 			return fmt.Errorf("goals: revision cannot change the original target")
 		}
+		if command.Action == seam.GoalRevise && caller.Actor != seam.GoalActorOperator && !caller.DirectHumanRequest &&
+			!reviseOnlyChangesSteps(g.body.Spec, *command.Spec) {
+			return fmt.Errorf("goals: changing more than the steps requires direct human intent")
+		}
 		g.body.Spec = *command.Spec
 		normalizeSpecTarget(&g.body.Spec, caller.PrincipalID)
+	}
+	if err := s.applyStepProgress(g, command.Progress, caller); err != nil {
+		return err
 	}
 	blocker := ""
 	if g.body.Blocker != nil {

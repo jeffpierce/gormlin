@@ -5,7 +5,7 @@
 export const SchemaGoalsRead = "gormlin.goals.read.v1";
 export const SchemaGoalsApply = "gormlin.goals.apply.v1";
 
-export type Code = 'ERR-AGENT-BUSY' | 'ERR-AGENT-PROTECTED' | 'ERR-PRESENCE-LEASE-STALE' | 'ERR-PRESENCE-REGISTRATION' | 'ERR-BROWSER-EXTENSION-REFUSED' | 'ERR-CONTEXT-OVERFLOW' | 'ERR-CONVERSATION-MISSING' | 'ERR-STANDING-ROUTE-STALE' | 'ERR-ATTACHMENT-STALE' | 'ERR-CATALOG-STALE' | 'ERR-CONVERSATION-ACTION-CONFLICT' | 'ERR-CONVERSATION-BUSY' | 'ERR-DAG-CONFLICT' | 'ERR-DAG-INVALID' | 'ERR-DAG-HELD' | 'ERR-BINDING-MISSING' | 'ERR-BINDING-AMBIGUOUS' | 'ERR-MODEL-SELECTION-HOLD' | 'ERR-GENERATION-STALE' | 'ERR-CREDENTIAL-UNAVAILABLE' | 'ERR-CREDENTIAL-WRONG-LANE' | 'ERR-AUTH-REJECTED' | 'ERR-DISTRIBUTION-RESTRICTED' | 'ERR-ROUTE-UNAVAILABLE' | 'ERR-PROTOCOL-UNQUALIFIED' | 'ERR-PROVIDER-REJECTED' | 'ERR-RATE-LIMITED' | 'ERR-STREAM-TERMINAL-LOST' | 'ERR-CANCELLED' | 'ERR-UNSAFE-RETRY' | 'ERR-FALLBACK-NOT-ALLOWED' | 'ERR-COMMIT-CONFLICT' | 'ERR-ADMISSION-QUEUE-FULL' | 'ERR-DISPATCH-JOURNAL-FAILED' | 'ERR-CONTEXT-SUMMARY-FAILED' | 'ERR-BRIDGE-UNKNOWN-SCHEMA' | 'ERR-JOB-MISSING' | 'ERR-JOB-CONFLICT' | 'ERR-JOB-STALE' | 'ERR-JOB-CAPACITY' | 'ERR-JOB-INVALID' | 'ERR-JOB-DENIED' | 'ERR-MONEY-LIMIT' | 'ERR-NATIVE-CATALOG-STALE' | 'ERR-NATIVE-CATALOG-UNAVAILABLE' | 'ERR-ORPHAN-HELD' | 'ERR-CONFIG-STALE' | 'ERR-CONFIG-INVALID' | 'ERR-CONFIG-COMMAND-CONFLICT' | 'ERR-REQUEST-LIMIT' | 'ERR-POLICY-UNAVAILABLE' | 'ERR-ROLE-WRITE-DENIED' | 'ERR-AGENT-UNAVAILABLE' | 'ERR-AGENT-DISABLED' | 'ERR-TIME-LIMIT' | 'ERR-WEBMCP-UNAVAILABLE' | 'ERR-WEBMCP-UNKNOWN-TOOL' | 'ERR-WEBMCP-STALE-CONTEXT' | 'ERR-WEBMCP-INPUT-INVALID' | 'ERR-WEBMCP-BUSY' | 'ERR-WEBMCP-DENIED' | 'ERR-WEBMCP-CONSENT-TIMEOUT' | 'ERR-WEBMCP-CONSENT-INTERRUPTED' | 'ERR-WEBMCP-GRANTS-UNAVAILABLE' | 'ERR-WEBMCP-TIMEOUT' | 'ERR-WEBMCP-CONTEXT-GONE' | 'ERR-WEBMCP-RESULT-TOO-LARGE' | 'ERR-WEBMCP-CANCELLED' | 'ERR-WEBMCP-PAGE-ERROR' | 'ERR-WEBMCP-INDEX-UNAVAILABLE' | 'ERR-WEBMCP-ANSWER-REFUSED';
+export type Code = 'ERR-AGENT-BUSY' | 'ERR-AGENT-PROTECTED' | 'ERR-PRESENCE-LEASE-STALE' | 'ERR-PRESENCE-REGISTRATION' | 'ERR-BROWSER-EXTENSION-REFUSED' | 'ERR-CONTEXT-OVERFLOW' | 'ERR-CONVERSATION-MISSING' | 'ERR-STANDING-ROUTE-STALE' | 'ERR-ATTACHMENT-STALE' | 'ERR-CATALOG-STALE' | 'ERR-CONVERSATION-ACTION-CONFLICT' | 'ERR-CONVERSATION-BUSY' | 'ERR-DAG-CONFLICT' | 'ERR-DAG-INVALID' | 'ERR-DAG-HELD' | 'ERR-BINDING-MISSING' | 'ERR-BINDING-AMBIGUOUS' | 'ERR-MODEL-SELECTION-HOLD' | 'ERR-GENERATION-STALE' | 'ERR-CREDENTIAL-UNAVAILABLE' | 'ERR-CREDENTIAL-WRONG-LANE' | 'ERR-AUTH-REJECTED' | 'ERR-DISTRIBUTION-RESTRICTED' | 'ERR-ROUTE-UNAVAILABLE' | 'ERR-PROTOCOL-UNQUALIFIED' | 'ERR-PROVIDER-REJECTED' | 'ERR-RATE-LIMITED' | 'ERR-STREAM-TERMINAL-LOST' | 'ERR-CANCELLED' | 'ERR-UNSAFE-RETRY' | 'ERR-FALLBACK-NOT-ALLOWED' | 'ERR-COMMIT-CONFLICT' | 'ERR-ADMISSION-QUEUE-FULL' | 'ERR-DISPATCH-JOURNAL-FAILED' | 'ERR-CONTEXT-SUMMARY-FAILED' | 'ERR-BRIDGE-UNKNOWN-SCHEMA' | 'ERR-JOB-MISSING' | 'ERR-JOB-CONFLICT' | 'ERR-JOB-STALE' | 'ERR-JOB-CAPACITY' | 'ERR-GOAL-ACTIVE-EXISTS' | 'ERR-JOB-INVALID' | 'ERR-JOB-DENIED' | 'ERR-MONEY-LIMIT' | 'ERR-NATIVE-CATALOG-STALE' | 'ERR-NATIVE-CATALOG-UNAVAILABLE' | 'ERR-ORPHAN-HELD' | 'ERR-CONFIG-STALE' | 'ERR-CONFIG-INVALID' | 'ERR-CONFIG-COMMAND-CONFLICT' | 'ERR-REQUEST-LIMIT' | 'ERR-POLICY-UNAVAILABLE' | 'ERR-ROLE-WRITE-DENIED' | 'ERR-AGENT-UNAVAILABLE' | 'ERR-AGENT-DISABLED' | 'ERR-TIME-LIMIT' | 'ERR-WEBMCP-UNAVAILABLE' | 'ERR-WEBMCP-UNKNOWN-TOOL' | 'ERR-WEBMCP-STALE-CONTEXT' | 'ERR-WEBMCP-INPUT-INVALID' | 'ERR-WEBMCP-BUSY' | 'ERR-WEBMCP-DENIED' | 'ERR-WEBMCP-CONSENT-TIMEOUT' | 'ERR-WEBMCP-CONSENT-INTERRUPTED' | 'ERR-WEBMCP-GRANTS-UNAVAILABLE' | 'ERR-WEBMCP-TIMEOUT' | 'ERR-WEBMCP-CONTEXT-GONE' | 'ERR-WEBMCP-RESULT-TOO-LARGE' | 'ERR-WEBMCP-CANCELLED' | 'ERR-WEBMCP-PAGE-ERROR' | 'ERR-WEBMCP-INDEX-UNAVAILABLE' | 'ERR-WEBMCP-ANSWER-REFUSED';
 
 export interface ConversationCoordinate {
   readonly conversation_id: string;
@@ -131,6 +131,7 @@ export interface GoalCommand {
   readonly progress?: GoalProgress;
   readonly blocker?: GoalBlocker;
   readonly completion?: GoalCompletion;
+  readonly reason?: string;
 }
 
 export interface GoalCommandOutcome {
@@ -151,6 +152,7 @@ export interface GoalCommandOutcome {
   readonly child_origin_refs?: readonly GoalChildOriginReference[];
   readonly cancellation_observation: string;
   readonly completion?: GoalCompletion;
+  readonly reason?: string;
   readonly blocker?: GoalBlocker;
   readonly follow_up_failure?: GoalFollowUpFailure;
 }
@@ -313,6 +315,9 @@ export interface GoalProgress {
   readonly summary: string;
   readonly evidence_refs?: readonly string[];
   readonly reported_at: string;
+  readonly step_updates?: readonly GoalStepUpdate[];
+  readonly steps?: readonly GoalStep[];
+  readonly source?: string;
 }
 
 export type GoalReadProjection = 'current' | 'detail';
@@ -343,6 +348,7 @@ export interface GoalReceipt {
   readonly child_origin_refs?: readonly GoalChildOriginReference[];
   readonly cancellation_observation: string;
   readonly completion?: GoalCompletion;
+  readonly reason?: string;
   readonly blocker?: GoalBlocker;
 }
 
@@ -352,12 +358,20 @@ export interface GoalRoleAccounting {
   readonly coverage: string;
 }
 
+export interface GoalRunRef {
+  readonly run_id: string;
+  readonly title: string;
+  readonly state: string;
+  readonly created_at: string;
+}
+
 export interface GoalSpec {
   readonly objective: string;
   readonly completion_criteria: readonly string[];
   readonly constraints: readonly string[];
   readonly permissions: readonly string[];
   readonly budgets?: readonly GoalBudget[];
+  readonly steps?: readonly GoalStep[];
   readonly target: GoalTarget;
 }
 
@@ -373,6 +387,18 @@ export interface GoalSpendAccounting {
 }
 
 export type GoalState = 'active' | 'paused' | 'stopped' | 'blocked' | 'budget_exhausted' | 'completed';
+
+export interface GoalStep {
+  readonly text: string;
+  readonly status: GoalStepStatus;
+}
+
+export type GoalStepStatus = 'pending' | 'in_progress' | 'done';
+
+export interface GoalStepUpdate {
+  readonly step: number;
+  readonly status: GoalStepStatus;
+}
 
 export interface GoalTarget {
   readonly principal_id: string;
@@ -408,6 +434,8 @@ export interface GoalView {
   readonly budget_observations: readonly GoalBudgetObservation[];
   readonly child_work_origins: readonly string[];
   readonly child_origin_refs: readonly GoalChildOriginReference[];
+  readonly runs: readonly GoalRunRef[];
+  readonly runs_more?: boolean;
   readonly usage_attempt_ids: readonly string[];
   readonly unallocated_usage_attempt_ids: readonly string[];
   readonly usage_memberships: readonly GoalUsageMembership[];
@@ -432,6 +460,8 @@ export interface GoalsRequest {
   readonly command?: GoalCommand;
   readonly projection?: GoalReadProjection;
   readonly history?: GoalHistoryReadQuery;
+  readonly this_conversation?: boolean;
+  readonly exclude_completed?: boolean;
 }
 
 export interface PricingComponent {

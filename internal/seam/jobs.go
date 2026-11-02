@@ -7,8 +7,12 @@ const (
 	CodeJobConflict Code = "ERR-JOB-CONFLICT"
 	CodeJobStale    Code = "ERR-JOB-STALE"
 	CodeJobCapacity Code = "ERR-JOB-CAPACITY"
-	CodeJobInvalid  Code = "ERR-JOB-INVALID"
-	CodeJobDenied   Code = "ERR-JOB-DENIED"
+
+	// CodeGoalActiveExists refuses an agent goal create for a conversation that
+	// already has a goal that is not completed or stopped.
+	CodeGoalActiveExists Code = "ERR-GOAL-ACTIVE-EXISTS"
+	CodeJobInvalid       Code = "ERR-JOB-INVALID"
+	CodeJobDenied        Code = "ERR-JOB-DENIED"
 )
 
 type JobState string

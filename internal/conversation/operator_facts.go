@@ -6,24 +6,24 @@ import (
 	"fmt"
 )
 
-// Fact names the plan and todo features write into a conversation's own
-// transcript file. Each is a last-wins fact family: a plan proposal and its
-// decision, the tier to return to when a plan is approved, and the todo list.
+// Fact names the plan feature writes into a conversation's own transcript
+// file: a plan proposal and its decision, and the tier to return to when a plan
+// is approved. Older transcripts still hold "todo" fact lines; they stay on
+// disk untouched and nothing reads or writes them any more.
 const (
 	FactPlan       = "plan"
 	FactPlanReturn = "plan_return"
-	FactTodo       = "todo"
 )
 
 func operatorFactName(name string) error {
 	switch name {
-	case FactPlan, FactPlanReturn, FactTodo:
+	case FactPlan, FactPlanReturn:
 		return nil
 	}
-	return fmt.Errorf("transcript fact %q is not one of plan, plan_return or todo", name)
+	return fmt.Errorf("transcript fact %q is not one of plan or plan_return", name)
 }
 
-// AppendOperatorFact appends one plan/todo fact line to the conversation's
+// AppendOperatorFact appends one plan fact line to the conversation's
 // transcript. It is durable when it returns.
 func AppendOperatorFact(ctx context.Context, conversationID, name string, value any) error {
 	if err := operatorFactName(name); err != nil {

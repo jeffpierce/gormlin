@@ -44,6 +44,7 @@ export function useControlPlanePanels(client: HostClient, enabled: boolean, read
   const commandJobs = useJobsPanel(client);
   const onOpenJobs = () => { onSelectSurface('jobs'); };
   const onOpenBoard = () => { onSelectSurface('board'); };
+  const onOpenRun = useCallback((runId: string) => { plane.selectRun(runId); onSelectSurface('jobs'); }, [onSelectSurface, plane.selectRun]);
   const onNavigateToHold = useCallback((target: HoldTarget) => {
     plane.selectHold(target); onSelectSurface('board');
   }, [onSelectSurface, plane.selectHold]);
@@ -87,7 +88,7 @@ export function useControlPlanePanels(client: HostClient, enabled: boolean, read
       revision: `${review.proposal?.proposal_id ?? ''}:${review.proposal?.revision ?? ''}:${review.diffs.size}:${review.error}:${review.loading}`,
       content: <ReviewPane model={review} embedded projection={{ agents: plane.snapshot?.agents, tasks: plane.snapshot?.run?.tasks }} onSelectRetained={onSelectRetainedReview} />,
     } : null,
-    onOpenAlertRun, commandJobs, selectedRunId: plane.selectedRunId, onSelectRun: plane.selectRun,
+    onOpenAlertRun, onOpenRun, commandJobs, selectedRunId: plane.selectedRunId, onSelectRun: plane.selectRun,
     runListObservation: <DAGJobsRunListObservationView plane={plane} observation={runList} />,
     rulingBanner: <RulingBanner model={rulingBanner} />, rulingBannerState: rulingBanner, onRuleHold: rulingBanner.onRule,
     boardLayoutControl: <ReviewLayoutControl layout={reviewLayout} onChange={setReviewLayout} />,

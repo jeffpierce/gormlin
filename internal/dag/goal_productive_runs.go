@@ -48,4 +48,36 @@ func terminalGoalDAGRun(state string) bool {
 	}
 }
 
+// ListGoalRuns returns every Jobs run whose file records this Goal, running and
+// finished, newest first. The list is bounded by limit (callers pass
+// seam.MaxGoalRuns); more reports that older runs were left out. This is a
+// display read only: the continuation decision uses ReadGoalDAGRuns.
+func (s *Store) ListGoalRuns(ctx context.Context, goalID seam.OpaqueID, limit int) ([]seam.GoalRunRef, bool, error) {
+	if s == nil || goalID == "" || limit < 1 {
+		return nil, false, invalid("goal_runs_scope", "The exact selected Goal and a positive limit are required.")
+	}
+	var found []seam.GoalRunRef
+	err := s.readAll(func(all []*runDoc) error {
+		for i := len(all) - 1; i >= 0; i-- { // readAll sorts oldest first
+			r := all[i]
+			if r.GoalID != goalID {
+				continue
+			}
+			stamp, _ := time.Parse(time.RFC3339Nano, r.CreatedAt)
+			found = append(found, seam.GoalRunRef{RunID: r.RunID, Title: r.Title, State: r.State, CreatedAt: stamp.UTC()})
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, false, err
+	}
+	more := len(found) > limit
+	if more {
+		found = found[:limit]
+	}
+	s.log.Debug("goal runs listed", "module", "dag", "goal_id", goalID, "returned", len(found), "more", more, "limit", limit)
+	return found, more, nil
+}
+
 var _ seam.GoalDAGRunReader = (*Store)(nil)
+var _ seam.GoalRunLister = (*Store)(nil)

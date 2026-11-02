@@ -14,7 +14,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Service reads and writes plan and todo facts for conversations.
+// Service reads and writes plan facts for conversations.
 type Service struct {
 	facts Facts
 	log   *slog.Logger
@@ -58,7 +58,7 @@ func (s *Service) folded(ctx context.Context, conversationID string) ([]Record, 
 		i, seen := index[line.ToolCallID]
 		if !seen {
 			index[line.ToolCallID] = len(out)
-			out = append(out, Record{ToolCallID: line.ToolCallID, Plan: line.Plan})
+			out = append(out, Record{ToolCallID: line.ToolCallID, Plan: line.Plan, Steps: []seam.GoalStep{}})
 			i = len(out) - 1
 		}
 		r := &out[i]
@@ -67,6 +67,12 @@ func (s *Service) folded(ctx context.Context, conversationID string) ([]Record, 
 			r.Plan = line.Plan
 		}
 		r.EditedPlan, r.Reason = line.EditedPlan, line.Reason
+		if line.Objective != "" || line.Steps != nil {
+			r.Objective, r.Steps = line.Objective, line.Steps
+		}
+		r.EditedObjective, r.EditedSteps = line.EditedObjective, line.EditedSteps
+		r.GoalID, r.GoalError = line.GoalID, line.GoalError
+		r.Replaced = line.Replaced
 	}
 	if len(out) > MaxPlansShown {
 		out, more = out[len(out)-MaxPlansShown:], true
@@ -76,9 +82,15 @@ func (s *Service) folded(ctx context.Context, conversationID string) ([]Record, 
 
 // Propose records the plan the agent just submitted. An earlier proposal that
 // is still undecided is marked superseded, so at most one stays open.
-func (s *Service) Propose(ctx context.Context, conversationID, toolCallID, text string) error {
+func (s *Service) Propose(ctx context.Context, conversationID, toolCallID, objective, text string, steps []seam.GoalStep) error {
 	text, err := validText("plan", text, MaxPlanChars)
 	if err != nil {
+		return err
+	}
+	if objective, err = validObjective(objective); err != nil {
+		return err
+	}
+	if steps, err = ValidSteps(steps, false); err != nil {
 		return err
 	}
 	if conversationID == "" || toolCallID == "" {
@@ -98,10 +110,10 @@ func (s *Service) Propose(ctx context.Context, conversationID, toolCallID, text 
 			s.log.Info("plan superseded", "conversation_id", conversationID, "tool_call_id", r.ToolCallID, "by", toolCallID)
 		}
 	}
-	if err := s.facts.Append(ctx, conversationID, "plan", planLine{ToolCallID: toolCallID, State: StateProposed, Plan: text, At: now()}); err != nil {
+	if err := s.facts.Append(ctx, conversationID, "plan", planLine{ToolCallID: toolCallID, State: StateProposed, Plan: text, At: now(), Objective: objective, Steps: steps}); err != nil {
 		return err
 	}
-	s.log.Info("plan proposed", "conversation_id", conversationID, "tool_call_id", toolCallID, "chars", utf8.RuneCountInString(text))
+	s.log.Info("plan proposed", "conversation_id", conversationID, "tool_call_id", toolCallID, "chars", utf8.RuneCountInString(text), "steps", len(steps))
 	return nil
 }
 
@@ -129,15 +141,11 @@ func (s *Service) returnTier(ctx context.Context, conversationID string) (string
 	return line.Tier, nil
 }
 
-// Read returns the conversation's plans, todo list and return tier.
+// Read returns the conversation's plans and return tier.
 func (s *Service) Read(ctx context.Context, conversationID string) (State, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	records, more, err := s.folded(ctx, conversationID)
-	if err != nil {
-		return State{}, err
-	}
-	items, at, err := s.todo(ctx, conversationID)
 	if err != nil {
 		return State{}, err
 	}
@@ -148,5 +156,5 @@ func (s *Service) Read(ctx context.Context, conversationID string) (State, error
 	if records == nil {
 		records = []Record{}
 	}
-	return State{Plans: records, PlansTruncated: more, Todo: items, TodoAt: at, ReturnTier: ret}, nil
+	return State{Plans: records, PlansTruncated: more, ReturnTier: ret}, nil
 }

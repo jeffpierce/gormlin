@@ -1,5 +1,6 @@
-// Package plan registers the plan and todo agent tools. Both write transcript
-// facts through internal/plan; neither touches anything outside the conversation.
+// Package plan registers the plan agent tool. It writes a transcript fact
+// through internal/plan and touches nothing outside the conversation; the
+// operator's approval is what creates a goal from the plan.
 package plan
 
 import (
@@ -14,22 +15,14 @@ import (
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
-const (
-	PlanToolName = "plan"
-	TodoToolName = "todo"
-)
+const PlanToolName = "plan"
 
 func PlanDefinition() tools.ToolDefinition {
 	return tools.ToolDefinition{Name: PlanToolName,
-		Description: fmt.Sprintf("Plan mode only. Submit your plan as markdown text (at most %d characters) for the operator to approve, edit or reject before you act. Calling this ends your turn: stop and wait. The operator's decision arrives as your next message. Do not call it outside Plan mode.", plan.MaxPlanChars),
-		InputSchema: json.RawMessage(fmt.Sprintf(`{"type":"object","additionalProperties":false,"required":["plan"],"properties":{"plan":{"type":"string","minLength":1,"maxLength":%d,"description":"The plan, as markdown."}}}`, plan.MaxPlanChars)),
-	}
-}
-
-func TodoDefinition() tools.ToolDefinition {
-	return tools.ToolDefinition{Name: TodoToolName,
-		Description: fmt.Sprintf("Replace this conversation's whole todo list; the operator sees it as a checklist while items remain. Send the complete list every time: at most %d items, each text at most %d characters, status pending, in_progress or done. An empty list clears it.", plan.MaxTodoItems, plan.MaxTodoItemChars),
-		InputSchema: json.RawMessage(fmt.Sprintf(`{"type":"object","additionalProperties":false,"required":["items"],"properties":{"items":{"type":"array","maxItems":%d,"items":{"type":"object","additionalProperties":false,"required":["text","status"],"properties":{"text":{"type":"string","minLength":1,"maxLength":%d},"status":{"type":"string","enum":["pending","in_progress","done"]}}}}}}`, plan.MaxTodoItems, plan.MaxTodoItemChars)),
+		Description: fmt.Sprintf("Plan mode only. Submit your plan for the operator to approve, edit or reject before you act: a one-line objective (at most %d characters), the plan as markdown (at most %d characters) and the ordered step list (1 to %d steps, each at most %d characters). Declare the steps yourself; they are never parsed out of the markdown. When the operator approves, Gormlin creates one goal from this plan whose steps are this conversation's todo list; you then mark them with jobs goal_progress. Calling this ends your turn: stop and wait. The operator's decision arrives as your next message. Do not call it outside Plan mode.",
+			plan.MaxObjectiveChars, plan.MaxPlanChars, seam.MaxGoalSteps, seam.MaxGoalStepChars),
+		InputSchema: json.RawMessage(fmt.Sprintf(`{"type":"object","additionalProperties":false,"required":["objective","plan","steps"],"properties":{"objective":{"type":"string","minLength":1,"maxLength":%d,"description":"One line: what this plan achieves."},"plan":{"type":"string","minLength":1,"maxLength":%d,"description":"The plan, as markdown."},"steps":{"type":"array","minItems":1,"maxItems":%d,"description":"The ordered checklist that becomes the goal's steps.","items":{"type":"object","additionalProperties":false,"required":["text"],"properties":{"text":{"type":"string","minLength":1,"maxLength":%d},"status":{"type":"string","enum":["pending","in_progress","done"],"description":"Defaults to pending."}}}}}}`,
+			plan.MaxObjectiveChars, plan.MaxPlanChars, seam.MaxGoalSteps, seam.MaxGoalStepChars)),
 	}
 }
 
@@ -63,12 +56,14 @@ func PlanHandler(service *plan.Service) tools.RichHandler {
 			return tools.ToolResult{}, fmt.Errorf("ERR-PLAN-NOT-IN-PLAN-MODE: this conversation is in the %q tier; the plan tool is only for Plan mode", execution.PermissionTier.Tier)
 		}
 		var args struct {
-			Plan string `json:"plan"`
+			Objective string          `json:"objective"`
+			Plan      string          `json:"plan"`
+			Steps     []seam.GoalStep `json:"steps"`
 		}
 		if err := decode(call.Arguments, &args); err != nil {
 			return tools.ToolResult{}, fmt.Errorf("ERR-PLAN-INVALID: malformed plan call: %w", err)
 		}
-		if err := service.Propose(ctx, conversationID, call.ID, args.Plan); err != nil {
+		if err := service.Propose(ctx, conversationID, call.ID, args.Objective, args.Plan, args.Steps); err != nil {
 			return tools.ToolResult{}, fmt.Errorf("ERR-PLAN-INVALID: %w", err)
 		}
 		result := tools.TextResult("Plan shown to the operator for approval. Your turn ends here: stop and wait. Their decision arrives as the next message.")
@@ -77,27 +72,7 @@ func PlanHandler(service *plan.Service) tools.RichHandler {
 	}
 }
 
-func TodoHandler(service *plan.Service) tools.RichHandler {
-	return func(ctx context.Context, call tools.ToolCall) (tools.ToolResult, error) {
-		conversationID, _, err := conversationOf(ctx, call)
-		if err != nil {
-			return tools.ToolResult{}, err
-		}
-		var args struct {
-			Items []plan.TodoItem `json:"items"`
-		}
-		if err := decode(call.Arguments, &args); err != nil {
-			return tools.ToolResult{}, fmt.Errorf("ERR-TODO-INVALID: malformed todo call: %w", err)
-		}
-		if err := service.SetTodo(ctx, conversationID, "agent_tool", args.Items); err != nil {
-			return tools.ToolResult{}, fmt.Errorf("ERR-TODO-INVALID: %w", err)
-		}
-		return tools.TextResult(fmt.Sprintf("Todo list replaced: %d items.", len(args.Items))), nil
-	}
-}
-
-// Register adds both tools to the registry.
+// Register adds the plan tool to the registry.
 func Register(registry *tools.Registry, service *plan.Service) {
 	registry.RegisterRich(PlanDefinition(), PlanHandler(service))
-	registry.RegisterRich(TodoDefinition(), TodoHandler(service))
 }

@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
+import { GoalRuns } from '../goals/GoalRuns';
+import { GoalSteps } from '../goals/GoalSteps';
 import { elapsedText, KIND_LABEL, type BoardRow } from './boardWork';
 
 export interface BoardWorkRowProps {
@@ -16,10 +18,11 @@ export interface BoardWorkRowProps {
   readonly onOpenConversation: (id: string) => Promise<void>;
   readonly onStop: (row: BoardRow) => void;
   readonly onSelectRun: (runId: string) => void;
+  readonly onGoalAction?: (row: BoardRow, action: 'pause' | 'resume') => void;
 }
 
 /** One 44px Board row: glyph, name, state word, current task, progress, elapsed, and the 148px action cell. */
-export function BoardWorkRow({ row, now, recent = false, busy, stopError, fileBusy = false, fileError, onArchive, onDelete, selected, onOpenConversation, onStop, onSelectRun }: BoardWorkRowProps) {
+export function BoardWorkRow({ row, now, recent = false, busy, stopError, fileBusy = false, fileError, onArchive, onDelete, selected, onOpenConversation, onStop, onSelectRun, onGoalAction }: BoardWorkRowProps) {
   const [confirming, setConfirming] = useState(false);
   const [opening, setOpening] = useState(false);
   const [openError, setOpenError] = useState('');
@@ -53,6 +56,8 @@ export function BoardWorkRow({ row, now, recent = false, busy, stopError, fileBu
       <div className="boardWork__actions">
         <button type="button" onClick={() => void open()} disabled={!row.conversationId || opening}
           title={row.conversationId ? undefined : row.noTabReason} aria-label={row.conversationId ? `Open tab for ${row.name}` : `Open tab unavailable for ${row.name}: ${row.noTabReason}`}>{opening ? 'Opening…' : 'Open tab'}</button>
+        {!recent && row.goal && onGoalAction && row.goal.state === 'active' && <button type="button" onClick={() => onGoalAction(row, 'pause')} disabled={busy} aria-label={`Pause goal ${row.name}`}>Pause</button>}
+        {!recent && row.goal && onGoalAction && ['paused', 'blocked', 'budget_exhausted'].includes(row.goal.state) && <button type="button" onClick={() => onGoalAction(row, 'resume')} disabled={busy} aria-label={`Resume goal ${row.name}`}>Resume</button>}
         {!recent && <button type="button" className="boardWork__stop" onClick={() => onStop(row)} disabled={row.stop.kind === 'none' || busy}
           title={stopReason || undefined} aria-label={stopReason ? `Stop unavailable for ${row.name}: ${stopReason}` : `Stop ${row.name}`}>{busy ? 'Stopping…' : 'Stop'}</button>}
       </div>
@@ -65,6 +70,11 @@ export function BoardWorkRow({ row, now, recent = false, busy, stopError, fileBu
         : <><button type="button" disabled={fileBusy} onClick={() => onArchive(row)} aria-label={`Archive ${row.name}`}>{fileBusy ? 'Working�' : 'Archive'}</button>
           <button type="button" disabled={fileBusy} onClick={() => setConfirming(true)} aria-label={`Delete ${row.name}`}>Delete</button></>}
     </div>}
+    {row.goal && (row.goal.steps.length > 0 || row.goal.runs.length > 0) && <details className="boardWork__goalDetail">
+      <summary>Steps and Jobs for {row.name}</summary>
+      {row.goal.steps.length > 0 && <GoalSteps steps={row.goal.steps} label={`Steps for ${row.name}`} />}
+      <GoalRuns runs={row.goal.runs} runsMore={row.goal.runsMore} onOpenRun={onSelectRun} />
+    </details>}
     {(openError || stopError || fileError) && <p className="boardSurface__error" role="alert">{openError || stopError || fileError}</p>}
     {!recent && stopReason && <p className="boardWork__reason">Stop unavailable: {stopReason}</p>}
   </li>;

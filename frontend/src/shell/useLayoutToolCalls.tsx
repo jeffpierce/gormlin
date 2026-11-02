@@ -8,8 +8,7 @@ import { ToolCallRow } from './ToolCallRow';
 import { TranscriptErrorRow } from './TranscriptErrorRow';
 import { stateFor } from '../state-vocab';
 import { PlanCard } from './PlanCard';
-import { TodoCard } from './TodoList';
-import { planTextOf, todoItemsOf } from './planToolArguments';
+import { planStructureOf, planTextOf } from './planToolArguments';
 import { browserNavigationPresentation } from './browserNavigationPresentation';
 import { toolResultPresentation } from './toolResultPresentation';
 
@@ -35,11 +34,9 @@ export function useLayoutToolCalls(configHoldCleared = false, onSendAgain?: Send
       if (toolCall.kind === 'outcome' && toolCall.outcome === 'failed') return <TranscriptErrorRow error={toolCall}
         context={context} onSendAgain={onSendAgain} />;
       if (toolCall.kind === 'live-tool-call' && toolCall.status !== 'error') {
-        // The plan and todo tools have their own cards; a refused call falls through to the ordinary row.
+        // The plan tool has its own card; a refused call falls through to the ordinary row.
         const planText = toolCall.name === 'plan' ? planTextOf(toolCall.arguments) : null;
-        if (planText !== null) return <PlanCard toolCallId={toolCall.toolCallId} planText={planText} />;
-        const items = toolCall.name === 'todo' ? todoItemsOf(toolCall.arguments) : null;
-        if (items !== null) return <TodoCard toolCallId={toolCall.toolCallId} items={items} />;
+        if (planText !== null) return <PlanCard toolCallId={toolCall.toolCallId} planText={planText} declared={planStructureOf(toolCall.arguments)} />;
       }
       const browserReceipt = toolCall.kind === 'live-tool-call' ? toolCall.navigationReceipt : undefined;
       const browserPresentation = browserReceipt === undefined ? undefined : browserNavigationPresentation(browserReceipt);

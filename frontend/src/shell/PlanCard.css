@@ -14,15 +14,17 @@
 .planCard__actions .planCard__primary { background: var(--color-action-primary-background); color: var(--color-action-primary-text); border-color: var(--color-action-primary-background); }
 .planCard__actions button:disabled { cursor: not-allowed; opacity: .6; }
 
-.todoList { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-xs); }
-.todoList__item { display: flex; gap: var(--space-sm); align-items: baseline; color: var(--color-text-primary); }
-.todoList__item[data-status='done'] .todoList__text { color: var(--color-text-secondary); text-decoration: line-through; }
-.todoList__item[data-status='in_progress'] .todoList__text { color: var(--color-text-emphasis); font-weight: 600; }
-.todoList__glyph { flex: 0 0 auto; }
-.todoList__sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.todoList__empty { margin: 0; color: var(--color-text-secondary); }
-
-.todoPinned { margin: 0 var(--space-md) var(--space-sm); border: 1px solid var(--color-border-default); border-radius: var(--radius-control); background: var(--color-surface-raised); }
-.todoPinned__toggle { display: flex; justify-content: space-between; gap: var(--space-md); width: 100%; box-sizing: border-box; padding: var(--space-sm) var(--space-md); border: 0; background: transparent; color: var(--color-text-emphasis); font: inherit; font-weight: 600; cursor: pointer; }
-.todoPinned__summary { color: var(--color-text-secondary); font-weight: 400; }
-.todoPinned__body { max-height: 30vh; overflow: auto; padding: 0 var(--space-md) var(--space-md); }
+.goalPanel { margin: 0 var(--space-md) var(--space-sm); border: 1px solid var(--color-border-default); border-radius: var(--radius-control); background: var(--color-surface-raised); }
+.goalPanel__toggle { display: flex; justify-content: space-between; gap: var(--space-md); width: 100%; box-sizing: border-box; padding: var(--space-sm) var(--space-md); border: 0; background: transparent; color: var(--color-text-emphasis); font: inherit; font-weight: 600; cursor: pointer; text-align: left; }
+.goalPanel__title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.goalPanel__summary { color: var(--color-text-secondary); font-weight: 400; white-space: nowrap; }
+.goalPanel__body { display: grid; gap: var(--space-md); max-height: 30vh; overflow: auto; padding: 0 var(--space-md) var(--space-md); }
+.goalPanel__now, .goalPanel__empty { margin: 0; color: var(--color-text-secondary); }
+.goalPanel__actions { display: flex; flex-wrap: wrap; gap: var(--space-md); }
+.goalPanel__actions button { min-height: 44px; padding: var(--space-sm) var(--space-lg); border: 1px solid var(--color-border-default); border-radius: var(--radius-control); background: var(--color-surface-raised); color: var(--color-text-primary); font: inherit; cursor: pointer; }
+.goalPanel__actions button:disabled { cursor: not-allowed; opacity: .6; }
+.planCard__objective { margin: 0; font-weight: 600; color: var(--color-text-emphasis); }
+.planStepsEditor { display: grid; gap: var(--space-sm); }
+.planStepsEditor__row { display: flex; gap: var(--space-sm); align-items: center; }
+.planStepsEditor__row input { flex: 1 1 auto; min-width: 0; padding: var(--space-sm); border: 1px solid var(--color-border-default); border-radius: var(--radius-control); background: var(--color-surface-sunken); color: var(--color-text-primary); font: inherit; }
+.planStepsEditor__row button, .planStepsEditor > button { min-height: 44px; min-width: 44px; padding: 0 var(--space-md); border: 1px solid var(--color-border-default); border-radius: var(--radius-control); background: var(--color-surface-raised); color: var(--color-text-primary); font: inherit; cursor: pointer; }
