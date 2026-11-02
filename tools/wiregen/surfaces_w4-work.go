@@ -33,5 +33,12 @@ func init() {
 			Schemas: []string{"SchemaReviewQuery", "SchemaReviewCommand", "SchemaRunReviewCapture", "RunArtifactsQuerySchema", "RunArtifactsOpenSchema"},
 			Open:    []string{"OpaqueID"},
 		},
+		Surface{
+			Name:    "plan",
+			Pkg:     seamPkg,
+			Roots:   []string{"PlanStateRequest", "ConversationPlanState", "PlanDecision", "PlanDecided"},
+			Schemas: []string{"SchemaPlanState", "SchemaPlanDecide"},
+			Open:    []string{"OpaqueID"},
+		},
 	)
 }

@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import type { TodoItem, TodoStatus } from '../bridge/planWire';
+import type { TodoItem, PlanTodoStatus } from '../bridge/generated/plan.gen';
 import { TranscriptRow } from './TranscriptRow';
 import './PlanCard.css';
 
-const GLYPH: Record<TodoStatus, string> = { pending: '○', in_progress: '◐', done: '●' };
-const WORD: Record<TodoStatus, string> = { pending: 'pending', in_progress: 'in progress', done: 'done' };
+const GLYPH: Record<PlanTodoStatus, string> = { pending: '○', in_progress: '◐', done: '●' };
+const WORD: Record<PlanTodoStatus, string> = { pending: 'pending', in_progress: 'in progress', done: 'done' };
 
 export function todoDoneCount(items: readonly TodoItem[]): number {
   return items.filter((item) => item.status === 'done').length;

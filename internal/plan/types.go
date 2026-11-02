@@ -7,6 +7,8 @@ package plan
 import (
 	"context"
 	"encoding/json"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // Bounds. Every one is reported to the caller when reached.
@@ -51,16 +53,8 @@ type TierSetter interface {
 	SetConversationTier(ctx context.Context, conversationID string, tier *string, configRevision uint64) error
 }
 
-// Record is one plan proposal as the card shows it: the folded lines for one
-// tool call.
-type Record struct {
-	ToolCallID string `json:"tool_call_id"`
-	State      string `json:"state"`
-	Plan       string `json:"plan"`
-	EditedPlan string `json:"edited_plan,omitempty"`
-	Reason     string `json:"reason,omitempty"`
-	At         string `json:"at"`
-}
+// Record is one plan proposal as the card shows it; the wire shape lives in seam.
+type Record = seam.PlanRecord
 
 // planLine is the persisted shape: one line per state change of a tool call.
 type planLine struct {
@@ -78,23 +72,14 @@ type returnLine struct {
 	Tier string `json:"tier"`
 }
 
-type TodoItem struct {
-	Text   string `json:"text"`
-	Status string `json:"status"`
-}
+// TodoItem is one line of the todo list; the wire shape lives in seam.
+type TodoItem = seam.TodoItem
 
 type todoLine struct {
 	Items []TodoItem `json:"items"`
 	At    string     `json:"at"`
 }
 
-// State is everything one conversation read returns to the operator surface.
-type State struct {
-	Plans          []Record   `json:"plans"`
-	PlansTruncated bool       `json:"plans_truncated,omitempty"`
-	Todo           []TodoItem `json:"todo"`
-	TodoAt         string     `json:"todo_at,omitempty"`
-	// ReturnTier is the explicit tier Approve restores; empty means clear the
-	// conversation override so the default tier applies.
-	ReturnTier string `json:"return_tier"`
-}
+// State is everything one conversation read returns to the operator surface;
+// the wire shape lives in seam.
+type State = seam.ConversationPlanState

@@ -1,5 +1,6 @@
 import { useId, useState } from 'react';
-import { PLAN_MAX_CHARS, PLAN_MAX_REASON_CHARS, type PlanRecord } from '../bridge/planWire';
+import { PLAN_MAX_CHARS, PLAN_MAX_REASON_CHARS } from '../bridge/planClient';
+import type { PlanRecord } from '../bridge/generated/plan.gen';
 import { useSurroundingPlan, type PlanSurface } from './planSurface';
 import { TranscriptMarkdown } from './TranscriptMarkdown';
 import './PlanCard.css';

@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react';
-import type { ConversationPlanState, PlanDecided } from '../bridge/planWire';
+import type { ConversationPlanState, PlanDecided } from '../bridge/generated/plan.gen';
 import type { PermissionTier, ResolvedPermissionTier } from '../bridge/permissionTierProjection';
 
 export interface PlanDecisionInput {

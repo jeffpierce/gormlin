@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { ConversationPlanState } from '../bridge/planWire';
+import type { ConversationPlanState } from '../bridge/generated/plan.gen';
 import type { PermissionTier, ResolvedPermissionTier } from '../bridge/permissionTierProjection';
 import { approveBlockedReason, type PlanSurface } from './planSurface';
 

@@ -1,4 +1,4 @@
-import type { TodoItem } from '../bridge/planWire';
+import type { TodoItem } from '../bridge/generated/plan.gen';
 
 const object = (value: unknown): Record<string, unknown> | null => {
   if (typeof value === 'string') {
