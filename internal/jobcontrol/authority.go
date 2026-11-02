@@ -78,7 +78,7 @@ func (a *Authority) Start(ctx context.Context, intent seam.JobStartIntent, spec 
 	// The host owner is set here, never accepted from tool JSON.
 	intent.Owner = a.Owner
 	intent.Command.Executable = spec.Executable
-	intent.Command.ResolvedWorkdir = spec.Workdir
+	intent.Command.ResolvedWorkdir, intent.LaunchTemp = spec.Workdir, spec.TempDir
 	intent.Command.Argv = append([]string(nil), spec.Args...)
 	spec.Args, spec.Env = append([]string(nil), spec.Args...), cloneEnv(spec.Env)
 	a.admitMu.RLock()

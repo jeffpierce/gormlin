@@ -104,7 +104,7 @@ func (t *Tool) Prepare(ctx context.Context, p Params) (Prepared, error) {
 			return Prepared{}, fmt.Errorf("exec: %w", err)
 		}
 		spec.Executable, spec.Args, spec.Env, release = confined.Executable, confined.Args, confined.Env, confined.Release
-		spec.Confinement = confined.Confinement
+		spec.Confinement, spec.TempDir = confined.Confinement, confined.Temp
 	}
 	return Prepared{
 		Spec:             spec,

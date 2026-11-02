@@ -19,6 +19,8 @@ type JobProcessSpec struct {
 	// Release removes launch-scoped resources (the sandbox temp folder). The
 	// authority calls it once, after the process group has ended.
 	Release func()
+	// TempDir is the folder Release removes, recorded so a restart can free it.
+	TempDir string
 }
 
 type JobOutputSource string

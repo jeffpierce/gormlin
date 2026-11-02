@@ -57,6 +57,7 @@ func (a *Authority) Recover(ctx context.Context) (RecoveryResult, error) {
 			"reason", observation.Reason, "automatic_relaunch", false)
 		if observation.State != "dead" {
 			retainUnresolved(&result, job, "owner_"+observation.State+"_"+observation.Reason)
+			a.logTempHeld(job, "owner_not_confirmed_dead")
 			continue
 		}
 		if job.Process != nil && a.KillOrphan != nil {
@@ -72,6 +73,7 @@ func (a *Authority) Recover(ctx context.Context) (RecoveryResult, error) {
 					cause = reason.OrphanRecoveryReason()
 				}
 				retainUnresolved(&result, job, cause)
+				a.logTempHeld(job, cause)
 				a.Logger.Warn("orphaned job process unresolved", "receipt", true, "job_id", job.JobID,
 					"job_attempt_id", job.JobAttemptID, "pid", job.Process.PID,
 					"creation_token", job.Process.CreationToken, "pgid", job.Process.PID,
@@ -87,11 +89,13 @@ func (a *Authority) Recover(ctx context.Context) (RecoveryResult, error) {
 		}
 		if job.Process != nil && a.KillOrphan == nil {
 			retainUnresolved(&result, job, "orphan_observer_unavailable")
+			a.logTempHeld(job, "orphan_observer_unavailable")
 			a.Logger.Warn("orphaned job process unresolved", "receipt", true, "job_id", job.JobID,
 				"job_attempt_id", job.JobAttemptID, "pid", job.Process.PID,
 				"creation_token", job.Process.CreationToken, "cause", "orphan_observer_unavailable")
 			continue
 		}
+		a.releaseOrphanTemp(job)
 		// Missing capture is possible for an intent whose process never launched;
 		// output abandonment must never fabricate a process or a zero-length tail.
 		if _, inspectErr := a.OutputStore.Inspect(ctx, job.JobTarget); inspectErr == nil {
