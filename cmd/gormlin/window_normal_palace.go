@@ -135,55 +135,8 @@ func (p palaceComposition) applyDeps(deps *bridge.Deps, palace *palacestore.Stor
 	deps.PalaceGraph, deps.PalaceGraphMutation = palace, palace
 	deps.PalaceIndex = index
 	deps.PalaceRecall = p.surfaces.recall.recallService()
-	deps.PalaceIndexCoverage = p.maintenance.coverage
-	deps.PalaceMaintenance = p.maintenance.maintenance
-	// The five crosslink/graph verbs; router.go says why three separate fields.
-	deps.PalaceGraphContext = p.surfaces.graphContext
-	deps.PalaceCrosslink = p.surfaces.crosslink
-	deps.PalaceCrosslinkMutation = p.surfaces.crosslinkOut
-	// The two similarity queries and the three backup verbs.
-	deps.PalaceSimilarity = p.similarity.service
-	deps.PalaceBackup = p.backup.backupService()
-	// The citations query (all four actions) and the bootstrap query. Both go through
-	// their accessor for the same typed-nil reason named above.
-	deps.PalaceCitations = p.citations.citationsService()
-	deps.PalaceBootstrap = p.bootstrap.bootstrapService()
 	// The bridge reaches the Store with no tool context, so every write
 	// dependency stamps its own route kind (palace_route_writer.go): Memory
 	// Bank / Admin = memory-bank-gui, repair = maintenance-repair.
 	stampRouteWriters(deps)
-}
-
-// logPalaceWiringReceipt is the receipt an operator reads to know which Palace bridge
-// verbs this host can actually reach, without reading source. It READS the Deps it
-// reports on — deps is nil on a path that built no bridge — so every flag is an
-// observation and never a promise, which is the rule logPalaceCrosslinkReceipt already
-// follows for the crosslink and graph verbs.
-//
-// It reports the four surfaces the similarity/backup and citations/bootstrap steps
-// added and defers to logPalaceCrosslinkReceipt for the five it does not own, so
-// there is one line per contract group rather than one growing line for all of them.
-//
-// The *_wired and *_routes_mounted pairs are deliberately both reported for each
-// surface: the first says this host BUILT the service, the second says its bridge
-// route can actually reach it. On a headless boot the first is true and the second
-// is false, and collapsing them would make a witness reading this line believe a
-// route was reachable that was never constructed.
-func logPalaceWiringReceipt(out palaceComposition, deps *bridge.Deps, log *slog.Logger) {
-	if log == nil {
-		log = slog.Default()
-	}
-	logPalaceCrosslinkReceipt(out.surfaces, deps, log)
-	log.Info("palace wiring receipt", "module", "cli", "receipt", true, "stage", "palace-bridge-routes",
-		"similarity_wired", out.similarity.service != nil,
-		"similarity_coverage_wired", out.similarity.coverageWired,
-		"backup_wired", out.backup.backupService() != nil,
-		"citations_wired", out.citations.citationsService() != nil,
-		"bootstrap_wired", out.bootstrap.bootstrapService() != nil,
-		"bootstrap_profiles_wired", out.bootstrap.profilesWired,
-		"similarity_routes_mounted", deps != nil && deps.PalaceSimilarity != nil,
-		"backup_routes_mounted", deps != nil && deps.PalaceBackup != nil,
-		"citations_routes_mounted", deps != nil && deps.PalaceCitations != nil,
-		"bootstrap_routes_mounted", deps != nil && deps.PalaceBootstrap != nil,
-		"bridge_present", deps != nil)
 }

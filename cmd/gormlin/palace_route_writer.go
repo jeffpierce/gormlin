@@ -58,15 +58,6 @@ func stampRouteWriters(deps *bridge.Deps) {
 	if deps.PalaceGraphMutation != nil {
 		deps.PalaceGraphMutation = routeGraphWriter{deps.PalaceGraphMutation}
 	}
-	if deps.PalaceCrosslinkMutation != nil {
-		deps.PalaceCrosslinkMutation = routeCrosslinkWriter{deps.PalaceCrosslinkMutation}
-	}
-	if deps.PalaceMaintenance != nil {
-		deps.PalaceMaintenance = routeMaintenanceWriter{deps.PalaceMaintenance}
-	}
-	if deps.PalaceBackup != nil {
-		deps.PalaceBackup = routeBackupWriter{deps.PalaceBackup}
-	}
 }
 
 type routeStoreWriter struct{ seam.PalaceStore }
@@ -109,32 +100,4 @@ type routeGraphWriter struct {
 
 func (w routeGraphWriter) MutateGraph(ctx context.Context, in seam.PalaceGraphMutation) (seam.PalaceGraphReceipt, error) {
 	return w.PalaceGraphMutationService.MutateGraph(routeWriterContext(ctx, seam.WriterKindMemoryBankGUI), in)
-}
-
-type routeCrosslinkWriter struct {
-	seam.PalaceCrosslinkMutationService
-}
-
-func (w routeCrosslinkWriter) MutateCrosslink(ctx context.Context, in seam.PalaceCrosslinkMutation) (seam.PalaceCrosslinkReceipt, error) {
-	return w.PalaceCrosslinkMutationService.MutateCrosslink(routeWriterContext(ctx, seam.WriterKindMemoryBankGUI), in)
-}
-
-type routeMaintenanceWriter struct{ seam.PalaceMaintenanceService }
-
-func (w routeMaintenanceWriter) RepairPalace(ctx context.Context, in seam.PalaceMaintenanceRepairRequest) (seam.PalaceMaintenanceRepairReceipt, error) {
-	return w.PalaceMaintenanceService.RepairPalace(routeWriterContext(ctx, seam.WriterKindMaintenanceRepair), in)
-}
-
-type routeBackupWriter struct{ seam.PalaceBackupService }
-
-func (w routeBackupWriter) Backup(ctx context.Context, in seam.PalaceBackupMutation) (seam.PalaceBackupReceipt, error) {
-	return w.PalaceBackupService.Backup(routeWriterContext(ctx, seam.WriterKindMemoryBankGUI), in)
-}
-
-func (w routeBackupWriter) Restore(ctx context.Context, in seam.PalaceBackupMutation) (seam.PalaceBackupReceipt, error) {
-	return w.PalaceBackupService.Restore(routeWriterContext(ctx, seam.WriterKindMemoryBankGUI), in)
-}
-
-func (w routeBackupWriter) Rehearse(ctx context.Context, in seam.PalaceBackupMutation) (seam.PalaceBackupReceipt, error) {
-	return w.PalaceBackupService.Rehearse(routeWriterContext(ctx, seam.WriterKindMemoryBankGUI), in)
 }
