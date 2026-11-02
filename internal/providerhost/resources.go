@@ -101,6 +101,7 @@ func Open(ctx context.Context, options Options) (*Resources, error) {
 			&credentialsource.OllamaLocalAccountObserver{Logger: log},
 			&credentialsource.ProtectedAPIKeyObserver{Logger: log, Reader: protectedMaterial, Provider: "openai", Route: providerconfig.RouteTypeOpenAIAPIHTTP, KindID: credentialsource.OpenAIProtectedAPIKeySource},
 			&credentialsource.ProtectedAPIKeyObserver{Logger: log, Reader: protectedMaterial, Provider: "anthropic", Route: providerconfig.RouteTypeAnthropicAPIMessages, KindID: credentialsource.AnthropicProtectedAPIKeySource},
+			&credentialsource.ProtectedAPIKeyObserver{Logger: log, Reader: protectedMaterial, Provider: "openai-compat", Route: providerconfig.RouteTypeOpenAICompatHTTP, KindID: credentialsource.OpenAICompatProtectedAPIKeySource},
 			&credentialsource.ProtectedAPIKeyObserver{Logger: log, Reader: protectedMaterial, Provider: "gemini", Route: providerconfig.RouteTypeGeminiAPIGenerateContent, KindID: credentialsource.GeminiProtectedAPIKeySource},
 			// The two providers added by the 2026-09-21 onboarding-api-key.v1
 			// widening. Registering them here makes their protected material

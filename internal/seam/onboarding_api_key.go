@@ -26,12 +26,16 @@ const (
 	// AuthClassSubscriptionOAuth, not AuthClassAPIKey, and it activates
 	// RT-ANTHROPIC-SUBSCRIPTION-MESSAGES in ExecutionModeOrdinary.
 	APIKeyProviderAnthropicSubscriptionToken APIKeyProvider = "anthropic-subscription-token"
+	// APIKeyProviderOpenAICompat registers any OpenAI-format host
+	// (RT-OPENAI-COMPAT-HTTP). Unlike the fixed-origin providers it carries a
+	// Compat block naming the base URL, display name and price source.
+	APIKeyProviderOpenAICompat APIKeyProvider = "openai-compat"
 )
 
 // apiKeyProviders is the closed provider set of
 // contracts/catalog/onboarding-api-key.v1.md.
 var apiKeyProviders = []APIKeyProvider{APIKeyProviderOpenAI, APIKeyProviderAnthropic,
-	APIKeyProviderGemini, APIKeyProviderOllama, APIKeyProviderAnthropicSubscriptionToken}
+	APIKeyProviderGemini, APIKeyProviderOllama, APIKeyProviderAnthropicSubscriptionToken, APIKeyProviderOpenAICompat}
 
 // Valid reports whether p is a registered provider.
 func (p APIKeyProvider) Valid() bool {
@@ -73,6 +77,21 @@ type APIKeyConnectRequest struct {
 	CredentialSourceID    string         `json:"credential_source_id"`
 	CredentialReferenceID string         `json:"credential_reference_id"`
 	Secret                string         `json:"secret"`
+	// Compat is required for provider openai-compat and refused for every other.
+	Compat *CompatConnect `json:"compat,omitempty"`
+}
+
+// CompatConnect is the non-secret registration of one OpenAI-format host.
+type CompatConnect struct {
+	BaseURL     string `json:"base_url"`
+	HostKind    string `json:"host_kind"`
+	DisplayName string `json:"display_name"`
+	// PriceSource is listing, operator or unpriced.
+	PriceSource string `json:"price_source"`
+	// OperatorInputPerMillion and OperatorOutputPerMillion are decimal USD
+	// strings, required exactly when PriceSource is operator.
+	OperatorInputPerMillion  string `json:"operator_input_per_million,omitempty"`
+	OperatorOutputPerMillion string `json:"operator_output_per_million,omitempty"`
 }
 
 func (r APIKeyConnectRequest) MarshalJSON() ([]byte, error) {

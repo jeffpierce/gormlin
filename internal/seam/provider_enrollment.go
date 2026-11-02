@@ -1,5 +1,7 @@
 package seam
 
+import "encoding/json"
+
 const ProviderEnrollmentSchema = "gormlin.provider.enroll.v1"
 
 // ProviderEnrollment names a new account/route/source/payer explicitly. It
@@ -37,9 +39,12 @@ type ProviderEnrollment struct {
 	BaseURL                string        `json:"base_url"`
 	EnvironmentName        string        `json:"environment_name"`
 	LocalOnly              bool          `json:"local_only"`
-	ModelBindingID         string        `json:"model_binding_id"`
-	VendorModelID          string        `json:"vendor_model_id"`
-	BindingLabel           string        `json:"binding_label"`
+	// RouteSettings is the full strict settings record of an OpenAI-compatible
+	// route (providerconfig.CompatSettings). Any other route type must leave it empty.
+	RouteSettings  json.RawMessage `json:"route_settings,omitempty"`
+	ModelBindingID string          `json:"model_binding_id"`
+	VendorModelID  string          `json:"vendor_model_id"`
+	BindingLabel   string          `json:"binding_label"`
 }
 
 type ProviderEnrollmentReply struct {

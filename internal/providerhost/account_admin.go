@@ -96,7 +96,7 @@ func (a *AccountAdmin) UpdateProviderAccount(ctx context.Context, request seam.P
 			out = seam.ProviderAccountUpdateReply{SchemaVersion: seam.ProviderAccountUpdateSchema, CommandID: request.CommandID,
 				AccountID: request.AccountID, Action: request.Action, ReceiptID: receipt.ReceiptID, ResultingRevision: receipt.ResultingRevision,
 				KeyVerified: plan.keyVerified, KeyCause: plan.keyCause, ModelCount: plan.modelCount, Notices: append([]string{}, plan.notices...),
-				RouteNotices: plan.routeNotices}
+				RouteNotices: plan.routeNotices, Probe: plan.probe}
 			a.logModelInvalidation(ctx, request, plan, receipt.ResultingRevision)
 			break
 		}
@@ -151,6 +151,10 @@ func validateAccountUpdate(request seam.ProviderAccountUpdate, secretLength int,
 		}
 		if secretLength > maxReplacementKeyBytes {
 			return accountError(seam.CodeProtocolUnqualified, "account_key_too_large")
+		}
+	} else if request.Action == seam.ProviderAccountProbe {
+		if secretLength != 0 || request.Model == "" {
+			return accountError(seam.CodeProtocolUnqualified, "account_request_invalid")
 		}
 	} else if secretLength != 0 {
 		return accountError(seam.CodeProtocolUnqualified, "account_request_invalid")

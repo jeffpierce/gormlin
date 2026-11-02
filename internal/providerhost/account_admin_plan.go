@@ -31,6 +31,7 @@ type accountUpdatePlan struct {
 	modelsAdded        int
 	modelCountComplete bool
 	modelCountCause    string
+	probe              *seam.CompatProbeReport
 }
 
 // planAccountUpdate builds the next provider graph for one action against the
@@ -84,6 +85,8 @@ func (a *AccountAdmin) planAccountUpdate(ctx context.Context, snapshot config.Sn
 			return plan, err
 		}
 		plan.removed = effects
+	case seam.ProviderAccountProbe:
+		return a.planProbe(ctx, snapshot, state, request, endpoint, plan)
 	case seam.ProviderAccountReplaceKey:
 		keyPlan, err := a.planReplaceKey(ctx, snapshot, state, request, secret, endpoint)
 		keyPlan.routes = plan.routes

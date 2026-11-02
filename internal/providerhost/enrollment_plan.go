@@ -50,6 +50,12 @@ func appendEnrollmentEntitiesWithBinding(desired *providerconfig.Desired, route 
 			installation = providerconfig.CodexInstallationForPath(executable)
 		}
 		settings, _ = json.Marshal(processSettings{SchemaVersion: providerconfig.SchemaVersion, Installation: &installation})
+	} else if route.descriptor.ID == providerconfig.RouteTypeOpenAICompatHTTP {
+		compat, err := providerconfig.DecodeCompatSettings(request.RouteSettings)
+		if err != nil || compat.BaseURL != request.BaseURL {
+			return enrollmentError(seam.CodeProtocolUnqualified, "enrollment_route_settings_invalid")
+		}
+		settings = append([]byte(nil), request.RouteSettings...)
 	} else {
 		settings, _ = json.Marshal(struct {
 			SchemaVersion int    `json:"schema_version"`

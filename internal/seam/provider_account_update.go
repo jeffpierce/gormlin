@@ -25,12 +25,17 @@ const (
 	// existing source (or replaces an already-pasted token). The account,
 	// payer lane, routes and models keep their identities.
 	ProviderAccountReplaceKey ProviderAccountAction = "replace_key"
+	// ProviderAccountProbe is the operator-run dialect probe of an
+	// OpenAI-compatible account: it lists models, sends one tiny streamed chat
+	// to Model, records what it observed in the route's dialect and returns the
+	// report. It bills one small request and is never run on its own.
+	ProviderAccountProbe ProviderAccountAction = "probe"
 )
 
 // Valid reports whether the action is in the closed vocabulary.
 func (a ProviderAccountAction) Valid() bool {
 	switch a {
-	case ProviderAccountDisable, ProviderAccountEnable, ProviderAccountRemove, ProviderAccountReplaceKey:
+	case ProviderAccountDisable, ProviderAccountEnable, ProviderAccountRemove, ProviderAccountReplaceKey, ProviderAccountProbe:
 		return true
 	}
 	return false
@@ -44,6 +49,8 @@ type ProviderAccountUpdate struct {
 	AccountID string                `json:"account_id"`
 	Action    ProviderAccountAction `json:"action"`
 	Secret    string                `json:"secret,omitempty"`
+	// Model names the model a probe sends its one tiny chat to.
+	Model string `json:"model,omitempty"`
 }
 
 // ProviderAccountUpdateReply is the applied receipt plus the current topology.
@@ -71,6 +78,47 @@ type ProviderAccountUpdateReply struct {
 	// Codex CLI's own home, deliberately kept (see the sign-in notices).
 	SignInLocation string           `json:"sign_in_location,omitempty"`
 	Topology       ProviderTopology `json:"topology"`
+	// Probe is set only for the probe action.
+	Probe *CompatProbeReport `json:"probe,omitempty"`
+}
+
+// CompatProbeReport is what the operator-run probe saw. Fields it could not
+// observe are reported as unknown, never as a guess.
+type CompatProbeReport struct {
+	Host       string              `json:"host"`
+	Model      string              `json:"model"`
+	ModelCount int                 `json:"model_count"`
+	Steps      []CompatProbeStep   `json:"steps"`
+	Dialect    []CompatDialectView `json:"dialect"`
+	// Account is set when the host exposes account state (OpenRouter /key).
+	Account *CompatAccountView `json:"account,omitempty"`
+}
+
+type CompatProbeStep struct {
+	Name       string `json:"name"`
+	OK         bool   `json:"ok"`
+	Cause      string `json:"cause,omitempty"`
+	DurationMS int64  `json:"duration_ms"`
+}
+
+// CompatDialectView is one dialect field after the probe: Previous is the
+// state:value it held before, so a declared value the probe contradicts is
+// visible to the operator.
+type CompatDialectView struct {
+	Name     string `json:"name"`
+	State    string `json:"state"`
+	Value    string `json:"value,omitempty"`
+	Previous string `json:"previous,omitempty"`
+}
+
+type CompatAccountView struct {
+	Label          string   `json:"label,omitempty"`
+	LimitRemaining *float64 `json:"limit_remaining,omitempty"`
+	UsageDaily     *float64 `json:"usage_daily,omitempty"`
+	UsageWeekly    *float64 `json:"usage_weekly,omitempty"`
+	UsageMonthly   *float64 `json:"usage_monthly,omitempty"`
+	IsFreeTier     *bool    `json:"is_free_tier,omitempty"`
+	ObservedAt     string   `json:"observed_at"`
 }
 
 // ProviderAccountRouteNotice is one route an Enable could not switch back on.
