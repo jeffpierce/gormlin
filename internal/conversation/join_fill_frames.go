@@ -2,9 +2,7 @@ package conversation
 
 import (
 	"context"
-	"encoding/json"
 	"log/slog"
-	"sort"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -63,48 +61,6 @@ func completedHeadReceiptAt(ctx context.Context, conversationID, headID string, 
 		return nativeSessionFact{}, false, err
 	}
 	return fact, true, nil
-}
-
-// lastLocalGUIRouteModel scans the accepted local-GUI sends of
-// this process, newest first, and returns the first complete route-model
-// selection (nil if none).
-func lastLocalGUIRouteModel(_ context.Context, _ seam.OpaqueID) (*seam.RouteModelIntent, error) {
-	journal.mu.Lock()
-	intents := make([]dispatchIntent, 0, len(journal.intents))
-	for _, in := range journal.intents {
-		intents = append(intents, *in)
-	}
-	journal.mu.Unlock()
-	sort.Slice(intents, func(i, j int) bool {
-		if !intents[i].AcceptedAt.Equal(intents[j].AcceptedAt) {
-			return intents[i].AcceptedAt.After(intents[j].AcceptedAt)
-		}
-		return intents[i].OperationID > intents[j].OperationID
-	})
-	for _, in := range intents {
-		var origin struct {
-			Origin   *seam.AcceptedOrigin `json:"origin"`
-			Endpoint seam.SurfaceEndpoint `json:"endpoint"`
-		}
-		if json.Unmarshal([]byte(in.OriginJSON), &origin) != nil || origin.Origin == nil || origin.Origin.Kind != "local-gui" {
-			continue
-		}
-		var accepted struct {
-			OperationID seam.OpaqueID              `json:"operation_id"`
-			State       seam.AcceptanceState       `json:"state"`
-			RouteModel  *seam.RouteModelCoordinate `json:"selected_route_model"`
-		}
-		if json.Unmarshal([]byte(in.AcceptedJSON), &accepted) != nil || string(accepted.OperationID) != in.OperationID || accepted.State != seam.AcceptanceAccepted {
-			slog.Debug("conversation.model_choice.intent_skipped", "module", "conversation", "operation_id", in.OperationID, "reason", "malformed_or_incomplete_acceptance")
-			continue
-		}
-		if accepted.RouteModel != nil && accepted.RouteModel.RouteModelIntent.Complete() {
-			choice := accepted.RouteModel.RouteModelIntent
-			return &choice, nil
-		}
-		slog.Debug("conversation.model_choice.intent_skipped", "module", "conversation", "operation_id", in.OperationID, "reason", "binding_only_or_incomplete_route_model")
-	}
-	return nil, nil
 }
 
 // joinOperationStreamFrames: the retained stream-event payloads of an
