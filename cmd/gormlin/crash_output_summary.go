@@ -41,6 +41,13 @@ func summarizeCrashOutput(text string) crashSummary {
 		}
 		body = lines[1:]
 	}
+	// Chromium also writes its log lines to the redirected stderr; only Go
+	// runtime trace output counts as a crash, and the receipt starts there.
+	start := runtimeTraceStart(body)
+	if start < 0 {
+		return summary
+	}
+	body = body[start:]
 	summary.head = crashHead(body)
 	// Only the first goroutine block is the one that failed.
 	inGoroutine, firstFrame := false, ""
@@ -98,6 +105,20 @@ func runtimeFatalMessage(frame string) string {
 		return "Go runtime fatal error at " + boundCrashValue(frame) + "; its message line went to stderr only"
 	}
 	return ""
+}
+
+// runtimeTraceStart is the index of the first line Go's runtime prints when a
+// process dies, or -1 when the text holds none (Chromium log lines only).
+func runtimeTraceStart(lines []string) int {
+	for i, raw := range lines {
+		line := strings.TrimSpace(raw)
+		for _, prefix := range []string{"goroutine ", "panic: ", "fatal error: ", "runtime: ", "unexpected fault address", "SIG", "Exception 0x"} {
+			if strings.HasPrefix(line, prefix) {
+				return i
+			}
+		}
+	}
+	return -1
 }
 
 func namedCrashKind(kind string) bool { return kind == "panic" || kind == "fatal_error" }
