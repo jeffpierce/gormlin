@@ -1,4 +1,4 @@
-import type { PalaceFaceState } from './requestPolicyWire';
+import type { PalaceFaceState } from './configClient';
 
 /**
  * Flat wire shapes for the page<->host bridge (ADR-0003).

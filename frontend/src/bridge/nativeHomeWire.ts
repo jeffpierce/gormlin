@@ -1,13 +1,6 @@
-/** Wire projection of seam.NativeHomeAffinity. V2 homes are account-owned;
- * only historical V1 homes carry a subject pin. Zero homes omit both pins. */
-export interface NativeHomeAffinity {
-  readonly layout_version: number;
-  readonly home_id: string;
-  readonly account_id: string;
-  readonly namespace: string;
-  readonly pin_id?: string;
-  readonly pin_revision?: number;
-}
+import type { NativeHomeAffinity } from './generated/usage.gen';
+
+export type { NativeHomeAffinity };
 
 const object = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);

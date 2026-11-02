@@ -29,7 +29,7 @@ func (r *Router) routeRequestTargets(env Envelope, deps Deps, log *slog.Logger) 
 		log.Debug("request targets projected", "module", "bridge", "operation_id", env.CorrelationID,
 			"configuration_revision", view.ConfigRevision, "completeness", view.Completeness,
 			"target_count", len(view.Targets), "reason", view.Reason)
-		kind, payload := Outbound(KindReply, env.SchemaVersion, env.CorrelationID, view)
+		kind, payload := OutboundWire(KindReply, env.SchemaVersion, env.CorrelationID, view)
 		r.post(kind, payload, env.CorrelationID)
 	})
 	if !ok {

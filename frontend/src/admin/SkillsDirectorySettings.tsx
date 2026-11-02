@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { ConfigView } from '../bridge/requestPolicyWire';
+import type { ConfigView } from '../bridge/configClient';
 import { adminErrorText } from './adminErrorText';
 import './SkillsDirectorySettings.css';
 

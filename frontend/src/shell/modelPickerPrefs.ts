@@ -1,4 +1,4 @@
-import type { ModelPickerPrefsWire } from '../bridge/modelPickerWire';
+import type { ModelPickerPrefs as ModelPickerPrefsWire } from '../bridge/generated/config.gen';
 
 // Mirror internal/seam/model_picker_prefs.go; a type-only import keeps this module loadable by the node tests.
 const MAX_PINNED_MODELS = 100;

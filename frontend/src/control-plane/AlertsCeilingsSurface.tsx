@@ -9,7 +9,7 @@ import { AlertActivity } from './AlertActivity';
 import type { ActivationNotice } from './alertActivation';
 import { AlertBadgePreview } from './AlertBadgePreview';
 import { AlertChannelNotes } from './AlertChannelNotes';
-import { requestLimitScopeKey } from '../bridge/requestPolicyRequests';
+import { requestLimitScopeKey } from '../bridge/configClient';
 import { TimeCeilingRow } from './TimeCeilingRow';
 import { MoneyCeilingRow } from './MoneyCeilingRow';
 

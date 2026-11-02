@@ -1,4 +1,4 @@
-import type { MoneyLimitRule, RequestLimitScope } from './requestPolicyWire';
+import type { MoneyLimitRule, RequestLimitScope } from './configClient';
 import { isFiniteMoneyDecimal } from './moneyDecimal';
 
 // Config rows are read by the config view (requestPolicyRequests.ts), which is

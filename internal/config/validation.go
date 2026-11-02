@@ -91,7 +91,7 @@ func (c Config) validateBase() error {
 	if c.Onboarding != "" && c.Onboarding != "completed" && c.Onboarding != "skipped" {
 		return &FieldError{Field: "Onboarding", Reason: "must be empty, completed, or skipped"}
 	}
-	if !seam.ValidPageAccessibilityPolicy(c.PageAccessibilityPolicy) {
+	if !seam.ValidPageAccessibilityPolicy(seam.PageAccessibilityPolicy(c.PageAccessibilityPolicy)) {
 		return &FieldError{Field: "PageAccessibilityPolicy", Reason: "must be empty, auto, or none"}
 	}
 	if c.SessionMode != "auto" && c.SessionMode != "manual" {

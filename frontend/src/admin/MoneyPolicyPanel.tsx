@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import { requestLimitScopeKey } from '../bridge/requestPolicyRequests';
-import type { ConfigView, MoneyLimitRule, RequestTarget } from '../bridge/requestPolicyWire';
+import { requestLimitScopeKey } from '../bridge/configClient';
+import type { ConfigView, MoneyLimitRule, RequestTarget } from '../bridge/configClient';
 import type { MoneyPolicyQuery, MoneyPolicySummary } from '../bridge/generated/moneyPolicy.gen';
 import { isFiniteMoneyDecimal } from '../bridge/moneyDecimal';
 import { adminErrorText } from './adminErrorText';

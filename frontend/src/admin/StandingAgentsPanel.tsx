@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { ConfigView, StandingAgentDefinition } from '../bridge/requestPolicyWire';
+import type { ConfigView, StandingAgentDefinition } from '../bridge/configClient';
 import type { PalaceMemory } from '../bridge/generated/palace.gen';
 import type { ProviderTopologyObservation } from './providerTopologyObservation';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';

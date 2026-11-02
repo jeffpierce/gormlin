@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { ContextCompactionSettings, RequestPolicyClient } from '../bridge/requestPolicyWire';
+import type { ContextCompactionSettings, RequestPolicyClient } from '../bridge/configClient';
 
 const REFRESH_MS = 30_000;
 

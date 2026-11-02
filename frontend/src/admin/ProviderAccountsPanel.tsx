@@ -12,7 +12,7 @@ import { ProviderAccountPlanCredit } from './ProviderAccountPlanCredit';
 import { accountSource, type AccountSource } from './providerAccountSource';
 import { providerAccountRows, providerName, providerRouteReadinessText, routeKind, runtimeState, type ProviderAccountRow } from './providerAccounts';
 import type { ProviderTopologyObservation } from './providerTopologyObservation';
-import type { ConfigAccount } from '../bridge/requestPolicyWire';
+import type { ConfigAccount } from '../bridge/configClient';
 import { useAddAccount } from './useAddAccount';
 import { adminErrorText } from './adminErrorText';
 import { PlanCreditDisplay } from '../usage/PlanCreditDisplay';

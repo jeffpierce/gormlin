@@ -1,6 +1,6 @@
 import { Schema } from './schemaNames';
 import type { HostDiagnosticsReply, HostDiagnosticsRequest, DiagnosticEntry, DiagnosticSectionName, DiagnosticSectionError } from './hostDiagnosticsWire';
-import type { PalaceAccessLevel, PalaceFaceState, PalaceFaceAccess } from './requestPolicyWire';
+import type { PalaceAccessLevel, PalaceFaceState, PalaceFaceAccess } from './configClient';
 
 type Request = (kind: string, schema: string, payload: Record<string, unknown>, replies: readonly string[], deadlineMs?: number) => Promise<unknown>;
 type Row = Record<string, unknown>;

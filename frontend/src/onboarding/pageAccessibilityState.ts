@@ -1,4 +1,4 @@
-import type { ConfigApplyReceipt, PageAccessibilityPolicy, RequestPolicyClient } from '../bridge/requestPolicyWire';
+import type { ConfigApplyReceipt, PageAccessibilityPolicy, RequestPolicyClient } from '../bridge/configClient';
 import type { UIEventInput } from '../bridge/uiEventClient';
 import { setupCause } from './setupDiagnostics';
 

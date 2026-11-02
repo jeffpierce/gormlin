@@ -183,7 +183,7 @@ func (b *browserWiring) decidePagePermission(ctx context.Context, cmd bridge.Bro
 	}
 	if stored != "" {
 		for _, name := range p.prompt.Permissions {
-			if err := b.storePagePermission(ctx, seam.PagePermissionEdit{Origin: p.prompt.Origin, Permission: name, Decision: stored}); err != nil {
+			if err := b.storePagePermission(ctx, seam.PagePermissionEdit{Origin: p.prompt.Origin, Permission: name, Decision: seam.PagePermissionChoice(stored)}); err != nil {
 				b.log.Warn("browser page permission store failed", "module", string(seam.ModuleBrowser), "receipt", true,
 					"request_id", p.requestID, "origin", p.prompt.Origin, "permission", name, "decision", stored, "error", err.Error())
 				return "page_permission_store_failed", err

@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { createHostClient, type Accepted, type HostReady } from '../bridge/client';
 import type { ConversationCatalogEntry, StandingRoute } from '../bridge/conversationWire';
-import type { StandingAgentDefinition } from '../bridge/requestPolicyWire';
+import type { StandingAgentDefinition } from '../bridge/configClient';
 import type { BrowserViewState } from '../browser/browserControl';
 import { sameAttachment } from './conversationControllerState';
 import { useConversationJournal } from './useConversationJournal';

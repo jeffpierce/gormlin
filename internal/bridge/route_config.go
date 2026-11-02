@@ -12,9 +12,9 @@ import (
 )
 
 const (
-	SchemaConfigRead    = "gormlin.config.read.v1"
-	SchemaConfigApply   = "gormlin.config.apply.v1"
-	SchemaPolicySummary = "gormlin.policy.summary.v1"
+	SchemaConfigRead    = seam.SchemaConfigRead
+	SchemaConfigApply   = seam.SchemaConfigApply
+	SchemaPolicySummary = seam.SchemaPolicySummary
 )
 
 func init() {
@@ -45,7 +45,7 @@ func (r *Router) routeConfig(env Envelope, deps Deps, log *slog.Logger) {
 			r.replyTypedError(env, err, seam.CodeConfigInvalid, err.Error(), log)
 			return
 		}
-		kind, payload := Outbound(KindReply, env.SchemaVersion, env.CorrelationID, body)
+		kind, payload := OutboundWire(KindReply, env.SchemaVersion, env.CorrelationID, body)
 		r.post(kind, payload, env.CorrelationID)
 	})
 	if !ok {

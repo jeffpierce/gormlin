@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import { requestLimitScopeKey } from '../bridge/requestPolicyRequests';
-import type { ConfigView, RequestTarget, TimeLimitRule, TimePolicySummary } from '../bridge/requestPolicyWire';
+import { requestLimitScopeKey } from '../bridge/configClient';
+import type { ConfigView, RequestTarget, TimeLimitRule, TimePolicySummary } from '../bridge/configClient';
 import { adminErrorText } from './adminErrorText';
 
 interface Draft { policyId: string; enabled: boolean; milliseconds: string; windowStart: string; windowEnd: string }

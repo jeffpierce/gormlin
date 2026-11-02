@@ -23,7 +23,7 @@ func applyAccountPlanCreditValue(c Config, edit seam.AccountPlanCreditEdit) (Con
 		if account.VendorID != "VENDOR-OLLAMA" {
 			return Config{}, invalidPolicy("Plan credit applies only to Ollama accounts.")
 		}
-		account.PlanCreditPlan = strings.TrimSpace(edit.Plan)
+		account.PlanCreditPlan = strings.TrimSpace(string(edit.Plan))
 		account.PlanCreditCustomAmount = strings.TrimSpace(edit.CustomAmount)
 		account.PlanCreditBillingDay = nil
 		if edit.BillingDay != nil {

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { HostClient, HostReady } from '../bridge/client';
-import type { ConfigView } from '../bridge/requestPolicyWire';
+import type { ConfigView } from '../bridge/configClient';
 import type { RouteModelCoordinate, DAGCreateCommand, DAGDefinition, DAGMutation, DAGNativeAbandonRetryReceipt, DAGOrdinaryOrphanRetryReceipt, DAGSnapshot, DAGTaskCommand, DAGTaskSnapshot, DAGTaskSpec } from '../bridge/generated/dag.gen';
 import { routeModelChoices, type HeartbeatChoice } from '../bridge/routeModelChoices';
 import { subscribeProviderModelInvalidation } from '../bridge/providerModelInvalidationEvents';

@@ -1,4 +1,4 @@
-import type { ConfigApplyReceipt, ConfigView, OnboardingPreference, RequestPolicyClient } from '../bridge/requestPolicyWire';
+import type { ConfigApplyReceipt, ConfigView, OnboardingPreference, RequestPolicyClient } from '../bridge/configClient';
 import type { UIEventInput } from '../bridge/uiEventClient';
 
 export type OnboardingChoice = Exclude<OnboardingPreference, ''>;
