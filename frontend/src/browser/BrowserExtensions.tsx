@@ -55,7 +55,7 @@ export function BrowserExtensions({ disabled = false }: { readonly disabled?: bo
   const anyBusy = api.busy !== null;
   const { extensions, refresh } = api;
   useEffect(() => { if (open) panelRef.current?.querySelector<HTMLElement>('button')?.focus(); }, [open]);
-  // A failed first list is retried when the operator reopens the panel.
+  // The list is read when the panel opens, never on toolbar mount; a failed list is retried on the next open.
   useEffect(() => { if (open && extensions === null) refresh(); }, [open, extensions, refresh]);
   const close = (): void => { setOpen(false); setConfirming(null); };
   return <span className="browser-extensions">

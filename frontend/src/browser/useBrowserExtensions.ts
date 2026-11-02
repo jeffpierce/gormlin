@@ -87,8 +87,6 @@ export function useBrowserExtensions(): BrowserExtensionsApi {
     });
   }, [run, send]);
 
-  useEffect(() => { refresh(); }, [refresh]);
-
   const addFromFolder = useCallback((): void => {
     void run('install', async () => {
       const picked = await send({ action: 'pick_folder' });

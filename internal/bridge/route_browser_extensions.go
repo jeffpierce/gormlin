@@ -98,17 +98,15 @@ func (r *Router) routeBrowserExtensions(env Envelope, deps Deps, log *slog.Logge
 		return
 	}
 	run := func(ctx context.Context) { r.runBrowserExtensions(ctx, env, deps, cmd, log) }
-	var ok bool
-	var rej *seam.Rejection
-	switch cmd.Action {
-	case BrowserExtensionsList:
-		ok, rej = deps.Lanes.Submit(seam.LaneDiagnostic, env.CorrelationID, run)
-	case BrowserExtensionsPickFolder:
-		ok, rej = deps.Lanes.SubmitRecovery(seam.LaneCommand, env.CorrelationID, run)
-	default:
-		ok, rej = deps.Lanes.Submit(seam.LaneCommand, env.CorrelationID, run)
+	// Every action can wait up to 20 s for Chrome's extension page, and the lanes
+	// are serial: a queued action held every chat and status read behind it until
+	// the UI timed them out (Mac, 2026-11-02). They run beside the lanes instead,
+	// one control page at a time (extEnsure's semaphore in internal/browser/cef).
+	lane := seam.LaneCommand
+	if cmd.Action == BrowserExtensionsList {
+		lane = seam.LaneDiagnostic
 	}
-	if !ok {
+	if ok, rej := deps.Lanes.SubmitRecovery(lane, env.CorrelationID, run); !ok {
 		r.replyRejection(env, rej, log)
 	}
 }
