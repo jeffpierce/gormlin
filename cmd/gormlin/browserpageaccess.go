@@ -80,8 +80,13 @@ func (b *browserWiring) observePopup(ev cef.Event) {
 	changed := false
 	switch ev.Kind {
 	case cef.EventPopupRequested:
+		route := "page_popup"
+		if p.AsTab {
+			route = "gormlin_tab"
+		}
 		args = append(args, "popup_id", p.PopupID, "user_gesture", p.UserGesture, "disposition", p.Disposition,
-			"target_url", shell.RedactNavigationURL(p.URL))
+			"disposition_name", cef.DispositionName(p.Disposition), "no_javascript_access", p.NoJavaScriptAccess,
+			"route", route, "target_url", shell.RedactNavigationURL(p.URL))
 	case cef.EventPopupRefused:
 		args = append(args, "target_url", shell.RedactNavigationURL(p.URL))
 		if p.WindowError >= 0 {
@@ -94,7 +99,7 @@ func (b *browserWiring) observePopup(ev cef.Event) {
 	case cef.EventPopupOpened:
 		b.pageAccess.popups = append(b.pageAccess.popups, openPopup{opener: ev.Handle, opened: time.Now(),
 			BrowserPopup: bridge.BrowserPopup{ID: p.BrowserID, OpenerTabID: openerTab, URL: shell.RedactNavigationURL(p.URL)}})
-		args = append(args, "url", shell.RedactNavigationURL(p.URL))
+		args = append(args, "url", shell.RedactNavigationURL(p.URL), "url_source", p.URLSource)
 		changed = true
 	case cef.EventPopupAddress, cef.EventPopupTitle:
 		for i := range b.pageAccess.popups {
@@ -128,6 +133,9 @@ func (b *browserWiring) observePopup(ev cef.Event) {
 		level = b.log.Debug // page-driven and frequent; page titles are never logged
 	}
 	level("browser popup", args...)
+	if ev.Kind == cef.EventPopupRequested && p.AsTab {
+		b.openPopupTab(ev)
+	}
 	if changed && !b.browserWindowTearingDown() {
 		b.postState()
 	}

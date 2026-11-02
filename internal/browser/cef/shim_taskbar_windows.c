@@ -34,6 +34,7 @@ static LRESULT CALLBACK taskbar_subclass(HWND hwnd, UINT message,
     if (taskbar_window == hwnd) taskbar_window = NULL;
   }
   /* A bare WM_CLOSE from a page browser's teardown must not close the shell. */
+  if (shim_content_close_fence(message, wparam)) return 0;
   if (message == WM_CLOSE && shim_content_close_absorb_shell(hwnd)) return 0;
   int operator_close = message == WM_SYSCOMMAND && (wparam & 0xFFF0) == SC_CLOSE;
   if (operator_close) shim_content_close_operator(1);

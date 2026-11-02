@@ -5,6 +5,7 @@ package cef
 /*
 #include <stdint.h>
 #include "shim.h"
+#include "shim_ext_go.h"
 
 // Forward HWND as an integer; the native shim owns the pointer conversion.
 static int create_content_hwnd(unsigned long long parent, int x, int y,
@@ -46,16 +47,22 @@ type ContextReadback struct {
 
 // CreateBrowser preserves the existing Browser-tab call sites and profile.
 func (h *Host) CreateBrowser(url string, r Rect) (Handle, error) {
-	return h.createBrowser(url, r, ContentContext)
+	return h.createBrowser(url, r, ContentContext, false)
+}
+
+// createControlBrowser creates the hidden chrome://extensions browser, named
+// the control browser before CEF's first callback for it.
+func (h *Host) createControlBrowser(url string, r Rect) (Handle, error) {
+	return h.createBrowser(url, r, ContentContext, true)
 }
 
 // CreateShellBrowser creates a distinct shell context browser. It does not
 // grant an application bridge; that authority belongs to the shell channel.
 func (h *Host) CreateShellBrowser(url string, r Rect) (Handle, error) {
-	return h.createBrowser(url, r, ShellContext)
+	return h.createBrowser(url, r, ShellContext, false)
 }
 
-func (h *Host) createBrowser(url string, r Rect, context BrowserContext) (Handle, error) {
+func (h *Host) createBrowser(url string, r Rect, context BrowserContext, control bool) (Handle, error) {
 	var out Handle
 	// CEF 126's BrowserView overlay path crashes on Windows. Keep the CEF
 	// shell Window and put a windowed CEF content browser inside its HWND.
@@ -68,6 +75,9 @@ func (h *Host) createBrowser(url string, r Rect, context BrowserContext) (Handle
 	err := dispatch(func() error {
 		u := utf16Units(url)
 		var nativeHandle C.int
+		if control {
+			C.shim_ext_creation_begin()
+		}
 		if viewsContent {
 			nativeHandle = C.shim_create_content_view(
 				C.int(r.X), C.int(r.Y), C.int(r.W), C.int(r.H),
@@ -83,6 +93,9 @@ func (h *Host) createBrowser(url string, r Rect, context BrowserContext) (Handle
 				C.int(r.X), C.int(r.Y), C.int(r.W), C.int(r.H), u16ptr(u), C.int(len(u)))
 		}
 		runtime.KeepAlive(u)
+		if control {
+			C.shim_ext_creation_end(nativeHandle)
+		}
 		if nativeHandle == 0 {
 			return fmt.Errorf("cef: create %s browser failed: cause=%s",
 				context, C.GoString(C.shim_creation_error()))
@@ -94,6 +107,7 @@ func (h *Host) createBrowser(url string, r Rect, context BrowserContext) (Handle
 		actual, err := h.contextReadbackOnHost(out)
 		if err != nil || actual.Context != context || !actual.SameExpected ||
 			actual.SharesOtherStorage || !h.contextPathMatches(actual) {
+			C.shim_ext_unbind(nativeHandle)
 			C.shim_close(nativeHandle)
 			return fmt.Errorf("cef: browser context isolation failed: handle=%d expected=%s actual=%+v read_error=%v",
 				out, context, actual, err)

@@ -25,6 +25,8 @@ const (
 	causeAgentRequest       = "agent_request"
 	causeRestore            = "restore"
 	causeClosedSuccessor    = "tab_closed_successor"
+	causeFinalTabRestore    = "final_tab_restore" // the last tab closed natively; Home replaces it
+	causePagePopupTab       = "page_popup_tab"    // a page's noopener tab link, opened as a tab
 )
 
 // stageVisibilityCause classifies one stage.rect report. The shell posts

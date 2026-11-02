@@ -23,6 +23,13 @@ func (b *browserWiring) observeNativeNavigation(ev cef.Event) {
 			"phase", n.Phase)
 		return
 	}
+	// Gormlin's own chrome://extensions browser is no tab and no stray.
+	if n.Flags&cef.NativeFlagExtensionControl != 0 {
+		b.log.Debug("browser native observation outside content target", "module", "browser",
+			"reason", "extension_control_browser", "handle", ev.Handle, "native_browser_id", n.BrowserID,
+			"phase", n.Phase)
+		return
+	}
 	historyReason, historyEntryID, historyRequestID := "", "", uint64(0)
 	b.mu.Lock()
 	// Resource callbacks can outlive browser destruction. They carry the

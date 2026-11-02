@@ -11,11 +11,14 @@
 int shim_close_checked(int handle, unsigned int* win32_error);
 
 /* Shell subclass hooks: operator brackets an SC_CLOSE; absorb_shell is 1 when
- * a bare WM_CLOSE came from page teardown and must not close the shell. */
+ * a bare WM_CLOSE consumed a page teardown's expectation. */
 void shim_content_close_operator(int entering);
 int shim_content_close_absorb_shell(HWND shell);
 
-/* A content browser's slot is being freed (its BeforeClose). */
+/* 1 when message is the teardown fence (handled); the shell and sink forward it. */
+int shim_content_close_fence(UINT message, WPARAM wparam);
+
+/* A windowed page browser's slot is being freed (its BeforeClose). */
 void shim_content_close_teardown(int handle);
 
 /* Destroys the hidden detach window after CEF has shut down. */

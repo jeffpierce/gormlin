@@ -9,7 +9,8 @@ import "C"
 
 // Popup lifecycle events from shim_popup.c. Handle is the opener's tab handle
 // (0 when the opener is not a Gormlin tab). Page popups are real windows that
-// keep window.opener; Gormlin only tracks them and closes them with the opener.
+// keep window.opener; Gormlin tracks them and closes them with the opener. A
+// requested event with AsTab is a cancelled noopener tab link for Gormlin to open.
 const (
 	EventPopupRequested EventKind = 40
 	EventPopupOpened    EventKind = 41
@@ -30,17 +31,45 @@ type PopupInfo struct {
 	Title       string
 	UserGesture bool
 	Disposition int
-	TrackedAt   int // refused: popups already tracked at the cap
+	// NoJavaScriptAccess is CEF's declared no_javascript_access; AsTab means
+	// the shim cancelled the popup so Gormlin opens URL as a tab.
+	NoJavaScriptAccess, AsTab bool
+	// URLSource names where popup_opened's URL came from.
+	URLSource string
+	TrackedAt int // refused: popups already tracked at the cap
 	// WindowError is set on a refusal because Gormlin's popup window could
 	// not be created: the Win32 error (refusals at the cap leave it -1).
 	WindowError int64
 }
 
+// CEF window-open dispositions Gormlin routes on (cef_window_open_disposition_t).
+const (
+	DispositionNewForegroundTab = 3
+	DispositionNewBackgroundTab = 4
+	DispositionNewPopup         = 5
+)
+
+var popupURLSources = map[int64]string{0: "none", 1: "popup_request", 2: "opener_only_request", 3: "main_frame"}
+
+// DispositionName names a CEF window-open disposition for receipts.
+func DispositionName(d int) string {
+	names := map[int]string{0: "unknown", 1: "current_tab", 2: "singleton_tab", 3: "new_foreground_tab",
+		4: "new_background_tab", 5: "new_popup", 6: "new_window", 7: "save_to_disk", 8: "off_the_record",
+		9: "ignore_action", 10: "switch_to_tab", 11: "new_picture_in_picture", 12: "new_split_view"}
+	if name, ok := names[d]; ok {
+		return name
+	}
+	return rawCode("disposition", d)
+}
+
 func decodePopupEvent(kind EventKind, str string, aux int64) PopupInfo {
 	switch kind {
 	case EventPopupRequested:
-		return PopupInfo{PopupID: aux & 0xffffff, UserGesture: aux>>24&1 != 0,
-			Disposition: int(aux >> 25 & 0x3f), URL: str}
+		return PopupInfo{PopupID: aux & 0xfffff, UserGesture: aux>>20&1 != 0,
+			NoJavaScriptAccess: aux>>21&1 != 0, AsTab: aux>>22&1 != 0,
+			Disposition: int(aux >> 23 & 0x3f), URL: str}
+	case EventPopupOpened:
+		return PopupInfo{BrowserID: aux & 0xffffff, URLSource: popupURLSources[aux>>24&3], URL: str}
 	case EventPopupRefused:
 		if aux < 0 {
 			return PopupInfo{URL: str, TrackedAt: -1, WindowError: -aux - 1}

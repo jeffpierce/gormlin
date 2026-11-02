@@ -28,20 +28,42 @@ func goCefContentCloseDetached(handle C.int, outcome C.int, win32Error C.uint) {
 		"outcome", name)
 }
 
-//export goCefContentStrayCloseAbsorbed
-func goCefContentStrayCloseAbsorbed(target C.int, handle C.int, ageMs C.longlong) {
+var (
+	closeTargets = map[int]string{1: "detach_sink", 2: "shell_window"}
+	closeOrigins = map[int]string{0: "none", 1: "gormlin_close", 2: "page_before_close", 3: "live_page_teardown"}
+)
+
+// goCefContentCloseExpectation reports one step of a page teardown's WM_CLOSE
+// expectation: consumed, retired by its fence, or a bare close with none.
+//
+//export goCefContentCloseExpectation
+func goCefContentCloseExpectation(event, target, handle C.int, seq C.uint, origin C.int, win32Error C.uint) {
 	h := getActiveHost()
 	if h == nil {
-		slog.Warn("cef.content.stray_close.no_active_host", "module", moduleBrowser, "handle", int(handle))
+		slog.Warn("cef.content.close_expectation.no_active_host", "module", moduleBrowser, "handle", int(handle))
 		return
 	}
-	where, cause := "detach_sink", "detached_page_closed"
-	switch target {
+	args := []any{"module", moduleBrowser, "receipt", true, "target", closeTargets[int(target)],
+		"handle", int(handle), "teardown_seq", uint32(seq), "teardown_origin", closeOrigins[int(origin)]}
+	switch event {
+	case 1:
+		h.log.Info("cef.content.stray_close_absorbed", args...)
 	case 2:
-		where, cause = "shell_window", "page_window_gone"
+		h.log.Info("cef.content.close_expectation_retired", append(args, "cause", "teardown_posted_no_wm_close")...)
 	case 3:
-		where, cause = "shell_window", "recent_page_teardown"
+		h.log.Info("cef.content.shell_close_passed", append(args, "cause", "no_pending_page_teardown",
+			"effect", "normal_close_handling")...)
+	case 4:
+		h.log.Warn("cef.content.stray_close_absorbed", append(args, "cause", "no_pending_detached_close")...)
+	case 5:
+		h.log.Warn("cef.content.close_expectation_refused", append(args, "cause", "expectation_table_full",
+			"effect", "a wm_close from this teardown would reach normal close handling")...)
+	case 6:
+		h.log.Warn("cef.content.close_fence_failed", append(args, "win32_error", uint32(win32Error),
+			"effect", "expectation_dropped")...)
+	case 7:
+		h.log.Info("cef.content.close_expectation_retired", append(args, "cause", "target_window_gone")...)
+	default:
+		h.log.Warn("cef.content.close_expectation", append(args, "event", rawCode("close_event", int(event)))...)
 	}
-	h.log.Info("cef.content.stray_close_absorbed", "module", moduleBrowser, "receipt", true,
-		"target", where, "cause", cause, "handle", int(handle), "teardown_age_ms", int64(ageMs))
 }

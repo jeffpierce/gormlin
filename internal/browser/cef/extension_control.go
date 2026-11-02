@@ -155,7 +155,7 @@ func (h *Host) extEnsure(ctx context.Context) (Handle, error) {
 func (h *Host) extCreate(ctx context.Context) (Handle, error) {
 	x := extControl
 	started := time.Now()
-	handle, err := h.CreateBrowser(extPageURL, Rect{X: extParkedAt, Y: extParkedAt, W: 1, H: 1})
+	handle, err := h.createControlBrowser(extPageURL, Rect{X: extParkedAt, Y: extParkedAt, W: 1, H: 1})
 	if err != nil {
 		return 0, fmt.Errorf("starting the Chrome extension page failed: %w", err)
 	}

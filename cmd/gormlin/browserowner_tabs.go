@@ -53,3 +53,21 @@ func (b *browserWiring) inheritTabOwner(ctx context.Context, handle cef.Handle, 
 		"owner_state", owner.State, "applied", applied, "cause", err)
 	return err
 }
+
+// inheritPageOwner labels a tab no operation asked for (a page's noopener link,
+// the restored final tab): the owning agent keeps it, any other state is human.
+func (b *browserWiring) inheritPageOwner(ctx context.Context, handle cef.Handle, tabID, source string) error {
+	owner := b.ownerSnapshot()
+	label := ""
+	if owner.State == "agent" && owner.Owner != nil {
+		label = string(owner.Owner.StandingAgentID)
+	}
+	applied, err := b.adapter.host.SetInputOwnerIfLiveContext(ctx, handle, label)
+	if err == nil && !applied {
+		err = fmt.Errorf("browser tab retired before owner inheritance")
+	}
+	b.log.Info("browser tab owner inherited", "module", "browser", "receipt", true,
+		"handle", handle, "tab_id", tabID, "owner_revision", owner.Revision, "owner_state", owner.State,
+		"source", source, "agent", label != "", "applied", applied, "cause", err)
+	return err
+}

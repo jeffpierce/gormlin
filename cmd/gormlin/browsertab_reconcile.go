@@ -64,10 +64,10 @@ func (b *browserWiring) reconcileClosedTabLocked(handle cef.Handle, source strin
 			b.refreshNavFlagsLocked()
 		} else {
 			// An unsolicited native close of the final child has no surviving
-			// handle to navigate. Explicit close never gets here for the final
-			// tab: it navigates that existing child to fixed Home instead.
+			// handle to navigate; the caller opens a Home tab in its place.
+			// Explicit close never gets here: it navigates the final child Home.
 			b.reason = "browser native child closed"
-			b.stateError = "Browser tab closed outside the tab control. No native Browser tab remains."
+			b.stateError = "The last Browser tab closed outside the tab control. Opening a Home tab."
 		}
 	}
 	b.observation.Revision++

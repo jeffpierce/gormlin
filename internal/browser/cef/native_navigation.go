@@ -4,6 +4,7 @@ package cef
 
 /*
 #include "shim.h"
+#include "shim_ext_go.h"
 */
 import "C"
 
@@ -32,6 +33,10 @@ const (
 	NativeFlagMainFrame
 	NativeFlagNavigation
 )
+
+// NativeFlagExtensionControl is set by Go, not the shim: the observation is
+// from Gormlin's hidden chrome://extensions browser, never a page target.
+const NativeFlagExtensionControl = 1 << 16
 
 // CEF keeps the source value in the low byte and adds qualifiers above it.
 // These are the only transition facts the host uses for history semantics:
@@ -120,6 +125,11 @@ func goCefNavigation(handle C.int, phase C.int, browserID C.int,
 		FrameID:    decodeUTF16(frameID, frameLen),
 		URL:        decodeUTF16(url, urlLen),
 		Truncated:  truncated != 0,
+	}
+	// Handle-bearing observations come only from UI-thread callbacks, where the
+	// shim's control binding is safe to read.
+	if handle != 0 && C.shim_ext_is_control(handle) != 0 {
+		obs.Flags |= NativeFlagExtensionControl
 	}
 	slog.Info("cef.native_navigation", "module", moduleBrowser,
 		"phase", obs.Phase, "browser_id", obs.BrowserID, "request_id", obs.RequestID,

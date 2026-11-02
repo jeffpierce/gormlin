@@ -145,7 +145,10 @@ func (b *browserWiring) routeKeyboardShortcut(ev cef.Event) {
 			b.log.Warn("browser native focus handoff failed", "module", "browser", "receipt_id", receipt.ReceiptID, "error", err)
 		}
 	case "new_tab":
-		_, err = b.createTab(ctx, "about:blank", false)
+		if _, err = b.createTab(ctx, "about:blank", false); err != nil {
+			receipt.ErrorCode = "tab_create_failed"
+			b.logNewTabRefused(receipt.ErrorCode, err.Error())
+		}
 	case "close_tab":
 		guarded := withBrowserTarget(cef.WithInputGuard(ctx, b.ownership.HumanGuard(owner.Revision)), binding)
 		var navigation *seam.BrowserNavigationReceipt

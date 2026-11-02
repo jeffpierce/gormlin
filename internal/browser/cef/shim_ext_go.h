@@ -15,6 +15,12 @@ int shim_ext_bind(int handle);
 /* Forgets the bound browser (and any armed folder) when it is handle. */
 void shim_ext_unbind(int handle);
 
+/* Bracket the control browser's creation: begin before it, end with the new
+ * handle (0 on failure) binds it. 1 when this handle is the control browser. */
+void shim_ext_creation_begin(void);
+int shim_ext_creation_end(int handle);
+int shim_ext_is_control(int handle);
+
 int shim_ext_run(const unsigned short* call_id, int call_len,
                  const unsigned short* script, int script_len);
 

@@ -100,7 +100,12 @@ export function BrowserChrome({ state, draft, onDraftChange, onEditingChange, on
   };
   const clearSelectedAnswer = (): void => { if (answerSelected) answer?.onSelectAnswer(''); };
   const dispatchNavigation = (action: BrowserControlAction, url?: string, options?: BrowserControlOptions): void => {
-    if (navigationDisabled) { setNotice('Browser input is unavailable until human ownership is observed.'); return; }
+    // A new tab acts on no tab: it goes to the host, which creates it or says why not.
+    const human = state.input_owner.state === 'human', targeted = state.target_id !== null && state.generation !== null;
+    if (navigationDisabled && !(action === 'new_tab' && human && targeted)) {
+      setNotice(!human ? 'Browser input is unavailable until human ownership is observed.' : `Browser is not attached${state.reason ? `: ${state.reason}` : ''}.`);
+      return;
+    }
     clearSelectedAnswer(); onAction(action, url, options);
   };
   const handleFocusBoundaryBlur = (event: FocusEvent<HTMLElement>): void => {
