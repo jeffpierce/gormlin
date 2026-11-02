@@ -190,7 +190,7 @@ export function CredentialsAdminPanel({ client, topology }: RuntimePanelProps) {
           {owner(row) && <details className="adminRuntime__credentialManage">
             <summary>Replace or remove</summary>
             <ProviderAccountActions client={client} row={owner(row)!}
-              source={accountSource(view, owner(row)!)} revision={revision} onChanged={() => topology.refresh()} />
+              source={accountSource(view, owner(row)!)} onChanged={() => topology.refresh()} />
           </details>}
         </li>)}
       </ul>}
