@@ -58,7 +58,8 @@ void shim_profile_prefs_apply(cef_request_context_t* context) {
     record(2, n > 0 ? cause : "preference was rejected");
   }
   if (error.dtor != NULL) error.dtor(error.str);
-  value->base.release(&value->base);
+  /* set_preference consumed value's only reference (C API parameter transfer);
+   * releasing it again called through the freed wrapper (0xc0000005 here). */
 }
 
 int shim_profile_reauth_status(char* cause, int cause_len) {
