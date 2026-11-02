@@ -1,0 +1,138 @@
+package message
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/routing"
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// RoutePoolSource resolves a pool reference at send time.
+type RoutePoolSource interface {
+	Get(ctx context.Context, id string) (routing.Pool, bool, error)
+}
+
+// poolStep is one fallback activation: member from could not run, so to took over.
+type poolStep struct {
+	from, to int
+	reason   string
+}
+
+// poolPick is what one pooled send chose, kept to report it after acceptance.
+type poolPick struct {
+	pool     routing.Pool
+	decision routing.Decision
+	member   int
+	effort   seam.ResolvedEffort
+	steps    []poolStep
+}
+
+// poolEffort is the effort the chosen member asks for; nil-safe.
+func (p *poolPick) poolEffort() seam.ResolvedEffort {
+	if p == nil {
+		return seam.ResolvedEffort{}
+	}
+	return p.effort
+}
+
+// selectRouteForSend runs just before selectCurrentRouteModel. A concrete
+// choice goes straight through; a pool reference is resolved to one exact
+// member first, and the member alone then goes through the same admission, so
+// the chooser cannot bypass payer exactness.
+func (a *Authority) selectRouteForSend(ctx context.Context, cmd *seam.SendCommand, revision seam.ConfigRevision,
+	settings seam.GeneralSettings, operationID, traceID seam.OpaqueID) (currentRouteSelection, *poolPick) {
+	if !cmd.RouteModel.IsPool() {
+		return a.selectCurrentRouteModel(ctx, *cmd, revision, settings), nil
+	}
+	log := a.log.With(seam.LogKeyModule, string(seam.ModuleRouting),
+		seam.LogKeyOperationID, string(operationID), seam.LogKeyTraceID, string(traceID))
+	fail := func(cause, message string) (currentRouteSelection, *poolPick) {
+		typed := poolRefusal(cause, message)
+		log.Warn("routing: pool unusable", "receipt", true, "decision_point", "route_choice",
+			"pool_id", cmd.RouteModel.PoolID, "cause", cause, "config_revision", revision)
+		return currentRouteSelection{revision: revision, settings: settings, failure: &typed}, nil
+	}
+	if a.routePools == nil {
+		return fail("route_pool_unavailable", "Route pools are unavailable, so this pool choice cannot be resolved.")
+	}
+	pool, found, err := a.routePools.Get(ctx, cmd.RouteModel.PoolID)
+	if err != nil {
+		return fail("route_pool_unreadable", "The route pool could not be read.")
+	}
+	if !found {
+		return fail("route_pool_missing", "The selected route pool no longer exists. Pick a model or another pool.")
+	}
+	sig := routing.SignalsFrom(*cmd)
+	decision, err := routing.Choose(pool, sig, func(i int) bool { return a.memberReportsNoImage(ctx, revision, pool, i, log) })
+	if err != nil {
+		return fail("route_pool_empty", "The selected route pool has no members.")
+	}
+	logPoolChoice(log, pool, decision, sig, revision)
+	pick := &poolPick{pool: pool, decision: decision}
+	var last currentRouteSelection
+	for n, idx := range decision.Order {
+		member := pool.Members[idx]
+		pick.member = idx
+		pick.effort = routing.EffortAsResolved(member, decision.Tier)
+		route := member.Route
+		cmd.RouteModel, cmd.ExecutionMode = &route, route.ExecutionMode
+		last = a.selectCurrentRouteModel(ctx, *cmd, revision, settings)
+		reason := a.memberBlock(&last)
+		if reason == "" {
+			return last, pick
+		}
+		typed := memberFailure(pool, idx, last.failure, reason)
+		last.failure = &typed
+		log.Warn("routing: member cannot run", "receipt", true, "decision_point", "route_choice", "pool", pool.Name,
+			"member_index", idx, "vendor_model_id", member.Route.VendorModelID, "account_id", member.Route.AccountID,
+			"reason", reason, "fallback_enabled", pool.FallbackEnabled())
+		if !pool.FallbackEnabled() || n == len(decision.Order)-1 || ctx.Err() != nil {
+			return last, pick
+		}
+		next := decision.Order[n+1]
+		pick.steps = append(pick.steps, poolStep{from: idx, to: next, reason: reason})
+		log.Warn("routing: fallback activated", "receipt", true, "decision_point", "route_fallback", "pool", pool.Name,
+			"from_member", idx, "to_member", next, "to_vendor_model_id", pool.Members[next].Route.VendorModelID,
+			"to_account_id", pool.Members[next].Route.AccountID, "reason", reason)
+	}
+	return last, pick
+}
+
+// memberBlock names why the selected member cannot run, or "" when it can. An
+// admission failure covers sign-out, revoked or unavailable credentials and
+// stale routes; an unexpired pacer cooldown covers a rate-limited route. The
+// leased provider is released when the member is blocked.
+func (a *Authority) memberBlock(sel *currentRouteSelection) string {
+	if sel.failure != nil {
+		cause := sel.failure.UnderlyingCause.Type
+		if cause == "" {
+			cause = string(sel.failure.Code)
+		}
+		return cause
+	}
+	if until, cause, cooling := a.requestPacer.coolingUntil(providerKey(sel.binding)); cooling {
+		sel.provider.release()
+		sel.provider, sel.choice = providerSnapshot{}, nil
+		if cause == "" {
+			cause = "cooldown"
+		}
+		return fmt.Sprintf("rate_limited:%s:retry_in_%ds", cause, int(time.Until(until).Seconds())+1)
+	}
+	return ""
+}
+
+// memberReportsNoImage reads the member's observed modalities; unknown is not "no".
+func (a *Authority) memberReportsNoImage(ctx context.Context, revision seam.ConfigRevision, pool routing.Pool, i int, log *slog.Logger) bool {
+	if a.readRouteModelChoice == nil {
+		return false
+	}
+	choice, _, failure := a.readRouteModelChoice(ctx, revision, pool.Members[i].Route)
+	if failure != nil {
+		log.Debug("routing: member modalities unread", "pool", pool.Name, "member_index", i, "cause", failure.UnderlyingCause.Type)
+		return false
+	}
+	return modelReportsNoImageInput(&choice)
+}

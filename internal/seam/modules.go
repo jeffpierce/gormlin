@@ -78,9 +78,12 @@ const (
 	ModuleDAG                 ModuleName = "dag"
 	ModuleAlerts              ModuleName = "alerts"
 	ModuleHeartbeat           ModuleName = "heartbeat"
-	ModuleProviderHost        ModuleName = "providerhost"
-	ModuleProviderOpenAI      ModuleName = "provider.openai"
-	ModuleImageImport         ModuleName = "imageimport"
+	// ModuleRouting is the route-pool chooser (internal/routing): each choice,
+	// its rule and inputs, rejections and fallback activations.
+	ModuleRouting        ModuleName = "routing"
+	ModuleProviderHost   ModuleName = "providerhost"
+	ModuleProviderOpenAI ModuleName = "provider.openai"
+	ModuleImageImport    ModuleName = "imageimport"
 	// ModuleProcess is child-process creation (internal/procspawn): on macOS
 	// every spawn, spawn failure and exit, by executable base name only.
 	ModuleProcess ModuleName = "process"
@@ -139,6 +142,7 @@ var registry = []ModuleName{
 	ModuleDAG,
 	ModuleAlerts,
 	ModuleHeartbeat,
+	ModuleRouting,
 	ModuleProviderHost,
 	ModuleProviderOpenAI,
 	ModuleImageImport,

@@ -8,5 +8,5 @@ func SameRouteModelSelection(a, b RouteModelIntent) bool {
 	return a.AccountID == b.AccountID && a.RouteInstanceID == b.RouteInstanceID &&
 		a.RouteTypeID == b.RouteTypeID && a.BillingLaneID == b.BillingLaneID &&
 		a.VendorModelID == b.VendorModelID && a.ExecutionMode == b.ExecutionMode &&
-		a.ExplicitUnverified == b.ExplicitUnverified
+		a.ExplicitUnverified == b.ExplicitUnverified && a.PoolID == b.PoolID
 }

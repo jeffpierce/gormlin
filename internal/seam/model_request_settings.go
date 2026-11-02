@@ -48,6 +48,19 @@ func CaptureAcceptedModelRequestSettings(settings GeneralSettings, agent *Standi
 // Passing nil keeps the legacy chat -> agent -> Admin resolution (Ollama,
 // whose thinking control is resolved by its own adapter, and budget previews).
 func CaptureAcceptedModelRequestSettingsFor(settings GeneralSettings, agent *StandingAgentDefinition, advertised *AdvertisedEffort, chatOverride ...string) (*ModelRequestSettings, error) {
+	chat := ""
+	if len(chatOverride) > 0 {
+		chat = chatOverride[0]
+	}
+	return CaptureAcceptedModelRequestSettingsPool(settings, agent, advertised, chat, ResolvedEffort{})
+}
+
+// CaptureAcceptedModelRequestSettingsPool is the capture with a route-pool
+// effort: the member's fixed level (source "pool") or the chooser's tier level
+// (source "auto"). It sits between the chat override and the agent effort, so a
+// pinned chat effort still wins, and ResolveConcreteEffort clamps it to the
+// levels the chosen model advertises. An empty pool effort changes nothing.
+func CaptureAcceptedModelRequestSettingsPool(settings GeneralSettings, agent *StandingAgentDefinition, advertised *AdvertisedEffort, chat string, pool ResolvedEffort) (*ModelRequestSettings, error) {
 	out := CaptureModelRequestSettings(settings)
 	if agent != nil {
 		if agent.MaxTokens != nil {
@@ -83,14 +96,17 @@ func CaptureAcceptedModelRequestSettingsFor(settings GeneralSettings, agent *Sta
 			agentThinkingLevel = *agent.ThinkingLevel
 		}
 	}
-	chat := ""
-	if len(chatOverride) > 0 {
-		chat = chatOverride[0]
+	inherited := ResolveEffort("", agentEffort, agentThinkingLevel, settings.ThinkingLevel)
+	if pool.Value != "" {
+		inherited = pool
 	}
-	effort := ResolveEffort(chat, agentEffort, agentThinkingLevel, settings.ThinkingLevel)
+	effort := inherited
+	if chat != "" {
+		effort = ResolvedEffort{Value: chat, Source: "chat"}
+	}
 	if advertised != nil {
 		out.ConfiguredEffort, out.ConfiguredEffortSource = effort.Value, effort.Source
-		effort = ResolveConcreteEffort(*advertised, chat, ResolveEffort("", agentEffort, agentThinkingLevel, settings.ThinkingLevel))
+		effort = ResolveConcreteEffort(*advertised, chat, inherited)
 	}
 	out.RequestedEffort, out.EffortSource = effort.Value, effort.Source
 	if effort.Value == "" || effort.Value == ProviderDefaultEffort {

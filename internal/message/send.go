@@ -67,8 +67,10 @@ func (a *Authority) send(ctx context.Context, cmd seam.SendCommand, sink Sink, a
 	var routeModel *seam.RouteModelCoordinate
 	var agentDefinition *seam.StandingAgentDefinition
 	var typedErr *seam.TypedError
+	var pooled *poolPick
 	if cmd.RouteModel != nil && settingsErr == nil {
-		selected := a.selectCurrentRouteModel(ctx, cmd, revision, settings)
+		var selected currentRouteSelection
+		selected, pooled = a.selectRouteForSend(ctx, &cmd, revision, settings, operationID, traceID)
 		binding, provider, routeModel, typedErr = selected.binding, selected.provider, selected.choice, selected.failure
 		revision, settings, settingsErr = selected.revision, selected.settings, selected.settingsErr
 		env.ConfigRevision = revision
@@ -124,7 +126,7 @@ func (a *Authority) send(ctx context.Context, cmd seam.SendCommand, sink Sink, a
 			// Preserve the read failure; never send with a guessed lower tier.
 		} else {
 			var settingsErr error
-			requestSettings, settingsErr = seam.CaptureAcceptedModelRequestSettingsFor(settings, agentDefinition, advertisedEffortFor(binding, routeModel), chatEffort)
+			requestSettings, settingsErr = seam.CaptureAcceptedModelRequestSettingsPool(settings, agentDefinition, advertisedEffortFor(binding, routeModel), chatEffort, pooled.poolEffort())
 			if settingsErr != nil {
 				typed := modelRequestSettingsFailure(settingsErr)
 				typedErr = &typed
@@ -199,7 +201,6 @@ func (a *Authority) send(ctx context.Context, cmd seam.SendCommand, sink Sink, a
 		}
 		return accepted, nil
 	}
-
 	env.Causal.RouteInstanceID = ptr(binding.RouteInstanceID)
 	env.Causal.RouteGeneration = intPtr(binding.RouteGeneration)
 	input := cmd.Input
@@ -251,6 +252,7 @@ func (a *Authority) send(ctx context.Context, cmd seam.SendCommand, sink Sink, a
 	job.policyAccepted = &accepted
 	cmd, env = job.cmd, accepted.Envelope
 	logAcceptedModelSettings(log, op)
+	a.announcePool(ctx, job, pooled, log)
 	if a.journal != nil {
 		a.mu.Lock()
 		op.journalAdmitted = true
