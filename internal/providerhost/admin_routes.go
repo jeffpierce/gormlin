@@ -49,6 +49,9 @@ func topologyRoutes(d providerconfig.Desired, generations map[string]int, diagno
 		case !diagnostics.Closed && active[item.ID]:
 			row.Availability = "active"
 		}
+		if item.TypeID == providerconfig.RouteTypeOpenAICompatHTTP {
+			row.Compat = compatRouteView(item)
+		}
 		out = append(out, row)
 	}
 	return out
