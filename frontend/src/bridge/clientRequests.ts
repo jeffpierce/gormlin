@@ -19,7 +19,7 @@ import { credentialDiscoveryRequests } from './credentialDiscoveryClient';
 import { dagRequests } from './dagClient';
 import { globalWorkRequests } from './globalWorkClient';
 import { heartbeatRequests } from './heartbeatClient';
-import { hostDiagnosticsRequests } from './hostDiagnosticsRequests';
+import { hostDiagnosticsRequests } from './hostDiagnosticsClient';
 import { imageImportRequests } from './imageImportClient';
 import { jobsRequests } from './jobsClient';
 import { jobFilesRequests } from './jobFilesClient';

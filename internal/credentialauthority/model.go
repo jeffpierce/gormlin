@@ -126,31 +126,8 @@ type SourceAdapter interface {
 	Resolve(context.Context, SourceRecord) (ObservedCredential, error)
 }
 
-type Receipt struct {
-	ReceiptID          string         `json:"receipt_id"`
-	Action             string         `json:"action"`
-	CommandID          string         `json:"command_id,omitempty"`
-	ReferenceID        string         `json:"credential_reference_id,omitempty"`
-	AccountID          string         `json:"account_id,omitempty"`
-	SourceID           string         `json:"source_id,omitempty"`
-	RouteInstanceID    string         `json:"route_instance_id,omitempty"`
-	RouteTypeID        string         `json:"route_type_id,omitempty"`
-	ConfigRevision     string         `json:"config_revision"`
-	SourceRevision     int64          `json:"source_revision,omitempty"`
-	ReferenceRevision  int64          `json:"reference_revision,omitempty"`
-	GrantRevision      int64          `json:"grant_revision,omitempty"`
-	Generation         *int64         `json:"generation,omitempty"`
-	ResolverRevision   int64          `json:"resolver_revision,omitempty"`
-	EffectiveAuthClass seam.AuthClass `json:"effective_auth_class,omitempty"`
-	Outcome            string         `json:"outcome"`
-	ObservationID      string         `json:"observation_id,omitempty"`
-	HoldID             string         `json:"hold_id,omitempty"`
-	CreatedAt          time.Time      `json:"created_at"`
-	ExpiresAt          *time.Time     `json:"expires_at,omitempty"`
-	PinID              string         `json:"pin_id,omitempty"`
-	PinRevision        int64          `json:"pin_revision,omitempty"`
-	Redaction          seam.Redaction `json:"redaction"`
-}
+// Receipt is the wire-owned credential resolution receipt (seam.HostCredentialResolverReceipt).
+type Receipt = seam.HostCredentialResolverReceipt
 
 type Resolved struct {
 	Handle  seam.CredentialHandle

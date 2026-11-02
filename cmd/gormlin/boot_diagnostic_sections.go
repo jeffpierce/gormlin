@@ -18,14 +18,14 @@ func registerBootDiagnostics(service *diaghost.Service, sessionID string, starte
 			rootSource = source.From
 		}
 	}
-	if err := service.RegisterSection(seam.DiagnosticsSession, func(context.Context) (any, error) {
-		return map[string]any{"session_id": sessionID, "started_at": started, "session_mode": opened.SessionMode}, nil
+	if err := service.RegisterSession(func(context.Context) (seam.HostSessionDiagnostics, error) {
+		return seam.HostSessionDiagnostics{SessionID: sessionID, StartedAt: started, SessionMode: opened.SessionMode}, nil
 	}); err != nil {
 		return err
 	}
 	// These are paths actually opened by this process. Reading a newer config
 	// data_root would claim a relocation which has not happened.
-	return service.RegisterSection(seam.DiagnosticsBuild, diaghost.BuildSection(func(context.Context) (diaghost.BuildPaths, error) {
+	return service.RegisterBuild(diaghost.BuildSection(func(context.Context) (diaghost.BuildPaths, error) {
 		return diaghost.BuildPaths{ReleaseDir: gate.ReleaseDir, DataRoot: opened.DataRoot,
 			DataRootSource: rootSource, LogDir: logsDir}, nil
 	}))

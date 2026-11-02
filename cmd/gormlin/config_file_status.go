@@ -10,6 +10,7 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/bridge"
 	"github.com/jeffpierce/gormlin/internal/config"
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // Outcomes of one observed gormlin.json occurrence, as the page shows them.
@@ -50,13 +51,21 @@ type configFileStatusBoard struct {
 
 var configFileObservations = &configFileStatusBoard{}
 
-func (b *configFileStatusBoard) Current() any {
+func (b *configFileStatusBoard) Current() seam.HostConfigFileDiagnostics {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.current == nil {
-		return map[string]any{"outcome": "not_observed", "message": "The watched gormlin.json has not been read yet."}
+		return seam.HostConfigFileDiagnostics{Outcome: seam.ConfigFileNotObserved, Message: "The watched gormlin.json has not been read yet."}
 	}
-	return *b.current
+	status := *b.current
+	skipped := make([]seam.HostConfigFileIssue, 0, len(status.Skipped))
+	for _, issue := range status.Skipped {
+		skipped = append(skipped, seam.HostConfigFileIssue{Key: issue.Key, Cause: issue.Cause, Detail: issue.Detail})
+	}
+	observed := status.ObservedAt
+	return seam.HostConfigFileDiagnostics{Outcome: seam.HostConfigFileOutcome(status.Outcome), Message: status.Message,
+		Sequence: status.Sequence, Path: status.Path, ObservedAt: &observed, FileDigest: status.FileDigest,
+		Revision: status.Revision, CommandID: status.CommandID, AppliedKeys: status.Applied, Skipped: skipped}
 }
 
 func (b *configFileStatusBoard) Publish(status configFileStatus) {

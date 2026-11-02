@@ -2,7 +2,6 @@ package seam
 
 import (
 	"context"
-	"encoding/json"
 	"time"
 )
 
@@ -103,23 +102,36 @@ type BuildIdentity struct {
 	Unavailable     map[string]string `json:"unavailable,omitempty"`
 }
 
+// HostDiagnosticsReply is the one host.v1 reply. Each section is a named,
+// typed struct present only when it was requested and read successfully; a
+// section whose owner is missing or failed is named in SectionErrors instead,
+// so no section is ever a union of a value and an error.
 type HostDiagnosticsReply struct {
-	CapturedAt time.Time                                  `json:"captured_at"`
-	SessionID  string                                     `json:"session_id"`
-	Recent     HostRecentDiagnostics                      `json:"recent"`
-	Sections   map[HostDiagnosticsSection]json.RawMessage `json:"-"`
-}
+	CapturedAt time.Time             `json:"captured_at"`
+	SessionID  string                `json:"session_id"`
+	Recent     HostRecentDiagnostics `json:"recent"`
 
-// MarshalJSON places named diagnostic sections beside recent, keeping one
-// canonical field list while allowing leaves to register sections over time.
-func (r HostDiagnosticsReply) MarshalJSON() ([]byte, error) {
-	base := map[string]any{"captured_at": r.CapturedAt, "session_id": r.SessionID, "recent": r.Recent}
-	for name, value := range r.Sections {
-		base[string(name)] = json.RawMessage(value)
-	}
-	return json.Marshal(base)
+	Session    *HostSessionDiagnostics    `json:"session,omitempty"`
+	Build      *BuildIdentity             `json:"build,omitempty"`
+	Metrics    *HostMetricsDiagnostics    `json:"metrics,omitempty"`
+	Components *HostComponentsDiagnostics `json:"components,omitempty"`
+	HostTasks  *HostTasksDiagnostics      `json:"host_tasks,omitempty"`
+	ToolFaces  *HostToolFacesDiagnostics  `json:"tool_faces,omitempty"`
+	// Storage is the data root, each home's path and state on disk, and the in-process journal frame count.
+	Storage *HostStorageDiagnostics `json:"storage,omitempty"`
+	// ConfigFile is the outcome of the latest watched gormlin.json edit.
+	ConfigFile    *HostConfigFileDiagnostics                            `json:"config_file,omitempty"`
+	SectionErrors map[HostDiagnosticsSection]HostDiagnosticSectionError `json:"section_errors,omitempty"`
 }
 
 type HostDiagnostics interface {
 	ReadHostDiagnostics(context.Context, HostDiagnosticsRequest) (HostDiagnosticsReply, error)
+}
+
+// AddSectionError records that one requested section could not be produced.
+func (r *HostDiagnosticsReply) AddSectionError(name HostDiagnosticsSection, failure HostDiagnosticSectionError) {
+	if r.SectionErrors == nil {
+		r.SectionErrors = make(map[HostDiagnosticsSection]HostDiagnosticSectionError)
+	}
+	r.SectionErrors[name] = failure
 }

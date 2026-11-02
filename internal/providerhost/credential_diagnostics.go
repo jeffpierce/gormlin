@@ -12,7 +12,7 @@ type CredentialSourcesDiagnostic struct {
 	Sources    []seam.DiscoveredCredentialSource `json:"sources,omitempty"`
 	ObservedAt string                            `json:"observed_at,omitempty"`
 	Observing  bool                              `json:"observing"`
-	Error      map[string]any                    `json:"error,omitempty"`
+	Error      *seam.HostObservationError        `json:"error,omitempty"`
 }
 
 // CredentialSourcesDiagnostic returns the latest actual source observation
@@ -20,7 +20,7 @@ type CredentialSourcesDiagnostic struct {
 // the diagnostics lane or prevent queues/startup/errors being read.
 func (r *Resources) CredentialSourcesDiagnostic(discovery seam.CredentialDiscovery) CredentialSourcesDiagnostic {
 	if r == nil || discovery == nil {
-		return CredentialSourcesDiagnostic{Error: map[string]any{"cause": "credential_discovery_not_composed"}}
+		return CredentialSourcesDiagnostic{Error: &seam.HostObservationError{Reason: "credential_discovery_not_composed"}}
 	}
 	r.diagnosticMu.Lock()
 	defer r.diagnosticMu.Unlock()
@@ -30,7 +30,7 @@ func (r *Resources) CredentialSourcesDiagnostic(discovery seam.CredentialDiscove
 	}
 	ctx, finish, err := r.beginPreparation(context.Background())
 	if err != nil {
-		prior.Error = map[string]any{"cause": "resource_owner_closed"}
+		prior.Error = &seam.HostObservationError{Reason: "resource_owner_closed"}
 		return cloneSourceDiagnostic(prior)
 	}
 	r.diagnosticSources.Observing = true
@@ -41,9 +41,10 @@ func (r *Resources) CredentialSourcesDiagnostic(discovery seam.CredentialDiscove
 		if err != nil {
 			var typed seam.TypedError
 			if errors.As(err, &typed) {
-				next.Error = map[string]any{"code": typed.Code, "message": typed.Message, "cause": typed.UnderlyingCause}
+				cause := typed.UnderlyingCause
+				next.Error = &seam.HostObservationError{Code: typed.Code, Message: typed.Message, Cause: &cause}
 			} else {
-				next.Error = map[string]any{"cause_type": fmt.Sprintf("%T", err)}
+				next.Error = &seam.HostObservationError{CauseType: fmt.Sprintf("%T", err)}
 			}
 		}
 		r.diagnosticMu.Lock()
@@ -60,11 +61,8 @@ func (r *Resources) CredentialSourcesDiagnostic(discovery seam.CredentialDiscove
 func cloneSourceDiagnostic(value CredentialSourcesDiagnostic) CredentialSourcesDiagnostic {
 	value.Sources = append([]seam.DiscoveredCredentialSource(nil), value.Sources...)
 	if value.Error != nil {
-		copy := map[string]any{}
-		for key, field := range value.Error {
-			copy[key] = field
-		}
-		value.Error = copy
+		copy := *value.Error
+		value.Error = &copy
 	}
 	return value
 }

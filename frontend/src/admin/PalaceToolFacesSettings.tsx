@@ -119,9 +119,10 @@ export function PalaceToolFacesSettings({ client, ready }: { readonly client: Ho
       if (refreshSaved) await read(true);
       const reply = await client.hostDiagnostics({ sections: ['tool_faces'], limit: 0 });
       if (!mounted.current || sequence !== runtimeRead.current) return;
+      const failure = reply.section_errors?.tool_faces;
+      if (failure) { setRuntime(null); setRuntimeError(`${failure.code}: ${failure.message}`); return; }
       const section = reply.tool_faces;
       if (!section) throw new Error('Host diagnostics omitted the tool_faces section.');
-      if ('code' in section) { setRuntime(null); setRuntimeError(`${section.code}: ${section.message}`); return; }
       setRuntime({ capturedAt: reply.captured_at, composed: section.composed, faces: section.faces });
     } catch (cause) { if (mounted.current && sequence === runtimeRead.current) { setRuntime(null); setRuntimeError(adminErrorText(cause, 'Live face status could not be read.')); } }
     finally { if (mounted.current && sequence === runtimeRead.current) setRefreshing(false); }

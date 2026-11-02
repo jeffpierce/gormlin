@@ -12,13 +12,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-type NativeBinaryDiagnostic struct {
-	Executable string `json:"executable"`
-	Version    string `json:"version,omitempty"`
-	Cause      string `json:"cause,omitempty"`
-	Observing  bool   `json:"observing"`
-	ObservedAt string `json:"observed_at,omitempty"`
-}
+type NativeBinaryDiagnostic = seam.HostNativeBinaryDiagnostic
 
 type nativeVersionObservation struct {
 	fingerprint string
