@@ -61,12 +61,9 @@ func (b *browserWiring) observeNativeNavigation(ev cef.Event) {
 			reason = "unowned_handle"
 		}
 		b.mu.Unlock()
-		if tab == nil && ev.Handle != 0 && !preAttachment {
-			b.log.Warn("browser native observation target rejected", "module", "browser",
-				"reason", reason, "handle", ev.Handle, "native_browser_id", n.BrowserID,
-				"phase", n.Phase)
-			return
-		}
+		// A new tab's first native callbacks (frame/before-browse) arrive before
+		// createTab has registered its handle. The tab exists; only those early
+		// observations are unattributed, so this is a Debug decision, not a failure.
 		b.log.Debug("browser native observation outside active target", "module", "browser",
 			"reason", reason, "handle", ev.Handle, "native_browser_id", n.BrowserID,
 			"phase", n.Phase, "pre_attachment", preAttachment)

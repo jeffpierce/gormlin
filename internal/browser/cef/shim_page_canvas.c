@@ -1,4 +1,4 @@
-//go:build windows
+//go:build windows || darwin
 
 #include "shim_internal.h"
 #include "include/cef_color_ids.h"

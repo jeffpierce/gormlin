@@ -30,7 +30,11 @@ void shim_mac_shell_take_key(const char* why) {
 }
 
 void shim_mac_shell_reclaim_key(void) {
-  if (shim_mac_page_window_is_key()) shim_mac_shell_take_key("shell_focus_request");
+  /* A shell focus request (Cmd-L from a page, the address bar) needs the shell
+   * window key whether a page window or nothing holds key status. */
+  NSWindow* sw = shell_window();
+  if (shim_mac_page_window_is_key() || (sw && ![sw isKeyWindow]))
+    shim_mac_shell_take_key("shell_focus_request");
 }
 
 void shim_mac_shell_key_install(void) {

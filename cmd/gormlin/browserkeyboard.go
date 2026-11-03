@@ -105,6 +105,9 @@ func keyboardAction(key, modifiers int64) (string, string, bool) {
 func (b *browserWiring) routeKeyboardShortcut(ev cef.Event) {
 	key, action, ok := keyboardAction(ev.Keyboard.WindowsKeyCode, ev.Keyboard.Modifiers)
 	if !ok {
+		b.log.Debug("browser keyboard chord not in shortcut table", "module", "browser",
+			"handle", ev.Handle, "windows_key_code", ev.Keyboard.WindowsKeyCode,
+			"modifiers", ev.Keyboard.Modifiers, "goos", runtime.GOOS)
 		return
 	}
 	if action == "stop_loading" && !b.activeTabLoading() {

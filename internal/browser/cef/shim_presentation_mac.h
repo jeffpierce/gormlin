@@ -74,6 +74,7 @@ int shim_mac_content_set_owner(int handle, const unsigned short*, int);
 int shim_mac_content_input_ready(int handle);
 void shim_mac_content_target(int handle, int x, int y);
 void shim_mac_content_focus_install(cef_client_t* client);
+void shim_mac_command_install(cef_client_t* client);
 void shim_mac_content_input_install(void);
 void shim_mac_content_input_remove(void);
 int shim_mac_content_blocks_event(void* event);

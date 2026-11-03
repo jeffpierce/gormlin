@@ -58,6 +58,9 @@ type cliFlags struct {
 }
 
 func main() {
+	if earlyVersion(os.Args[1:], os.Stdout) {
+		os.Exit(exitOK)
+	}
 	// D4 subprocess gate: MUST be the first statement of main. CEF
 	// renderer/gpu/utility children are this same gormlin.exe re-executed,
 	// and RunCEFGateOrExit ends them with their own exit code before flags,
