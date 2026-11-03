@@ -15,8 +15,9 @@ var unsafeName = regexp.MustCompile(`[^A-Za-z0-9._-]`)
 // provisionWorktree gives one new attempt its own worktree and branch off the
 // run's base commit, before the worker's child exists. It returns nil when the
 // run has no git workspace to isolate (decided once per run and receipted).
-// The worktree lives under the Gormlin data root, named for run and task,
-// never inside the user's checkout.
+// The worktree lives in the data root's sibling worktree folder
+// (gitworktree.RootFor), named for run and task: outside the data root the
+// sandbox protects, and never inside the user's checkout.
 func (s *Store) provisionWorktree(ctx context.Context, run *runDoc, task *taskDoc, ordinal int) (*worktreeDoc, error) {
 	if run.Workspace == nil || run.Workspace.Selection.Path == "" {
 		s.log.Info("DAG worktree isolation skipped", "module", "dag", "run_id", run.RunID, "task_id", task.ID, "cause", "run_has_no_workspace_path")
@@ -48,21 +49,25 @@ func (s *Store) provisionWorktree(ctx context.Context, run *runDoc, task *taskDo
 		if found {
 			run.WorktreeBase = &base
 		}
-		s.log.Info("DAG worktree isolation decided", "module", "dag", "run_id", run.RunID, "isolation", mode,
+		s.log.Info("DAG worktree isolation decided", "module", "dag", "receipt", true, "run_id", run.RunID, "isolation", mode,
 			"workspace", run.Workspace.Selection.Path, "base_ref", base.Ref, "base_commit", base.Commit)
 	}
 	if run.Isolation != "worktree" || run.WorktreeBase == nil {
 		return nil, nil
 	}
+	root, err := gitworktree.RootFor(s.homes.Files.Root())
+	if err != nil {
+		return nil, err
+	}
 	name := fmt.Sprintf("%s-%.8s-a%d", unsafeName.ReplaceAllString(task.Key, "_"), task.ID, ordinal)
-	path := filepath.Join(s.homes.Files.Root(), "worktrees", string(run.RunID), name)
+	path := filepath.Join(root, string(run.RunID), name)
 	branch := fmt.Sprintf("gormlin/%s/%s", run.RunID, name)
 	wt, err := gitworktree.Create(ctx, s.log, *run.WorktreeBase, path, branch)
 	if err != nil {
 		return nil, err
 	}
-	s.log.Info("DAG worktree created", "module", "dag", "run_id", run.RunID, "task_id", task.ID, "attempt_ordinal", ordinal,
-		"branch", wt.Branch, "path", wt.Path, "base_commit", run.WorktreeBase.Commit)
+	s.log.Info("DAG worktree created", "module", "dag", "receipt", true, "run_id", run.RunID, "task_id", task.ID, "attempt_ordinal", ordinal,
+		"branch", wt.Branch, "path", wt.Path, "worktrees_root", root, "base_commit", run.WorktreeBase.Commit)
 	return &worktreeDoc{Path: wt.Path, Branch: wt.Branch, State: "active"}, nil
 }
 
