@@ -79,6 +79,7 @@ export function Composer({
   const hasText = draft.trim().length > 0;
   const hasReadyImage = images.some((image) => image.state === 'ready' && image.canonical !== undefined);
   const hasBlockedImage = images.some((image) => image.state !== 'ready' || image.canonical === undefined);
+  const hasFailedImage = images.some((image) => image.state === 'failed' || image.state === 'aborted');
   const stopAction = inbox?.busy === true && !hasText && images.length === 0 && onStop !== undefined;
   const sendDisabled = stopAction ? noHost : noHost || (!selectedRouteModel && !inbox?.busy) || (!hasText && !hasReadyImage) || hasBlockedImage;
   const fieldState = noHost ? 'disabled' : hasText ? 'typed' : 'empty';
@@ -86,7 +87,7 @@ export function Composer({
     ? 'Send unavailable: no agent host is connected.'
     : !selectedRouteModel && !inbox?.busy ? 'Send unavailable: choose a provider model.'
     : hasBlockedImage
-        ? 'Send unavailable: resolve or remove attached files.'
+        ? hasFailedImage ? 'Remove the failed attachment to send.' : 'Send unavailable: wait for attached files to finish, or remove them.'
       : !hasText && !hasReadyImage
         ? 'Send unavailable: enter a message or attach a file.'
         : undefined;
@@ -216,7 +217,7 @@ export function Composer({
             type="button"
             className="gormlinComposer__iconButton gormlinComposer__send target-size"
             aria-label={stopAction ? 'Stop current chat' : inbox?.busy ? 'Send message to the running agent' : 'Send message'}
-            title={stopAction ? 'Stop' : interruptHint ? `Send: ${INTERRUPT_HINT}` : 'Send'}
+            title={stopAction ? 'Stop' : sendDisabled && sendReason !== undefined ? sendReason : interruptHint ? `Send: ${INTERRUPT_HINT}` : 'Send'}
             aria-describedby={sendDescribedBy}
             disabled={sendDisabled}
             onClick={() => stopAction ? onStop?.() : commitSend()}
@@ -229,6 +230,7 @@ export function Composer({
         </div>
 
         <ComposerImageChips images={images} onRemove={onRemoveImage ?? (() => undefined)} />
+        {hasBlockedImage && hasFailedImage && !stopAction ? <p className="gormlinComposer__imageNote" id={sendReasonId} role="status">{sendReason}</p> : null}
         {imageNotes && images.some((image) => image.canonical?.type !== 'document') ? (
           <p className="gormlinComposer__imageNote" role="status" data-image-input={imageInput?.support}>{imageNotes.attached}</p>
         ) : null}
@@ -239,7 +241,7 @@ export function Composer({
         </>}
       </div>
 
-      {sendReason !== undefined ? (
+      {sendReason !== undefined && !(hasBlockedImage && hasFailedImage && !stopAction) ? (
         <span id={sendReasonId} className="gormlin-visually-hidden">
           {sendReason}
         </span>
