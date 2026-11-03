@@ -17,8 +17,10 @@ type LandingReceipt struct {
 }
 
 // LandWithCoAuthors commits only retained approved bytes through a private Git
-// index. The real index lock protects unrelated staged entries; update-ref
-// compares the exact retained base. Worktree files are never rewritten. Record
+// index: the BaseCommit tree with every after image applied, parented on the
+// snapshot's landing parent (HeadCommit when a worktree branch is past base).
+// The real index lock protects unrelated staged entries; update-ref compares
+// the exact retained landing parent. Worktree files are never rewritten. Record
 // must durably retain the commit/ref before the first ref effect, enabling
 // reconciliation. Co-author trailers are only complete operator-configured lines.
 func LandWithCoAuthors(ctx context.Context, proposal Proposal, coAuthors []string, record func(LandingReceipt) error) (receipt LandingReceipt, err error) {
@@ -94,7 +96,7 @@ func landWithCheckAttributed(ctx context.Context, proposal Proposal, check func(
 		return receipt, err
 	}
 	message := landingMessage(proposal, coAuthors)
-	commit, err := gitInvocation(ctx, root, 4096, "", []byte(message), "commit-tree", strings.TrimSpace(string(tree)), "-p", snapshot.BaseCommit)
+	commit, err := gitInvocation(ctx, root, 4096, "", []byte(message), "commit-tree", strings.TrimSpace(string(tree)), "-p", snapshot.landingParent())
 	if err != nil {
 		return receipt, err
 	}
@@ -125,7 +127,7 @@ func landWithCheckAttributed(ctx context.Context, proposal Proposal, check func(
 	if err = record(receipt); err != nil {
 		return receipt, err
 	}
-	if _, err = gitBytes(ctx, root, "update-ref", "-m", "Gormlin approved changeset "+string(proposal.ID), ref, receipt.Commit, snapshot.BaseCommit); err != nil {
+	if _, err = gitBytes(ctx, root, "update-ref", "-m", "Gormlin approved changeset "+string(proposal.ID), ref, receipt.Commit, snapshot.landingParent()); err != nil {
 		return receipt, err
 	}
 	currentRef, err = gitText(ctx, root, "symbolic-ref", "--quiet", "HEAD")

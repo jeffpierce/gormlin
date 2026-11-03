@@ -34,8 +34,14 @@ type Snapshot struct {
 	Semantics   FileSemantics `json:"file_semantics"`
 	Repository  string        `json:"repository"`
 	BaseCommit  string        `json:"base_commit"`
-	Files       []FileChange  `json:"files"`
-	Digest      string        `json:"digest"`
+	// HeadCommit is the checked-out commit when it is past BaseCommit: a DAG
+	// worktree whose worker committed on its branch. BaseCommit is then the run
+	// base the before images come from; the snapshot is current only while HEAD
+	// is HeadCommit, and its landing commit is parented on HeadCommit. Empty
+	// means HEAD is BaseCommit.
+	HeadCommit string       `json:"head_commit,omitempty"`
+	Files      []FileChange `json:"files"`
+	Digest     string       `json:"digest"`
 }
 
 // Capture is a read-only data boundary, not publication or authorization.
@@ -45,7 +51,32 @@ func Capture(ctx context.Context, repository string, paths []string) (Snapshot, 
 	return captureManifest(ctx, repository, paths, "")
 }
 
+// CaptureWorktree is Capture for a DAG worker's worktree: before images are
+// read from the run base commit, not from HEAD, so changes the worker
+// committed are part of the changeset alongside uncommitted ones. HEAD must
+// descend from base; when it is past base it is retained as HeadCommit.
+func CaptureWorktree(ctx context.Context, repository, base string, paths []string) (Snapshot, error) {
+	if base == "" {
+		return Snapshot{}, errors.New("review: worktree capture requires the run base commit")
+	}
+	return captureFrom(ctx, repository, base, paths, "")
+}
+
 func captureManifest(ctx context.Context, repository string, paths []string, kind string) (Snapshot, error) {
+	return captureFrom(ctx, repository, "", paths, kind)
+}
+
+// landingParent is the commit HEAD must be at for the snapshot to be current,
+// and the parent of its landing commit.
+func (s Snapshot) landingParent() string {
+	if s.HeadCommit != "" {
+		return s.HeadCommit
+	}
+	return s.BaseCommit
+}
+
+// captureFrom reads before images from base ("" means HEAD).
+func captureFrom(ctx context.Context, repository, base string, paths []string, kind string) (Snapshot, error) {
 	var out Snapshot
 	if len(paths) == 0 || (kind != "run_review_set" && len(paths) > MaxFiles) {
 		return out, fmt.Errorf("review: explicit manifest requires 1..%d files", MaxFiles)
@@ -60,6 +91,12 @@ func captureManifest(ctx context.Context, repository string, paths []string, kin
 		return out, fmt.Errorf("review: read base commit: %w", err)
 	}
 	out.Repository, out.BaseCommit = root, head
+	if base != "" && base != head {
+		if _, err := gitBytes(ctx, root, "merge-base", "--is-ancestor", base, head); err != nil {
+			return Snapshot{}, fmt.Errorf("review: HEAD %s does not descend from the base commit %s", head, base)
+		}
+		out.BaseCommit, out.HeadCommit = base, head
+	}
 	out.Semantics, err = semantics(ctx, root)
 	if err != nil {
 		return Snapshot{}, err
@@ -78,7 +115,7 @@ func captureManifest(ctx context.Context, repository string, paths []string, kin
 			return Snapshot{}, fmt.Errorf("review: duplicate manifest path %q", canonical)
 		}
 		seen[key] = true
-		before, err := committedImage(ctx, root, head, canonical)
+		before, err := committedImage(ctx, root, out.BaseCommit, canonical)
 		if err != nil {
 			return Snapshot{}, err
 		}
@@ -131,7 +168,7 @@ func (s Snapshot) CheckCurrent(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if head != s.BaseCommit {
+	if head != s.landingParent() {
 		return errors.New("review: repository HEAD changed")
 	}
 	for _, file := range s.Files {

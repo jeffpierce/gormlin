@@ -33,7 +33,7 @@ func ObserveLanding(ctx context.Context, proposal Proposal, receipt LandingRecei
 			return out, nil
 		}
 	}
-	if head == snapshot.BaseCommit {
+	if head == snapshot.landingParent() {
 		if err := snapshot.CheckCurrent(ctx); err != nil {
 			out.Reason = err.Error()
 			return out, nil
@@ -84,10 +84,12 @@ func verifyLandedCommit(ctx context.Context, proposal Proposal, commit string) e
 		return err
 	}
 	fields := strings.Fields(parents)
-	if len(fields) != 2 || fields[0] != commit || fields[1] != snapshot.BaseCommit {
+	if len(fields) != 2 || fields[0] != commit || fields[1] != snapshot.landingParent() {
 		return errors.New("review: recorded commit has a different parent")
 	}
-	paths, err := gitBytes(ctx, root, "diff-tree", "--no-commit-id", "--no-renames", "--name-only", "-z", "-r", commit)
+	// Compared with BaseCommit, not the parent: a worktree landing commit sits on
+	// the worker's own commits, and the manifest is everything since base.
+	paths, err := gitBytes(ctx, root, "diff-tree", "--no-commit-id", "--no-renames", "--name-only", "-z", "-r", snapshot.BaseCommit, commit)
 	if err != nil {
 		return err
 	}

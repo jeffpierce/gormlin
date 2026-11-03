@@ -77,7 +77,7 @@ func (s *Store) discardWorktree(ctx context.Context, run *runDoc, wt *worktreeDo
 	if wt == nil {
 		return
 	}
-	err := gitworktree.Discard(ctx, s.log, run.WorktreeBase.Repo, wt.Path, wt.Branch)
+	err := gitworktree.Discard(ctx, s.log, run.WorktreeBase.Repo, wt.Path, wt.Branch, run.WorktreeBase.Commit)
 	s.log.Warn("DAG worktree discarded after failed admission", "module", "dag", "run_id", run.RunID, "branch", wt.Branch, "path", wt.Path,
 		"admission_cause", cause.Error(), "discard_error", err)
 }

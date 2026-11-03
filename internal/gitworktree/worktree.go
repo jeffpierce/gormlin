@@ -53,36 +53,87 @@ func Remove(ctx context.Context, log *slog.Logger, repo, path string) error {
 	return nil
 }
 
-// ChangedPaths lists every path in the worktree that differs from its HEAD,
-// including untracked files. The worktree belongs to one worker, so every
+// ChangedPaths lists every path whose current file in the worktree differs
+// from the run base commit, whether the worker committed the change or not,
+// plus every untracked file. A rename is its deleted source and its added
+// destination; a deletion is the deleted path. It also returns the worktree's
+// HEAD commit it compared. The worktree belongs to one worker, so every
 // difference is that worker's.
-func ChangedPaths(ctx context.Context, log *slog.Logger, path string) ([]string, error) {
-	out, err := runRaw(ctx, log, path, "status", "--porcelain=v1", "-z", "--untracked-files=all")
+func ChangedPaths(ctx context.Context, log *slog.Logger, path, base string) (paths []string, head string, err error) {
+	if base == "" {
+		return nil, "", fail("worktree_base_missing", "No base commit was given to compare worktree %q against.", path)
+	}
+	head, err = run(ctx, log, path, "rev-parse", "--verify", "HEAD^{commit}")
 	if err != nil {
-		return nil, fail("worktree_status", "Cannot read the worktree status of %q: %v", path, err)
+		return nil, "", fail("worktree_head", "Cannot read the HEAD commit of worktree %q: %v", path, err)
 	}
-	var paths []string
-	fields := strings.Split(out, "\x00")
-	for i := 0; i < len(fields); i++ {
-		entry := fields[i]
-		if len(entry) < 4 {
-			continue
-		}
-		paths = append(paths, entry[3:])
-		if entry[0] == 'R' || entry[0] == 'C' {
-			i++ // the rename source follows as its own field
+	tracked, err := runRaw(ctx, log, path, "diff", "--no-ext-diff", "--no-renames", "--name-only", "-z", base, "--")
+	if err != nil {
+		return nil, head, fail("worktree_diff", "Cannot compare worktree %q with base commit %s: %v", path, base, err)
+	}
+	untracked, err := runRaw(ctx, log, path, "ls-files", "--others", "--exclude-standard", "-z")
+	if err != nil {
+		return nil, head, fail("worktree_untracked", "Cannot list the untracked files of worktree %q: %v", path, err)
+	}
+	seen := map[string]bool{}
+	for _, entry := range strings.Split(tracked+"\x00"+untracked, "\x00") {
+		if entry != "" && !seen[entry] {
+			seen[entry] = true
+			paths = append(paths, entry)
 		}
 	}
-	return paths, nil
+	return paths, head, nil
 }
 
-// Discard removes a worktree that no worker ever used, and its branch.
-func Discard(ctx context.Context, log *slog.Logger, repo, path, branch string) error {
-	if err := Remove(ctx, log, repo, path); err != nil {
+// BranchTip is the commit branch names in repo, or "" when there is no such branch.
+func BranchTip(ctx context.Context, log *slog.Logger, repo, branch string) (string, error) {
+	tip, _, err := branchTip(ctx, log, repo, branch)
+	return tip, err
+}
+
+// Discard removes a worktree that holds no work, and its branch. Work is a
+// branch tip or worktree HEAD other than base, or any uncommitted or untracked
+// change. A worktree holding work is refused with a typed cause naming the
+// branch, its tip and the base, and both the worktree and branch are kept.
+// The branch delete is a compare-and-delete on base.
+func Discard(ctx context.Context, log *slog.Logger, repo, path, branch, base string) error {
+	if log == nil {
+		log = slog.Default()
+	}
+	l := log.With("module", "gitworktree", "repo", repo, "path", path, "branch", branch, "base_commit", base)
+	refuse := func(err error, tip string) error {
+		l.Warn("worktree discard refused", "branch_tip", tip, "cause", err.Error())
 		return err
 	}
-	if _, err := run(ctx, log, repo, "branch", "-D", branch); err != nil {
-		return fail("branch_delete", "Cannot delete unused branch %q: %v", branch, err)
+	tip, found, err := branchTip(ctx, log, repo, branch)
+	switch {
+	case err != nil:
+		return refuse(fail("branch_unreadable", "Cannot read branch %q before discarding worktree %q: %v", branch, path, err), "")
+	case !found:
+		return refuse(fail("branch_missing", "Branch %q does not exist (base %s); worktree %q is kept.", branch, base, path), "")
+	case tip != base:
+		return refuse(fail("branch_has_work", "Branch %q holds work: its tip %s is not the base commit %s. The worktree %q and the branch are kept.",
+			branch, tip, base, path), tip)
 	}
+	paths, head, err := ChangedPaths(ctx, log, path, base)
+	switch {
+	case err != nil:
+		return refuse(err, tip)
+	case head != base:
+		return refuse(fail("worktree_head_moved", "Worktree %q is at %s, not at the base commit %s of branch %q (tip %s). The worktree and the branch are kept.",
+			path, head, base, branch, tip), tip)
+	case len(paths) > 0:
+		return refuse(fail("worktree_has_changes", "Worktree %q on branch %q (tip %s, base %s) has %d uncommitted or untracked changes, first %q. The worktree and the branch are kept.",
+			path, branch, tip, base, len(paths), paths[0]), tip)
+	}
+	if err = Remove(ctx, log, repo, path); err != nil {
+		return refuse(err, tip)
+	}
+	if _, err = run(ctx, log, repo, "update-ref", "-d", "refs/heads/"+branch, base); err != nil {
+		err = fail("branch_delete", "Worktree %q was removed, but its unused branch %q at base %s could not be deleted: %v", path, branch, base, err)
+		l.Warn("worktree removed; branch delete failed", "branch_tip", tip, "cause", err.Error())
+		return err
+	}
+	l.Info("worktree discarded with its unused branch", "receipt", true, "branch_tip", tip)
 	return nil
 }

@@ -40,18 +40,22 @@ func (s *Store) OfferWorktree(ctx context.Context, offer seam.WorktreeOffer) (se
 			"task_id", offer.TaskID, "attempt_id", offer.AttemptID, "proposal_id", existing)
 		return existing, nil
 	}
-	paths, err := gitworktree.ChangedPaths(ctx, s.log, offer.Worktree.Path)
+	// Everything since the run base commit is the worker's: what it committed
+	// on its branch and what it left uncommitted or untracked.
+	base := offer.Worktree.BaseCommit
+	paths, head, err := gitworktree.ChangedPaths(ctx, s.log, offer.Worktree.Path, base)
 	if err != nil {
 		return "", err
 	}
 	if len(paths) == 0 {
-		s.log.InfoContext(ctx, "review worktree offer: no changes", "module", "review", "run_id", offer.RunID, "task_id", offer.TaskID, "attempt_id", offer.AttemptID, "branch", offer.Worktree.Branch)
+		s.log.InfoContext(ctx, "review worktree offer: no changes", "module", "review", "run_id", offer.RunID, "task_id", offer.TaskID, "attempt_id", offer.AttemptID,
+			"branch", offer.Worktree.Branch, "base_commit", base, "branch_tip", head)
 		return "", nil
 	}
 	if len(paths) > MaxFiles {
-		return "", fmt.Errorf("review: worktree %s changed %d files; a changeset holds at most %d", offer.Worktree.Branch, len(paths), MaxFiles)
+		return "", fmt.Errorf("review: worktree %s changed %d files since base %s; a changeset holds at most %d", offer.Worktree.Branch, len(paths), base, MaxFiles)
 	}
-	snapshot, err := Capture(ctx, offer.Worktree.Path, paths)
+	snapshot, err := CaptureWorktree(ctx, offer.Worktree.Path, base, paths)
 	if err != nil {
 		return "", err
 	}
@@ -66,7 +70,7 @@ func (s *Store) OfferWorktree(ctx context.Context, offer seam.WorktreeOffer) (se
 		return "", err
 	}
 	s.log.InfoContext(ctx, "review worktree offer: changeset published", "module", "review", "proposal_id", proposal.ID, "run_id", offer.RunID,
-		"task_id", offer.TaskID, "attempt_id", offer.AttemptID, "branch", origin.Branch, "digest", snapshot.Digest, "files", len(snapshot.Files))
+		"task_id", offer.TaskID, "attempt_id", offer.AttemptID, "branch", origin.Branch, "base_commit", base, "branch_tip", head, "digest", snapshot.Digest, "files", len(snapshot.Files))
 	return proposal.ID, nil
 }
 

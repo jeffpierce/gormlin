@@ -156,3 +156,47 @@ func TestWorktreeConflictIsTypedAndNothingMerges(t *testing.T) {
 		t.Fatalf("the worktree must stay after a conflict: %v", err)
 	}
 }
+
+// A worker that commits in its worktree (the 2026-11-03 witness) gets one
+// changeset of everything since the run base, committed or not, and landing
+// carries it to the base branch with the worker's commits in the history.
+func TestWorktreeCommittedWorkReviewLand(t *testing.T) {
+	f := newWorktreeFixture(t)
+	f.write(f.worktree.Path, "a.txt", "committed by the worker\n")
+	f.git(f.worktree.Path, "add", "--", "a.txt")
+	f.git(f.worktree.Path, "rm", "--quiet", "--", "shared.txt")
+	f.git(f.worktree.Path, "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "add a.txt, delete shared.txt")
+	workerCommit := f.git(f.worktree.Path, "rev-parse", "HEAD")
+	f.write(f.worktree.Path, "b.txt", "left uncommitted\n")
+	p := f.offer()
+	if p.Snapshot.BaseCommit != f.base.Commit || p.Snapshot.HeadCommit != workerCommit {
+		t.Fatalf("snapshot base=%s head=%s, want base %s head %s", p.Snapshot.BaseCommit, p.Snapshot.HeadCommit, f.base.Commit, workerCommit)
+	}
+	disposition := map[string]string{}
+	for _, file := range project(p).Files {
+		disposition[file.Path] = string(file.Disposition)
+	}
+	if len(disposition) != 3 || disposition["a.txt"] != "added" || disposition["b.txt"] != "added" || disposition["shared.txt"] != "deleted" {
+		t.Fatalf("changeset files %v, want a.txt and b.txt added, shared.txt deleted", disposition)
+	}
+	receipt, err := LandWithCoAuthors(f.ctx, p, nil, func(LandingReceipt) error { return nil })
+	if err != nil {
+		t.Fatalf("task-branch landing: %v", err)
+	}
+	if observed, err := ObserveLanding(f.ctx, p, receipt); err != nil || observed.State != "landed" {
+		t.Fatalf("landing observation %+v err=%v", observed, err)
+	}
+	state, proposalState, cause := settleWorktree(f.ctx, slog.Default(), p, &receipt)
+	if state != "completed" || proposalState != "landed" || cause != "" {
+		t.Fatalf("landing outcome state=%s proposal=%s cause=%q", state, proposalState, cause)
+	}
+	f.git(f.repo, "merge-base", "--is-ancestor", workerCommit, "HEAD")
+	for name, want := range map[string]string{"a.txt": "committed by the worker\n", "b.txt": "left uncommitted\n"} {
+		if data, err := os.ReadFile(filepath.Join(f.repo, name)); err != nil || string(data) != want {
+			t.Fatalf("base checkout %s: %v %q", name, err, data)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(f.repo, "shared.txt")); !os.IsNotExist(err) {
+		t.Fatalf("the worker's committed deletion did not land: %v", err)
+	}
+}

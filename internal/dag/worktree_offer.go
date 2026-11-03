@@ -10,7 +10,8 @@ import (
 // offerFinishedWorktrees offers each completed attempt's worktree through the
 // review flow, one changeset per task. A worktree is offered once: its state
 // moves out of "active" whatever the outcome, and a failed offer is recorded
-// on the attempt for the operator rather than retried on every reconcile.
+// on the attempt for the operator rather than retried on every reconcile. A
+// refused discard (the branch or worktree holds work) is such a failure.
 func (s *Store) offerFinishedWorktrees(ctx context.Context, runID seam.OpaqueID) error {
 	s.offering.Lock()
 	defer s.offering.Unlock()
@@ -23,6 +24,8 @@ func (s *Store) offerFinishedWorktrees(ctx context.Context, runID seam.OpaqueID)
 			if a.Worktree == nil || a.Worktree.State != "active" || a.State != "completed" || t.Current != a.ID {
 				continue
 			}
+			// Read before the offer: an empty worktree's branch is gone after it.
+			base, tip := s.worktreeTip(ctx, run, a)
 			state, proposal, cause := s.offerOne(ctx, run, t, a)
 			errText := ""
 			if cause != nil {
@@ -41,7 +44,7 @@ func (s *Store) offerFinishedWorktrees(ctx context.Context, runID seam.OpaqueID)
 				return err
 			}
 			s.log.Info("DAG worktree task-end outcome", "module", "dag", "run_id", runID, "task_id", t.ID, "attempt_id", a.ID,
-				"branch", a.Worktree.Branch, "state", state, "proposal_id", proposal, "cause", errText)
+				"branch", a.Worktree.Branch, "base_commit", base, "branch_tip", tip, "state", state, "proposal_id", proposal, "cause", errText)
 		}
 	}
 	return nil
@@ -64,9 +67,24 @@ func (s *Store) offerOne(ctx context.Context, run *runDoc, t *taskDoc, a *attemp
 	if id != "" {
 		return "offered", id, nil
 	}
-	// Nothing changed in the worktree: there is no changeset, so nothing waits on it.
-	if err = gitworktree.Discard(ctx, s.log, run.WorktreeBase.Repo, a.Worktree.Path, a.Worktree.Branch); err != nil {
+	// Nothing differs from base, so there is no changeset. Discard keeps the
+	// worktree and branch, and says why, unless the branch is still at base and
+	// the worktree is clean: only that is "empty".
+	if err = gitworktree.Discard(ctx, s.log, run.WorktreeBase.Repo, a.Worktree.Path, a.Worktree.Branch, run.WorktreeBase.Commit); err != nil {
 		return "offer_failed", "", err
 	}
 	return "empty", "", nil
+}
+
+// worktreeTip names the run base commit and the attempt branch's tip for the
+// task-end receipt. An unreadable tip is logged as such, never guessed.
+func (s *Store) worktreeTip(ctx context.Context, run *runDoc, a *attemptDoc) (base, tip string) {
+	if run.WorktreeBase == nil {
+		return "", ""
+	}
+	tip, err := gitworktree.BranchTip(ctx, s.log, run.WorktreeBase.Repo, a.Worktree.Branch)
+	if err != nil {
+		tip = "unreadable: " + err.Error()
+	}
+	return run.WorktreeBase.Commit, tip
 }
