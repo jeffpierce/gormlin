@@ -80,7 +80,7 @@ func (s *Store) CompletionReceipt(ctx context.Context, principal, goalID, receip
 	if s == nil || s.homes == nil || goalID == "" || receipt == "" {
 		return seam.GoalReceipt{}, fmt.Errorf("goals: goal and completion receipt required")
 	}
-	g, err := s.load(goalID)
+	g, err := s.loadShared(goalID)
 	if err != nil {
 		return seam.GoalReceipt{}, err
 	}

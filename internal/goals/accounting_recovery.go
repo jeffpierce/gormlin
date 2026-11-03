@@ -51,7 +51,7 @@ func (s *Store) CompletionAccountingReceiptsForGoal(ctx context.Context, princip
 	if s == nil || s.homes == nil || goalID == "" {
 		return nil, fmt.Errorf("goals: goal is required")
 	}
-	g, err := s.load(goalID)
+	g, err := s.loadShared(goalID)
 	if err != nil {
 		return nil, err
 	}

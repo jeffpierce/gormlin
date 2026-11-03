@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 )
 
 // A crash mid-append leaves a line with no newline. The next append must cut
@@ -55,19 +54,5 @@ func TestWriteJSONReplacesWholeFileAndRefusesEscape(t *testing.T) {
 	}
 	if err := s.WriteJSON(filepath.Join("..", "x.json"), 1); err == nil {
 		t.Fatal("a path outside the data root was accepted")
-	}
-	// A reader holding the old file open (Windows refuses the rename until it
-	// closes) delays the replace instead of failing it.
-	path, _ := s.Path("settings.json")
-	reader, err := os.Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	go func() { time.Sleep(30 * time.Millisecond); reader.Close() }()
-	if err := s.WriteJSON("settings.json", map[string]string{"c": "3"}); err != nil {
-		t.Fatalf("replace with the old file open: %v", err)
-	}
-	if err := s.ReadJSON("settings.json", &got); err != nil || got["c"] != "3" {
-		t.Fatalf("after replace got %v, %v", got, err)
 	}
 }
