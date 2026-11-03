@@ -39,7 +39,10 @@ func run(ctx context.Context, log *slog.Logger, dir string, args ...string) (str
 func runRaw(ctx context.Context, log *slog.Logger, dir string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
 	defer cancel()
-	cmd := procspawn.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
+	// Long paths on for every command: a repository file deep enough to cross
+	// the Windows 260-character limit under a worktree folder would otherwise
+	// fail add, status and remove of that same worktree. Other systems ignore it.
+	cmd := procspawn.CommandContext(ctx, "git", append([]string{"-C", dir, "-c", "core.longpaths=true"}, args...)...)
 	hide(cmd)
 	for _, entry := range os.Environ() {
 		if !strings.HasPrefix(strings.ToUpper(entry), "GIT_") {

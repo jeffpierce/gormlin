@@ -1,6 +1,13 @@
 package gitworktree
 
-import "path/filepath"
+import (
+	"path/filepath"
+	"unicode/utf8"
+)
+
+// PathLength is a path's length in characters, the unit of the Windows
+// 260-character path limit, logged with every worktree path.
+func PathLength(path string) int { return utf8.RuneCountInString(path) }
 
 // RootFor is the one folder that holds DAG worker worktrees for a data root:
 // a sibling of the data root named after it, <parent>/<base>-worktrees

@@ -67,7 +67,7 @@ func (s *Store) provisionWorktree(ctx context.Context, run *runDoc, task *taskDo
 		return nil, err
 	}
 	s.log.Info("DAG worktree created", "module", "dag", "receipt", true, "run_id", run.RunID, "task_id", task.ID, "attempt_ordinal", ordinal,
-		"branch", wt.Branch, "path", wt.Path, "worktrees_root", root, "base_commit", run.WorktreeBase.Commit)
+		"branch", wt.Branch, "path", wt.Path, "path_length", gitworktree.PathLength(wt.Path), "worktrees_root", root, "base_commit", run.WorktreeBase.Commit)
 	return &worktreeDoc{Path: wt.Path, Branch: wt.Branch, State: "active"}, nil
 }
 
