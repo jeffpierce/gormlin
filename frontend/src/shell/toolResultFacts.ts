@@ -1,4 +1,4 @@
-import { unfoldToolView } from './foldedToolView'; import { describeJobsSystemAction, describeJobsSystemResult } from './jobsSystemToolResultFacts';
+import { unfoldToolView } from './foldedToolView'; import { actionVerb } from './toolActionVerbs'; import { describeJobsSystemAction, describeJobsSystemResult } from './jobsSystemToolResultFacts';
 import { describeAskUserAction, describeAskUserResult } from './askUserToolResultFacts';
 import { describePalaceResult } from './palaceToolResultFacts'; import { describeMcpResult } from './mcpToolResultFacts'; import { describeGoalToolResult } from './goalToolResultFacts'; import { describeFileWriteAction } from './fileWriteActionFacts';
 import { browserResultAction, browserResultRow, describeBrowserAction, describeBrowserResult } from './browserToolResultFacts';
@@ -32,6 +32,7 @@ function requestFor(name: string, args: Row | null): Row | null {
 
 function actionFor(name: string, args: Row | null, request: Row | null, rawResult?: string, status: 'running' | 'done' | 'error' | 'unobserved' = 'unobserved'): string {
   const action = text(request, 'action');
+  const verb = actionVerb(name, action); if (verb !== null) return verb;
   if (name === 'exec') return 'Ran command';
   if (name === 'web_search') return 'Searched the web';
   if (name === 'web_fetch') return 'Fetched a page';
@@ -40,9 +41,7 @@ function actionFor(name: string, args: Row | null, request: Row | null, rawResul
   if (name === 'computer_use' || name === 'harness_screenshot') return 'Used the computer';
   if (name === 'provider_models') return 'Listed provider models';
   if (name === 'context_compact') return action === 'controlled' ? 'Requested a context handoff' : 'Requested a conversation summary';
-  if (name === 'jobs') return action === 'cancel' ? 'Requested job cancellation' : action === 'status' ? 'Checked a job' : action === 'output' ? 'Read job output' : 'Listed jobs';
   if (name === 'skill') return action === 'load' ? `Loaded skill${target(args, name) ? ` ${target(args, name)}` : ''}` : 'Listed skills';
-  if (name === 'standing_agent') return action === 'get' ? 'Opened a standing agent' : action === 'save' ? 'Saved a standing agent' : 'Listed standing agents';
   if (name === 'dag_hold') return 'Requested an operator ruling';
   if (name === 'worker_control' && action === 'query') return 'Checked worker state';
   if (name === 'worker_control') return `${words(action || 'Controlled')} worker`;
