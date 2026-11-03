@@ -37,11 +37,14 @@ func TestUsageAfterCompleteInSameOperationIsMembership(t *testing.T) {
 	}
 	created := apply(seam.GoalCommand{CommandID: "k1", Action: seam.GoalCreate, Spec: &spec}, operator)
 	paused := apply(seam.GoalCommand{CommandID: "k2", Action: seam.GoalPause, GoalID: created.GoalID, GoalRevision: created.Revision}, operator)
-	// Restart: boot marks held jobs interrupted, and a new Store reads the home.
+	// Restart: the boot route (jobs sweep, goals pass) runs, and a new Store reads the home.
 	if h, err = homes.Open(root, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := h.Jobs.MarkInterrupted(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := goals.MarkInterruptedAtBoot(h.Jobs, nil); err != nil {
 		t.Fatal(err)
 	}
 	rt = New(goals.NewStore(h, nil, nil), nil)

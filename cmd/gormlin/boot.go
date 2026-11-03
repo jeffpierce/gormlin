@@ -17,6 +17,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/diaghost"
+	goalstore "github.com/jeffpierce/gormlin/internal/goals"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -148,6 +149,13 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 		return failBoot(log, "jobs-interrupted", err, l, fileSink, stderrSink, flags)
 	}
 	log.Info("boot receipt", "module", "cli", "receipt", true, "stage", "jobs-interrupted", "count", interrupted)
+	// A goal's state lives in its goal body; the goals package settles an
+	// active goal from the earlier run as blocked (interrupted) there.
+	interruptedGoals, err := goalstore.MarkInterruptedAtBoot(l.Jobs, log)
+	if err != nil {
+		return failBoot(log, "goals-interrupted", err, l, fileSink, stderrSink, flags)
+	}
+	log.Info("boot receipt", "module", "cli", "receipt", true, "stage", "goals-interrupted", "count", interruptedGoals)
 	authority, startConfig, stopConfig, err := openLiveConfig(ctx, l, cfg, flags, profile.options, log, handler, loggingConsumer{slot: fileSink, diagnostics: diagnostics})
 	if err != nil {
 		return failBoot(log, "config-authority", err, l, fileSink, stderrSink, flags)
