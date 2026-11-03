@@ -10,6 +10,7 @@ import { AppliedAgentInstructions, type AppliedAgentDefinition } from './Applied
 import { DiscordMark } from './DiscordMark';
 import { onMessageNavKeyDown } from './transcriptMessageNav';
 import { TranscriptMarkdown } from './TranscriptMarkdown';
+import { TranscriptPlainText, isOperatorTyped } from './TranscriptPlainText';
 import { ThinkingDisclosure } from './ThinkingDisclosure';
 import { compactStoppedMessages } from './transcriptPresentation';
 import { StatusIndicator } from '../primitives/status-indicator';
@@ -179,13 +180,12 @@ function TranscriptSegmentView<TToolCall>({
   toolCallContext,
   onOpenChildResult,
   onOpenLink,
-  thinkingDefaultOpen,
-  failed,
+  thinkingDefaultOpen, failed, plain,
 }: {
   segment: TranscriptSegment<TToolCall>;
   renderToolCall: TranscriptProps<TToolCall>['renderToolCall'];
   thinkingDefaultOpen: boolean;
-  failed?: boolean;
+  failed?: boolean; plain?: boolean;
   parentConversationId?: string;
   parentMessageId?: string;
   toolCallContext?: TranscriptToolCallContext;
@@ -203,12 +203,12 @@ function TranscriptSegmentView<TToolCall>({
       {segment.segments.map((part) => <TranscriptSegmentView key={part.id} segment={part} renderToolCall={renderToolCall}
         parentConversationId={parentConversationId} parentMessageId={parentMessageId} onOpenChildResult={onOpenChildResult}
         onOpenLink={onOpenLink} thinkingDefaultOpen={thinkingDefaultOpen} failed={failed}
-        toolCallContext={toolCallContext} />)}
+        plain={segment.origin === 'operator'} toolCallContext={toolCallContext} />)}
     </section>;
   }
 
   if (segment.kind === 'text') {
-    return renderChildResultInput(segment.text, onOpenChildResult, parentConversationId, parentMessageId) ?? <TranscriptMarkdown text={segment.text} onOpenLink={onOpenLink} />;
+    return renderChildResultInput(segment.text, onOpenChildResult, parentConversationId, parentMessageId) ?? (plain ? <TranscriptPlainText text={segment.text} /> : <TranscriptMarkdown text={segment.text} onOpenLink={onOpenLink} />);
   }
 
   if (segment.kind === 'thinking') {
@@ -230,7 +230,7 @@ function TranscriptSegmentView<TToolCall>({
       {segment.transport === 'discord' && <strong><DiscordMark /></strong>}
       {segment.deliveryState !== 'delivered' && <strong>Delivery unconfirmed</strong>}
       {segment.origin !== 'operator' && <strong>{segment.origin === 'agent' ? 'Worker result' : segment.origin === 'job' ? 'Job result' : 'Automated input'}{segment.editedBy ? ' · edited by you' : ''}</strong>}
-      <TranscriptMarkdown text={segment.text} onOpenLink={onOpenLink} />
+      {segment.origin === 'operator' ? <TranscriptPlainText text={segment.text} /> : <TranscriptMarkdown text={segment.text} onOpenLink={onOpenLink} />}
       {segment.images.map((image) => <VerifiedImageView key={image.uri} image={image} alt={image.filename || 'Attached image'} />)}
       {(segment.files ?? []).map((file) => <TranscriptFileChip key={file.uri ?? file.filename} block={file} />)}
     </aside>;
@@ -284,7 +284,7 @@ export function Transcript<TToolCall = unknown>({ messages, renderToolCall, pare
             </div>
             <div className="gormlinTranscript__segments" data-context-menu-message-content="">
               {message.segments.map((segment) => (
-                <TranscriptSegmentView key={segment.id} segment={segment} renderToolCall={renderToolCall} thinkingDefaultOpen={thinkingDefaultOpen} failed={message.failed} parentConversationId={parentConversationId} parentMessageId={message.chronology?.hostMessageId} onOpenChildResult={onOpenChildResult} onOpenLink={onOpenLink} toolCallContext={transcriptSendAgainSource(presentation.messages, message.chronology?.operationId, parentConversationId)} />
+                <TranscriptSegmentView key={segment.id} segment={segment} renderToolCall={renderToolCall} thinkingDefaultOpen={thinkingDefaultOpen} failed={message.failed} plain={isOperatorTyped(message)} parentConversationId={parentConversationId} parentMessageId={message.chronology?.hostMessageId} onOpenChildResult={onOpenChildResult} onOpenLink={onOpenLink} toolCallContext={transcriptSendAgainSource(presentation.messages, message.chronology?.operationId, parentConversationId)} />
               ))}
             </div>
           </article>
