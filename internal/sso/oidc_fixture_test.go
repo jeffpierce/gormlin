@@ -35,7 +35,8 @@ type fakeIdP struct {
 	codes       map[string]grant
 	refresh     map[string]grant
 	jwksFetches int
-	tokenStatus int // non-zero: the token endpoint fails with this status
+	tokenStatus int  // non-zero: the token endpoint fails with this status
+	keycloak    bool // claims shaped like Keycloak 26's: no oid or tid
 }
 
 type grant struct{ nonce, challenge, redirect, sub string }
@@ -135,12 +136,30 @@ func (f *fakeIdP) token(w http.ResponseWriter, r *http.Request) {
 
 func (f *fakeIdP) claims(sub, nonce string) map[string]any {
 	now := f.now()
-	c := map[string]any{"iss": f.issuer, "aud": f.clientID, "sub": sub, "oid": "oid-zz-1", "name": "ZZPSEUDO7731 Name",
-		"preferred_username": "zzpseudo7731@example.test", "roles": f.roles, "iat": now.Unix(), "nbf": now.Unix(), "exp": now.Add(time.Hour).Unix()}
+	c := map[string]any{"iss": f.issuer, "aud": f.clientID, "sub": sub, "name": "ZZPSEUDO7731 Name",
+		"preferred_username": "zzpseudo7731@example.test", "iat": now.Unix(), "nbf": now.Unix(), "exp": now.Add(time.Hour).Unix()}
+	if f.keycloak {
+		// Keycloak 26's ID token: no oid or tid, azp and typ ID, and no roles
+		// claim at all for a user with no roles.
+		c["azp"], c["typ"], c["sid"], c["acr"], c["email_verified"] = f.clientID, "ID", "sid-zz", "1", true
+	} else {
+		c["oid"], c["tid"] = "oid-zz-1", "tid-zz-1"
+	}
+	if f.roles != nil {
+		c["roles"] = f.roles
+	}
 	if nonce != "" {
 		c["nonce"] = nonce
 	}
 	return c
+}
+
+// wantSubject is the subject= value receipts must carry for this provider.
+func (f *fakeIdP) wantSubject() string {
+	if f.keycloak {
+		return subjectRef(idClaims{Subject: "sub-zz-1"})
+	}
+	return subjectRef(idClaims{ObjectID: "oid-zz-1", Subject: "sub-zz-1"})
 }
 
 func (f *fakeIdP) policy(t *testing.T, reach ...ReachRule) Policy {

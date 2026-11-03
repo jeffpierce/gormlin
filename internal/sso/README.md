@@ -88,6 +88,20 @@ signed_in), `name` and `preferred_username` (display only), `roles`,
 `reach_origins` (the union for those roles), `expires_at`, `sign_in_deadline`,
 `cause` and `persist_error`.
 
+## Providers
+
+- Microsoft Entra ID: issuer `https://login.microsoftonline.com/<tenant-id>/v2.0`;
+  roles are app roles assigned to the user (the `roles` claim). Groups are not used.
+- Keycloak (the local witness IdP): issuer `http://127.0.0.1:8180/realms/<realm>`.
+  An http issuer is valid only on 127.0.0.1 or localhost. Keycloak sends no
+  `oid` or `tid`; neither is required, and the log subject hashes `sub`. A user
+  with no roles gets no `roles` claim: signed in, with nothing in reach.
+
+Known gap: a tenant that federates sign-in to another IdP (ADFS, Okta, Ping)
+redirects the main frame to that IdP's host, which is not an IdP origin here,
+so the gate blocks it while signed out. There is no setting for extra IdP
+origins yet.
+
 ## Observability (`--debug=sso`)
 
 Receipts (Info or Warn, always kept): `sso.sign_in.started` (op_id, issuer,

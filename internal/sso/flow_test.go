@@ -196,7 +196,7 @@ func (r *flowRig) assertLogs(t *testing.T, receipts ...string) {
 			t.Errorf("logs contain %q", secret)
 		}
 	}
-	if strings.Contains(logs, "msg=sso.sign_in.completed") && !strings.Contains(logs, "subject="+subjectRef(idClaims{ObjectID: "oid-zz-1"})) {
+	if strings.Contains(logs, "msg=sso.sign_in.completed") && !strings.Contains(logs, "subject="+r.f.wantSubject()) {
 		t.Error("receipts do not name the hashed subject")
 	}
 }
