@@ -14,6 +14,7 @@ import { conversationRequests } from './conversationClient';
 import { computerUseRequests } from './computerUseClient';
 import { conversationModelChoiceRequests } from './conversationModelChoiceClient';
 import { routePoolsRequests } from './routePoolsClient';
+import { secureBrowsingRequests } from './secureBrowsingClient';
 import { conversationWorkspaceRequests } from './conversationWorkspaceClient';
 import { credentialDiscoveryRequests } from './credentialDiscoveryClient';
 import { compatPresetsRequests } from './compatPresetsClient';
@@ -93,6 +94,7 @@ export function composeClientRequests(request: ClientRequest, subscribeEvents: (
     ...computerUseRequests(request),
     ...conversationModelChoiceRequests(request),
     ...routePoolsRequests(request),
+    ...secureBrowsingRequests(request),
     ...configRequests(request),
     ...policyParkRequests(request),
     ...orphanRecoveryRequests(request),
