@@ -45,7 +45,7 @@ test('provider model notes stay advisory in the actual mouse/keyboard row; missi
       vendor_model_id: model.id, execution_mode: 'ordinary', observation_id: reply.observation_id });
     row.props.onKeyDown({ key: 'ArrowDown' }); assert.deepEqual(navigated, ['ArrowDown']);
     const html = renderChoice(option);
-    assert.match(html, /Ollama · local 2 · <\/span><wbr\/><span[^>]*>DeepSeek V4 Flash/);
+    assert.match(html, /Ollama · local 2 ·<\/span> <wbr\/><span[^>]*>DeepSeek V4 Flash/);
     assert.match(html, /Ordinary · .*deepseek-v4-flash:preview-cloud/);
     if (caption) assert.ok(html.includes(caption));
     assert.ok(!html.includes(note) || caption.includes(note), 'mapped diagnostics are retained in the option/Admin, not the picker; an unmapped code is shown with its code');
