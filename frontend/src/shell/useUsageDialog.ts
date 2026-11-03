@@ -19,9 +19,9 @@ import { currentBillingLaneLabel, selectedRouteLane, type SelectedBindingLaneHin
 export type { SelectedBindingLaneHint } from './usageLanePresentation';
 import { selectedOllamaPlanCreditDetail } from './usagePlanCredit';
 
-function todayQuery(selectedBindingId?: string, conversationId?: string, routeModel?: RouteModelChoice): UsageSummaryQuery {
+function todayQuery(conversationId?: string, routeModel?: RouteModelChoice): UsageSummaryQuery {
   return {
-    calendar_date: 'today', calendar_timezone: 'local', selected_binding_id: routeModel ? undefined : selectedBindingId,
+    calendar_date: 'today', calendar_timezone: 'local',
     context_conversation_id: conversationId, selected_route_model: routeModel,
     filter: {}, limit: 25,
   };
@@ -31,7 +31,6 @@ export interface UsageDialogOptions {
   readonly shell: UseShellStateResult;
   readonly client?: UsageSummaryClient & SubscriptionComparisonClient & BillingReportPageClient & UsageHistoryClient;
   readonly policyClient?: Pick<RequestPolicyClient, 'readConfig'>;
-  readonly selectedBindingId?: string;
   readonly selectedRouteModel?: RouteModelChoice;
   readonly topology?: ProviderTopologyObservation;
   /** Synchronous fallback for the lane pill before a live reply confirms it. */
@@ -88,7 +87,7 @@ function causeMessage(cause: unknown): string {
 /** Owns the live Today query and the modal's independently selected scope. */
 export function useUsageDialog(value: UsageDialogOptions | UseShellStateResult) {
   const options = normalizeOptions(value);
-  const { shell, client, policyClient, selectedBindingId, selectedRouteModel, selectedBindingLane, topology, conversationId, emptyConversationHydrated, detailConversationFilter = false, operationsRevision, activeOperations } = options;
+  const { shell, client, policyClient, selectedRouteModel, selectedBindingLane, topology, conversationId, emptyConversationHydrated, detailConversationFilter = false, operationsRevision, activeOperations } = options;
   const compaction = useContextCompactionSettings(policyClient);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const [notReadyPulse, setNotReadyPulse] = useState(0);
@@ -99,7 +98,7 @@ export function useUsageDialog(value: UsageDialogOptions | UseShellStateResult) 
   }, [notReadyPulse]);
   const returnFocusRef = useRef<HTMLElement | null>(null);
   const detailFilter = useMemo(() => detailConversationFilter && conversationId ? { conversation_id: conversationId } : {}, [conversationId, detailConversationFilter]);
-  const [query, setQuery] = useState<UsageSummaryQuery>(() => ({ ...todayQuery(selectedBindingId, conversationId, selectedRouteModel), filter: detailFilter }));
+  const [query, setQuery] = useState<UsageSummaryQuery>(() => ({ ...todayQuery(conversationId, selectedRouteModel), filter: detailFilter }));
   const [ambientTodayReply, setAmbientTodayReply] = useState<UsageSummaryView | null>(null);
   const [ambientTodayError, setAmbientTodayError] = useState<string | null>(null);
   const [ambientTodayStale, setAmbientTodayStale] = useState(false);
@@ -112,7 +111,7 @@ export function useUsageDialog(value: UsageDialogOptions | UseShellStateResult) 
   ambientReplyRef.current = ambientTodayReply;
   const { setUsageModalOpen } = shell;
   const modalOpen = shell.usageModalOpen;
-  const ambientQuery = useMemo(() => todayQuery(selectedBindingId, conversationId, selectedRouteModel), [selectedBindingId, conversationId, selectedRouteModel]);
+  const ambientQuery = useMemo(() => todayQuery(conversationId, selectedRouteModel), [conversationId, selectedRouteModel]);
   const requestRef = useRef({ client, query: ambientQuery });
   requestRef.current = { client, query: ambientQuery };
 
@@ -152,7 +151,7 @@ export function useUsageDialog(value: UsageDialogOptions | UseShellStateResult) 
     };
     void poll();
     return () => { disposed = true; generation.current += 1; if (timer !== undefined) window.clearTimeout(timer); };
-  }, [activeOperations, client, conversationId, operationsRevision, modalOpen, refreshAmbient, selectedBindingId, selectedRouteModel]);
+  }, [activeOperations, client, conversationId, operationsRevision, modalOpen, refreshAmbient, selectedRouteModel]);
 
   const open = useCallback(() => {
     // Keyboard shortcuts can reach this callback while the strip button is disabled.
@@ -161,53 +160,30 @@ export function useUsageDialog(value: UsageDialogOptions | UseShellStateResult) 
     // Usage can open from Chat, Admin or a keyboard shortcut. Return to that invoker.
     returnFocusRef.current = typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
       && document.activeElement !== document.body ? document.activeElement : triggerRef.current;
-    setQuery({ ...todayQuery(selectedBindingId, conversationId, selectedRouteModel), filter: detailFilter });
+    setQuery({ ...todayQuery(conversationId, selectedRouteModel), filter: detailFilter });
     setUsageModalOpen(true);
     void refreshAmbient();
-  }, [client, conversationId, detailFilter, refreshAmbient, selectedBindingId, selectedRouteModel, setUsageModalOpen]);
+  }, [client, conversationId, detailFilter, refreshAmbient, selectedRouteModel, setUsageModalOpen]);
   const close = useCallback(() => setUsageModalOpen(false), [setUsageModalOpen]);
-  // Only the lane pill is scoped to the exact selected binding: every other
-  // reply field (totals, providers, agents, sessions) already covers the whole
-  // current-host account regardless of which binding is selected for chat
-  // (usage-presentation.v1.md: "all current host account usage remains the
-  // ambient day total... Do not turn selected model changes into silent
-  // day-total filtering"). Gating the whole reply on a binding match blanked
-  // Today on every switch and left the pill blank until a fresh match landed.
-  // Cache the last-observed lane per binding so a switch back to a binding
-  // already seen this session shows its real, previously observed lane
-  // immediately instead of blanking while the confirming request is in flight.
-  const laneCache = useRef(new Map<string, {
-    readonly intendedClass: string; readonly accountLabel?: string; readonly billingLaneLabel?: string;
-  }>());
-  const liveMetadata = ambientTodayReply?.live.selected_metadata ?? null;
-  const liveBindingId = ambientTodayReply?.live.selected_binding?.model_binding_id;
-  if (liveMetadata && liveBindingId) {
-    laneCache.current.set(liveBindingId, {
-      intendedClass: liveMetadata.intended_class,
-      accountLabel: liveMetadata.account_label || undefined,
-      billingLaneLabel: currentBillingLaneLabel(topology, liveMetadata.billing_lane_id),
-    });
-  }
-  const laneCached = selectedRouteModel === undefined && selectedBindingId !== undefined ? laneCache.current.get(selectedBindingId) : undefined;
   // usage-02-lane-pill-blank: before any live reply lands for this binding
   // (no cache entry yet either), fall back to the synchronous topology-wire
   // hint so the pill shows the binding's actual configured lane immediately
   // rather than rendering blank until the first usage.summary reply arrives.
   const laneHint = selectedRouteModel ? selectedRouteLane(topology, selectedRouteModel) : selectedBindingLane;
   const laneHintUsable = laneHint?.intendedClass ? laneHint : undefined;
-  const laneInfo = laneCached ?? (laneHintUsable?.intendedClass ? {
+  const laneInfo = laneHintUsable?.intendedClass ? {
     intendedClass: laneHintUsable.intendedClass,
     accountLabel: laneHintUsable.accountLabel,
     billingLaneLabel: laneHintUsable.billingLaneLabel,
-  } : undefined);
+  } : undefined;
   const measured = ambientTodayReply?.context_window;
   const contextIdentityMatches = contextMatchesCurrentSelection(
-    ambientTodayReply, conversationId, selectedBindingId, selectedRouteModel);
+    ambientTodayReply, conversationId, selectedRouteModel);
   const contextMatches = !ambientTodayStale && contextIdentityMatches;
   const contextInput = contextIdentityMatches ? measured?.input_tokens : null;
   const contextLimit = contextIdentityMatches ? measured?.usable_tokens : null;
   const noRequest = !ambientTodayStale && measured?.reason === 'no_request_observed'
-    && contextRequestMatchesSelection(ambientTodayReply, conversationId, selectedBindingId, selectedRouteModel);
+    && contextRequestMatchesSelection(ambientTodayReply, conversationId, selectedRouteModel);
   const startupZero = noRequest && emptyConversationHydrated === true;
   // Once per conversation+model+cause per session: the host is compacting at
   // Gormlin's default window (and why), or automatic compaction is off.
@@ -249,7 +225,7 @@ export function useUsageDialog(value: UsageDialogOptions | UseShellStateResult) 
     pending: contextIdentityMatches && measured?.newer_attempt_id !== undefined,
     asOf: measured?.observed_at ?? ambientTodayReply?.as_of,
   });
-  const planCreditDetail = selectedOllamaPlanCreditDetail({ selectedRouteModel, selectedBindingId, topology,
+  const planCreditDetail = selectedOllamaPlanCreditDetail({ selectedRouteModel, topology,
     reply: ambientTodayReply, stale: ambientTodayStale });
   const stripProps: UsageStripAmbientProps = {
     contextTokens: contextInput !== null && contextInput !== undefined && contextLimit !== null && contextLimit !== undefined

@@ -9,6 +9,6 @@ export function renderChoice(option: ComposerModelOption) {
   return renderToStaticMarkup(<ComposerModelChoiceRow option={option} selected={false} onNavigate={() => undefined} onSelect={() => undefined} />);
 }
 export function renderSelectedChoice(option: ComposerModelOption) {
-  return renderToStaticMarkup(<BindingChipSelect bindings={[]} options={[option]} selectedBindingId=""
+  return renderToStaticMarkup(<BindingChipSelect bindings={[]} options={[option]}
     selectedRouteModel={option.routeModel} disabled={false} />);
 }

@@ -36,8 +36,6 @@ export interface ConversationController {
   readonly localOperations: readonly LocalOperation[];
   readonly dispatches: NonNullable<ConversationHydrationReply['dispatches']>;
   readonly selectedRouteModel: RouteModelChoice | null;
-  /** Binding-era fields survive only for the preserved browser-answer callback. */
-  readonly selectedBindingId: string;
   readonly modelChoiceSource: ConversationModelChoice['source'];
   readonly modelChoiceEffort: string;
   readonly modelChoiceEffortOverride: string;
@@ -65,7 +63,7 @@ export function newController(coordinate: ConversationCoordinate, attachment: Co
 	  inbox: [],
     baseMessages: [], frameLog: [], scannedSequence: 0, snapshotSequence: 0, throughSequence: 0,
     messages: [], notices: [], draft: '', images: [], operations: [], localOperations: [],
-    dispatches: [], selectedRouteModel: null, selectedBindingId: '',
+    dispatches: [], selectedRouteModel: null,
     modelChoiceSource: 'none', modelChoiceEffort: '',
     modelChoiceEffortOverride: '', modelChoiceEffortSource: 'admin', modelChoiceInheritedEffort: '', modelChoiceInheritedSource: 'admin', modelChoiceProjectionInvalid: false,
     modelChoiceRevision: 0, modelChoiceInitialized: false, modelChoiceEpoch: 0,

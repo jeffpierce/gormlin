@@ -45,9 +45,9 @@ test('historical usage keeps its exact target through picker refresh and rejects
   const measured = await client.usageSummary(payload);
   assert.equal(measured.context_window.observation_id, 'request-inventory');
   assert.equal(measured.validated_context_scope.selected_route_model.observation_id, 'fresh-inventory');
-  assert.equal(contextMatchesCurrentSelection(measured, 'conversation-a', undefined,
+  assert.equal(contextMatchesCurrentSelection(measured, 'conversation-a',
     { ...selection, observation_id: 'newer-inventory' }), true);
-  assert.equal(contextMatchesCurrentSelection(measured, 'conversation-a', undefined,
+  assert.equal(contextMatchesCurrentSelection(measured, 'conversation-a',
     { ...selection, route_instance_id: 'route-b' }), false);
 
   currentReply = structuredClone(reply);

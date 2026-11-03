@@ -152,10 +152,9 @@ export function AccessChip({ permission, defaultTier, disabled, error, errorId, 
   );
 }
 
-export function BindingChipSelect({ bindings, options = [], selectedBindingId, selectedRouteModel, preferredSelection = false, preferenceReason = '', disabled, loading = false, onFocus, onChange, onSetDefault, onOpenAdmin, prefs: hostPrefs }: {
+export function BindingChipSelect({ bindings, options = [], selectedRouteModel, preferredSelection = false, preferenceReason = '', disabled, loading = false, onFocus, onChange, onSetDefault, onOpenAdmin, prefs: hostPrefs }: {
   readonly bindings: readonly ComposerBinding[];
   readonly options?: readonly ComposerModelOption[];
-  readonly selectedBindingId: string;
   readonly selectedRouteModel?: RouteModelChoice | null;
   readonly preferredSelection?: boolean;
   readonly preferenceReason?: string;
