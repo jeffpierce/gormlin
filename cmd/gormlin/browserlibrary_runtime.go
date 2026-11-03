@@ -103,7 +103,12 @@ func (b *browserWiring) saveLibrary() error {
 		History: append([]seam.BrowserHistoryEntry(nil), b.history...),
 		Answers: append([]seam.BrowserAnswerReference(nil), b.answers...),
 	}
+	// Secure tabs are never saved: the layout and closed list carry none.
+	snapshot.Tabs, snapshot.ActiveID = persistableTabs(snapshot.Tabs, snapshot.ActiveID)
 	for _, tab := range b.closedTabs {
+		if tab.Secure {
+			continue
+		}
 		snapshot.Closed = append(snapshot.Closed, seam.BrowserTab{ID: tab.ID, URL: tab.URL, Title: tab.Title, Loading: tab.Loading, Pinned: tab.Pinned})
 	}
 	for id := range b.closedAnswers {

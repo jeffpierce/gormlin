@@ -21,6 +21,9 @@ func (a *cefBrowserHost) nativeRead(ctx context.Context, expected *seam.BrowserR
 	started := time.Now()
 	provenance := tools.ExecutionContextFrom(ctx)
 	handle := a.currentHandle(ctx)
+	if err := a.secureGuard(ctx, "browser.read", handle); err != nil {
+		return "", seam.BrowserReadContext{}, err
+	}
 	result, err := a.host.ReadContextEval(ctx, handle, expected, expression)
 	code, requestID := "observed", result.RequestID
 	if err != nil {

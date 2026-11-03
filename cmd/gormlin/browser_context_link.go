@@ -28,6 +28,7 @@ func (b *browserWiring) openContextLinkTab(ev cef.Event) {
 	}
 	b.mu.Lock()
 	active := b.activeHandle == ev.Handle && b.tabs[ev.Handle] != nil && !b.shuttingDown
+	openerSecure := active && b.tabs[ev.Handle].Secure
 	b.mu.Unlock()
 	if !active {
 		b.log.Warn("browser context link refused", "module", string(seam.ModuleBrowser),
@@ -38,7 +39,8 @@ func (b *browserWiring) openContextLinkTab(ev cef.Event) {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
 		ctx = cef.WithInputGuard(ctx, b.ownership.HumanGuard(owner.Revision))
-		tabID, err := b.createTab(ctx, ev.LinkURL, false)
+		// A link opened from a secure tab stays in the secure profile.
+		tabID, err := b.createTabWith(ctx, ev.LinkURL, false, tabCreateOptions{secure: openerSecure})
 		if err != nil {
 			b.log.Warn("browser context link tab failed", "module", string(seam.ModuleBrowser),
 				"receipt", true, "handle", ev.Handle,
