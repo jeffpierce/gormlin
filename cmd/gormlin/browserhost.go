@@ -23,6 +23,16 @@ type cefBrowserHost struct {
 	handle       cef.Handle
 	activeHandle func() cef.Handle
 	events       chan browsertools.HostEvent
+	// guard refuses a native read, capture or input on a secure tab's handle.
+	guard func(ctx context.Context, feature string, handle cef.Handle) error
+}
+
+// secureGuard is nil-safe so state-only probes build an adapter without one.
+func (a *cefBrowserHost) secureGuard(ctx context.Context, feature string, handle cef.Handle) error {
+	if a.guard == nil {
+		return nil
+	}
+	return a.guard(ctx, feature, handle)
 }
 
 func (a *cefBrowserHost) currentHandle(ctx context.Context) cef.Handle {
@@ -88,12 +98,18 @@ func (a *cefBrowserHost) MouseMove(ctx context.Context, x, y float64) error {
 // click, and the click's own page reaction) to the focused browser.
 func (a *cefBrowserHost) MouseClick(ctx context.Context, x, y float64) error {
 	a.drainEvents() // stale-reaction guard; see drainEvents
+	if err := a.secureGuard(ctx, "browser.click", a.currentHandle(ctx)); err != nil {
+		return err
+	}
 	return a.host.ClickContext(withTargetDispatch(ctx), a.currentHandle(ctx), int32(x), int32(y), 0, 1, 0)
 }
 
 // Capture reads the selected live browser without changing stage or focus.
 func (a *cefBrowserHost) Capture(ctx context.Context) (capture.Result, error) {
 	handle := a.currentHandle(ctx)
+	if err := a.secureGuard(ctx, "browser.screenshot", handle); err != nil {
+		return capture.Result{}, err
+	}
 	result, err := a.host.CaptureRenderer(ctx, handle)
 	if err != nil {
 		return capture.Result{}, err

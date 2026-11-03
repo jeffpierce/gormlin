@@ -34,6 +34,7 @@ type Service struct {
 	workerUncertain bool
 	holders         func() []string
 	prompts         PromptProbe
+	secure          func() bool // true while any secure browser tab exists
 }
 
 type revocation struct {

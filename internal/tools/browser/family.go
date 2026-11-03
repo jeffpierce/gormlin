@@ -130,6 +130,8 @@ type Family struct {
 	DOM              DOM
 	Objects          *objects.Store
 	Policy           tools.Policy
+	// GuardTarget refuses an action aimed at a secure tab (nil: no secure tabs).
+	GuardTarget GuardTarget
 }
 
 // Dispatch decodes one family call after Registry.Run has made the shared tier
@@ -158,6 +160,12 @@ func (f *Family) Dispatch(ctx context.Context, call tools.ToolCall) (tools.ToolR
 	if action == "new_tab" {
 		if _, err := newTabURL(params); err != nil {
 			return tools.ToolResult{}, newError(CodeUnknown, action, err.Error(), err)
+		}
+	}
+
+	if f.GuardTarget != nil && action != "list_tabs" && action != "new_tab" {
+		if err := f.GuardTarget(ctx, action, stringParam(params, "tab_id")); err != nil {
+			return tools.ToolResult{}, err
 		}
 	}
 

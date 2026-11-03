@@ -61,6 +61,7 @@ func (b *browserWiring) Start(ctx context.Context, reg *tools.Registry, dataRoot
 		handle:       handle,
 		events:       make(chan browsertools.HostEvent, 128),
 		activeHandle: func() cef.Handle { b.mu.Lock(); defer b.mu.Unlock(); return b.activeHandle },
+		guard:        b.guardHandleRead,
 	}
 	initial := seam.BrowserTab{ID: string(seam.NewOpaqueID()), URL: "about:blank", Title: "New tab"}
 	if len(saved.Tabs) > 0 {
@@ -104,6 +105,7 @@ func (b *browserWiring) Start(ctx context.Context, reg *tools.Registry, dataRoot
 		DOM:              cefDOM{hostAdapter: b.adapter, wiring: b},
 		Objects:          &objects.Store{Root: filepath.Join(dataRoot, "objects")},
 		Policy:           tools.TierPolicy{},
+		GuardTarget:      b.guardAgentTarget,
 	}
 	if err := b.startOwnership(ctx); err != nil {
 		return err

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"net/url"
 
 	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
@@ -50,11 +51,18 @@ func (b *browserWiring) observeFavicon(ev cef.Event) {
 		return
 	}
 	tab.faviconSource = icon
+	secureURL, secure := tab.URL, tab.Secure
+	if secure {
+		icon = "" // the host never fetches an icon for a secure tab (it would leave the secure profile)
+	}
 	changed := icon == "" && tab.FaviconURL != ""
 	if icon == "" {
 		tab.FaviconURL = ""
 	}
 	b.mu.Unlock()
+	if secure {
+		b.logSecureRefused(context.Background(), "favicon", causeSecureStoreRefused, secureURL)
+	}
 	if icon != "" {
 		go b.loadFavicon(ev.Handle, icon, func(dataURL string) { b.applyFetchedFavicon(ev.Handle, icon, dataURL) })
 	}

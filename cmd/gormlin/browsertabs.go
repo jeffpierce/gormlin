@@ -151,6 +151,10 @@ func (b *browserWiring) toggleBookmark() error {
 		b.mu.Unlock()
 		return fmt.Errorf("no bookmarkable observed page")
 	}
+	if b.refuseSecureStore(context.Background(), "bookmark", tab) {
+		b.mu.Unlock()
+		return fmt.Errorf("%s: a secure tab can't be bookmarked", causeSecureStoreRefused)
+	}
 	url, title := tab.URL, tab.Title
 	b.mu.Unlock()
 	// The Palace write is the toggle; b.bookmarks only mirrors its result.

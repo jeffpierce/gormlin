@@ -28,12 +28,14 @@ func (b *browserWiring) adoptPopupTab(ev cef.Event) {
 	}
 	b.mu.Lock()
 	stopping, duplicate := b.shuttingDown || b.adapter == nil, b.tabs[ev.Handle] != nil
+	openerSecure := false
 	if opener := b.tabs[p.OpenerHandle]; opener != nil {
 		args = append(args, "opener_tab_id", opener.ID)
+		openerSecure = opener.Secure // the popup shares its opener's secure profile
 	}
 	if !stopping && !duplicate {
 		b.tabs[ev.Handle] = &browserTabState{ID: tabID, Handle: ev.Handle, URL: url, Title: "New tab",
-			Loading: true, NativeBrowserID: int(p.BrowserID), openerHandle: p.OpenerHandle}
+			Loading: true, NativeBrowserID: int(p.BrowserID), openerHandle: p.OpenerHandle, Secure: openerSecure}
 		b.insertAdoptedTabLocked(ev.Handle, p.OpenerHandle)
 	}
 	b.mu.Unlock()

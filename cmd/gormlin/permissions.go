@@ -46,6 +46,9 @@ func mcpToolRisk(review *mcpcatalog.Review) tools.MCPRisk {
 // prompts it refuses input during. It runs after the Deps literal exists.
 func (w *windowStartup) wireNormalPermissions(d windowDeps, normal *windowNormal, questions *askuser.Service, browser *browserWiring) error {
 	w.computer.SetPromptProbe(operatorPromptProbe(questions, browser))
+	if browser != nil {
+		w.computer.SetSecureProbe(browser.anySecureTab)
+	}
 	perms, err := composePermissions(w.registry, d.configAuthority, questions, w.log)
 	if err != nil {
 		return fmt.Errorf("compose tool permissions: %w", err)
