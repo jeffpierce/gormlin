@@ -74,8 +74,9 @@ export function ReviewPane({ model, embedded = false, projection, onSelectRetain
     scrollWhenReady();
     return () => { cancelled = true; observer.disconnect(); if (frame !== undefined) cancelAnimationFrame(frame); };
   }, [proposalScope, proposal?.revision, proposal?.digest, model.requestedFile?.sequence, model.requestedFile?.path, model.requestedFile?.location_id, diffs]);
+  const unlisted = model.offeredUnlisted.length;
   if (!proposal) return <section className={`reviewPane reviewPane--empty${embedded ? ' reviewPane--embedded' : ''}`} aria-label="Changeset review" aria-busy={loading}>
-    <h2>What changes</h2><p role={error ? 'alert' : 'status'}>{error || (loading ? 'Loading the proposed change…' : 'No change has been proposed for this run.')}</p>
+    <h2>What changes</h2><p role={error ? 'alert' : 'status'}>{error || (loading ? 'Loading the proposed change…' : unlisted > 0 ? `This run published ${unlisted === 1 ? 'a changeset' : `${unlisted} changesets`}; the review list has not returned ${unlisted === 1 ? 'it' : 'them'} yet.` : 'No change has been proposed for this run.')}</p>
     <button type="button" onClick={model.refresh}>Refresh changes</button>
     <ReviewRetainedRequests journal={model.journal} onSelectRetained={onSelectRetained} onRefresh={model.refresh} />
   </section>;
