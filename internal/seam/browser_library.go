@@ -10,6 +10,9 @@ type BrowserTab struct {
 	Title   string `json:"title"`
 	Loading bool   `json:"loading"`
 	Pinned  bool   `json:"pinned"`
+	// ZoomPercent is the tab's current page zoom as the browser reports it
+	// (100 = unzoomed; absent until observed). Not saved with the layout.
+	ZoomPercent int `json:"zoom_percent,omitempty"`
 	// FaviconURL is the page's icon as an image the host fetched itself,
 	// a data: URL; empty until fetched or when the page has none. The
 	// page-reported address never reaches the shell. Not saved with the layout.

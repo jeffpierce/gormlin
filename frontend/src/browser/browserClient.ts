@@ -1,7 +1,7 @@
 import type {
   BrowserAnswerReference, BrowserBookmark, BrowserControlResult, BrowserDownload, BrowserFind, BrowserHistoryEntry,
   BrowserHistoryStatus, BrowserKeyboardShortcut, BrowserNavigationReceipt, BrowserObservation, BrowserOwnership,
-  BrowserPagePermission, BrowserPopup, BrowserSourceProgress, BrowserStateEvent, BrowserTab, BrowserZoom, PagePermissionRule,
+  BrowserPagePermission, BrowserPopup, BrowserSourceProgress, BrowserStateEvent, BrowserTab, PagePermissionRule,
 } from '../bridge/generated/browser.gen';
 
 export { SchemaBrowserControl, SchemaBrowserState } from '../bridge/generated/browser.gen';
@@ -9,7 +9,7 @@ export type {
   BrowserActor, BrowserAnswerReference, BrowserBookmark, BrowserControlAction, BrowserControlEvent, BrowserControlOutcome,
   BrowserControlResult, BrowserDownload, BrowserFind, BrowserHistoryEntry, BrowserHistoryStatus, BrowserKeyboardShortcut,
   BrowserNavigationReceipt, BrowserObservation, BrowserOwnerState, BrowserOwnership, BrowserPagePermission, BrowserPopup,
-  BrowserSourceProgress, BrowserStateEvent, BrowserTab, BrowserZoom, PagePermissionRule,
+  BrowserSourceProgress, BrowserStateEvent, BrowserTab, PagePermissionRule,
 } from '../bridge/generated/browser.gen';
 
 /**
@@ -45,7 +45,6 @@ export interface BrowserViewState {
   readonly page_permission_rules?: readonly PagePermissionRule[];
   readonly downloads?: readonly BrowserDownload[];
   readonly find?: BrowserFind | null;
-  readonly page_zoom?: BrowserZoom | null;
   readonly keyboard_shortcut?: BrowserKeyboardShortcut | null;
   readonly source_progress?: BrowserSourceProgress | null;
 }
@@ -60,7 +59,7 @@ export const initialBrowserState: BrowserViewState = {
   can_go_back: false, can_go_forward: false, observation: null, navigation: null,
   input_owner: unavailableInputOwner,
   tabs: [], active_tab_id: '', history: [], history_status: null, history_error: '', bookmarks: [], page_permissions: [], popups: [],
-  page_permission_rules: [], downloads: [], find: null, page_zoom: null, answers: [], keyboard_shortcut: null, source_progress: null,
+  page_permission_rules: [], downloads: [], find: null, answers: [], keyboard_shortcut: null, source_progress: null,
 };
 
 export const stateEventOf = (payload: unknown): BrowserStateEvent => payload as BrowserStateEvent;
@@ -72,8 +71,7 @@ export function viewFromEvent(event: BrowserStateEvent): BrowserViewState {
 
 /**
  * A state reply carries the same facts as the event, with empty lists and
- * absent optional fields left out by the host. It never carries page zoom,
- * so the view's zoom is cleared exactly as it was before the wire was typed.
+ * absent optional fields left out by the host.
  */
 export function viewFromResult(result: BrowserControlResult): BrowserViewState {
   return {
@@ -85,6 +83,6 @@ export function viewFromResult(result: BrowserControlResult): BrowserViewState {
     history: result.history ?? [], history_status: result.history_status, history_error: '', bookmarks: result.bookmarks ?? [],
     answers: result.answers ?? [], page_permissions: result.page_permissions ?? [], popups: result.popups ?? [],
     page_permission_rules: result.page_permission_rules ?? [], downloads: result.downloads ?? [], find: result.find ?? null,
-    page_zoom: null, keyboard_shortcut: result.keyboard_shortcut ?? null, source_progress: result.source_progress ?? null,
+    keyboard_shortcut: result.keyboard_shortcut ?? null, source_progress: result.source_progress ?? null,
   };
 }

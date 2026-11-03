@@ -13,6 +13,7 @@ type browserTabState struct {
 	LoadError                          string
 	Loading                            bool
 	Pinned                             bool
+	ZoomPercent                        int    // the browser's current zoom for this tab, 0 until read
 	FaviconURL                         string // fetched image as a data: URL, "" until fetched
 	faviconSource                      string // the page-reported icon address FaviconURL came from
 	NativeBrowserID                    int
@@ -31,7 +32,7 @@ func (b *browserWiring) tabSnapshotsLocked() []seam.BrowserTab {
 		if tab == nil {
 			continue
 		}
-		result = append(result, seam.BrowserTab{ID: tab.ID, URL: tab.URL, Title: tab.Title, Loading: tab.Loading, Pinned: tab.Pinned, FaviconURL: tab.FaviconURL})
+		result = append(result, seam.BrowserTab{ID: tab.ID, URL: tab.URL, Title: tab.Title, Loading: tab.Loading, Pinned: tab.Pinned, FaviconURL: tab.FaviconURL, ZoomPercent: tab.ZoomPercent})
 	}
 	return result
 }

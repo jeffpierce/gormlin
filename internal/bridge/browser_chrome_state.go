@@ -29,7 +29,6 @@ const (
 )
 
 type (
-	BrowserZoom     = seam.BrowserZoom
 	BrowserDownload = seam.BrowserDownload
 	BrowserFind     = seam.BrowserFind
 )

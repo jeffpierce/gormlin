@@ -251,7 +251,7 @@ export function BrowserChrome({
           placeholder={mode === 'ask' ? 'Ask about this page' : mode === 'command' ? 'Type a browser command' : (state.url ?? 'Search or enter URL')}
           spellCheck={false}
           disabled={inputDisabled} />
-        <BrowserZoomBadge zoom={state.page_zoom} onReset={() => onAction('page_zoom_reset')} />
+        <BrowserZoomBadge tabId={state.active_tab_id} percent={state.tabs.find((tab) => tab.id === state.active_tab_id)?.zoom_percent ?? 100} onReset={() => onAction('page_zoom_reset')} />
         <button ref={sendRef} type="submit" className="browser-chrome__send target-size" aria-label={toolbarLabel} disabled={answerResting || navigationDisabled || navigationBusy || typed === ''}>
         <SendIcon />
         </button>

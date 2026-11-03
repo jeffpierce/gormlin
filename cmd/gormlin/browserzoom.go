@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"time"
 
-	"github.com/jeffpierce/gormlin/internal/bridge"
 	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -62,12 +62,50 @@ func (b *browserWiring) applyPageZoom(ctx context.Context, handle cef.Handle, ac
 		"old_epoch", before.Epoch, "new_level", after.Level, "new_factor", after.Factor,
 		"new_epoch", after.Epoch, "outcome", "applied")
 	b.log.Info("browser page zoom decision", fields...)
-	// The percent is what the operator sees in the chrome after the step.
-	b.mu.Lock()
-	b.chrome.zoom = &bridge.BrowserZoom{ReceiptID: receiptID, Percent: int(math.Round(after.Factor * 100))}
-	b.mu.Unlock()
-	b.postState()
+	b.recordTabZoom(handle, after.Factor, "zoom_step")
 	return nil
+}
+
+// recordTabZoom stores the browser-reported zoom on its tab and publishes it
+// when it changed. The tab's identity travels with it in the tabs list.
+func (b *browserWiring) recordTabZoom(handle cef.Handle, factor float64, cause string) {
+	percent := int(math.Round(factor * 100))
+	b.mu.Lock()
+	tab := b.tabs[handle]
+	changed := tab != nil && tab.ZoomPercent != percent
+	var tabID string
+	var old int
+	if changed {
+		tabID, old, tab.ZoomPercent = tab.ID, tab.ZoomPercent, percent
+	}
+	b.mu.Unlock()
+	if !changed {
+		return
+	}
+	b.log.Info("browser tab zoom observed", "module", string(seam.ModuleBrowser), "receipt", true,
+		"tab_id", tabID, "handle", handle, "cause", cause, "old_percent", old, "percent", percent)
+	b.postState()
+}
+
+// refreshTabZoom reads one tab's zoom from the browser host (Chromium keeps it
+// per host) after tab activation or a navigation commit. It runs off the event
+// path because the read waits for CEF's UI thread.
+func (b *browserWiring) refreshTabZoom(handle cef.Handle, cause string) {
+	b.mu.Lock()
+	adapter, live, closing := b.adapter, b.tabs[handle] != nil, b.shuttingDown
+	b.mu.Unlock()
+	if !live || closing || adapter == nil || adapter.host == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	state, err := adapter.host.ObserveZoom(ctx, handle)
+	if err != nil {
+		b.log.Debug("browser tab zoom read failed", "module", string(seam.ModuleBrowser),
+			"handle", handle, "cause", cause, "error", err)
+		return
+	}
+	b.recordTabZoom(handle, state.Factor, cause)
 }
 
 func (b *browserWiring) pageZoomRejected(fields []any, code string, err error) error {
