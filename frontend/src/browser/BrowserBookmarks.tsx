@@ -28,7 +28,7 @@ export function BrowserBookmarks({ bookmarks, disabled, onClose, onAction }: Bro
   }, [bookmarks.length]);
   const needle = filter.trim().toLowerCase();
   const shown = bookmarks.filter((b) => needle === '' || `${b.title} ${b.url}`.toLowerCase().includes(needle)).slice().reverse();
-  return <section ref={panelRef} className="browser-bookmarks" aria-label="Bookmarks" data-browser-overlay="bookmarks" data-browser-overlay-rect="bookmarks"
+  return <section ref={panelRef} className="browser-bookmarks" aria-label="Bookmarks" data-browser-panel="bookmarks" data-browser-overlay="bookmarks" data-browser-overlay-rect="bookmarks"
     onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose(); } }}>
     <header><strong>BOOKMARKS</strong>
       <input ref={filterRef} type="search" value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="Filter bookmarks" aria-label="Filter bookmarks" />
