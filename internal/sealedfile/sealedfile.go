@@ -1,0 +1,209 @@
+// Package sealedfile keeps one small file encrypted at rest. The AES-256-GCM
+// key is 32 random bytes held by internal/secretstore (DPAPI or the OS
+// keychain). Unlike the secret store's own callers, a sealed file never falls
+// back to a plaintext key: when the store cannot protect the key, Open fails
+// with the cause.
+//
+// Layout: <dataRoot>/secure/<name>.key holds the protected key wire string;
+// <dataRoot>/secure/<name>.sealed holds version byte 1, a 12-byte nonce, then
+// the ciphertext, authenticated with AAD "gormlin-sealedfile-v1:"+name.
+package sealedfile
+
+import (
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+
+	"github.com/jeffpierce/gormlin/internal/secretstore"
+)
+
+const (
+	// MaxPlaintext is the largest plaintext Write accepts.
+	MaxPlaintext = 8 << 20
+	version      = 1
+	keyLen       = 32
+	aadPrefix    = "gormlin-sealedfile-v1:"
+)
+
+var nameRe = regexp.MustCompile(`^[a-z0-9-]{1,40}$`)
+
+// File is one sealed file. Safe for sequential use; callers serialize.
+type File struct {
+	name     string
+	dataPath string
+	keyPath  string
+	wire     string
+	aead     cipher.AEAD
+}
+
+func secretID(name, root string) string {
+	sum := sha256.Sum256([]byte(root))
+	return "gormlin-sealed:" + name + ":" + hex.EncodeToString(sum[:])[:12]
+}
+
+// Open loads or creates the key for name under dataRoot. An error means the
+// file cannot be used safely; it names the cause and never falls back.
+func Open(dataRoot, name string) (*File, error) {
+	if !nameRe.MatchString(name) {
+		return nil, fmt.Errorf("sealedfile: name %q must match [a-z0-9-]{1,40}", name)
+	}
+	root, err := filepath.Abs(dataRoot)
+	if err != nil {
+		return nil, fmt.Errorf("sealedfile: data root: %w", err)
+	}
+	root = filepath.Clean(root)
+	dir := filepath.Join(root, "secure")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, fmt.Errorf("sealedfile: create secure directory: %w", err)
+	}
+	f := &File{name: name, dataPath: filepath.Join(dir, name+".sealed"), keyPath: filepath.Join(dir, name+".key")}
+	key, err := f.loadOrCreateKey(secretID(name, root))
+	if err != nil {
+		return nil, err
+	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, fmt.Errorf("sealedfile: cipher: %w", err)
+	}
+	if f.aead, err = cipher.NewGCM(block); err != nil {
+		return nil, fmt.Errorf("sealedfile: gcm: %w", err)
+	}
+	return f, nil
+}
+
+func (f *File) loadOrCreateKey(id string) ([]byte, error) {
+	raw, err := os.ReadFile(f.keyPath)
+	switch {
+	case err == nil:
+		wire := strings.TrimSpace(string(raw))
+		if !secretstore.IsProtected(wire) {
+			return nil, errors.New("sealedfile: key file is not protected by the OS secret store; refusing plaintext key")
+		}
+		key, protected, err := secretstore.Unprotect(wire)
+		if err != nil {
+			return nil, fmt.Errorf("sealedfile: secret store could not open the key: %w", err)
+		}
+		if !protected || len(key) != keyLen {
+			return nil, errors.New("sealedfile: key file does not hold a 32-byte protected key")
+		}
+		f.wire = wire
+		return key, nil
+	case !errors.Is(err, os.ErrNotExist):
+		return nil, fmt.Errorf("sealedfile: read key file: %w", err)
+	}
+	key := make([]byte, keyLen)
+	if _, err := rand.Read(key); err != nil {
+		return nil, fmt.Errorf("sealedfile: generate key: %w", err)
+	}
+	wire, err := secretstore.Protect(id, key)
+	if err != nil {
+		return nil, fmt.Errorf("sealedfile: OS secret store unavailable: %w", err)
+	}
+	if !secretstore.IsProtected(wire) {
+		return nil, errors.New("sealedfile: secret store returned an unprotected key; refusing")
+	}
+	if err := atomicWrite(f.keyPath, []byte(wire)); err != nil {
+		return nil, fmt.Errorf("sealedfile: write key file: %w", err)
+	}
+	f.wire = wire
+	return key, nil
+}
+
+// Write replaces the sealed file with plain atomically.
+func (f *File) Write(plain []byte) error {
+	if len(plain) > MaxPlaintext {
+		return fmt.Errorf("sealedfile: plaintext of %d bytes exceeds the %d byte (8 MiB) bound", len(plain), MaxPlaintext)
+	}
+	nonce := make([]byte, f.aead.NonceSize())
+	if _, err := rand.Read(nonce); err != nil {
+		return fmt.Errorf("sealedfile: nonce: %w", err)
+	}
+	out := make([]byte, 0, 1+len(nonce)+len(plain)+f.aead.Overhead())
+	out = append(out, version)
+	out = append(out, nonce...)
+	out = f.aead.Seal(out, nonce, plain, []byte(aadPrefix+f.name))
+	if err := atomicWrite(f.dataPath, out); err != nil {
+		return fmt.Errorf("sealedfile: write: %w", err)
+	}
+	return nil
+}
+
+// Read returns the plaintext, os.ErrNotExist when no data file exists, or an
+// error when the file is tampered with, sealed under another name, or sealed
+// under a different key.
+func (f *File) Read() ([]byte, error) {
+	raw, err := os.ReadFile(f.dataPath)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, os.ErrNotExist
+		}
+		return nil, fmt.Errorf("sealedfile: read: %w", err)
+	}
+	ns := f.aead.NonceSize()
+	if len(raw) < 1+ns+f.aead.Overhead() {
+		return nil, errors.New("sealedfile: file is truncated")
+	}
+	if raw[0] != version {
+		return nil, fmt.Errorf("sealedfile: unknown version %d", raw[0])
+	}
+	plain, err := f.aead.Open(nil, raw[1:1+ns], raw[1+ns:], []byte(aadPrefix+f.name))
+	if err != nil {
+		return nil, errors.New("sealedfile: authentication failed: file was altered, sealed under another name, or the key is wrong")
+	}
+	return plain, nil
+}
+
+// Remove deletes the data file and key file and any keychain item. Missing
+// files are not an error.
+func (f *File) Remove() error {
+	var errs []error
+	for _, p := range []string{f.dataPath, f.keyPath} {
+		if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
+			errs = append(errs, err)
+		}
+	}
+	if err := secretstore.Delete(f.wire); err != nil {
+		errs = append(errs, fmt.Errorf("secret store: %w", err))
+	}
+	if err := errors.Join(errs...); err != nil {
+		return fmt.Errorf("sealedfile: remove: %w", err)
+	}
+	return nil
+}
+
+// atomicWrite replaces path via a temp file in the same directory, fsync, rename.
+func atomicWrite(path string, data []byte) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".tmp-*")
+	if err != nil {
+		return err
+	}
+	name := tmp.Name()
+	fail := func(err error) error {
+		tmp.Close()
+		os.Remove(name)
+		return err
+	}
+	if _, err := tmp.Write(data); err != nil {
+		return fail(err)
+	}
+	if err := tmp.Sync(); err != nil {
+		return fail(err)
+	}
+	if err := tmp.Close(); err != nil {
+		os.Remove(name)
+		return err
+	}
+	if err := os.Rename(name, path); err != nil {
+		os.Remove(name)
+		return err
+	}
+	return nil
+}
