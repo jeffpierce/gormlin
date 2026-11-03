@@ -1,6 +1,7 @@
 import { memo, type ReactNode } from 'react';
 import Markdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { remarkSoftBreaks } from './remarkSoftBreaks';
 import { TranscriptCodeBlock } from './TranscriptCodeBlock';
 import './TranscriptMarkdown.css';
 
@@ -68,5 +69,5 @@ export const TranscriptMarkdown = memo(function TranscriptMarkdown({ text, onOpe
       return <a href={url} data-context-menu-link={url} onClick={(event) => { event.preventDefault(); onOpenLink(url); }} onAuxClick={(event) => { if (event.button === 1) { event.preventDefault(); onOpenLink(url); } }} className="gormlinTranscriptMarkdown__imageLink">{children}</a>;
     },
   } : markdownComponents;
-  return <div className="gormlinTranscript__text gormlinTranscriptMarkdown"><Markdown remarkPlugins={[remarkGfm]} skipHtml components={components}>{text}</Markdown></div>;
+  return <div className="gormlinTranscript__text gormlinTranscriptMarkdown"><Markdown remarkPlugins={[remarkGfm, remarkSoftBreaks]} skipHtml components={components}>{text}</Markdown></div>;
 });
