@@ -40,4 +40,5 @@ void shim_mac_content_focus_install(cef_client_t* client) {
     focus_handler->on_take_focus = take_focus;
   }
   client->get_focus_handler = get_focus;
+  shim_mac_command_install(client); /* Chrome accelerators, shim_mac_command_darwin.m */
 }
