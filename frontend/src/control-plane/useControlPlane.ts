@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { DAGMutation, DAGRunStopCommand, DAGSnapshot } from '../bridge/generated/dag.gen';
+import { newestRun } from '../dag/newestRun';
 
 export interface HoldTarget {
   readonly runId: string;
@@ -40,6 +41,10 @@ export function useControlPlane(client: HostClient, enabled: boolean) {
   const generation = useRef(0);
   const selection = useRef({ runId: '', before: undefined as number | undefined });
   const holdSelection = useRef(holdQuery);
+  // The default run follows the newest run until the operator navigates:
+  // picking a run, task, hold or hold page pins the selection; paging runs or
+  // choosing no run returns to the newest default.
+  const pinned = useRef(false);
   useLayoutEffect(() => {
     generation.current += 1;
     inFlight.current = null;
@@ -50,6 +55,7 @@ export function useControlPlane(client: HostClient, enabled: boolean) {
     }
     selection.current = { runId: '', before: undefined };
     holdSelection.current = { includeSettled: false };
+    pinned.current = false;
     setSnapshot(null); setSelectedRunId(''); setSelectedTaskId(''); setSelectedHold(null);
     setBeforeSequence(undefined); setHoldQuery(holdSelection.current);
     setError(null); setLoading(false); setStopPending(false); setStopReceipt(null); setStopError(null);
@@ -57,6 +63,7 @@ export function useControlPlane(client: HostClient, enabled: boolean) {
   const changeHoldView = useCallback((next: { after?: number; includeSettled: boolean }) => {
     generation.current += 1;
     holdSelection.current = next;
+    pinned.current = true;
     setHoldQuery(next); setSnapshot(null); setError(null);
   }, []);
 
@@ -65,6 +72,7 @@ export function useControlPlane(client: HostClient, enabled: boolean) {
     holdSelection.current = { includeSettled: holdSelection.current.includeSettled };
     setHoldQuery(holdSelection.current);
     selection.current = { ...selection.current, runId: id };
+    pinned.current = id !== '';
     setSelectedRunId(id); setSelectedTaskId(''); setSelectedHold(null); setSnapshot(null); setError(null);
     // An unanswered command stays recoverable even if the operator browses away.
     setStopReceipt(null); setStopError(null);
@@ -74,15 +82,18 @@ export function useControlPlane(client: HostClient, enabled: boolean) {
     holdSelection.current = { includeSettled: holdSelection.current.includeSettled };
     setHoldQuery(holdSelection.current);
     selection.current = { runId: '', before };
+    pinned.current = false;
     setBeforeSequence(before); setSelectedRunId(''); setSelectedTaskId(''); setSelectedHold(null); setSnapshot(null);
   }, []);
   const selectTask = useCallback((id: string) => {
+    if (id) pinned.current = true;
     setSelectedTaskId(id); setSelectedHold(null);
   }, []);
   const selectHold = useCallback((target: HoldTarget) => {
     generation.current += 1;
     holdSelection.current = { includeSettled: false };
     selection.current = { runId: target.runId, before: undefined };
+    pinned.current = true;
     setHoldQuery(holdSelection.current); setBeforeSequence(undefined); setSelectedRunId(target.runId); setSelectedTaskId(target.taskId);
     setSelectedHold(target); setSnapshot(null); setError(null);
     setStopReceipt(null); setStopError(null);
@@ -102,24 +113,25 @@ export function useControlPlane(client: HostClient, enabled: boolean) {
         include_settled_holds: holdSelection.current.includeSettled, limit: 32, hold_limit: 100 });
       if (!mounted.current || token !== generation.current) return;
       if (selected.runId && next.run?.run_id !== selected.runId) throw new RunMismatch('The host returned a different run; refresh the selected run.');
-      setSnapshot(next); setError(null);
-      if (!selected.runId && next.runs.length > 0) {
-        const autoRunId = next.runs[0].run_id;
+      const newest = pinned.current ? undefined : newestRun(next.runs);
+      const autoRunId = newest && newest.run_id !== selected.runId ? newest.run_id : '';
+      // Moving off an earlier default drops that run's detail and holds with it.
+      setSnapshot(autoRunId && selected.runId ? null : next); setError(null);
+      if (newest && autoRunId) {
+        console.info('control_plane.run.default_selected', { run_id: autoRunId, created_at: newest.created_at, previous_run_id: selected.runId || undefined, page_runs: next.runs.length, generated_at: next.generated_at });
         selection.current = { ...selected, runId: autoRunId };
         setSelectedRunId(autoRunId);
         // Teams' machine rows only render once snapshot.run is populated, and the
-        // unfiltered query above never asks for one. Without this, machine rows
+        // query above carried no run or the earlier default. Without this, machine rows
         // stayed gated behind an explicit operator run pick for a full poll cycle
         // (teams-machine-rows-gated) instead of auto-showing the just-selected run.
-        if (!next.run) {
-          try {
-            const withRun = await client.queryDAG({ run_id: autoRunId,
-              ...(selected.before === undefined ? {} : { before_sequence: selected.before }),
-              ...(holdSelection.current.after === undefined ? {} : { holds_after_sequence: holdSelection.current.after }),
-              include_settled_holds: holdSelection.current.includeSettled, limit: 32, hold_limit: 100 });
-            if (mounted.current && token === generation.current) setSnapshot(withRun);
-          } catch { /* the next 2s poll retries the now-selected run */ }
-        }
+        try {
+          const withRun = await client.queryDAG({ run_id: autoRunId,
+            ...(selected.before === undefined ? {} : { before_sequence: selected.before }),
+            ...(holdSelection.current.after === undefined ? {} : { holds_after_sequence: holdSelection.current.after }),
+            include_settled_holds: holdSelection.current.includeSettled, limit: 32, hold_limit: 100 });
+          if (mounted.current && token === generation.current) setSnapshot(withRun);
+        } catch { /* the next 2s poll retries the now-selected run */ }
       }
     } catch (failure) {
       // A failed or expired background read keeps the last observed snapshot and shows nothing (the bridge already
