@@ -47,17 +47,30 @@ func (r *Router) routeReview(env Envelope, deps Deps, log *slog.Logger) {
 		started := time.Now()
 		var reply any
 		var err error
+		attrs := []any{"proposal_id", proposalID, "action", action, "command_id", command.CommandID}
 		if env.SchemaVersion == seam.SchemaReviewCommand {
 			reply, err = deps.Review.Command(ctx, endpoint, command)
 		} else {
-			reply, err = deps.Review.Query(ctx, endpoint, query)
+			// A list names the run it was asked for and what it returned, so which
+			// run a surface watched, and whether a proposal was listed, reads from the log.
+			var observed seam.ReviewReply
+			observed, err = deps.Review.Query(ctx, endpoint, query)
+			reply = observed
+			runID := query.RunID
+			if runID == "" && observed.Proposal != nil {
+				runID = observed.Proposal.RunID
+			}
+			attrs = append(attrs, "run_id", runID)
+			if query.Action == "list" {
+				attrs = append(attrs, "cursor", query.Cursor, "proposals", len(observed.Proposals), "has_more", observed.HasMore)
+			}
 		}
 		if err != nil {
-			log.Warn("review request failed", "proposal_id", proposalID, "action", action, "command_id", command.CommandID, "cause", err.Error())
+			log.Warn("review request failed", append(attrs, "cause", err.Error())...)
 			r.replyTypedError(env, err, seam.CodeRouteUnavailable, err.Error(), log)
 			return
 		}
-		log.Info("review request replied", "proposal_id", proposalID, "action", action, "command_id", command.CommandID, "duration_ms", time.Since(started).Milliseconds())
+		log.Info("review request replied", append(attrs, "duration_ms", time.Since(started).Milliseconds())...)
 		kind, payload := OutboundWire(KindReply, env.SchemaVersion, env.CorrelationID, reply)
 		r.post(kind, payload, env.CorrelationID)
 	})
