@@ -2,7 +2,7 @@
 .dagRuns__summary { display: flex; align-items: center; gap: var(--space-sm); min-height: 44px; padding: var(--space-sm) var(--space-md); cursor: pointer; font-weight: 600; list-style: none; }
 .dagRuns__summary::-webkit-details-marker { display: none; }
 .dagRuns__summary::before { content: '›'; font-size: var(--font-size-16); }
-.dagRuns[open] > .dagRuns__summary::before { transform: rotate(90deg); }
+.dagRuns[open] > .dagRuns__summary::before, .dagHolds[open] > .dagRuns__summary::before { transform: rotate(90deg); }
 .dagRuns__body { padding: 0 var(--space-md) var(--space-md); }
 .dagRuns__intro, .dagRuns__empty, .dagRuns__parent, .dagRuns__detail > p, .dagRuns__task > p { font-size: var(--font-size-12-5); }
 .dagRuns__error { color: var(--color-error-text); }
