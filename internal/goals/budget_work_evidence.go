@@ -26,6 +26,8 @@ func (s *Store) ReadGoalWorkEvidence(ctx context.Context, principal, goalID seam
 	if s == nil || s.homes == nil || goalID == "" {
 		return out, fmt.Errorf("goals: exact work evidence scope required")
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	g, err := s.load(goalID)
 	if err != nil {
 		return out, err
@@ -36,8 +38,6 @@ func (s *Store) ReadGoalWorkEvidence(ctx context.Context, principal, goalID seam
 	out.ChildOrigins = uint64(len(g.body.Children))
 	out.AttributionRepairs = uint64(len(g.body.Repairs))
 	out.CompletionSnapshots = uint64(len(g.body.Accounting))
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	for _, snap := range s.ops.snapshots {
 		if snap.GoalID == goalID {
 			out.Snapshots++

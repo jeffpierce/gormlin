@@ -136,7 +136,7 @@ func (a *Authority) recordNonCompleted(job *dispatchJob, actualBinding *seam.Bin
 			return
 		}
 		log.Warn("message: partial commit failed", "decision_point", "commit",
-			"cause_type", typedCauseType(err), "partial_committed", false)
+			"cause_type", typedCauseType(err), "cause", err.Error(), "outcome", wireOutcome, "partial_committed", false)
 		result.PartialCommitted = false
 		result.ConversationHeadID = cmd.ConversationHeadID
 		result.ConversationGeneration = cmd.ExpectedConversationGeneration

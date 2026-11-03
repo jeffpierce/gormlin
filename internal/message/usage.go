@@ -180,13 +180,9 @@ func (a *Authority) dispatchWithUsage(ctx context.Context, job *dispatchJob, ada
 	req.WorkingTurns = canonicalWorking
 	canonicalRequest.Binding, canonicalRequest.RouteModel, canonicalRequest.Credential = req.Binding, req.RouteModel, req.Credential
 	job.currentUsageAttemptID = id
-	if goal := job.op.goalExecution; goal != nil && a.goalUsage != nil {
-		if err := a.goalUsage.AttributeUsageAttempt(ctx, goal.GoalID, goal.GoalRevision, id, goal.WorkRole); err != nil {
-			started := false
-			typed := policyUnavailable(err)
-			a.logWith(job.op.operationID, job.op.traceID).Warn("message: goal usage attribution failed", "decision_point", "goal_usage_membership", "goal_id", goal.GoalID, "goal_revision", goal.GoalRevision, "attempt_id", id, "cause_type", typedCauseType(err))
-			return seam.DispatchOutcome{Started: &started, Failure: &typed}, err
-		}
+	if typed, err := a.attributeGoalUsage(ctx, job, id); typed != nil {
+		started := false
+		return seam.DispatchOutcome{Started: &started, Failure: typed}, err
 	}
 	// The Palace writer stamp's model and route are the SAME binding the usage
 	// attribution just admitted (no second lookup).

@@ -18,7 +18,19 @@ func (s *Store) jobs() (*jobfiles.Store, error) {
 	return s.homes.Jobs, nil
 }
 
-// load reads one goal file. A missing goal is reported with its id.
+// loadShared is load for a reader that does not otherwise hold s.mu. Every
+// goal file write holds s.mu, and Windows refuses to rename over a file that
+// another handle has open, so a reader outside the lock can fail a write
+// (witnessed 2026-11-02: completion accounting read the goal file while the
+// same operation's next request saved its usage membership).
+func (s *Store) loadShared(id seam.OpaqueID) (*goal, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.load(id)
+}
+
+// load reads one goal file. A missing goal is reported with its id. The caller
+// holds s.mu (or uses loadShared), so no read overlaps a write of the file.
 func (s *Store) load(id seam.OpaqueID) (*goal, error) {
 	jobs, err := s.jobs()
 	if err != nil {
