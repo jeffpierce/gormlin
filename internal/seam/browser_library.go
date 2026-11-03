@@ -10,6 +10,9 @@ type BrowserTab struct {
 	Title   string `json:"title"`
 	Loading bool   `json:"loading"`
 	Pinned  bool   `json:"pinned"`
+	// Secure marks a tab in the in-memory secure profile; it is fixed at
+	// creation and a secure tab is never saved with the layout.
+	Secure bool `json:"secure,omitempty"`
 	// ZoomPercent is the tab's current page zoom as the browser reports it
 	// (100 = unzoomed; absent until observed). Not saved with the layout.
 	ZoomPercent int `json:"zoom_percent,omitempty"`

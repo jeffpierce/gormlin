@@ -61,6 +61,7 @@ type browserWiring struct {
 	answerPrime     func(context.Context, seam.SurfaceEndpoint, string, bool) (seam.BrowserAnswerPrimeState, error)
 	focusAddress    func(context.Context) error
 	gate            Gate
+	secureReach     secureReach // nil: SSO not configured (browsersecure_reach.go)
 	sh              *shell.Shell
 	log             *slog.Logger
 

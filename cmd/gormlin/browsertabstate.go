@@ -6,14 +6,17 @@ import (
 )
 
 type browserTabState struct {
-	ID                                 string
-	Handle                             cef.Handle
-	URL                                string
-	Title                              string
-	LoadError                          string
-	loadErrorCode                      int64 // the net error LoadError reports; 0 when none
-	Loading                            bool
-	Pinned                             bool
+	ID            string
+	Handle        cef.Handle
+	URL           string
+	Title         string
+	LoadError     string
+	loadErrorCode int64 // the net error LoadError reports; 0 when none
+	Loading       bool
+	Pinned        bool
+	// Secure is fixed at creation: the tab lives in the in-memory secure profile
+	// (cef.SecureContext), and only history and sealed cookies outlive it.
+	Secure                             bool
 	ZoomPercent                        int    // the browser's current zoom for this tab, 0 until read
 	FaviconURL                         string // fetched image as a data: URL, "" until fetched
 	faviconSource                      string // the page-reported icon address FaviconURL came from
@@ -33,7 +36,7 @@ func (b *browserWiring) tabSnapshotsLocked() []seam.BrowserTab {
 		if tab == nil {
 			continue
 		}
-		result = append(result, seam.BrowserTab{ID: tab.ID, URL: tab.URL, Title: tab.Title, Loading: tab.Loading, Pinned: tab.Pinned, FaviconURL: tab.FaviconURL, ZoomPercent: tab.ZoomPercent})
+		result = append(result, seam.BrowserTab{ID: tab.ID, URL: tab.URL, Title: tab.Title, Loading: tab.Loading, Pinned: tab.Pinned, Secure: tab.Secure, FaviconURL: tab.FaviconURL, ZoomPercent: tab.ZoomPercent})
 	}
 	return result
 }

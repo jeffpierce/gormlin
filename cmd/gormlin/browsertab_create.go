@@ -13,6 +13,7 @@ type tabCreateOptions struct {
 	cause      string // visibility cause in receipts; empty: operator or agent new tab
 	background bool   // NEW_BACKGROUND_TAB: loads hidden and the active tab stays
 	pageOwner  bool   // no operation context: the tab takes the current owner's label
+	secure     bool   // create the tab in the secure (in-memory) profile; fixed for its life
 }
 
 func (b *browserWiring) createTab(ctx context.Context, url string, pinned bool) (string, error) {
