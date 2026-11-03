@@ -52,11 +52,11 @@ func TestSubjectWithoutOID(t *testing.T) {
 	if got.ObjectID != "" || got.Roles == nil || len(got.Roles) != 0 {
 		t.Fatalf("claims: %+v", got)
 	}
-	if subjectRef(got) != subjectRef(idClaims{Subject: "sub-zz-1"}) || subjectRef(got) == subjectRef(idClaims{ObjectID: "sub-zz-1"}) {
-		t.Fatal("subject must hash sub, marked as sub, when there is no oid")
+	if subjectRef(got) != hashRef("sub:sub-zz-1") || subjectRef(idClaims{Subject: "sub-a"}) == subjectRef(idClaims{Subject: "sub-b"}) {
+		t.Fatalf("subject %s must be sha256(\"sub:\"+sub)[:12] when there is no oid", subjectRef(got))
 	}
-	if subjectRef(idClaims{ObjectID: "oid-a", Subject: "x"}) != subjectRef(idClaims{ObjectID: "oid-a", Subject: "y"}) {
-		t.Fatal("with an oid, the subject must not depend on sub")
+	if subjectRef(idClaims{ObjectID: "oid-a", Subject: "x"}) != hashRef("oid-a") {
+		t.Fatal("with an oid, the subject is sha256(oid)[:12], whatever sub is")
 	}
 }
 

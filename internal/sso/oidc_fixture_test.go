@@ -6,6 +6,7 @@ import (
 	"crypto/rsa"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"math/big"
@@ -154,12 +155,18 @@ func (f *fakeIdP) claims(sub, nonce string) map[string]any {
 	return c
 }
 
-// wantSubject is the subject= value receipts must carry for this provider.
+// wantSubject is the subject= value receipts must carry for this provider,
+// computed here rather than by subjectRef.
 func (f *fakeIdP) wantSubject() string {
 	if f.keycloak {
-		return subjectRef(idClaims{Subject: "sub-zz-1"})
+		return hashRef("sub:sub-zz-1")
 	}
-	return subjectRef(idClaims{ObjectID: "oid-zz-1", Subject: "sub-zz-1"})
+	return hashRef("oid-zz-1")
+}
+
+func hashRef(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:])[:12]
 }
 
 func (f *fakeIdP) policy(t *testing.T, reach ...ReachRule) Policy {
