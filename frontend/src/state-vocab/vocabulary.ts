@@ -27,6 +27,8 @@ export const SECTION_9_6_KINDS = [
   'denied',
   'accepted',
   'applied',
+  'partly-applied',
+  'not-applied',
   'saved',
   'hot-applied',
   'temporarily-degraded',
@@ -82,6 +84,8 @@ export const STATE_VOCABULARY = {
   denied: { kind: 'denied', shapeGlyphId: 'dashed-lock', ...ERROR, word: 'denied' },
   accepted: { kind: 'accepted', shapeGlyphId: 'check-disc', ...ACTIVITY, word: 'accepted' },
   applied: { kind: 'applied', shapeGlyphId: 'check-disc', ...SUCCESS, word: 'applied' },
+  'partly-applied': { kind: 'partly-applied', shapeGlyphId: 'warning-triangle', ...WARNING, word: 'partly applied' },
+  'not-applied': { kind: 'not-applied', shapeGlyphId: 'x-disc', ...ERROR, word: 'not applied' },
   saved: { kind: 'saved', shapeGlyphId: 'check-disc', ...SUCCESS, word: 'saved' },
   'hot-applied': { kind: 'hot-applied', shapeGlyphId: 'check-disc', ...SUCCESS, word: 'hot-applied' },
   'temporarily-degraded': {

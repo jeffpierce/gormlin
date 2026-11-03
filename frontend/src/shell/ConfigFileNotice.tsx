@@ -17,9 +17,8 @@ const TITLES: Readonly<Record<string, string>> = {
 function noticeState(status: ConfigFileStatus): PresentationState {
   switch (status.outcome) {
     case 'applied': return stateFor('applied');
-    // The closed vocabulary has no "partly applied"; borrow the warning shape and colour, with the outcome's own word.
-    case 'partially_applied': return { ...stateFor('temporarily-degraded'), word: 'partly applied' } as unknown as PresentationState;
-    case 'not_applied': return { ...stateFor('failed'), word: 'not applied' } as unknown as PresentationState;
+    case 'partially_applied': return stateFor('partly-applied');
+    case 'not_applied': return stateFor('not-applied');
     case 'waiting': return stateFor('pending');
     default: return stateFor('failed');
   }
