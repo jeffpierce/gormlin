@@ -54,10 +54,16 @@ func (h *Host) waitRequestContexts(parent context.Context) error {
 		}
 		if state&requestContextReadyMask == requestContextReadyMask {
 			reauth, reauthCause := profileReauth()
+			bubble, bubbleCause := profileDownloadBubble()
 			h.log.Info("cef.request_contexts.ready", "module", moduleBrowser,
 				"receipt", true, "content_ready", true, "shell_ready", true,
 				"password_reauth", reauth, "password_reauth_cause", reauthCause,
+				"chrome_download_bubble", bubble, "chrome_download_bubble_cause", bubbleCause,
 				"wait_ms", time.Since(started).Milliseconds())
+			if bubble != "auto_open_off" {
+				h.log.Warn("cef.download_bubble.not_suppressed", "module", moduleBrowser,
+					"state", bubble, "cause", bubbleCause)
+			}
 			h.settleChromiumAtStart()
 			return nil
 		}

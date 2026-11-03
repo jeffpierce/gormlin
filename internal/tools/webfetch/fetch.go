@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/jeffpierce/gormlin/internal/neterr"
 )
 
 // maxLoads bounds how many main-frame loads (a redirect or script navigation
@@ -93,7 +95,7 @@ func (o *outcome) apply(ev Event) *failure {
 		o.loads++
 		o.httpStatus = ev.Aux
 	case EventLoadError:
-		return &failure{"ERR-WEB-FETCH-LOAD", "the page failed to load: " + netErrorText(ev.Aux)}
+		return &failure{"ERR-WEB-FETCH-LOAD", "the page failed to load: " + neterr.Text(ev.Aux)}
 	case EventDownload:
 		return &failure{"ERR-WEB-FETCH-DOWNLOAD", "the URL is a download; downloads are refused"}
 	case EventPopup:

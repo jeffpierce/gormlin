@@ -4,12 +4,13 @@ import (
 	"strconv"
 
 	"github.com/jeffpierce/gormlin/internal/browser/cef"
+	"github.com/jeffpierce/gormlin/internal/neterr"
 	browsertools "github.com/jeffpierce/gormlin/internal/tools/browser"
 )
 
 // netErrAborted is Chromium's ERR_ABORTED: a navigation cancelled by Stop or
 // replaced by a newer one, which leaves the committed page in place.
-const netErrAborted = -3
+const netErrAborted = neterr.Aborted
 
 func hostEventKind(k cef.EventKind) string {
 	switch k {

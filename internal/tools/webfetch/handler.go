@@ -104,7 +104,7 @@ func refuse(ctx context.Context, fetchID, host string, f *failure, began time.Ti
 
 func succeed(ctx context.Context, fetchID, host string, out outcome, began time.Time) (tools.ToolResult, error) {
 	body := "URL: " + out.page.URL + "\nTitle: " + out.page.Title + "\n\n" + out.page.Text
-	frame, err := untrustedcontent.Text(module, body)
+	frame, err := untrustedcontent.Text(actionName, body)
 	if err != nil {
 		return refuse(ctx, fetchID, host, &failure{"ERR-WEB-FETCH-FRAME", "the page could not be safely framed, so Gormlin withheld it"}, began)
 	}
@@ -115,7 +115,7 @@ func succeed(ctx context.Context, fetchID, host string, out outcome, began time.
 		"outcome", "ok", "http_status", out.httpStatus, "loads", out.loads, "popups_refused", out.popupsRefused,
 		"text_chars", textChars, "truncated", out.page.Truncated,
 		"load_ms", out.loadMS, "settle_ms", out.settleMS, "read_ms", out.readMS, "duration_ms", time.Since(began).Milliseconds())
-	meta := fmt.Sprintf("web_fetch ok: fetch_id=%s http_status=%d text_chars=%d text_cap_chars=%d truncated=%t popups_refused=%d",
+	meta := fmt.Sprintf(actionName+" ok: fetch_id=%s http_status=%d text_chars=%d text_cap_chars=%d truncated=%t popups_refused=%d",
 		fetchID, out.httpStatus, textChars, TextCapChars, out.page.Truncated, out.popupsRefused)
 	if out.page.Truncated {
 		meta += " truncation_reasons=" + strings.Join(out.page.TruncationReasons, ",")
