@@ -100,7 +100,7 @@ func TestHostInjectedInputIsTrusted(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := ConfigureShellResources("gormlin-probe.invalid", filepath.Join(root, "artifacts"), filepath.Join(root, "objects")); err != nil {
+	if err := ConfigureShellResources("gormlin-artifacts", filepath.Join(root, "artifacts"), filepath.Join(root, "objects")); err != nil {
 		t.Fatalf("configure shell resources: %v", err)
 	}
 	ctx := context.Background()
