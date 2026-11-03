@@ -81,6 +81,10 @@ type childRecord struct {
 	State             string        `json:"state"`
 	LinkedAt          time.Time     `json:"linked_at"`
 	ObservedAt        time.Time     `json:"observed_at,omitempty"`
+	// Kind is empty for delegated conversation work and childKindJob for a
+	// background command job, whose work origin is its job id.
+	Kind         string        `json:"kind,omitempty"`
+	JobAttemptID seam.OpaqueID `json:"job_attempt_id,omitempty"`
 }
 
 // goal is one loaded goal file.

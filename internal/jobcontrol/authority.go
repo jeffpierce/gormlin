@@ -36,6 +36,8 @@ type Authority struct {
 	closing   atomic.Bool
 	closeOnce sync.Once
 	closed    chan struct{}
+	link      atomic.Pointer[AdmissionLink]    // observers.go
+	terminal  atomic.Pointer[TerminalObserver] // observers.go
 }
 
 type execution struct {
@@ -89,6 +91,9 @@ func (a *Authority) Start(ctx context.Context, intent seam.JobStartIntent, spec 
 	admission, err := a.Store.Admit(ctx, intent)
 	if err != nil {
 		return admission, err
+	}
+	if err = a.linkAdmitted(ctx, admission.Job); err != nil {
+		return seam.JobAdmission{}, err
 	}
 	launchCtx, cancel := context.WithCancel(context.Background())
 	e := &execution{job: admission.Job, launchCancel: cancel, ready: make(chan struct{}), done: make(chan struct{})}

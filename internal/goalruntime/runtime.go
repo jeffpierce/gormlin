@@ -232,7 +232,7 @@ func (r *Runtime) ApplyGoal(ctx context.Context, command seam.GoalCommand, calle
 			}
 		}
 		if r.stopChildren != nil && len(receipt.ChildOriginRefs) > 0 {
-			if stopErr := r.stopChildren(effectsCtx, receipt.GoalID, append([]seam.GoalChildOriginReference(nil), receipt.ChildOriginRefs...)); stopErr != nil {
+			if stopErr := r.stopChildren(effectsCtx, receipt.GoalID, r.conversationChildRefs(effectsCtx, receipt.GoalID, receipt.ChildOriginRefs)); stopErr != nil {
 				err = errors.Join(err, stopErr)
 			}
 		}

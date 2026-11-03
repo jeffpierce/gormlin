@@ -112,6 +112,7 @@ func (a *Authority) Recover(ctx context.Context) (RecoveryResult, error) {
 			return result, settleErr
 		}
 		a.finishActions(settled)
+		a.observeTerminal(settled, false)
 		result.Interrupted++
 	}
 	return result, nil

@@ -176,5 +176,6 @@ func (a *Authority) settle(e *execution, evidence seam.JobSettlement) bool {
 		return false
 	}
 	a.finishActions(job)
+	a.observeTerminal(job, e.transferred != nil)
 	return true
 }
