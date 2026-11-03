@@ -2,7 +2,9 @@
 
 /* User-initiated downloads use CEF's native Save As dialog. Observations carry
  * the file name and saved path (the Downloads view lists them and opens or
- * reveals the file) but never the source URL. Callbacks run on the CEF thread,
+ * reveals the file) but never the source URL. The Downloads view is the only
+ * downloads UI: Chrome's bubble is kept closed by the content-profile
+ * preference in shim_profile_prefs.c. Callbacks run on the CEF thread,
  * and shim_download_cancel is only called through Host.Do, which runs there
  * too, so the cancel table needs no lock. */
 #include "shim_internal.h"
