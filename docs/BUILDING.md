@@ -167,3 +167,14 @@ auto-detect, answered by the local resolver). Anything else is a regression;
 events of one request. The switch list that produces this result is
 `internal/browser/cef/shim_callhome_switches.c`, named in the receipt's
 `process_switches` field.
+
+On macOS one more source is closed at build time. Chromium's RLZ reads Google
+Chrome's brand file (`/Library/Google/Google Chrome Brand.plist` or the `~`
+copy). A managed Chrome's brand there made RLZ ping
+`clients1.google.com/tools/pso/ping` about 90 s after boot and write Chrome's
+store under `~/Library/Application Support/Google/RLZ`. `tools/build-macos.sh`
+runs `tools/cefnobrand`, which replaces both paths in the copied framework with
+a same-length path that does not exist, so the brand is empty and RLZ stays off.
+The build fails if the framework does not hold exactly those two paths.
+Check: `cef.log` has no `RLZ ping` line, and `RlzStore.plist`'s modification
+time does not change during the run.

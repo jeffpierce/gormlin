@@ -59,6 +59,10 @@ cp "$icon_source" "$iconset/icon_512x512@2x.png"
 iconutil -c icns "$iconset" -o "$contents/Resources/Gormlin.icns"
 test -s "$contents/Resources/Gormlin.icns"
 ditto "$framework" "$contents/Frameworks/Chromium Embedded Framework.framework"
+# Chromium's RLZ reads Google Chrome's brand file and, with a managed Chrome's
+# brand, pings Google and writes Chrome's RLZ store. Removing the brand-file
+# paths leaves the brand empty, which turns RLZ off (tools/cefnobrand).
+go run ./tools/cefnobrand "$contents/Frameworks/Chromium Embedded Framework.framework/Chromium Embedded Framework"
 
 . "$repo_root/tools/build-source-identity.sh"
 set_build_source_identity "$repo_root"
