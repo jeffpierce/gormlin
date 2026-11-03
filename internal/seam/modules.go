@@ -95,6 +95,10 @@ const (
 	ModuleClaudeCode ModuleName = "claudecode"
 	ModuleUI         ModuleName = "ui"
 	ModuleUIEvents   ModuleName = "ui.events"
+	// ModuleSSO is the identity authority (internal/sso): discovery, sign-in,
+	// ID token validation, refresh, sign-out and each secure-browsing reach
+	// decision.
+	ModuleSSO ModuleName = "sso"
 )
 
 // registry is the implemented module set, in --debug-list display order.
@@ -150,6 +154,7 @@ var registry = []ModuleName{
 	ModuleClaudeCode,
 	ModuleUI,
 	ModuleUIEvents,
+	ModuleSSO,
 }
 
 // Registry returns the registered debug module names. The copy is deliberate:
