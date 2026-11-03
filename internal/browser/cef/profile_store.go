@@ -14,6 +14,9 @@ const (
 	// EnvMockKeychain is set to "1" (by --browser-mock-keychain) to make the
 	// macOS shim append Chromium's use-mock-keychain. Helper processes inherit it.
 	EnvMockKeychain = "GORMLIN_BROWSER_MOCK_KEYCHAIN"
+	// EnvNetLog carries --net-log=FILE to the shim, which passes Chromium's
+	// --log-net-log to the browser process (shim_callhome_switches.c).
+	EnvNetLog = "GORMLIN_BROWSER_NET_LOG"
 	// envPasswordStore carries the Linux password store the shim passes to
 	// Chromium as --password-store.
 	envPasswordStore = "GORMLIN_BROWSER_PASSWORD_STORE"

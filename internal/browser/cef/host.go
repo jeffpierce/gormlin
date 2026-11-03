@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"runtime"
 	"sync"
@@ -227,7 +228,7 @@ func (h *Host) run(ready chan<- error) {
 		"log_file", h.opts.LogPath,
 		"remote_debugging_port", 0,
 		"profile_store", profileStore.Store,
-		"process_switches", processSwitches())
+		"process_switches", processSwitches(), "net_log", os.Getenv(EnvNetLog))
 
 	ready <- nil
 

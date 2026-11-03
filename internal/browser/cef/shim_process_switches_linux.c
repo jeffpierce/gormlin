@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "shim_internal.h"
+#include "shim_process_switches.h"
 
 /* Chromium stores cookies and saved logins through the password store the host
  * chose before CEF started: GORMLIN_BROWSER_PASSWORD_STORE is "gnome-libsecret"
@@ -18,6 +19,7 @@ void CEF_CALLBACK shim_app_on_before_command_line_processing(
   int n = 0;
   (void)self; (void)process_type;
   if (command_line == NULL || command_line->append_switch_with_value == NULL) return;
+  shim_apply_callhome_switches(command_line);
   if (store == NULL) return;
   for (; store[n] != '\0' && n < 31; n++) wide[n] = (unsigned char)store[n];
   shim_set_str(&sw, SHIM_UTF16_LITERAL("password-store"), 14);
