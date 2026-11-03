@@ -73,7 +73,7 @@ static inline int shim_popup_tab_prepare(int h, int o, int p, int d, cef_window_
 static inline int shim_popup_tab_adopt(cef_browser_t* b, int o) { (void)b; (void)o; return 0; }
 static inline void shim_popup_tab_abort(int o, int p) { (void)o; (void)p; }
 #endif
-#if defined(_WIN32)
+#if defined(_WIN32) || defined(__APPLE__)
 void shim_page_canvas_apply(cef_browser_t* browser, int phase);
 #else
 static inline void shim_page_canvas_apply(cef_browser_t* b, int phase) { (void)b; (void)phase; }
