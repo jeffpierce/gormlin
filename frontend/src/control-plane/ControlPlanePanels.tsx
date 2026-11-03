@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { ReviewOpenTarget } from '../bridge/reviewProposal';
 import type { RouteModelChoice } from '../bridge/routeModelChoiceClient';
@@ -24,6 +24,7 @@ import { useTeamsChannelsController } from './useTeamsChannelsController';
 import { TeamsChannelsPage } from '../admin/TeamsChannelsPage';
 import type { HoldTarget } from './useControlPlane';
 import { useReview } from '../review/useReview';
+import { offeredChangesetIds } from '../review/offeredChangesets';
 import { ReviewPane } from '../review/ReviewPane';
 import { BoardReviewLayout, ReviewLayoutControl, type ReviewLayout } from '../review/BoardReviewLayout';
 import { useBoardLaneDismissal } from './useBoardLaneDismissal';
@@ -70,13 +71,14 @@ export function useControlPlanePanels(client: HostClient, enabled: boolean, read
   const teamsChannelsPage = <TeamsChannelsPage controller={teamsChannels} directory={teamsController.projection?.directory.members ?? []} onOpenTeamChannel={onOpenTeamChannel} onRefreshDirectory={teamsController.refreshDirectory} />;
   // Chat stays visible beside a selected stage surface in the expanded layout.
   const teamsWorkerRoster = <WorkerRoster client={client} enabled={enabled && teamsActive} onOpenConversation={onOpenConversation} />;
-  const review = useReview(client, enabled && ready, plane.selectedRunId);
+  const selectedRun = plane.snapshot?.run?.run_id === plane.selectedRunId ? plane.snapshot.run : undefined;
+  const offeredChangesets = useMemo(() => offeredChangesetIds(selectedRun), [selectedRun]);
+  const review = useReview(client, enabled && ready, plane.selectedRunId, offeredChangesets);
   const [initialLayout] = useState(readShellLayout);
   const [reviewLayout, setReviewLayout] = useState<ReviewLayout>(initialLayout.reviewLayout);
   useEffect(() => { saveShellLayout({ ...readShellLayout(), reviewLayout }); }, [reviewLayout]);
   const onReviewProposal = (id: string, target?: ReviewOpenTarget) => { review.select(id, target); if (reviewLayout === 'single') setReviewLayout('stacked'); onSelectSurface('board'); };
   const onSelectRetainedReview = (runId: string, proposalId: string) => { review.selectIn(runId, proposalId); plane.selectRun(runId); if (reviewLayout === 'single') setReviewLayout('stacked'); onSelectSurface('board'); };
-  const selectedRun = plane.snapshot?.run?.run_id === plane.selectedRunId ? plane.snapshot.run : undefined;
   const artifactController = useDAGJobsArtifacts(client, { runId: plane.selectedRunId, enabled: enabled && ready, active: enabled && ready && (activeSurface === 'jobs' || activeSurface === 'board'), onReviewProposal });
   const jobReviews = useDAGJobsReviews(client, selectedRun?.run_id, selectedRun?.revision);
   const runEvidence = selectedRun ? <DAGJobsRunEvidence client={client} run={selectedRun} task={selectedRun.tasks.find((item) => item.task_id === plane.selectedTaskId)} artifacts={artifactController} review={jobReviews} onReviewProposal={onReviewProposal} /> : null;

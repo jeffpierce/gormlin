@@ -6,7 +6,7 @@ import { build } from 'vite';
 const built = await build({ configFile: false, logLevel: 'silent', build: { write: false, minify: false,
   lib: { entry: fileURLToPath(new URL('../src/control-plane/childResultTextReader.ts', import.meta.url)), formats: ['es'], fileName: 'result-text' } } });
 const chunk = (Array.isArray(built) ? built : [built]).flatMap((output) => output.output).find((item) => item.type === 'chunk' && item.isEntry);
-const { ChildResultTextReader, childResultTextKey, firstReadableResultLine } = await import('data:text/javascript;base64,' + Buffer.from(chunk.code).toString('base64'));
+const { ChildResultTextReader, childResultTextKey, firstReadableResultLine, firstResultLinePreview } = await import('data:text/javascript;base64,' + Buffer.from(chunk.code).toString('base64'));
 const target = (id, generation = 0) => ({ result: { result_id: id, receipt_id: `${id}-receipt`, outcome: 'completed',
   source: { kind: 'provider_result', operation_id: `${id}-operation`, receipt_id: `${id}-source-receipt` } },
   child: { conversation_id: `${id}-child`, standing_agent_id: 'worker', head_id: `${id}-head`, generation } });
@@ -98,4 +98,13 @@ test('canonical final assistant report previews DONE instead of intermediate nar
     assert.equal(firstReadableResultLine(missing.snapshot().previewTexts), undefined, 'missing/broken report cannot fall back to narration');
     assert.deepEqual(missing.snapshot().texts, [commentary, final]); stop();
   }
+});
+
+test('the one-line Result cell reads Markdown as plain text and keeps the source line for copy', () => {
+  const report = '---\n**Done.** Both tasks landed in `src/a\\*b.ts`; see [the notes](https://example.com/notes) and \\*not emphasis\\*.\n\nSecond paragraph';
+  assert.deepEqual(firstResultLinePreview([report]), { markdown: '**Done.** Both tasks landed in `src/a\\*b.ts`; see [the notes](https://example.com/notes) and \\*not emphasis\\*.',
+    text: 'Done. Both tasks landed in src/a\\*b.ts; see the notes and *not emphasis*.' });
+  assert.equal(firstResultLinePreview(['## Summary\n- [x] **Fixed** it']).text, 'Summary');
+  assert.equal(firstResultLinePreview(['- [x] **Fixed** the _flaky_ GOAL91_CHILD_DONE test']).text, 'Fixed the flaky GOAL91_CHILD_DONE test');
+  assert.deepEqual(firstResultLinePreview(['```text\n**literal** stdout\n```']), { markdown: '**literal** stdout', text: '**literal** stdout' }, 'plain-text fence content is output, not Markdown');
 });

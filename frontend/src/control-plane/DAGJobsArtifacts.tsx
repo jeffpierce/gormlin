@@ -35,6 +35,10 @@ export interface DAGJobsArtifactsModel {
 export interface DAGJobsArtifactsProps {
   readonly model: DAGJobsArtifactsModel;
   readonly canReviewAll?: boolean;
+  /** Why the run review set is withheld; shown as the disabled control's title. */
+  readonly reviewAllUnavailable?: string;
+  readonly reviewAllPending?: boolean;
+  readonly reviewAllError?: string;
   readonly onReviewAll?: () => void;
   readonly onDiff?: (rowID: string) => void;
   readonly onOpen?: (rowID: string) => void;
@@ -47,14 +51,17 @@ const groups: Record<DAGJobsArtifactGroupKind, { readonly label: string; readonl
   evidence: { label: 'LOGS & TRANSCRIPTS', note: 'evidence only \u2014 nothing to decide' },
 };
 
-export function DAGJobsArtifacts({ model, canReviewAll, onReviewAll, onDiff, onOpen }: DAGJobsArtifactsProps) {
+export function DAGJobsArtifacts({ model, canReviewAll, reviewAllUnavailable, reviewAllPending, reviewAllError, onReviewAll, onDiff, onOpen }: DAGJobsArtifactsProps) {
+  const reviewDisabled = canReviewAll !== true || !onReviewAll || reviewAllPending === true;
   return <section className="dagArtifacts" aria-label="Run artifacts">
     <header className="dagArtifacts__header">
       <h3>ARTIFACTS</h3>
       {model.fileCount !== undefined && <span className="dagArtifacts__count">{model.fileCount} {model.fileCount === 1 ? 'file' : 'files'}</span>}
       {model.uncommittedCount !== undefined && <span className="dagArtifacts__uncommitted"><i aria-hidden="true" /><span>{model.uncommittedCount} uncommitted in your tree</span></span>}
       <div className="dagArtifacts__spacer" />
-      <button {...getFocusRingProps('dagArtifacts__review target-size')} type="button" disabled={canReviewAll !== true || !onReviewAll} onClick={onReviewAll}>Review as one change</button>
+      {reviewAllPending && <span className="dagArtifacts__reviewStatus" role="status">Capturing the run review set…</span>}
+      {!reviewAllPending && reviewAllError && <span className="dagArtifacts__reviewStatus" data-failed="true" role="alert">{reviewAllError}</span>}
+      <button {...getFocusRingProps('dagArtifacts__review target-size')} type="button" disabled={reviewDisabled} title={reviewDisabled && !reviewAllPending ? reviewAllUnavailable || undefined : undefined} onClick={onReviewAll}>Review as one change</button>
     </header>
     <div className="dagArtifacts__list">{model.groups.map((group, index) => {
       const heading = groups[group.kind];

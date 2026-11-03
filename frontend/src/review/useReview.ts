@@ -15,6 +15,7 @@ import type { ReviewOpenTarget } from '../bridge/reviewProposal';
 import { useReviewCommandJournal } from './useReviewCommandJournal';
 import { canApproveReview, resolveReviewRequestedFile, reviewFileKey, reviewManifest, type ReviewManifestFile } from './reviewManifest';
 import { useReviewControlFlight } from './useReviewControlFlight';
+import { useReviewOfferDiagnostics } from './useReviewOfferDiagnostics';
 
 const proposalKey = (item: ReviewProposal) => `${item.proposal_id}:${item.revision}:${item.digest}:${item.state}`;
 const diffKey = (item: ReviewProposal) => `${item.proposal_id}:${item.digest}`;
@@ -41,10 +42,11 @@ interface Detail {
   readonly requestedFile?: ReviewManifestFile & { readonly sequence?: number };
 }
 const NO_DIFFS: ReadonlyMap<string, ReviewFileDiff> = new Map();
+const NO_OFFERS: readonly string[] = [];
 const blank = (view: string, selected: string, waiting: boolean): Detail => ({ view, selected, proposal: null, actions: [], diffs: NO_DIFFS, readError: '', stale: waiting, loading: waiting, error: '' });
 interface ReviewSelection { readonly run: string; readonly id: string; readonly target?: ReviewOpenTarget; readonly sequence?: number }
 
-export function useReview(client: HostClient, enabled: boolean, runId: string) {
+export function useReview(client: HostClient, enabled: boolean, runId: string, offered: readonly string[] = NO_OFFERS) {
   const journal = useReviewCommandJournal(client);
   const qualified = enabled;
   const [selection, setSelection] = useState<ReviewSelection>({ run: '', id: '' });
@@ -53,8 +55,11 @@ export function useReview(client: HostClient, enabled: boolean, runId: string) {
   const selected = requested?.id ?? '';
   const target = requested?.target;
   const view = `${qualified ? 'enabled' : 'disabled'}|${runId}|${JSON.stringify([target?.digest, target?.revision, target?.path, target?.location_id, requested?.sequence])}`;
+  // The run projection names each task-end changeset (offeredChangesetIds) in
+  // the run mutation that records its offer; a newly named one reads the list at once.
+  const offeredKey = offered.join(',');
   const selectionSequence = useRef(0);
-  const [list, setList] = useState<{ readonly view: string; readonly proposals: readonly ReviewProposal[]; readonly hasMore: boolean; readonly nextCursor?: string }>({ view: '', proposals: [], hasMore: false });
+  const [list, setList] = useState<{ readonly view: string; readonly offeredKey: string; readonly proposals: readonly ReviewProposal[]; readonly hasMore: boolean; readonly nextCursor?: string }>({ view: '', offeredKey: '', proposals: [], hasMore: false });
   const [older, setOlder] = useState<OlderPage>(() => blankOlder(''));
   const [stored, setStored] = useState<Detail>(() => blank('', '', false));
   const [refreshId, setRefreshId] = useState(0);
@@ -68,6 +73,11 @@ export function useReview(client: HostClient, enabled: boolean, runId: string) {
   const proposals = list.view === view ? mergeById(list.proposals, older.view === view ? older.proposals : []) : [];
   const olderProposalsLoading = older.view === view && older.loading;
   const olderProposalsError = older.view === view ? older.error : '';
+  // A named changeset this run's list lacks is shown as such, never as "no change";
+  // once a complete list read after it still lacks it, that is logged.
+  const offeredUnlisted = offered.filter((id) => !proposals.some((item) => item.proposal_id === id));
+  const listSettled = list.view === view && list.offeredKey === offeredKey && (!list.hasMore || (older.view === view && older.complete));
+  useReviewOfferDiagnostics(client, qualified ? runId : '', offered, listSettled ? offeredUnlisted : undefined);
   const now = useRef({ view, selected, detail }); now.current = { view, selected, detail };
   const completedDiff = useRef('');
   const metadataFlight = useRef<Promise<unknown> | null>(null);
@@ -107,10 +117,10 @@ export function useReview(client: HostClient, enabled: boolean, runId: string) {
         const reply = await client.reviewQuery({ action: 'list', run_id: runId });
         if (!current()) return;
         const items = reply.proposals ?? [];
-        setList((previous) => previous.view === view && previous.proposals.length === items.length
+        setList((previous) => previous.view === view && previous.offeredKey === offeredKey && previous.proposals.length === items.length
           && previous.proposals.every((item, index) => proposalKey(item) === proposalKey(items[index] as ReviewProposal))
           && previous.hasMore === reply.has_more && previous.nextCursor === reply.next_cursor
-          ? previous : { view, proposals: items, hasMore: reply.has_more, nextCursor: reply.next_cursor });
+          ? previous : { view, offeredKey, proposals: items, hasMore: reply.has_more, nextCursor: reply.next_cursor });
         if (selected === '') { if (items.length > 0) setSelection((previous) => previous.run === runId && previous.id !== '' ? previous : { run: runId, id: items[0]?.proposal_id ?? '' }); return; }
         const observed = now.current.detail.proposal;
         const listed = items.find((item) => item.proposal_id === selected);
@@ -135,7 +145,7 @@ export function useReview(client: HostClient, enabled: boolean, runId: string) {
     };
     void poll();
     return () => { alive = false; if (timer !== undefined) clearTimeout(timer); };
-  }, [client, isCurrent, patch, qualified, readProposal, runId, selected, view, refreshId]);
+  }, [client, isCurrent, patch, qualified, readProposal, runId, selected, view, refreshId, offeredKey]);
 
   /**
    * Walk cursor pages once per view to retain the run's complete proposal
@@ -249,7 +259,7 @@ export function useReview(client: HostClient, enabled: boolean, runId: string) {
     finally { flights.end(editorKey); }
   };
 
-  return { client, qualified, proposal, proposals, olderProposalsLoading, olderProposalsError, selected, select, selectIn, diffs: detail.diffs, error: detail.error || detail.readError, readError: detail.readError,
+  return { client, qualified, proposal, proposals, offeredUnlisted, olderProposalsLoading, olderProposalsError, selected, select, selectIn, diffs: detail.diffs, error: detail.error || detail.readError, readError: detail.readError,
     requestedFile: detail.requestedFile,
     stale, loading: detail.loading, refresh, actions: detail.actions, approving, approve, canApprove, openingEditor, openEditor, canOpenEditor, journal };
 }

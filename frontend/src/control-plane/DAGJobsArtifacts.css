@@ -68,6 +68,12 @@
   font-weight: 600;
   white-space: nowrap;
 }
+.dagArtifacts .dagArtifacts__review:disabled { color: oklch(0.56 0.01 260); }
+.dagArtifacts__reviewStatus {
+  color: oklch(0.84 0.01 260);
+  font-size: var(--font-size-12);
+}
+.dagArtifacts__reviewStatus[data-failed='true'] { color: var(--color-state-error-indicator); }
 .dagArtifacts__list {
   overflow: hidden;
   margin: 0 18px 20px;
@@ -222,5 +228,6 @@
   .dagArtifacts__state { border: 1px solid CanvasText; }
   .dagArtifacts__state[data-failed='true'] { border-inline-start: 4px solid Mark; }
   .dagArtifacts__uncommitted i, .dagArtifacts__groupHeader i { background: CanvasText; }
+  .dagArtifacts .dagArtifacts__review:disabled { color: GrayText; }
   .dagArtifacts svg { fill: none; stroke: currentColor; }
 }
