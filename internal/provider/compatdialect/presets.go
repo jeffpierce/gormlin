@@ -54,3 +54,10 @@ func ValidKind(kind string) bool {
 func ValidPriceSource(source string) bool {
 	return source == PriceListing || source == PriceOperator || source == PriceUnpriced
 }
+
+// FormPresets is what the registration form offers: the registered hosts, then
+// the custom host with no prefilled URL. The page reads this over the bridge and
+// keeps no copy.
+func FormPresets() []Preset {
+	return append(Presets(), Preset{Kind: KindCustom, Label: "Custom host", PriceSource: PriceUnpriced, Dialect: Dialect{}.Normalize()})
+}
