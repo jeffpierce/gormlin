@@ -145,6 +145,11 @@ type GoalContinuationAuthority interface {
 	RecordGoalContinuationAdmission(context.Context, GoalContinuationAdmission) error
 }
 
+// CodeGoalUsageUnrecorded refuses a goal-bound provider request whose usage
+// attempt could not be recorded as the goal's membership. The request is not
+// sent, so no goal work is spent unattributed; the cause names the store error.
+const CodeGoalUsageUnrecorded Code = "ERR-GOAL-USAGE-UNRECORDED"
+
 type GoalUsageMembershipWriter interface {
 	AttributeUsageAttempt(context.Context, OpaqueID, uint64, OpaqueID, string) error
 	LinkGoalChildOrigin(context.Context, OpaqueID, uint64, OpaqueID) error
