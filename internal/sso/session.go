@@ -60,7 +60,9 @@ func (a *Authority) installLocked(s *session) uint64 {
 	a.session, a.restoring, a.cause = s, false, ""
 	a.gen++
 	gen := a.gen
-	a.timer = time.AfterFunc(s.refreshAt(a.now()).Sub(a.now()), func() { a.refresh(gen) })
+	// The floor stops a refresh loop when the provider's clock runs behind ours.
+	delay := max(s.refreshAt(a.now()).Sub(a.now()), refreshRetry)
+	a.timer = time.AfterFunc(delay, func() { a.refresh(gen) })
 	return gen
 }
 
