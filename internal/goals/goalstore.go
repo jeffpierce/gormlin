@@ -39,12 +39,12 @@ func (s *Store) load(id seam.OpaqueID) (*goal, error) {
 	job, err := jobs.Read(string(id))
 	if err != nil {
 		if jobfiles.IsMissing(err) {
-			return nil, fmt.Errorf("goals: goal %s does not exist", id)
+			return nil, refuse(seam.CodeJobMissing, "goals: goal %s does not exist", id)
 		}
 		return nil, err
 	}
 	if job.Kind != KindGoal {
-		return nil, fmt.Errorf("goals: job %s is a %s job, not a goal", id, job.Kind)
+		return nil, refuse(seam.CodeJobMissing, "goals: job %s is a %s job, not a goal", id, job.Kind)
 	}
 	return decodeGoal(job)
 }

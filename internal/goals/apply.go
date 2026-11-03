@@ -27,16 +27,16 @@ func (s *Store) ApplyGoal(ctx context.Context, command seam.GoalCommand, caller 
 		return seam.GoalReceipt{}, err
 	}
 	if command.Progress != nil && strings.TrimSpace(command.Progress.Summary) == "" {
-		return seam.GoalReceipt{}, fmt.Errorf("goals: progress needs a concrete summary")
+		return seam.GoalReceipt{}, refuse(seam.CodeJobInvalid, "goals: progress needs a concrete summary")
 	}
 	if command.Action == seam.GoalProgressAction && command.Progress == nil {
-		return seam.GoalReceipt{}, fmt.Errorf("goals: progress action needs progress content")
+		return seam.GoalReceipt{}, refuse(seam.CodeJobInvalid, "goals: progress action needs progress content")
 	}
 	if command.Action == seam.GoalRevise && command.Spec == nil {
-		return seam.GoalReceipt{}, fmt.Errorf("goals: revise needs a full specification")
+		return seam.GoalReceipt{}, refuse(seam.CodeJobInvalid, "goals: revise needs a full specification")
 	}
 	if command.Action == seam.GoalComplete && (command.Completion == nil || strings.TrimSpace(command.Completion.Summary) == "") {
-		return seam.GoalReceipt{}, fmt.Errorf("goals: completion needs a concrete result summary")
+		return seam.GoalReceipt{}, refuse(seam.CodeJobInvalid, "goals: completion needs a concrete result summary")
 	}
 	now := time.Now().UTC()
 	s.mu.Lock()
@@ -49,7 +49,7 @@ func (s *Store) ApplyGoal(ctx context.Context, command seam.GoalCommand, caller 
 		}
 	} else {
 		if command.GoalID == "" {
-			return seam.GoalReceipt{}, fmt.Errorf("goals: goal id is required")
+			return seam.GoalReceipt{}, refuse(seam.CodeJobInvalid, "goals: goal id is required")
 		}
 		if g, err = s.load(command.GoalID); err != nil {
 			return seam.GoalReceipt{}, err
@@ -98,10 +98,10 @@ func (s *Store) ApplyGoal(ctx context.Context, command seam.GoalCommand, caller 
 
 func (s *Store) newGoal(command seam.GoalCommand, caller seam.GoalCommandContext, now time.Time) (*goal, error) {
 	if command.Spec == nil {
-		return nil, fmt.Errorf("goals: create requires a full specification")
+		return nil, refuse(seam.CodeJobInvalid, "goals: create requires a full specification")
 	}
 	if command.GoalID != "" {
-		return nil, fmt.Errorf("goals: goal id is host-minted")
+		return nil, refuse(seam.CodeJobInvalid, "goals: goal id is host-minted")
 	}
 	spec := *command.Spec
 	if err := validateSpec(spec, caller.PrincipalID); err != nil {
@@ -132,11 +132,11 @@ func (s *Store) applyToExisting(g *goal, command seam.GoalCommand, caller seam.G
 			return err
 		}
 		if command.Action == seam.GoalRevise && (command.Spec.Target.StandingAgentID != g.body.Spec.Target.StandingAgentID || command.Spec.Target.Original != g.body.Spec.Target.Original) {
-			return fmt.Errorf("goals: revision cannot change the original target")
+			return refuse(seam.CodeJobInvalid, "goals: revision cannot change the original target")
 		}
 		if command.Action == seam.GoalRevise && caller.Actor != seam.GoalActorOperator && !caller.DirectHumanRequest &&
 			!reviseOnlyChangesSteps(g.body.Spec, *command.Spec) {
-			return fmt.Errorf("goals: changing more than the steps requires direct human intent")
+			return refuse(seam.CodeJobInvalid, "goals: changing more than the steps requires direct human intent")
 		}
 		g.body.Spec = *command.Spec
 		normalizeSpecTarget(&g.body.Spec, caller.PrincipalID)

@@ -2,7 +2,6 @@ package goals
 
 import (
 	"encoding/json"
-	"fmt"
 	"strings"
 	"unicode/utf8"
 
@@ -12,17 +11,17 @@ import (
 // validateSteps checks a whole step list against the bounds.
 func validateSteps(steps []seam.GoalStep) error {
 	if len(steps) > seam.MaxGoalSteps {
-		return fmt.Errorf("goals: a goal holds at most %d steps; this one has %d", seam.MaxGoalSteps, len(steps))
+		return refuse(seam.CodeJobInvalid, "goals: a goal holds at most %d steps; this one has %d", seam.MaxGoalSteps, len(steps))
 	}
 	for i, step := range steps {
 		if strings.TrimSpace(step.Text) == "" {
-			return fmt.Errorf("goals: step %d has no text", i+1)
+			return refuse(seam.CodeJobInvalid, "goals: step %d has no text", i+1)
 		}
 		if n := utf8.RuneCountInString(step.Text); n > seam.MaxGoalStepChars {
-			return fmt.Errorf("goals: step %d is %d characters; the limit is %d", i+1, n, seam.MaxGoalStepChars)
+			return refuse(seam.CodeJobInvalid, "goals: step %d is %d characters; the limit is %d", i+1, n, seam.MaxGoalStepChars)
 		}
 		if !validStepStatus(step.Status) {
-			return fmt.Errorf("goals: step %d has status %q; use pending, in_progress or done", i+1, step.Status)
+			return refuse(seam.CodeJobInvalid, "goals: step %d has status %q; use pending, in_progress or done (each step is an object with text and status, not a plain string)", i+1, step.Status)
 		}
 	}
 	return nil
@@ -44,7 +43,7 @@ func (s *Store) applyStepProgress(g *goal, p *seam.GoalProgress, caller seam.Goa
 	}
 	if p.Steps != nil {
 		if caller.Actor != seam.GoalActorOperator && p.Source != "codex_native" {
-			return fmt.Errorf("goals: an agent changes the step list through revise, not progress")
+			return refuse(seam.CodeJobInvalid, "goals: an agent changes the step list through revise, not progress")
 		}
 		if err := validateSteps(p.Steps); err != nil {
 			return err
@@ -54,10 +53,10 @@ func (s *Store) applyStepProgress(g *goal, p *seam.GoalProgress, caller seam.Goa
 	}
 	for _, u := range p.StepUpdates {
 		if u.Step < 1 || u.Step > len(g.body.Spec.Steps) {
-			return fmt.Errorf("goals: step %d does not exist; this goal has %d steps (positions start at 1)", u.Step, len(g.body.Spec.Steps))
+			return refuse(seam.CodeJobInvalid, "goals: step %d does not exist; this goal has %d steps (positions start at 1)", u.Step, len(g.body.Spec.Steps))
 		}
 		if !validStepStatus(u.Status) {
-			return fmt.Errorf("goals: step %d status %q is not pending, in_progress or done", u.Step, u.Status)
+			return refuse(seam.CodeJobInvalid, "goals: step %d status %q is not pending, in_progress or done", u.Step, u.Status)
 		}
 	}
 	for _, u := range p.StepUpdates {

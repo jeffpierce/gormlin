@@ -59,6 +59,12 @@ func (s *Store) logApply(receipt seam.GoalReceipt, outcome string, cause error) 
 		// Goal errors contain structural/runtime causes, never the objective or
 		// arbitrary supplied progress text.
 		attrs = append(attrs, "cause", cause.Error())
+		if isRefusal(cause) {
+			// The caller's command was refused and the reason went back to
+			// the caller; this is not a host fault.
+			s.log.Info("goal command observed", append(attrs, "refusal", true)...)
+			return
+		}
 		s.log.Warn("goal command observed", attrs...)
 		return
 	}
