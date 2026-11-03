@@ -136,7 +136,7 @@ func (a *Authority) redeemRefresh(ctx context.Context, s session) (*session, err
 // session is still valid; any other failure signs out with the cause.
 func (a *Authority) refresh(gen uint64) {
 	a.mu.Lock()
-	if a.session == nil || a.gen != gen {
+	if a.session == nil || a.gen != gen || a.cfg.Lifetime.Err() != nil {
 		a.mu.Unlock()
 		return
 	}
@@ -250,6 +250,9 @@ func (a *Authority) Start() {
 }
 
 func (a *Authority) restore(gen uint64, sealed session, attempt int) {
+	if a.cfg.Lifetime.Err() != nil {
+		return
+	}
 	started := a.now()
 	next, err := a.redeemRefresh(a.cfg.Lifetime, sealed)
 	a.mu.Lock()

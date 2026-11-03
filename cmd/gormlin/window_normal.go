@@ -195,7 +195,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 	if startErr := toastDelivery.Start(w.ctx); startErr != nil {
 		w.log.Warn("alerts native delivery unavailable", "module", "alerts", "error_type", "sink_start", "error", startErr.Error())
 	}
-	w.startNormalBrowser(d, browser, authority, palace)
+	identity := w.startNormalBrowser(d, browser, authority, palace)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -254,7 +254,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 		WorkerRoster:            w.store,
 		WorkerRosterStop:        w.store,
 		ContextCheckpointStatus: w.store, NativeContextStatus: w.store, ContextRollovers: w.store,
-		GoalAuthority: goalHost, RoutePools: pools,
+		GoalAuthority: goalHost, RoutePools: pools, SecureBrowsing: identity,
 		Pricing: prices, Billing: normal.billing,
 		Valuation:              usagevaluation.New(usageStore, prices, usagevaluation.DefaultComparisonTier),
 		SubscriptionComparison: economics.subscription,
