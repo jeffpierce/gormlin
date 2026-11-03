@@ -280,6 +280,7 @@ export interface BrowserTab {
   readonly title: string;
   readonly loading: boolean;
   readonly pinned: boolean;
+  readonly secure?: boolean;
   readonly zoom_percent?: number;
   readonly favicon_url?: string;
 }
