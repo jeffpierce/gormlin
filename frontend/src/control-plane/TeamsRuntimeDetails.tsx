@@ -1,8 +1,9 @@
 import type { TeamsRuntimeObservation } from '../bridge/teamsClient';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 import { stateFor, type StateKind } from '../state-vocab';
+import { teamsTime } from './teamsTime';
 
-const stamp = (value: string): string => new Date(value).toLocaleString();
+const stamp = (value: string) => <time dateTime={value} title={value}>{teamsTime(value) ?? value}</time>;
 // registration.state is the seam.PresenceState wire value (registered/withdrawn/
 // expired_unobserved); operation.state is TeamsActiveWorkState. Neither glyph choice
 // asserts more than the host observed: 'expired_unobserved' is a lease that ran out, so it reads as 'stale'

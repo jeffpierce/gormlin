@@ -164,6 +164,11 @@ export function DAGHolds({ client, runId, projection, onRefreshProjection, proje
   const locked = busy || retained !== null || Boolean(external && projectionError);
   const reading = external ? projectionLoading : queryBusy;
   const readError = external ? projectionError : queryError;
+  // Only the ruling board renders policy parks (its rulingInbox). The plain
+  // section, Admin's, passes no park observation, so its worker-hold read
+  // alone decides the badge and chip.
+  const holdChip = snapshot?.holds.some(isActiveHold) || (policyParkCount ?? 0) > 0 ? stateFor('holding')
+    : readError || policyParkError ? stateFor('failed') : snapshot ? stateFor('empty') : reading ? stateFor('loading') : stateFor('no-data');
   const settled = external ? holdView?.includeSettled ?? false : showSettled;
   const cursor = external ? holdView?.after : after;
   const emptyRulingObservation = useRef({ key: '', confirmed: false });
@@ -193,8 +198,8 @@ export function DAGHolds({ client, runId, projection, onRefreshProjection, proje
     <summary className={`dagRuns__summary${rulingBoard ? ' dagHolds__rulingSummary' : ''}`}>
       {rulingBoard ? <><svg aria-hidden="true" width="14" height="14" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><rect x="1" y="1" width="10" height="10" rx="2" /><path d="M4.5 3.5v5M7.5 3.5v5" /></svg><span>NEEDS YOUR RULING</span>{rulingHoldCount !== undefined && policyParkCount !== undefined && <span className="dagHolds__rulingCount">{combinedCount}{globalRulings?.pageBound || more ? '+' : ` of ${combinedCount}`}</span>}</> : <>
         <span>NEEDS YOUR RULING</span>
-        {activeHoldCount !== undefined && policyParkCount !== undefined ? <Badge count={combinedCount} aria-label={`${combinedCount} pending ruling${combinedCount === 1 ? '' : 's'}${more ? ', more worker holds on later pages' : ''}`} /> : null}
-        <StatusIndicator state={snapshot?.holds.some(isActiveHold) || (policyParkCount ?? 0) > 0 ? stateFor('holding') : readError || policyParkError ? stateFor('failed') : snapshot && policyParkCount !== undefined ? stateFor('empty') : stateFor('loading')} />
+        {activeHoldCount !== undefined ? <Badge count={combinedCount} aria-label={`${combinedCount} pending ruling${combinedCount === 1 ? '' : 's'}${more ? ', more worker holds on later pages' : ''}`} /> : null}
+        <StatusIndicator state={holdChip} />
       </>}
     </summary>
     <div className={`dagRuns__body${rulingBoard ? ' dagHolds__rulingBody' : ''}`}>

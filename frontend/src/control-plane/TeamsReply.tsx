@@ -3,15 +3,13 @@ import type { TeamsDelivery } from '../bridge/teamsClient';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 import { stateFor } from '../state-vocab';
 import { TeamsAvatar } from './TeamsAvatar';
+import { teamsTime } from './teamsTime';
 
 const replyState = (delivery: TeamsDelivery) => delivery.execution_outcome === 'cancelled' ? 'cancelled' : delivery.execution_outcome === 'failed' ? 'failed' : delivery.execution_outcome === 'held' ? 'holding' : delivery.execution_outcome === 'interrupted' ? 'interrupted' : 'completed';
 
 interface ReplyProps { readonly delivery: TeamsDelivery; readonly agentName: string }
-const retainedTime = (value: string): string | null => {
-  const parsed = Date.parse(value);
-  return !value || value.startsWith('0001-') || !Number.isFinite(parsed) ? null
-    : new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', hour12: true }).format(new Date(parsed));
-};
+// A zero Go time ("0001-...") means the result timestamp was not retained.
+const retainedTime = (value: string): string | null => !value || value.startsWith('0001-') ? null : teamsTime(value);
 
 export function TeamsReply({ delivery, agentName }: ReplyProps) {
   const reply = delivery.reply;
