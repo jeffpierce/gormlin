@@ -42,7 +42,13 @@ type File struct {
 	keyPath  string
 	wire     string
 	aead     cipher.AEAD
+	removed  bool // set by Remove: the key is gone from disk, so this File may not read or write again
 }
+
+// errRemoved refuses use of a File after Remove. Its key no longer exists on
+// disk, so a Write would seal data that no later Open could read; the caller
+// must Open again, which creates a fresh key.
+var errRemoved = errors.New("sealedfile: file was removed; Open it again before reading or writing")
 
 func secretID(name, root string) string {
 	sum := sha256.Sum256([]byte(root))
@@ -119,6 +125,9 @@ func (f *File) loadOrCreateKey(id string) ([]byte, error) {
 
 // Write replaces the sealed file with plain atomically.
 func (f *File) Write(plain []byte) error {
+	if f.removed {
+		return errRemoved
+	}
 	if len(plain) > MaxPlaintext {
 		return fmt.Errorf("sealedfile: plaintext of %d bytes exceeds the %d byte (8 MiB) bound", len(plain), MaxPlaintext)
 	}
@@ -140,6 +149,9 @@ func (f *File) Write(plain []byte) error {
 // error when the file is tampered with, sealed under another name, or sealed
 // under a different key.
 func (f *File) Read() ([]byte, error) {
+	if f.removed {
+		return nil, errRemoved
+	}
 	raw, err := os.ReadFile(f.dataPath)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -173,6 +185,7 @@ func (f *File) Remove() error {
 	if err := secretstore.Delete(f.wire); err != nil {
 		errs = append(errs, fmt.Errorf("secret store: %w", err))
 	}
+	f.removed = true
 	if err := errors.Join(errs...); err != nil {
 		return fmt.Errorf("sealedfile: remove: %w", err)
 	}

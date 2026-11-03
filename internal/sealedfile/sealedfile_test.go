@@ -118,3 +118,22 @@ func TestRemove(t *testing.T) {
 		}
 	}
 }
+
+// A File keeps its key in memory; after Remove the key is gone from disk, so a
+// later Write would seal data no future Open can read (found by st-sso on
+// sign-out then sign-in in one run). Remove must retire the File.
+func TestUseAfterRemoveRefused(t *testing.T) {
+	f := open(t, t.TempDir(), "sso-refresh")
+	if err := f.Write([]byte("one")); err != nil {
+		t.Fatalf("Write: %v", err)
+	}
+	if err := f.Remove(); err != nil {
+		t.Fatalf("Remove: %v", err)
+	}
+	if err := f.Write([]byte("two")); err == nil || !strings.Contains(err.Error(), "removed") {
+		t.Fatalf("Write after Remove = %v, want the removed refusal", err)
+	}
+	if _, err := f.Read(); err == nil || !strings.Contains(err.Error(), "removed") {
+		t.Fatalf("Read after Remove = %v, want the removed refusal", err)
+	}
+}
