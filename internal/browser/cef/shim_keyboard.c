@@ -10,6 +10,17 @@ enum { NATIVE_INPUT_BROWSER_KEY_PRE = 2, NATIVE_INPUT_BROWSER_KEY_POST = 3 };
 extern void shim_native_input_observe(int handle, int phase);
 #endif
 
+/* The browser-shortcut modifier: Command on macOS, Ctrl elsewhere. The key
+ * list below is the one C-side table for every OS; the Go table in
+ * cmd/gormlin/browserkeyboard.go decides what each chord means. */
+#if defined(__APPLE__)
+#define GORMLIN_PRIMARY_MOD EVENTFLAG_COMMAND_DOWN
+#define GORMLIN_NOT_PRIMARY_MODS (EVENTFLAG_CONTROL_DOWN | EVENTFLAG_ALT_DOWN | EVENTFLAG_ALTGR_DOWN)
+#else
+#define GORMLIN_PRIMARY_MOD EVENTFLAG_CONTROL_DOWN
+#define GORMLIN_NOT_PRIMARY_MODS (EVENTFLAG_ALT_DOWN | EVENTFLAG_COMMAND_DOWN | EVENTFLAG_ALTGR_DOWN)
+#endif
+
 static cef_keyboard_handler_t* g_keyboard = NULL;
 
 static int CEF_CALLBACK on_pre_key_event(cef_keyboard_handler_t* self,
@@ -59,19 +70,17 @@ static int CEF_CALLBACK on_pre_key_event(cef_keyboard_handler_t* self,
     goCefEvent(h, SHIM_EV_KEYBOARD, NULL, 0, 0x75 | ((event->modifiers & 0xffff) << 16));
     return 1;
   }
-  if ((event->modifiers & EVENTFLAG_COMMAND_DOWN) == 0) return 0;
+#endif
+  if ((event->modifiers & GORMLIN_PRIMARY_MOD) == 0) return 0;
+#if defined(__APPLE__)
   /* Last native chance for Command-Q when the page has focus; the AppKit
    * local monitor and sendEvent: routes normally act first. */
   if (shim_mac_key_route_cef_quit(event->windows_key_code, event->modifiers)) {
     if (is_keyboard_shortcut != NULL) *is_keyboard_shortcut = 1;
     return 1;
   }
-  if ((event->modifiers & (EVENTFLAG_CONTROL_DOWN | EVENTFLAG_ALT_DOWN |
-                           EVENTFLAG_ALTGR_DOWN)) != 0) return 0;
-#else
-  if ((event->modifiers & EVENTFLAG_CONTROL_DOWN) == 0) return 0;
-  if ((event->modifiers & (EVENTFLAG_ALT_DOWN | EVENTFLAG_COMMAND_DOWN | EVENTFLAG_ALTGR_DOWN)) != 0) return 0;
 #endif
+  if ((event->modifiers & GORMLIN_NOT_PRIMARY_MODS) != 0) return 0;
   int key = event->windows_key_code & 0xffff;
   int shift = (event->modifiers & EVENTFLAG_SHIFT_DOWN) != 0;
   int h = trace_handle;
