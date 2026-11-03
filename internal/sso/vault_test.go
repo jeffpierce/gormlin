@@ -25,14 +25,16 @@ func TestSealedVaultAcrossSignOutAndRestart(t *testing.T) {
 
 	r.signIn(t)
 	assertNoPlainToken(t, root)
+	// A restart is a new process: the restored authority carries on, and the
+	// old one does nothing more (two live authorities never share a vault).
 	restart := func() *Authority {
 		next := r.authority(t)
 		next.Start()
 		waitFor(t, func() bool { s := next.View("").Session.State; return s == StateSignedIn || s == StateSignedOut })
 		return next
 	}
-	if s := restart().View("").Session; s.State != StateSignedIn {
-		t.Fatalf("first restart: %+v", s)
+	if r.a = restart(); r.a.View("").Session.State != StateSignedIn {
+		t.Fatalf("first restart: %+v", r.a.View("").Session)
 	}
 
 	r.a.SignOut(context.Background(), "operator")

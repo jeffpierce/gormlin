@@ -153,5 +153,13 @@ func (l *loopback) close(ctx context.Context, wait bool) {
 		case <-ctx.Done():
 		}
 	}
-	l.closeOnce.Do(func() { _ = l.srv.Close() })
+	// served is signalled before the handler's response is flushed, so a
+	// graceful, bounded shutdown lets that response finish; Close then ends
+	// anything still open.
+	l.closeOnce.Do(func() {
+		done, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = l.srv.Shutdown(done)
+		_ = l.srv.Close()
+	})
 }
