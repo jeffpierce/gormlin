@@ -10,18 +10,13 @@ const OLLAMA_SUBSCRIPTION_ROUTES = new Set([
 
 export function selectedOllamaPlanCreditDetail(args: {
   readonly selectedRouteModel?: RouteModelChoice;
-  readonly selectedBindingId?: string;
   readonly topology?: ProviderTopologyObservation;
   readonly reply: UsageSummaryView | null;
   readonly stale: boolean;
 }): string | undefined {
-  const { selectedRouteModel, selectedBindingId, topology, reply, stale } = args;
-  const binding = !selectedRouteModel && selectedBindingId && !topology?.stale
-    ? topology?.view?.bindings.find((item) => item.model_binding_id === selectedBindingId) : undefined;
-  const liveBinding = selectedBindingId && reply?.live.selected_binding?.model_binding_id === selectedBindingId
-    ? reply.live.selected_binding : null;
-  const routeType = selectedRouteModel?.route_type_id ?? binding?.route_type_id ?? liveBinding?.route_type_id;
-  const accountId = selectedRouteModel?.account_id ?? binding?.account_id ?? liveBinding?.account_id;
+  const { selectedRouteModel, topology, reply, stale } = args;
+  const routeType = selectedRouteModel?.route_type_id;
+  const accountId = selectedRouteModel?.account_id;
   if (stale || !accountId || !routeType || !OLLAMA_SUBSCRIPTION_ROUTES.has(routeType)) return undefined;
   const projection = reply?.plan_credits?.find((item) => item.account_id === accountId)?.plan_credit;
   if (projection) return planCreditPeriodLine(projection);

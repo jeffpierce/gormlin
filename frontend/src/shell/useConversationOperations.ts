@@ -4,7 +4,6 @@ import type { ConversationScope } from '../bridge/conversationInboxClient';
 import { frameFromEnvelope, mergeControllerFrames, scopeForOperation, scopeOf } from './conversationControllerState';
 import type { ConversationJournal } from './useConversationJournal';
 import { typedErrorOf, typedErrorRow } from './transcriptModel';
-import { expectedBindingOf } from '../bridge/expectedBindingOf';
 import type { BrowserAnswerPrimePreparation, BrowserAnswerPrimeState } from '../bridge/generated/browserAnswerPrime.gen';
 import { mergeNoticeHistory, noticeFromRow } from './conversationNotices';
 
@@ -107,20 +106,12 @@ export function useConversationOperations(client: HostClient, journal: Conversat
     }
     return send(`${text.trim()}\n\nObserved page URL: ${url}`, { conversationId });
   }, [announce, send]);
-  // This callback keeps its binding-era union only until BROW-L08 retires it;
-  // ordinary Chat sends above are route-only under SEND-L13.
   const sendBrowserAnswer = useCallback(async (preparation: BrowserAnswerPrimePreparation): Promise<Accepted> => {
     const id = preparation.target.target.conversation_id;
     const item = current.current[id];
     const routeChoice = item?.selectedRouteModel;
-    const binding = ready?.bindings.find((candidate) => candidate.model_binding_id === item?.selectedBindingId);
-    if (item === undefined || !item.hydrated || item.coordinate.standing_agent_id !== preparation.target.target.standing_agent_id || (routeChoice == null && binding === undefined)) {
+    if (item === undefined || !item.hydrated || item.coordinate.standing_agent_id !== preparation.target.target.standing_agent_id || routeChoice == null) {
       const message = 'Wait for the exact prime conversation and selected model before forwarding the answer.';
-      announce?.('assertive', message); throw new Error(message);
-    }
-    const expectedBinding = binding === undefined ? null : expectedBindingOf(binding);
-    if (routeChoice == null && expectedBinding === null) {
-      const message = 'The selected model is incomplete. Refresh the model list before sending.';
       announce?.('assertive', message); throw new Error(message);
     }
     const requestID = crypto.randomUUID();
@@ -130,10 +121,9 @@ export function useConversationOperations(client: HostClient, journal: Conversat
       { requestID, conversationID: id, standingAgentID: item.coordinate.standing_agent_id }]);
     mutate(id, (latest) => mergeControllerFrames({ ...latest,
       localOperations: [...latest.localOperations, { requestId: requestID, operationId: null,
-        label: routeChoice?.vendor_model_id ?? binding?.label ?? 'Model', state: 'requested' }] }, []));
+        label: routeChoice.vendor_model_id, state: 'requested' }] }, []));
     try {
-      const target = routeChoice ? { route_model: routeChoice, execution_mode: routeChoice.execution_mode }
-        : { model_binding_id: binding!.model_binding_id, execution_mode: binding!.execution_mode, expected_binding: expectedBinding! };
+      const target = { route_model: routeChoice, execution_mode: routeChoice.execution_mode };
       const { accepted, handle } = await client.send({ input: { blocks: preparation.input.blocks },
         ...target, stream: true, scope: admittedScope, browser_answer_forward: preparation.forward });
       const acceptedOK = accepted.state === 'accepted';

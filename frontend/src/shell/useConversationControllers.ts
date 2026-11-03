@@ -169,7 +169,6 @@ export function useConversationControllers(options: UseConversationControllersOp
     await refresh();
   }, [client, current, openMutation, refresh]);
   const active = activeId === null ? null : controllers[activeId] ?? null;
-  const selectedBindingId = active?.selectedBindingId ?? '';
   const bindings = ready?.bindings ?? [];
   const activeReady = activeReadyFor(ready, active);
   const activeOperations = active?.operations ?? [];
@@ -211,7 +210,7 @@ export function useConversationControllers(options: UseConversationControllersOp
     modelLabel: active?.selectedRouteModel?.vendor_model_id ?? (client.hostState() === 'no-host' ? 'No host' : 'Choose model'),
     messages: active?.messages ?? [], images: active?.images ?? [], imageImportAvailable: ready?.image_import_available === true,
     captureImageChooser: images.captureChooser, addImageFiles: images.addFiles, removeImage: images.remove, retryImage: images.retry,
-    selectedBindingId, selectedRouteModel: active?.selectedRouteModel ?? null, permissionTier, defaultPermissionTier,
+    selectedRouteModel: active?.selectedRouteModel ?? null, permissionTier, defaultPermissionTier,
     modelChoiceSource: active?.modelChoiceSource ?? 'none', modelChoiceEffort: active?.modelChoiceEffort ?? '',
     modelChoiceEffortOverride: active?.modelChoiceEffortOverride ?? '',
     modelChoiceEffortSource: active?.modelChoiceEffortSource ?? 'admin',

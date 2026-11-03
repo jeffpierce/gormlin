@@ -50,7 +50,6 @@ export function Composer({
   usageStrip,
   renderUsageStrip,
   bindings = [],
-  selectedBindingId = '',
   selectedRouteModel = null,
   preferredSelection = false,
   preferenceReason = '',
@@ -161,7 +160,7 @@ export function Composer({
   }
 
   const composerSettings = <>
-          {bindings.length > 0 || selectedBindingId !== '' || modelOptions !== undefined ? <BindingChipSelect bindings={bindings} options={modelOptions} selectedBindingId={selectedBindingId} selectedRouteModel={selectedRouteModel} preferredSelection={preferredSelection} preferenceReason={preferenceReason} disabled={noHost || onModelChange === undefined} loading={modelPickerLoading} onFocus={onModelPickerFocus} onChange={onModelChange} onSetDefault={onSetModelDefault} onOpenAdmin={onOpenProviderAdmin} prefs={pickerPrefs} /> : <ComposerChipView name="Model" label={modelLabel} showActivity />}
+          {bindings.length > 0 || modelOptions !== undefined ? <BindingChipSelect bindings={bindings} options={modelOptions} selectedRouteModel={selectedRouteModel} preferredSelection={preferredSelection} preferenceReason={preferenceReason} disabled={noHost || onModelChange === undefined} loading={modelPickerLoading} onFocus={onModelPickerFocus} onChange={onModelChange} onSetDefault={onSetModelDefault} onOpenAdmin={onOpenProviderAdmin} prefs={pickerPrefs} /> : <ComposerChipView name="Model" label={modelLabel} showActivity />}
           <EffortChipSelect level={effortOverride} effective={effortLevel} source={effortSource} options={effortOptions} disabled={noHost || onEffortChange === undefined || effortBusy} errorId={effortError !== null ? effortErrorId : undefined} onChange={onEffortChange} />
           <AccessChip permission={accessTier} defaultTier={accessDefaultTier} disabled={noHost || accessBusy || onAccessTierChange === undefined}
             error={accessError} errorId={accessErrorId} onChange={onAccessTierChange} />

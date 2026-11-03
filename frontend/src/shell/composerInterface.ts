@@ -50,7 +50,6 @@ export interface ComposerProps {
   readonly renderUsageStrip?: (settings: ReactNode) => ReactNode;
   /** Host-published bindings. */
   readonly bindings?: readonly ComposerBinding[];
-  readonly selectedBindingId?: string;
   readonly selectedRouteModel?: RouteModelChoice | null;
   readonly preferredSelection?: boolean;
   readonly preferenceReason?: string;

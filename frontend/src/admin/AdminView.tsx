@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState, type ReactNode } from 'react';
 import type { HostClient, HostReady } from '../bridge/client';
-import type { ComposerBinding, ComposerOperation } from '../shell/composerTypes';
+import type { ComposerOperation } from '../shell/composerTypes';
 import type { RouteModelChoice } from '../shell/routeModelChoice';
 import { DiagnosticsSection } from '../diagnostics/DiagnosticsSection';
 import { useRecentProblems } from '../diagnostics/useRecentProblems';
@@ -60,7 +60,6 @@ export interface AdminViewProps {
   readonly onOpenAlertEvent?: (event: AlertEvent) => void;
   readonly client: HostClient;
   readonly operations?: readonly ComposerOperation[];
-  readonly selectedBinding?: ComposerBinding;
   readonly selectedRouteModel?: RouteModelChoice | null;
   readonly conversationId?: string;
   readonly ready?: HostReady | null;

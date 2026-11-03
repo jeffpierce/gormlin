@@ -141,10 +141,6 @@ export function installShellContextMenuSurface(): () => void {
   return () => document.removeEventListener('contextmenu', handler, true);
 }
 
-export function currentContextMenuTarget(): ContextMenuTarget | null {
-  return lastMenuTarget;
-}
-
 export function matchingContextMenuTarget(command: ContextMenuCommand): ContextMenuTarget | null {
   return lastMenuTarget?.token === command.token ? lastMenuTarget : null;
 }

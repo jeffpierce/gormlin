@@ -74,11 +74,10 @@ export function useWorkspacePanels({ host, usage, enabled, activeSurface, onSele
   // Open control; a settled or replaced target returns its state instead, and the
   // Alerts surface shows that rather than a stale destination.
   const alertActivation = useAlertActivationRoute(alerts.view, onOpenAlertEvent, announce);
-  const selectedBinding = host.bindings.find((binding) => binding.model_binding_id === host.selectedBindingId);
   const admin = <><AdminView displayControls={displayControls} client={host.client} memoryBank={memoryBank} memorySemantic={memorySemantic} memoryIndex={memoryIndex} memoryGraph={memoryGraph} alerts={alerts} alertActivation={alertActivation} onOpenAlertEvent={onOpenAlertEvent} topology={host.providerTopology} ready={host.activeReady}
     commandJobs={panels.commandJobs} runListObservation={panels.runListObservation} teamsChannels={panels.teamsChannels} selectedRunId={panels.selectedRunId} onSelectRun={panels.onSelectRun}
     section={adminSection} onSectionChange={setAdminSection} operations={host.operations}
-    selectedBinding={selectedBinding} selectedRouteModel={host.selectedRouteModel} conversationId={host.activeId ?? undefined} bindings={host.bindings}
+    selectedRouteModel={host.selectedRouteModel} conversationId={host.activeId ?? undefined} bindings={host.bindings}
     onOpenUsage={usage.open} onOpenSetup={setup.open} onProbeBoard={onProbeBoard} onResumeConversation={onOpenConversation}
     onNewAgentConversation={async (definition) => { await host.createForAgent(definition); onOpenChat(); }} />
  {setup.error && <OnboardingStateRow state={stateFor('failed')} line={setup.error} live="alert" />}
