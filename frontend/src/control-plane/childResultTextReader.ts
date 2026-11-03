@@ -3,6 +3,7 @@ import { resultBlocks } from '../shell/transcriptToolResultParsing';
 import type { ToolResultBlock } from '../shell/transcriptToolResultTypes';
 import type { ChildResultObservation } from '../bridge/generated/childResult.gen';
 import type { ConversationCoordinate, DAGResultRef } from '../bridge/generated/dag.gen';
+import { markdownLinePlainText } from './markdownLinePlainText';
 
 export interface ChildResultTextTarget { readonly result: DAGResultRef; readonly child: ConversationCoordinate }
 export type ChildResultTextState = { readonly phase: 'idle' | 'queued' | 'reading' | 'ready' | 'error'; readonly texts?: readonly string[]; readonly previewTexts?: readonly string[]; readonly images?: readonly Extract<ToolResultBlock, { kind: 'image' }>[]; readonly error?: string };
@@ -28,29 +29,38 @@ function finalAssistantImages(observed: ChildResultObservation): readonly Extrac
   return resultBlocks(childResultFinalReportContent(observed)).filter((block): block is Extract<ToolResultBlock, { kind: 'image' }> => block.kind === 'image');
 }
 
-export function firstReadableResultLine(texts: readonly string[]): string | undefined {
+/** `markdown` is the source line (what copy-as-Markdown keeps); `text` is how the one-line cell reads it. */
+export interface ResultLinePreview { readonly markdown: string; readonly text: string }
+
+/** Lines inside a plain-text fence are literal output, not Markdown. */
+function resultLinePreview(texts: readonly string[], literal: boolean): ResultLinePreview | undefined {
   for (const text of texts) {
     const trimmed = text.trim();
     if (/^[\[{]/.test(trimmed)) { try { JSON.parse(trimmed); continue; } catch { /* ordinary prose may start with a bracket */ } }
     const lines = text.split(/\r?\n/);
     for (let index = 0; index < lines.length; index++) {
       const line = lines[index].trim();
-      const fence = line.match(/^(`{3,}|~{3,})\s*(.*)$/);
+      const fence = literal ? null : line.match(/^(`{3,}|~{3,})\s*(.*)$/);
       if (fence) {
         let end = index + 1;
         while (end < lines.length && !new RegExp(`^${fence[1][0]}{${fence[1].length},}\\s*$`).test(lines[end].trim())) end++;
         if (['', 'plain', 'text', 'plaintext', 'console'].includes(fence[2].toLocaleLowerCase())) {
-          const preview = firstReadableResultLine([lines.slice(index + 1, end).join('\n')]);
+          const preview = resultLinePreview([lines.slice(index + 1, end).join('\n')], true);
           if (preview) return preview;
         }
         index = end; continue;
       }
       if (!line || /^[\[\]{}\s,]+$/.test(line)) continue;
-      return line.replace(/^#{1,6}\s+/, '');
+      if (literal) return { markdown: line, text: line };
+      const plain = markdownLinePlainText(line);
+      if (plain) return { markdown: line.replace(/^#{1,6}\s+/, ''), text: plain };
     }
   }
   return undefined;
 }
+
+export const firstResultLinePreview = (texts: readonly string[]) => resultLinePreview(texts, false);
+export const firstReadableResultLine = (texts: readonly string[]) => firstResultLinePreview(texts)?.markdown;
 
 function validate(observed: ChildResultObservation, { result, child }: ChildResultTextTarget): void {
   const sameChild = (['conversation_id', 'standing_agent_id', 'head_id', 'generation'] as const).every((key) => observed.child[key] === child[key]);
