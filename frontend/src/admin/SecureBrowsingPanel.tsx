@@ -1,0 +1,114 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { HostClient } from '../bridge/client';
+import type { SecureBrowsingView, SessionView } from '../bridge/secureBrowsingClient';
+import { adminErrorText } from './adminErrorText';
+import { SecureBrowsingReach, reachDrafts, reachRules, type ReachDraft } from './SecureBrowsingReach';
+import './secureBrowsing.css';
+
+interface Draft { readonly issuer: string; readonly clientId: string; readonly reach: ReachDraft[] }
+
+const draftOf = (view: SecureBrowsingView): Draft =>
+  ({ issuer: view.settings.sso.issuer, clientId: view.settings.sso.client_id, reach: reachDrafts(view.settings.reach) });
+
+const stateText: Record<SessionView['state'], string> = {
+  not_configured: 'SSO is not configured. Secure tabs open any site until an issuer and client ID are saved.',
+  config_invalid: 'The saved settings are invalid, so secure tabs reach nothing until they are fixed.',
+  signed_out: 'Signed out. Secure tabs reach only the sign-in pages.',
+  restoring: 'Restoring the last sign-in…',
+  signing_in: 'Waiting for the sign-in in the secure tab…',
+  signed_in: 'Signed in.',
+};
+
+const localTime = (iso?: string) => iso ? new Date(iso).toLocaleString() : 'Unavailable';
+
+function Copyable({ label, value }: { readonly label: string; readonly value: string }) {
+  const [copied, setCopied] = useState(false);
+  return <div className="secureBrowsing__copy"><span>{label}</span><input readOnly value={value} onFocus={(event) => event.target.select()} aria-label={label} />
+    <button type="button" onClick={() => { void navigator.clipboard?.writeText(value).then(() => setCopied(true), () => setCopied(false)); }}>{copied ? 'Copied' : 'Copy'}</button></div>;
+}
+
+/** Admin's Secure browsing page: the SSO identity provider, its registration, the sign-in and the reach policy. */
+export function SecureBrowsingPanel({ client, onOpenBrowser }: { readonly client: HostClient; readonly onOpenBrowser?: () => void }) {
+  const [view, setView] = useState<SecureBrowsingView | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [status, setStatus] = useState<string | null>(null);
+  const mounted = useRef(true);
+  const read = useCallback(async () => {
+    try { const next = await client.secureBrowsingRead(); if (mounted.current) { setView(next); setDraft((current) => current ?? draftOf(next)); } }
+    catch (cause) { if (mounted.current) setError(adminErrorText(cause, 'Secure browsing state could not be read.')); }
+  }, [client]);
+  useEffect(() => { mounted.current = true; void read(); return () => { mounted.current = false; }; }, [read]);
+  const waiting = view?.session.state === 'signing_in' || view?.session.state === 'restoring';
+  useEffect(() => {
+    if (!waiting) return undefined;
+    const timer = window.setInterval(() => { void read(); }, 2000);
+    return () => window.clearInterval(timer);
+  }, [waiting, read]);
+  const run = async (work: () => Promise<SecureBrowsingView>, done: string, resetDraft = false) => {
+    setBusy(true); setError(null); setStatus(null);
+    try {
+      const next = await work();
+      if (!mounted.current) return;
+      setView(next); setStatus(done);
+      if (resetDraft) setDraft(draftOf(next));
+    } catch (cause) { if (mounted.current) setError(adminErrorText(cause, 'The secure browsing request failed.')); }
+    finally { if (mounted.current) setBusy(false); }
+  };
+  const save = () => draft && run(() => client.secureBrowsingSave({ sso: { issuer: draft.issuer, client_id: draft.clientId }, reach: reachRules(draft.reach) }), 'Secure browsing settings saved. The next secure-tab navigation uses them.', true);
+  const signIn = () => run(async () => { const next = await client.secureBrowsingSignIn(); onOpenBrowser?.(); return next; }, 'Sign-in opened in a secure tab. Finish it there.');
+  const session = view?.session;
+  const saved = view?.settings.sso;
+  const dirty = Boolean(draft && saved && (draft.issuer !== saved.issuer || draft.clientId !== saved.client_id || JSON.stringify(reachRules(draft.reach)) !== JSON.stringify(view?.settings.reach)));
+  return <section className="adminView__section secureBrowsing" aria-labelledby="admin-secure-browsing-heading">
+    <header className="adminView__pageHeader"><h1 id="admin-secure-browsing-heading">Secure browsing</h1><p>Secure tabs keep nothing on disk except history and sealed cookies. A single sign-on (SSO) sign-in decides which sites they may open.</p></header>
+    {error && <p role="alert" className="secureBrowsing__error">{error}</p>}
+    {status && !error && <p role="status" className="secureBrowsing__help">{status}</p>}
+    {!view || !draft ? <p className="secureBrowsing__help">Reading secure browsing state…</p> : <>
+      <div className="adminRuntime__card secureBrowsing__card">
+        <h2>Sign-in</h2>
+        <p role="status">{stateText[session!.state]}</p>
+        {session!.state === 'signed_in' && <dl>
+          <dt>Name</dt><dd>{session!.name || 'Not provided'}</dd>
+          <dt>Username</dt><dd>{session!.preferred_username || 'Not provided'}</dd>
+          <dt>Roles</dt><dd>{session!.roles.length ? session!.roles.join(', ') : 'None assigned'}</dd>
+          <dt>Token expires</dt><dd>{localTime(session!.expires_at)} (renewed automatically before then)</dd>
+          <dt>Reachable sites</dt><dd>{session!.reach_origins.length ? session!.reach_origins.join(', ') : 'Only the sign-in pages'}</dd>
+        </dl>}
+        {session!.state === 'signing_in' && session!.sign_in_deadline && <p className="secureBrowsing__help">The sign-in times out at {localTime(session!.sign_in_deadline)}.</p>}
+        {session!.cause && <p className="secureBrowsing__error">Last problem: {session!.cause}</p>}
+        {session!.persist_error && <p className="secureBrowsing__help">{session!.persist_error}</p>}
+        <div className="secureBrowsing__actions">
+          {session!.state === 'signing_in'
+            ? <button type="button" disabled={busy} onClick={() => void run(() => client.secureBrowsingCancelSignIn(), 'Sign-in cancelled.')}>Cancel sign-in</button>
+            : <button type="button" className="secureBrowsing__primary" disabled={busy || dirty || session!.state === 'not_configured' || session!.state === 'config_invalid'} onClick={() => void signIn()}>{session!.state === 'signed_in' ? 'Sign in again' : 'Sign in'}</button>}
+          <button type="button" disabled={busy || session!.state === 'not_configured'} onClick={() => void run(() => client.secureBrowsingSignOut(), 'Signed out. The sealed sign-in was removed.')}>Sign out</button>
+          {dirty && <span className="secureBrowsing__help">Save your changes before signing in.</span>}
+        </div>
+      </div>
+      <div className="adminRuntime__card secureBrowsing__card">
+        <h2>Identity provider</h2>
+        <p className="secureBrowsing__help">For Microsoft Entra ID the issuer is <code>https://login.microsoftonline.com/&lt;Directory (tenant) ID&gt;/v2.0</code> and the client ID is the app registration&apos;s Application (client) ID.</p>
+        {view.config_error && <p role="alert" className="secureBrowsing__error">{view.config_error}</p>}
+        <div className="secureBrowsing__fields">
+          <label>Issuer<input value={draft.issuer} spellCheck={false} autoComplete="off" disabled={busy} placeholder="https://login.microsoftonline.com/…/v2.0" onChange={(event) => setDraft({ ...draft, issuer: event.target.value })} /></label>
+          <label>Client ID<input value={draft.clientId} spellCheck={false} autoComplete="off" disabled={busy} onChange={(event) => setDraft({ ...draft, clientId: event.target.value })} /></label>
+        </div>
+        <h3>Register this in the identity provider</h3>
+        <Copyable label="Platform" value={view.registration.platform} />
+        <Copyable label="Redirect URI" value={view.registration.redirect_uri} />
+        <Copyable label="Manifest key (Entra: http loopback URIs go in the manifest)" value={view.registration.manifest_key} />
+        <Copyable label="Scopes requested" value={view.registration.scopes} />
+        <p className="secureBrowsing__help">The provider ignores the port of a loopback redirect, so Gormlin listens on a fresh port for each sign-in.</p>
+      </div>
+      <div className="adminRuntime__card secureBrowsing__card">
+        <SecureBrowsingReach drafts={draft.reach} disabled={busy} onChange={(reach) => setDraft({ ...draft, reach })} />
+      </div>
+      <div className="secureBrowsing__actions">
+        <button type="button" className="secureBrowsing__primary" disabled={busy || !dirty} onClick={() => void save()}>{busy ? 'Saving…' : 'Save secure browsing settings'}</button>
+        <button type="button" disabled={busy || !dirty} onClick={() => setDraft(draftOf(view))}>Discard changes</button>
+      </div>
+    </>}
+  </section>;
+}
