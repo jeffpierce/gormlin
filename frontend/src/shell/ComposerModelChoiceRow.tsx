@@ -30,7 +30,7 @@ export function ComposerModelChoiceRow({ option, selected, duplicateDisplayLabel
     title={extraReason}
     ref={optionRef} onClick={choose} onKeyDown={(event) => onNavigate(event, option)}>
     <span className="gormlinComposer__modelOptionName">
-      {option.modelId && <><span className="gormlinComposer__modelPrefix">{option.shortname} · </span><wbr /></>}
+      {option.modelId && <><span className="gormlinComposer__modelPrefix">{option.shortname} ·</span>{' '}<wbr /></>}
       <span className="gormlinComposer__modelChoiceName">{option.label}</span>
     </span>
     {caption && <span className="gormlinComposer__modelOptionMeta">{caption}</span>}
