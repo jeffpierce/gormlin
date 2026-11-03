@@ -22,15 +22,15 @@ func parseTarget(raw json.RawMessage) (target, error) {
 		URL string `json:"url"`
 	}
 	if len(raw) > maxURLBytes+256 {
-		return target{}, errors.New("web_fetch arguments are too large")
+		return target{}, errors.New(actionName + " arguments are too large")
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&p); err != nil {
-		return target{}, errors.New(`web_fetch takes exactly one argument: {"url": "<http or https URL>"}`)
+		return target{}, errors.New(actionName + ` takes one argument besides action: {"url": "<http or https URL>"}`)
 	}
 	if dec.Decode(new(any)) != io.EOF {
-		return target{}, errors.New("web_fetch arguments contain trailing data")
+		return target{}, errors.New(actionName + " arguments contain trailing data")
 	}
 	text := strings.TrimSpace(p.URL)
 	if text == "" || len(text) > maxURLBytes {

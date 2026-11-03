@@ -11,6 +11,11 @@ import (
 // ToolName is the registered tool name and the debug module name.
 const ToolName = "web_fetch"
 
+// actionName is what the provider calls: the browser family's fetch_page
+// action (DESIGN 6.7). Model-facing result and refusal text names it, never
+// the retired web_fetch tool.
+const actionName = "browser.fetch_page"
+
 // Declared bounds. Every wait, queue and size in the tool is one of these.
 const (
 	startInterval   = time.Second      // at most one fetch started per second, all agents
