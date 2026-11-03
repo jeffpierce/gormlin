@@ -11,6 +11,7 @@ type browserTabState struct {
 	URL                                string
 	Title                              string
 	LoadError                          string
+	loadErrorCode                      int64 // the net error LoadError reports; 0 when none
 	Loading                            bool
 	Pinned                             bool
 	FaviconURL                         string // fetched image as a data: URL, "" until fetched

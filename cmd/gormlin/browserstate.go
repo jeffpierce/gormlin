@@ -1,8 +1,6 @@
 package main
 
 import (
-	"fmt"
-	"strings"
 	"time"
 
 	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
@@ -63,7 +61,7 @@ func (b *browserWiring) routeEvent(ev cef.Event) {
 		b.mu.Lock()
 		b.forgetFaviconOnOriginChangeLocked(tab, ev.Address)
 		tab.URL = ev.Address
-		tab.LoadError = ""
+		tab.LoadError, tab.loadErrorCode = "", 0
 		if ev.Handle == b.activeHandle {
 			b.url = ev.Address
 			b.stateError = ""
@@ -81,7 +79,7 @@ func (b *browserWiring) routeEvent(ev cef.Event) {
 		b.postState()
 	case cef.EventLoadStart:
 		b.mu.Lock()
-		tab.LoadError = ""
+		tab.LoadError, tab.loadErrorCode = "", 0
 		if ev.Handle == b.activeHandle {
 			b.stateError = ""
 		}
@@ -105,17 +103,9 @@ func (b *browserWiring) routeEvent(ev cef.Event) {
 		b.postState()
 	case cef.EventLoadError:
 		b.mu.Lock()
-		tab.LoadError = boundedBrowserCause(ev.LoadError.URL, ev.LoadError.Code)
-		// The error page stands at the failed address, as in Chrome, so a tab
-		// restored to an unreachable site is not saved as about:blank. A
-		// cancelled navigation (ERR_ABORTED) leaves the committed page.
-		if ev.LoadError.Code != netErrAborted && ev.LoadError.URL != "" {
-			tab.URL = ev.LoadError.URL
-			if ev.Handle == b.activeHandle {
-				b.url = ev.LoadError.URL
-			}
-		}
+		report := b.applyLoadErrorLocked(tab, ev)
 		b.mu.Unlock()
+		b.logLoadError(ev, report)
 		b.postState()
 	case cef.EventTitle:
 		b.mu.Lock()
@@ -213,21 +203,6 @@ func (b *browserWiring) refreshNavFlagsLocked() {
 	if forwardErr == nil {
 		b.canGoForward = forward
 	}
-}
-
-func boundedBrowserCause(failedURL string, code int64) string {
-	value := fmt.Sprintf("load failed (%d)", code)
-	if code == -3 {
-		value = "load cancelled (-3)"
-	}
-	if failedURL != "" {
-		value += ": " + failedURL
-	}
-	value = strings.TrimSpace(value)
-	if len(value) > 256 {
-		value = value[:256]
-	}
-	return value
 }
 
 func (b *browserWiring) RepostState() { b.postState() }
