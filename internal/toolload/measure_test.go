@@ -37,7 +37,6 @@ import (
 	"github.com/jeffpierce/gormlin/internal/tools/schedule"
 	"github.com/jeffpierce/gormlin/internal/tools/skill"
 	"github.com/jeffpierce/gormlin/internal/tools/standingagent"
-	"github.com/jeffpierce/gormlin/internal/tools/teams"
 	"github.com/jeffpierce/gormlin/internal/tools/webfetch"
 	"github.com/jeffpierce/gormlin/internal/tools/webmcp"
 	"github.com/jeffpierce/gormlin/internal/tools/websearch"
@@ -60,7 +59,7 @@ func catalog(t *testing.T) []seam.ToolDefinition {
 	}
 	for _, d := range []tools.ToolDefinition{
 		fs.FamilyDefinition(), execTool.Definition(), mcpgateway.Definition(), notify.Definition(), computeruse.Definition(),
-		teams.Definition(), websearch.Definition(), plan.PlanDefinition(), askuser.Definition(),
+		websearch.Definition(), plan.PlanDefinition(), askuser.Definition(),
 	} {
 		registry.Register(d, noop)
 	}
@@ -264,11 +263,12 @@ func TestToolReferenceReachesAnthropicToolResult(t *testing.T) {
 
 // The provider-visible surface is DESIGN 6.7 minus palace_message (Jeff,
 // 2026-11-02: the Palace mailbox is not used for live messaging) and minus
-// config_reload (no such capability exists), plus the operator-interaction
+// config_reload (no such capability exists), minus teams (Jeff, 2026-11-03:
+// Teams is out of 1.0; cmd/gormlin teamsToolReleased), plus the operator-interaction
 // tools that have no family in the design and are reported, not invented into one.
 func TestProviderSurfaceMatchesDesign67(t *testing.T) {
 	want := []string{"agents", "ask_user", "browser", "computer_use", "dag", "exec", "fs", "introspect", "jobs", "mcp",
-		"notify", "palace", "plan", "spawn_agent", "teams", "web_search"}
+		"notify", "palace", "plan", "spawn_agent", "web_search"}
 	var got []string
 	for _, d := range catalog(t) {
 		got = append(got, d.Name)

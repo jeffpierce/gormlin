@@ -3,6 +3,7 @@ import type { useBrowserDriving } from './useBrowserDriving';
 import type { ConversationWorkflowControlsHandle } from './ConversationWorkflowControls';
 import type { QuickAction } from './QuickActions';
 import type { StageTab } from './StageTabBar';
+import { TEAMS_UI_RELEASED } from './releaseFeatures';
 import type { useUsageDialog } from './useUsageDialog';
 
 interface QuickActionSources {
@@ -20,7 +21,7 @@ export function useQuickActions({ openStage, usage, conversationPickerRef, newCo
       { id: 'board', label: 'Open Board', run: () => openStage('board') },
       { id: 'jobs', label: 'Open Jobs', hint: 'Ctrl+7', run: () => openStage('jobs') },
       { id: 'browser', label: 'Open Browser', hint: 'Ctrl+6', run: () => openStage('browser') },
-      { id: 'teams', label: 'Open Teams', hint: 'Ctrl+5', run: () => openStage('teams') },
+      ...(TEAMS_UI_RELEASED ? [{ id: 'teams', label: 'Open Teams', hint: 'Ctrl+5', run: () => openStage('teams') }] : []),
       { id: 'admin', label: 'Open Admin', run: () => openStage('admin') },
       { id: 'new', label: 'New conversation', run: newConversation },
       { id: 'search', label: 'Search conversations', hint: 'Ctrl+K', run: () => conversationPickerRef.current?.openSearch() },

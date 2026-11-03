@@ -16,6 +16,11 @@ import (
 	toolsteams "github.com/jeffpierce/gormlin/internal/tools/teams"
 )
 
+// teamsToolReleased offers agents the teams tool. Off for 1.0 (Jeff 2026-11-03:
+// Teams is moved out of 1.0, "proceed with hiding it again"); the Teams host,
+// store and bridge routes still compose, so true restores the tool unchanged.
+const teamsToolReleased = false
+
 // registerConversationTools registers the agent tools that act on
 // conversations, child agents, standing agents and provider models. It returns
 // the standing-agent retire/restore service, which the Admin bridge route shares.
@@ -33,6 +38,10 @@ func (w *windowStartup) registerConversationTools(d windowDeps, authority *messa
 	w.registry.MustMountFamily(tools.AgentsFamily, tools.Member{Prefix: "conversation_", Def: toolsconversations.Definition(),
 		Handler: toolsconversations.Handler(toolsconversations.Config{Lifetime: w.ctx, Catalog: w.store, Archive: w.store})})
 	w.registry.RegisterRich(toolsnotify.Definition(), toolsnotify.Handler(toolsnotify.Config{Lifetime: w.ctx, Alerts: alerts, Log: w.log}))
-	w.registry.RegisterRich(toolsteams.Definition(), toolsteams.Handler(toolsteams.Config{Lifetime: w.ctx, Teams: teamsHost}))
+	if teamsToolReleased {
+		w.registry.RegisterRich(toolsteams.Definition(), toolsteams.Handler(toolsteams.Config{Lifetime: w.ctx, Teams: teamsHost}))
+	} else {
+		w.log.Info("tool family not released", "module", "tools", "receipt", true, "family", toolsteams.ToolName, "reason", "post_1_0")
+	}
 	return lifecycle
 }

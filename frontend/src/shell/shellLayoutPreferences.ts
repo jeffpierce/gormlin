@@ -1,4 +1,5 @@
 import type { Density, PanePosition, StageLayout, StageTab } from './useShellState';
+import { TEAMS_UI_RELEASED } from './releaseFeatures';
 
 const KEY = 'gormlin.shell.layout.v1';
 export interface ShellLayoutPreferences {
@@ -18,7 +19,7 @@ export const DEFAULT_SHELL_LAYOUT: ShellLayoutPreferences = {
   densityOverride: null, compactChat: true, chatCollapsed: false,
   reviewLayout: 'stacked', reviewStack: 54, reviewSide: (1.1 / 2.1) * 100,
 };
-const tabs = ['board', 'browser', 'jobs', 'admin', 'teams'];
+const tabs = ['board', 'browser', 'jobs', 'admin', ...(TEAMS_UI_RELEASED ? ['teams'] : [])];
 const layouts = ['single', 'stacked', 'side'];
 const bounded = (value: unknown, min: number, max: number, fallback: number): number =>
   typeof value === 'number' && Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
@@ -28,14 +29,17 @@ export function readShellLayout(): ShellLayoutPreferences {
     const raw = window.localStorage.getItem(KEY);
     if (!raw) return DEFAULT_SHELL_LAYOUT;
     const value = JSON.parse(raw) as Record<string, unknown>;
+    // A Teams stage saved while Teams was released lands on Chat, not a blank stage.
+    const unreleasedTeams = !TEAMS_UI_RELEASED && value.stageTab === 'teams';
+    if (unreleasedTeams) console.info('shell.stage.unreleased', { tab: 'teams', source: 'saved_layout', landed: 'chat' });
     return {
       stageTab: tabs.includes(String(value.stageTab)) ? value.stageTab as StageTab : DEFAULT_SHELL_LAYOUT.stageTab,
       stageLayout: layouts.includes(String(value.stageLayout)) ? value.stageLayout as StageLayout : DEFAULT_SHELL_LAYOUT.stageLayout,
       panePosition: value.panePosition === 'right' ? 'right' : 'left',
       chatSplit: bounded(value.chatSplit, 28, 60, DEFAULT_SHELL_LAYOUT.chatSplit),
       densityOverride: value.densityOverride === 'aaa' || value.densityOverride === 'compact' ? value.densityOverride : null,
-      compactChat: typeof value.compactChat === 'boolean' ? value.compactChat : DEFAULT_SHELL_LAYOUT.compactChat,
-      chatCollapsed: typeof value.chatCollapsed === 'boolean' ? value.chatCollapsed : DEFAULT_SHELL_LAYOUT.chatCollapsed,
+      compactChat: unreleasedTeams ? true : typeof value.compactChat === 'boolean' ? value.compactChat : DEFAULT_SHELL_LAYOUT.compactChat,
+      chatCollapsed: unreleasedTeams ? false : typeof value.chatCollapsed === 'boolean' ? value.chatCollapsed : DEFAULT_SHELL_LAYOUT.chatCollapsed,
       reviewLayout: layouts.includes(String(value.reviewLayout)) ? value.reviewLayout as ShellLayoutPreferences['reviewLayout'] : DEFAULT_SHELL_LAYOUT.reviewLayout,
       reviewStack: bounded(value.reviewStack, 20, 80, DEFAULT_SHELL_LAYOUT.reviewStack),
       reviewSide: bounded(value.reviewSide, 20, 80, DEFAULT_SHELL_LAYOUT.reviewSide),
