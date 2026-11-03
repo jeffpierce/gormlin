@@ -16,13 +16,6 @@ const (
 	BrowserOwnerUnavailable BrowserOwnerState = "unavailable"
 )
 
-// BrowserZoom is the page zoom the host last applied. ReceiptID changes with
-// every zoom step, so a viewer can tell a new step from one it already showed.
-type BrowserZoom struct {
-	ReceiptID string `json:"receipt_id"`
-	Percent   int    `json:"percent"`
-}
-
 // BrowserDownloadState is the closed set of download states.
 type BrowserDownloadState string
 
@@ -117,7 +110,6 @@ type BrowserStateEvent struct {
 	Answers          []BrowserAnswerReference  `json:"answers"`
 	Downloads        []BrowserDownload         `json:"downloads"`
 	Find             *BrowserFind              `json:"find"`
-	PageZoom         *BrowserZoom              `json:"page_zoom"`
 	PagePermissions  []BrowserPagePermission   `json:"page_permissions"`
 	Popups           []BrowserPopup            `json:"popups"`
 	PageRules        []PagePermissionRule      `json:"page_permission_rules"`

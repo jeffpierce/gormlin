@@ -36,11 +36,11 @@ export function BrowserDownloads({ downloads, open, disabled, onOpenChange, onAc
   const act = (action: BrowserControlAction, id: number): void => onAction(action, undefined, { download_id: id });
   return <span className="browser-downloads">
     <span className="gormlin-visually-hidden" role="status" aria-live="polite">{announcement}</span>
-    <button type="button" className="browser-chrome__icon-button target-size" aria-label={running > 0 ? `Downloads, ${running} running` : 'Downloads'}
+    <button type="button" data-browser-panel="downloads-toggle" className="browser-chrome__icon-button target-size" aria-label={running > 0 ? `Downloads, ${running} running` : 'Downloads'}
       aria-expanded={open} aria-keyshortcuts="Control+J" title="Downloads (Ctrl+J)" onClick={() => onOpenChange(!open)}>
       <DownloadIcon />{running > 0 && <span className="browser-downloads__badge" aria-hidden="true">{running}</span>}
     </button>
-    {open && <section ref={panelRef} className="browser-downloads__panel" aria-label="Downloads" data-browser-overlay="downloads" data-browser-overlay-rect="downloads"
+    {open && <section ref={panelRef} className="browser-downloads__panel" aria-label="Downloads" data-browser-panel="downloads" data-browser-overlay="downloads" data-browser-overlay-rect="downloads"
       onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onOpenChange(false); } }}>
       <header><strong>DOWNLOADS</strong>
         <button type="button" disabled={disabled || finished === 0} onClick={() => onAction('download_clear')}>Clear finished</button>

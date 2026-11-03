@@ -16,7 +16,7 @@ export interface BrowserSiteRulesProps {
 
 /** Saved site permission decisions, opened from the browser menu; Forget makes the site ask again. */
 export function BrowserSiteRules({ rules, disabled, onAction, onClose }: BrowserSiteRulesProps): ReactElement {
-  return <section className="browser-page-access__rules" aria-label="Saved site permissions">
+  return <section data-browser-panel="site_rules" className="browser-page-access__rules" aria-label="Saved site permissions">
     <header><strong>Saved site permissions ({rules.length})</strong>
       <button type="button" aria-label="Close saved site permissions" onClick={onClose}>Close</button></header>
     {rules.length === 0 ? <p className="browser-page-access__note">No saved decisions. Choosing Always allow or Block on a prompt saves one here.</p>

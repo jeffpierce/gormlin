@@ -133,7 +133,8 @@ export function useComposerImages(
       if (!stale) {
         const message = errorMessage(error);
         terminal = false;
-        update(image, (current) => ({ ...current, state: 'failed', error: message }));
+        const code = typeof (error as { code?: unknown } | null)?.code === 'string' ? (error as { code: string }).code : undefined;
+        update(image, (current) => ({ ...current, state: 'failed', error: message, errorCode: code }));
         announce?.('assertive', `${image.filename} failed: ${message}`);
       }
     } finally {

@@ -73,6 +73,7 @@ func (b *browserWiring) routeEvent(ev cef.Event) {
 			historyReason, historyEntryID, historyRequestID = b.recordHistoryAddressLocked(tab, ev.Address)
 		}
 		b.mu.Unlock()
+		go b.refreshTabZoom(ev.Handle, "navigation_commit")
 		if historyReason != "" {
 			b.log.Info("browser history address observed", "module", string(seam.ModuleBrowser),
 				"receipt", true, "reason", historyReason, "entry_id", historyEntryID,
@@ -102,6 +103,7 @@ func (b *browserWiring) routeEvent(ev cef.Event) {
 	case cef.EventLoadEnd:
 		b.mu.Lock()
 		b.mu.Unlock()
+		go b.refreshTabZoom(ev.Handle, "load_end")
 		b.postState()
 	case cef.EventLoadError:
 		b.mu.Lock()
@@ -159,6 +161,11 @@ func (b *browserWiring) postState() {
 		close(b.observationChanged)
 	}
 	b.observationChanged = make(chan struct{})
+	if b.activeHandle != 0 && b.activeHandle != b.chrome.zoomSeenHandle {
+		// Any tab activation path ends here: read the newly shown tab's zoom.
+		b.chrome.zoomSeenHandle = b.activeHandle
+		go b.refreshTabZoom(b.activeHandle, "tab_activated")
+	}
 	state := seam.BrowserStateEvent{
 		InputOwner: owner,
 		Attached:   b.attached, TargetID: b.targetID, Generation: b.generation,

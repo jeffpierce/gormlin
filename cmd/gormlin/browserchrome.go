@@ -25,7 +25,8 @@ type browserChromeState struct {
 	downloads    []bridge.BrowserDownload // oldest first
 	lastProgress time.Time
 	find         *bridge.BrowserFind
-	zoom         *bridge.BrowserZoom
+	// zoomSeenHandle is the active tab whose zoom was last read for the chrome.
+	zoomSeenHandle cef.Handle
 }
 
 func (c *browserChromeState) downloadsCopy() []bridge.BrowserDownload {

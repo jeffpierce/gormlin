@@ -16,7 +16,9 @@ const TITLES: Readonly<Record<string, string>> = {
 
 function noticeState(status: ConfigFileStatus): PresentationState {
   switch (status.outcome) {
-    case 'applied': case 'partially_applied': return stateFor('applied');
+    case 'applied': return stateFor('applied');
+    case 'partially_applied': return stateFor('partly-applied');
+    case 'not_applied': return stateFor('not-applied');
     case 'waiting': return stateFor('pending');
     default: return stateFor('failed');
   }

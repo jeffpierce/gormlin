@@ -27,6 +27,5 @@ func (b *browserWiring) routeChromeEvent(ev cef.Event) bool {
 func (b *browserWiring) addChromeState(state *seam.BrowserStateEvent) {
 	state.Downloads = b.chrome.downloadsCopy()
 	state.Find = b.chrome.findCopy()
-	state.PageZoom = b.chrome.zoom
 	state.PagePermissions, state.Popups, state.PageRules = b.pageAccessLocked()
 }

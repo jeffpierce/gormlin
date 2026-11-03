@@ -1,26 +1,31 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react';
-import type { BrowserZoom } from './browserClient';
 
 const SHOW_MS = 1500;
 
 /**
- * The page zoom after a Ctrl +/-/0 step, shown briefly and announced. A zoom
- * receipt already present when the chrome mounts is old news, not a new step.
+ * The active tab's page zoom, shown for as long as it is not 100% so a zoomed page
+ * always shows its level and the reset button. When the same tab returns to 100%
+ * the level flashes briefly and is announced. Switching tabs never flashes.
  */
-export function BrowserZoomBadge({ zoom }: { readonly zoom: BrowserZoom | null | undefined }): ReactElement {
-  const seen = useRef(zoom?.receipt_id ?? '');
-  const [percent, setPercent] = useState<number | null>(null);
-  const receipt = zoom?.receipt_id ?? '';
+export function BrowserZoomBadge({ tabId, percent, onReset }: {
+  readonly tabId: string; readonly percent: number; readonly onReset: () => void;
+}): ReactElement {
+  const last = useRef({ tabId, percent });
+  const [flash, setFlash] = useState(false);
   useEffect(() => {
-    if (zoom === null || zoom === undefined || receipt === seen.current) return undefined;
-    seen.current = receipt;
-    setPercent(zoom.percent);
-    const timer = setTimeout(() => setPercent(null), SHOW_MS);
+    const before = last.current;
+    last.current = { tabId, percent };
+    if (before.tabId !== tabId || before.percent === 100 || percent !== 100) { setFlash(false); return undefined; }
+    setFlash(true);
+    const timer = setTimeout(() => setFlash(false), SHOW_MS);
     return () => clearTimeout(timer);
-  }, [receipt, zoom]);
+  }, [tabId, percent]);
+  const shown = percent !== 100 ? percent : flash ? 100 : null;
   return <>
-    <span className="gormlin-visually-hidden" role="status" aria-live="polite">{percent === null ? '' : `Page zoom ${percent}%.`}</span>
-    {percent !== null && <span className="browser-chrome__zoom-badge" aria-hidden="true">{percent}%</span>}
+    <span className="gormlin-visually-hidden" role="status" aria-live="polite">{shown === null ? '' : `Page zoom ${shown}%.`}</span>
+    {shown !== null && (shown !== 100
+      ? <button type="button" className="browser-chrome__zoom-badge" aria-label={`Reset zoom (${shown}%)`} title="Reset zoom (Ctrl+0)" onClick={onReset}>{shown}%</button>
+      : <span className="browser-chrome__zoom-badge" aria-hidden="true">{shown}%</span>)}
   </>;
 }
 

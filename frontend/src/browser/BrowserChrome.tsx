@@ -14,6 +14,7 @@ import { BrowserFindBar } from './BrowserFindBar';
 import { BrowserPageAccess } from './BrowserPageAccess';
 import { WebMCPSiteTools } from './WebMCPSiteTools';
 import { BrowserTabMenu } from './BrowserTabMenu';
+import { useBrowserPanels } from './useBrowserPanels';
 import { useBrowserShortcutReceipts, useBrowserShortcuts } from './useBrowserShortcuts';
 import { Tabs } from '../primitives/tabs';
 import { BookmarkIcon, LockIcon, PlusIcon, SendIcon } from './browserChromeIcons';
@@ -49,9 +50,10 @@ export function BrowserChrome({
   const [editing, setEditing] = useState(false);
   const [highlightedSuggestionId, setHighlightedSuggestionId] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
-  const [downloadsOpen, setDownloadsOpen] = useState(false);
-  const [bookmarksOpen, setBookmarksOpen] = useState(false);
-  const [siteRulesOpen, setSiteRulesOpen] = useState(false);
+  const panels = useBrowserPanels();
+  const downloadsOpen = panels.open === 'downloads';
+  const bookmarksOpen = panels.open === 'bookmarks';
+  const siteRulesOpen = panels.open === 'site_rules';
   const [findOpen, setFindOpen] = useState(false);
   const [findFocus, setFindFocus] = useState(0);
   const [tabMenu, setTabMenu] = useState<{ readonly x: number; readonly y: number; readonly tabId: string } | null>(null);
@@ -148,7 +150,7 @@ export function BrowserChrome({
   }, [busyActions, state.history_status?.revision]);
   useBrowserShortcutFocus(state, draft, inputRef, onDraftChange, markEditing);
   useBrowserChromeKeys({ state, answer, answerSelected, navigationDisabled, inputRef, onAction, onDraftChange, beginInputEditing, markEditing });
-  const panelHandlers = { openFind: () => { setFindOpen(true); setFindFocus((n) => n + 1); }, openDownloads: () => setDownloadsOpen(true), openBookmarks: () => setBookmarksOpen(true), showHistory: () => { if (trailCollapsed) onToggleTrail(); } };
+  const panelHandlers = { openFind: () => { setFindOpen(true); setFindFocus((n) => n + 1); }, openDownloads: () => panels.show('downloads'), openBookmarks: () => panels.show('bookmarks'), showHistory: () => { if (trailCollapsed) onToggleTrail(); } };
   useBrowserShortcuts({ state, navigationDisabled, onAction, ...panelHandlers });
   useBrowserShortcutReceipts(state, panelHandlers);
   const closeFind = (): void => { setFindOpen(false); onAction('stop_find'); };
@@ -249,7 +251,7 @@ export function BrowserChrome({
           placeholder={mode === 'ask' ? 'Ask about this page' : mode === 'command' ? 'Type a browser command' : (state.url ?? 'Search or enter URL')}
           spellCheck={false}
           disabled={inputDisabled} />
-        <BrowserZoomBadge zoom={state.page_zoom} />
+        <BrowserZoomBadge tabId={state.active_tab_id} percent={state.tabs.find((tab) => tab.id === state.active_tab_id)?.zoom_percent ?? 100} onReset={() => onAction('page_zoom_reset')} />
         <button ref={sendRef} type="submit" className="browser-chrome__send target-size" aria-label={toolbarLabel} disabled={answerResting || navigationDisabled || navigationBusy || typed === ''}>
         <SendIcon />
         </button>
@@ -263,10 +265,10 @@ export function BrowserChrome({
           onClick={() => onAction('toggle_bookmark')}>
         <BookmarkIcon filled={bookmarked} />
         </button>
-        <BrowserDownloads downloads={state.downloads ?? []} open={downloadsOpen} disabled={navigationDisabled} onOpenChange={setDownloadsOpen} onAction={onAction} />
+        <BrowserDownloads downloads={state.downloads ?? []} open={downloadsOpen} disabled={navigationDisabled} onOpenChange={(next) => (next ? panels.show('downloads') : panels.hide('downloads'))} onAction={onAction} />
         <BrowserExtensions />
         <WebMCPSiteTools />
-        <BrowserCommandMenu state={state} nativeLoading={nativeLoading} onBookmarks={() => setBookmarksOpen(true)} onSitePermissions={() => setSiteRulesOpen(true)} onNavigate={dispatchNavigation} onAction={onAction} />
+        <BrowserCommandMenu state={state} nativeLoading={nativeLoading} onBookmarks={() => panels.show('bookmarks')} onSitePermissions={() => panels.show('site_rules')} onNavigate={dispatchNavigation} onAction={onAction} />
         </form>
         {suggestionOpen && <div ref={popupRef} className="browser-one-field__popup" data-browser-overlay="suggestions" data-browser-overlay-rect="suggestions" onBlur={handleFocusBoundaryBlur}>
         <BrowserOneFieldSuggestions
@@ -279,8 +281,8 @@ export function BrowserChrome({
           onRetryHistory={() => { retryFocus.current = true; onAction('retry_history'); }}
           onActivate={activate} />
         </div>}{notice !== '' && <div className="browser-chrome__mode-notice" role="status">{notice}</div>}
-        <BrowserPageAccess prompts={state.page_permissions ?? []} popups={state.popups ?? []} rules={state.page_permission_rules ?? []} rulesOpen={siteRulesOpen} onRulesClose={() => setSiteRulesOpen(false)} activeTabId={state.active_tab_id} disabled={navigationDisabled} onAction={onAction} />
-        {bookmarksOpen && <BrowserBookmarks bookmarks={state.bookmarks} disabled={navigationDisabled} onClose={() => setBookmarksOpen(false)} onAction={(action, url, options) => (action === 'navigate' ? dispatchNavigation(action, url, options) : onAction(action, url, options))} />}
+        <BrowserPageAccess prompts={state.page_permissions ?? []} popups={state.popups ?? []} rules={state.page_permission_rules ?? []} rulesOpen={siteRulesOpen} onRulesClose={() => panels.hide('site_rules')} activeTabId={state.active_tab_id} disabled={navigationDisabled} onAction={onAction} />
+        {bookmarksOpen && <BrowserBookmarks bookmarks={state.bookmarks} disabled={navigationDisabled} onClose={() => panels.hide('bookmarks')} onAction={(action, url, options) => (action === 'navigate' ? dispatchNavigation(action, url, options) : onAction(action, url, options))} />}
         {findOpen && <BrowserFindBar find={state.find ?? null} focusRequest={findFocus} disabled={navigationDisabled} onAction={onAction} onClose={closeFind} />}
         {tabMenu !== null && state.tabs.some((tab) => tab.id === tabMenu.tabId) && <BrowserTabMenu anchor={tabMenu} tab={state.tabs.find((tab) => tab.id === tabMenu.tabId)!} openTabs={state.tabs.length} disabled={navigationDisabled} onAction={onAction} onClose={() => setTabMenu(null)} />}
       </div></div>

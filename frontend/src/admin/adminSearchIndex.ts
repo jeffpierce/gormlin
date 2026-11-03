@@ -13,7 +13,7 @@ export const ADMIN_SEARCH_KEYWORDS: Readonly<Record<AdminSection, readonly strin
   teamsChannels: ['Team channels', 'Teams', 'Channels'],
   sessions: ['Conversations', 'Resume', 'Session mode', 'Session token budget', 'Routes', 'Catalog'],
   memory: ['Memory Bank', 'Databases', 'Create database', 'Recall', 'Semantic search', 'Index', 'Graph', 'Relationships', 'Memories', 'Archived'],
-  tools: ['Editor executable', 'Editor arguments', 'Exec runtimes', 'Security', 'Sandbox', 'Egress', 'Permissions', 'Review attribution', 'Co-author', 'Registered tools'],
+  tools: ['Editor executable', 'Editor arguments', 'Exec runtimes', 'Security', 'Sandbox', 'Egress', 'Permissions', 'Site permissions', 'Permission rules', 'Conversation grants', 'Agent sandboxes', 'Agent egress', 'Container runtime', 'Review attribution', 'Co-author', 'Registered tools'],
   integrations: ['Web search (Brave)', 'Brave API key', 'web_search', 'Palace tool faces', 'Palace profiles', 'MCP servers', 'Discord', 'Skills directories', 'Providers observed'],
   credentials: ['Credential references', 'Add credential', 'Replace key', 'Remove', 'Secure storage', 'OAuth', 'API key'],
   diagnostics: ['Recent problems', 'Errors', 'Logs', 'Host diagnostics'],

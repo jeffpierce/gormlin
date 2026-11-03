@@ -259,7 +259,6 @@ export interface BrowserStateEvent {
   readonly answers: readonly BrowserAnswerReference[];
   readonly downloads: readonly BrowserDownload[];
   readonly find: BrowserFind | null;
-  readonly page_zoom: BrowserZoom | null;
   readonly page_permissions: readonly BrowserPagePermission[];
   readonly popups: readonly BrowserPopup[];
   readonly page_permission_rules: readonly PagePermissionRule[];
@@ -273,10 +272,6 @@ export interface BrowserTab {
   readonly title: string;
   readonly loading: boolean;
   readonly pinned: boolean;
+  readonly zoom_percent?: number;
   readonly favicon_url?: string;
-}
-
-export interface BrowserZoom {
-  readonly receipt_id: string;
-  readonly percent: number;
 }
