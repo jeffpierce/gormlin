@@ -1,3 +1,4 @@
+import { failedActionVerb } from './toolActionVerbs';
 // A failed call must not wear its success verb: the row says what could not be done.
 const fixed: Record<string, string> = {
   web_search: 'Could not search the web', web_fetch: 'Could not fetch a page',
@@ -13,7 +14,7 @@ export function failedToolAction(name: string, action: string): string {
     const [verb, ...rest] = action.split(' ');
     if (fsVerbs[verb] !== undefined) return `Could not ${fsVerbs[verb]}${rest.length ? ` ${rest.join(' ')}` : ' files'}`;
   }
-  return action;
+  return failedActionVerb(name, action) ?? action;
 }
 
 /** Refusal is declared by the error code, never guessed from wording. */
