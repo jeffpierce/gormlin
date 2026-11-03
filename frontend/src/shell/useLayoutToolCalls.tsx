@@ -48,7 +48,9 @@ export function useLayoutToolCalls(configHoldCleared = false, onSendAgain?: Send
       // an invented summary sentence.
       const name = toolCall.kind === 'live-tool-call' ? toolCall.name : toolCall.outcome;
       const detail = browserPresentation?.detail ?? (toolCall.kind === 'live-tool-call' ? (toolCall.errorMessage ?? toolCall.result ?? toolCall.note ?? '') : toolCall.error ? JSON.stringify(toolCall.error, null, 2) : toolCall.detail);
-      const callSummary = toolCall.kind === 'live-tool-call' && (toolCall.action || toolCall.target)
+      // One caption builder (toolResultPresentation) for live and replayed cards; the
+      // host's raw action/target text is only a fallback when no arguments were recorded.
+      const callSummary = toolCall.kind === 'live-tool-call' && toolCall.arguments === undefined && (toolCall.action || toolCall.target)
         ? `${toolCall.action ?? ''}${toolCall.action && toolCall.target ? ' ' : ''}${toolCall.target ?? ''}` : undefined;
       const summary = callSummary ?? browserPresentation?.detail ?? human?.summary ?? (toolCall.kind === 'outcome' ? toolCall.detail : detail);
       const stateWord = browserPresentation?.stateWord ?? human?.stateWord ?? status.word;
