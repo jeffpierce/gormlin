@@ -15,7 +15,7 @@ func TestArchiveUnarchiveDeleteKeepTheActiveViewTrue(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := New(files, nil)
-	if err := s.Write(Job{ID: "a", Kind: "goal", State: StateRunning}); err != nil {
+	if err := s.Write(Job{ID: "a", Kind: "child", State: StateRunning}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Write(Job{ID: "b", Kind: "dag", State: StateDone}); err != nil {

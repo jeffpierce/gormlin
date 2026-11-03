@@ -111,12 +111,9 @@ func (b *browserWiring) routeEvent(ev cef.Event) {
 		b.postState()
 	case cef.EventTitle:
 		b.mu.Lock()
-		tab.Title = ev.Title
-		if ev.Handle == b.activeHandle {
-			b.title = ev.Title
-			b.updateHistoryTitleLocked(tab, ev.Title)
-		}
+		kept := b.observeTitleLocked(tab, ev)
 		b.mu.Unlock()
+		b.logHistoryTitleKept(kept)
 		b.postState()
 	}
 	if ev.Kind == cef.EventAddress || ev.Kind == cef.EventTitle || ev.Kind == cef.EventLoadError {

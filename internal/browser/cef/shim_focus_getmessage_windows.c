@@ -4,10 +4,13 @@
 #include "shim_focus_trace_private.h"
 #include "shim_views_private.h"
 #include "shim_caption_windows.h"
+#include "shim_page_activation.h"
 
 /* Thread-local native shell-focus handoff. The hook inspects removed mouse
  * button-down message identity/target only; it never edits MSG or forwards
- * input. Content targets keep their existing BrowserHost ownership. */
+ * input. Content targets keep their existing BrowserHost ownership and are
+ * reported once per button-down as SHIM_EV_PAGE_ACTIVATED, so the shell can
+ * close its open panels on a click it never sees. */
 static HHOOK focus_getmessage_hook;
 static DWORD focus_getmessage_thread;
 
@@ -35,13 +38,14 @@ static LRESULT CALLBACK focus_getmessage_proc(int code, WPARAM wparam,
       int shell_target = shell != NULL &&
           (message->hwnd == shell || IsChild(shell, message->hwnd));
       int handle;
-      if (shell_target || shim_focus_trace_native_input_active()) {
-        for (handle = shim_table_next(0); handle;
-             handle = shim_table_next(handle)) {
-          if (content_target(handle, message->hwnd)) {
+      for (handle = shim_table_next(0); handle;
+           handle = shim_table_next(handle)) {
+        if (content_target(handle, message->hwnd)) {
+          if (shell_target || shim_focus_trace_native_input_active())
             shim_focus_trace_mouse_entry(handle, 10);
-            return CallNextHookEx(focus_getmessage_hook, code, wparam, lparam);
-          }
+          shim_emit_event(handle, SHIM_EV_PAGE_ACTIVATED, NULL,
+                          SHIM_PAGE_ACTIVATED_POINTER_DOWN);
+          return CallNextHookEx(focus_getmessage_hook, code, wparam, lparam);
         }
       }
       if (shell_target && g_shell_handle > 0) {

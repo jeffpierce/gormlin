@@ -79,11 +79,32 @@ func (h *Host) Close() {
 	})
 }
 
+// Summary answers one billing query. A query that arrives after shutdown
+// began, or that fails because shutdown began under it (teardown closes the
+// configuration authority), is refused as shutting_down (shutdownRefusal);
+// any other failure keeps its own phase and cause.
 func (h *Host) Summary(ctx context.Context, query seam.BillingQuery) (seam.BillingSummary, error) {
+	if refusal := h.shutdownRefusal(nil); refusal != nil {
+		return emptySummary(), refusal
+	}
+	out, err := h.summary(ctx, query)
+	if err != nil {
+		if refusal := h.shutdownRefusal(err); refusal != nil {
+			return out, refusal
+		}
+	}
+	return out, err
+}
+
+func emptySummary() seam.BillingSummary {
+	return seam.BillingSummary{AsOf: time.Now().UTC(), State: "unavailable", Reason: "no_billing_evidence_source", Sources: []seam.BillingSourceView{}}
+}
+
+func (h *Host) summary(ctx context.Context, query seam.BillingQuery) (seam.BillingSummary, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	out := seam.BillingSummary{AsOf: time.Now().UTC(), State: "unavailable", Reason: "no_billing_evidence_source", Sources: []seam.BillingSourceView{}}
+	out := emptySummary()
 	if h == nil {
 		return out, &ReadError{Phase: "host_unavailable"}
 	}

@@ -2,6 +2,7 @@
 
 #include "shim_focus_owner_private.h"
 #include "shim_focus_trace_private.h"
+#include "shim_page_activation.h"
 #include "include/capi/cef_focus_handler_capi.h"
 
 static cef_focus_handler_t* focus_handler;
@@ -13,6 +14,15 @@ static int CEF_CALLBACK focus_set(cef_focus_handler_t* self,
   if (browser == NULL) return 0;
   handle = shim_table_find_by_browser_id(browser->get_identifier(browser));
   if (handle > 0) shim_focus_trace_browser(handle, 6, (int)source);
+  /* A content page the system focuses (click, window activation, traversal,
+   * the host's focus of a shown tab) is the operator moving to it; a
+   * navigation's own focus request is not. */
+  if (handle > 0 && source == FOCUS_SOURCE_SYSTEM) {
+    shim_slot_t* slot = shim_slot_get(handle);
+    if (slot && !slot->retiring && slot->context_kind == 1)
+      shim_emit_event(handle, SHIM_EV_PAGE_ACTIVATED, NULL,
+                      SHIM_PAGE_ACTIVATED_FOCUS);
+  }
   return 0;
 }
 

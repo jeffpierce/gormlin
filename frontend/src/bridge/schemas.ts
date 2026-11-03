@@ -16,6 +16,7 @@ import { SchemaNativeOrphanAbandon, SchemaOrphanInspect, SchemaOrphanRelease } f
 import { SchemaPermissionGrants, SchemaPermissionRevoke } from './generated/security.gen';
 import { SchemaImageImport } from './generated/imageImport.gen';
 import { SchemaClipboardRequest, SchemaClipboardOutcome } from './generated/clipboard.gen';
+import { SchemaBrowserPageActivated } from './generated/browser.gen';
 import { SchemaWebMCPState, SchemaWebMCPConsentAnswer, SchemaWebMCPInteractionAnswer, SchemaWebMCPGrantForget } from './generated/webmcp.gen';
 import { SchemaPlanDecide, SchemaPlanState } from './generated/plan.gen';
 import {
@@ -97,7 +98,7 @@ const INBOUND_SCHEMA_VALUES: ReadonlySet<string> = new Set([
   Schema.ReviewCommand,
   Schema.MessageAccepted, Schema.MessageStream, Schema.MessageResult, Schema.MessageError,
   Schema.HostReady, Schema.StartupStatus, Schema.HostDiagnostics, Schema.TranscriptLoad, Schema.ChildResultNavigation, Schema.ChildResultObservation, Schema.ChildResultCaptureRefusals, Schema.MessageCancel, Schema.BridgeError,
-  Schema.BrowserState, Schema.BrowserControl, Schema.RecoveryInspect, Schema.RecoveryContinue,
+  Schema.BrowserState, Schema.BrowserControl, SchemaBrowserPageActivated, Schema.RecoveryInspect, Schema.RecoveryContinue,
   SchemaComputerUse,
   Schema.RecoveryPreview, Schema.RecoveryAdopt,
   Schema.RecoveryStop,

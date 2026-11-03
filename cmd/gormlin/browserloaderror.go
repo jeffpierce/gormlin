@@ -66,3 +66,42 @@ func boundedBrowserCause(failedURL string, code int64) string {
 	}
 	return value
 }
+
+// showingErrorPage reports whether the tab's committed document is Chromium's
+// error page for a reported failure. An aborted load over a real page leaves
+// that page committed, so its titles are still the page's own.
+func (t *browserTabState) showingErrorPage() bool {
+	return t.loadErrorCode != 0 && t.loadErrorCode != netErrAborted
+}
+
+// titleKept names a history entry whose title an error page did not replace.
+type titleKept struct {
+	tabID, entryID, url string
+	code                int64
+}
+
+// observeTitleLocked applies a title callback. The tab shows the title it
+// has, error page or not, but an error page's title (the host name) is not
+// the page's: the history entry keeps the title of the page it was saved
+// for. The returned entry id is empty when the history title was applied.
+func (b *browserWiring) observeTitleLocked(tab *browserTabState, ev cef.Event) titleKept {
+	tab.Title = ev.Title
+	if ev.Handle != b.activeHandle {
+		return titleKept{}
+	}
+	b.title = ev.Title
+	if tab.showingErrorPage() {
+		return titleKept{tabID: tab.ID, entryID: tab.historyEntryID, url: tab.URL, code: tab.loadErrorCode}
+	}
+	b.updateHistoryTitleLocked(tab, ev.Title)
+	return titleKept{}
+}
+
+func (b *browserWiring) logHistoryTitleKept(k titleKept) {
+	if k.entryID == "" {
+		return
+	}
+	b.log.Info("browser history title kept: error page title ignored", "module", string(seam.ModuleBrowser),
+		"tab_id", k.tabID, "entry_id", k.entryID, "net_error", neterr.Text(int(k.code)),
+		"target_url", shell.RedactNavigationURL(k.url))
+}
