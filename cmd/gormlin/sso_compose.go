@@ -9,9 +9,10 @@ import (
 )
 
 // composeSSO builds the identity authority over the secure_browsing section of
-// settings.json and, when SSO is configured (or the section is invalid, which
-// fails closed), installs it as the secure browser's reach gate. It runs
-// before the browser starts, so the gate is fixed before any tab exists.
+// settings.json and always installs it as the secure browser's reach gate,
+// before the browser starts. The gate reads the section on every decision, so
+// configuring, editing or clearing SSO applies to the next navigation; while
+// SSO is not configured it answers (true, "sso_not_configured").
 func (w *windowStartup) composeSSO(d windowDeps, browser *browserWiring) *sso.Authority {
 	vault, vaultErr := openSSOVault(d.cfg.DataRoot)
 	authority := sso.New(sso.Config{Store: sso.NewStore(d.homes.Settings, w.log), Vault: vault, VaultError: vaultErr,
@@ -22,19 +23,18 @@ func (w *windowStartup) composeSSO(d windowDeps, browser *browserWiring) *sso.Au
 			_, err := browser.createTabWith(ctx, url, false, tabCreateOptions{secure: true, cause: "sso_sign_in"})
 			return err
 		}})
+	browser.secureReach = ssoReach{authority}
 	log := w.log.With(seam.LogKeyModule, string(seam.ModuleSSO))
 	policy, err := authority.Policy()
 	switch {
 	case err != nil:
-		browser.secureReach = ssoReach{authority}
-		log.Warn("sso: reach gate wired; secure_browsing settings are invalid, so secure tabs reach only nothing until fixed",
-			"receipt", true, "error", err.Error())
+		log.Warn("sso: reach gate wired; secure_browsing settings are invalid, so secure tabs reach nothing until they are fixed",
+			"receipt", true, "cause", sso.CauseConfigInvalid, "error", err.Error())
 	case policy.Configured():
-		browser.secureReach = ssoReach{authority}
-		log.Info("sso: reach gate wired", "receipt", true, "issuer", policy.Issuer())
+		log.Info("sso: reach gate wired", "receipt", true, "issuer", policy.Issuer(), "vault", vault != nil)
 	default:
-		log.Info("sso: not configured; secure tabs are unrestricted", "receipt", true, "reach", "unrestricted",
-			"cause", "sso_not_configured")
+		log.Info("sso: reach gate wired; SSO is not configured, so secure tabs are unrestricted", "receipt", true,
+			"cause", sso.CauseNotConfigured)
 	}
 	authority.Start()
 	return authority

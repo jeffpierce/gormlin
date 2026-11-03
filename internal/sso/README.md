@@ -14,7 +14,8 @@ will read the same `*sso.Authority` later.
 Admin (Secure browsing) edits it; a hand edit to settings.json or gormlin.json
 applies at the next decision. Every read parses it at the boundary
 (`ParseSettings`) into a `Policy` that cannot hold an invalid value; an invalid
-section is refused with its exact cause and the reach gate fails closed.
+section is refused with its exact cause and the reach gate fails closed with
+`sso_config_invalid`.
 
 - issuer: an absolute https URL, exactly as the provider's discovery document
   states it (compared byte for byte). http only for 127.0.0.1/localhost.
@@ -61,20 +62,31 @@ and the sealed state. Changing the issuer or client ID signs out.
 
 ## Reach (`Decide`), first match wins
 
-| # | Condition | Answer | Rule |
+| # | Condition | Answer and cause | Rule |
 |---|---|---|---|
-| 1 | settings invalid | deny `sso_signed_out` | config_invalid |
-| 2 | SSO not configured | deny `sso_signed_out` | not_configured |
-| 3 | not a valid origin | deny (`sso_signed_out`, or `origin_not_in_reach` when signed in) | origin_invalid |
-| 4 | a live sign-in listener's origin | allow | sign_in_callback |
-| 5 | the provider's origin: issuer, authorization endpoint, and `https://login.microsoftonline.com` for an Entra issuer | allow | idp_origin |
+| 1 | settings invalid | deny `sso_config_invalid` | config_invalid |
+| 2 | SSO not configured | allow `sso_not_configured` (unrestricted) | not_configured |
+| 3 | not a valid origin | deny `sso_signed_out`, or `origin_not_in_reach` when signed in | origin_invalid |
+| 4 | a live sign-in listener's origin | allow `sign_in_callback` | sign_in_callback |
+| 5 | the provider's origin, in every state: issuer, authorization endpoint, and `https://login.microsoftonline.com` for an Entra issuer | allow `idp_origin` | idp_origin |
 | 6 | signed out, restoring, or the ID token expired | deny `sso_signed_out` | signed_out |
-| 7 | in the union of the origins of the token's roles | allow | in_reach |
+| 7 | in the union of the origins of the token's roles | allow `in_reach` | in_reach |
 | 8 | anything else | deny `origin_not_in_reach` | not_in_reach |
 
-cmd/gormlin installs the gate (`browserWiring.secureReach`) when the section is
-configured or invalid at startup; an unconfigured section leaves it nil
-(secure tabs unrestricted, receipt `cause=sso_not_configured`).
+cmd/gormlin always installs the gate (`browserWiring.secureReach`) before the
+browser starts. It reads the section on every decision, so configuring,
+editing or clearing SSO applies to the next navigation without a restart;
+`sso_not_configured` is what the secure tab reports as unrestricted reach.
+
+## Status wire
+
+`gormlin.sso.secure_browsing.v1`, query `{"action":"read"}`, reply `Reply`
+(frontend/src/bridge/generated/secureBrowsing.gen.ts; `client.secureBrowsingRead()`).
+`reply.session` is the signed-in state any surface can show: `state`
+(not_configured, config_invalid, signed_out, restoring, signing_in,
+signed_in), `name` and `preferred_username` (display only), `roles`,
+`reach_origins` (the union for those roles), `expires_at`, `sign_in_deadline`,
+`cause` and `persist_error`.
 
 ## Observability (`--debug=sso`)
 

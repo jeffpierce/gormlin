@@ -2,10 +2,17 @@ package sso
 
 import "strings"
 
-// Stable refusal causes (contract: shown to the operator and the agent).
+// Stable causes (contract): the refusals shown to the operator and the agent,
+// and the reasons an origin is allowed. CauseNotConfigured is the one allowed
+// cause the secure tab reports as unrestricted reach.
 const (
-	CauseSignedOut  = "sso_signed_out"
-	CauseNotInReach = "origin_not_in_reach"
+	CauseSignedOut      = "sso_signed_out"
+	CauseNotInReach     = "origin_not_in_reach"
+	CauseConfigInvalid  = "sso_config_invalid"
+	CauseNotConfigured  = "sso_not_configured"
+	CauseIdPOrigin      = "idp_origin"
+	CauseSignInCallback = "sign_in_callback"
+	CauseInReach        = "in_reach"
 )
 
 // Rule names the row of the decision table that decided, in the
@@ -21,7 +28,8 @@ const (
 	RuleNotInReach     = "not_in_reach"
 )
 
-// Decision is one reach answer. Cause is empty when Allowed.
+// Decision is one reach answer. Cause is its stable code: why the origin is
+// refused, or why it is allowed.
 type Decision struct {
 	Allowed bool
 	Cause   string
@@ -46,20 +54,20 @@ type reachInput struct {
 
 // decide is the reach table, first match wins:
 //
-//  1. settings invalid                      -> deny  sso_signed_out (config_invalid)
-//  2. SSO not configured                    -> deny  sso_signed_out (not_configured)
-//  3. origin is not a valid origin          -> deny  (signed_out or not_in_reach)
-//  4. a live sign-in redirect listener      -> allow (sign_in_callback)
-//  5. an identity provider origin           -> allow (idp_origin)
+//  1. settings invalid                      -> deny  sso_config_invalid
+//  2. SSO not configured                    -> allow sso_not_configured (unrestricted)
+//  3. origin is not a valid origin          -> deny  sso_signed_out, or origin_not_in_reach when signed in
+//  4. a live sign-in redirect listener      -> allow sign_in_callback
+//  5. an identity provider origin           -> allow idp_origin, in every state
 //  6. signed out, restoring or expired      -> deny  sso_signed_out
-//  7. in the union of the roles' origins    -> allow (in_reach)
+//  7. in the union of the roles' origins    -> allow in_reach
 //  8. anything else                         -> deny  origin_not_in_reach
 func decide(in reachInput) Decision {
 	if in.policyErr != nil {
-		return Decision{Cause: CauseSignedOut, Rule: RuleConfigInvalid}
+		return Decision{Cause: CauseConfigInvalid, Rule: RuleConfigInvalid}
 	}
 	if !in.policy.Configured() {
-		return Decision{Cause: CauseSignedOut, Rule: RuleNotConfigured}
+		return Decision{Allowed: true, Cause: CauseNotConfigured, Rule: RuleNotConfigured}
 	}
 	origin, err := ParseOrigin(in.origin)
 	if err != nil {
@@ -70,12 +78,12 @@ func decide(in reachInput) Decision {
 	}
 	for _, o := range in.callbacks {
 		if o == origin {
-			return Decision{Allowed: true, Rule: RuleSignInCallback}
+			return Decision{Allowed: true, Cause: CauseSignInCallback, Rule: RuleSignInCallback}
 		}
 	}
 	for _, o := range in.idp {
 		if o == origin {
-			return Decision{Allowed: true, Rule: RuleIdPOrigin}
+			return Decision{Allowed: true, Cause: CauseIdPOrigin, Rule: RuleIdPOrigin}
 		}
 	}
 	if !in.signedIn {
@@ -83,7 +91,7 @@ func decide(in reachInput) Decision {
 	}
 	for _, o := range in.policy.Origins(in.roles) {
 		if o == origin {
-			return Decision{Allowed: true, Rule: RuleInReach}
+			return Decision{Allowed: true, Cause: CauseInReach, Rule: RuleInReach}
 		}
 	}
 	return Decision{Cause: CauseNotInReach, Rule: RuleNotInReach}
