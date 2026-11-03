@@ -99,6 +99,13 @@ func (s *Store) controlEventsWhere(match func(seam.GoalContinuationDecision) boo
 					}
 				}
 				if receipt == nil {
+					// A command job's end is the boundary of an automatic
+					// continuation keyed by the job id, not a lifecycle command.
+					if childJobBoundary(g, d) && len(items) > 0 {
+						events = append(events, seam.GoalControlEvent{Kind: seam.GoalControlAutomaticContinuation, GoalID: d.GoalID,
+							GoalRevision: d.GoalRevision, DecisionID: d.DecisionID, InboxItemIDs: items,
+							BoundaryCommandID: d.BoundaryCommandID, Admission: cloneAdmission(d.Admission)})
+					}
 					continue
 				}
 				kind, eligible := controlCommandKind(*receipt)

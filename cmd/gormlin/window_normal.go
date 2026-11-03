@@ -184,9 +184,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 	teamsHost := composeTeamsAuthority(d.configAuthority, w.store, d.homes, teamsInventory, &w.surface.Endpoint, w.log)
 	*normal = windowNormal{pricing: prices, billing: newWindowBillingHost(w.ctx, d.homes, d.configAuthority, w.log), goalUsage: goalUsage, authority: authority, teams: teamsHost, alerts: toastDelivery, palace: palace, palaceIndex: palaceIndex, localModels: localModels, imports: imports, browser: browser, goals: goalHost}
 	selectGoalRoute := goalContinuationSelection(d.configAuthority, goalInventory, w.store, w.surface.Endpoint)
-	normal.recoverGoals = func(ctx context.Context) error {
-		return goalHost.RecoverUnboundContinuations(ctx, w.ctx, w.store, w.surface.Endpoint.PrincipalID, d.standing.StandingAgentID, selectGoalRoute)
-	}
+	normal.recoverGoals = composeGoalChildJobs(w.ctx, w.jobs, w.store, goalHost, selectGoalRoute, w.surface.Endpoint.PrincipalID, d.standing.StandingAgentID, w.log)
 	normal.mcpClients = newExternalMCPClients(w.ctx, d.configAuthority, w.log)
 	mapper := mcpresult.Mapper{Objects: *w.objects}
 	toolsmcpgateway.Register(w.registry, toolsmcpgateway.Deps{Gateway: normal.mcpClients.manager, MapResult: mapper.Map, ReadResult: mapper.Read})

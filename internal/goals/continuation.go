@@ -34,6 +34,8 @@ func (s *Store) EvaluateGoalBoundary(ctx context.Context, obs seam.GoalContinuat
 	// revision remains an observation, never a stale-write barrier.
 	rev := g.revision()
 	obs.GoalRevision = rev
+	var endedChildren int
+	obs.OutstandingChildWork, endedChildren = stillOutstanding(g, obs.OutstandingChildWork)
 	original := g.body.Original
 	target := seam.GoalTarget{PrincipalID: g.body.PrincipalID, StandingAgentID: g.body.StandingAgentID, Original: original, Current: original,
 		SuccessorLinks: []seam.GoalTargetSuccessor{}, ChainState: "original"}
@@ -108,7 +110,8 @@ func (s *Store) EvaluateGoalBoundary(ctx context.Context, obs seam.GoalContinuat
 		"decision_id", decision.DecisionID, "boundary_operation_id", obs.BoundaryOperationID,
 		"boundary_command_id", obs.BoundaryCommandID, "outcome", decision.Outcome,
 		"reason", decision.Reason, "state", state, "pending_inbox_count", len(obs.PendingInboxItemIDs),
-		"outstanding_child_count", len(obs.OutstandingChildWork), "outstanding_dag_run_count", len(obs.OutstandingDAGRuns))
+		"outstanding_child_count", len(obs.OutstandingChildWork), "ended_child_dropped_count", endedChildren,
+		"outstanding_dag_run_count", len(obs.OutstandingDAGRuns))
 	return decision, nil
 }
 

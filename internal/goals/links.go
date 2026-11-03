@@ -163,29 +163,39 @@ func (s *Store) LinkGoalChildOrigin(ctx context.Context, goalID seam.OpaqueID, r
 
 // linkChild records a child origin on its goal; the caller holds s.mu.
 func (s *Store) linkChild(goalID seam.OpaqueID, revision uint64, parent, origin seam.OpaqueID) error {
+	_, err := s.linkChildRecord(goalID, childRecord{WorkOriginID: origin, GoalRevision: revision, ParentOperationID: parent})
+	return err
+}
+
+// linkChildRecord adds link as an outstanding child of the goal and reports
+// whether it was added. The same link again is not a change; a link to another
+// goal, parent operation, revision or kind is an error, never a relink.
+func (s *Store) linkChildRecord(goalID seam.OpaqueID, link childRecord) (bool, error) {
 	goals, err := s.all()
 	if err != nil {
-		return err
+		return false, err
 	}
-	if owner, idx := findChild(goals, origin); owner != nil {
+	if owner, idx := findChild(goals, link.WorkOriginID); owner != nil {
 		c := owner.body.Children[idx]
 		if owner.id() != goalID {
-			return fmt.Errorf("goals: child work origin already belongs to another goal")
+			return false, fmt.Errorf("goals: child work origin already belongs to another goal")
 		}
-		if parent != "" && (c.GoalRevision != revision || c.ParentOperationID != parent) {
-			return fmt.Errorf("goals: child origin already has different goal provenance")
+		if link.ParentOperationID != "" && (c.GoalRevision != link.GoalRevision || c.ParentOperationID != link.ParentOperationID) ||
+			c.Kind != link.Kind || c.JobAttemptID != link.JobAttemptID {
+			return false, fmt.Errorf("goals: child origin already has different goal provenance")
 		}
-		return nil
+		return false, nil
 	}
 	g, err := s.load(goalID)
 	if err != nil {
-		return err
+		return false, err
 	}
-	if _, ok := g.specAt(revision); !ok {
-		return fmt.Errorf("goals: goal %s has no revision %d", goalID, revision)
+	if _, ok := g.specAt(link.GoalRevision); !ok {
+		return false, fmt.Errorf("goals: goal %s has no revision %d", goalID, link.GoalRevision)
 	}
-	g.body.Children = append(g.body.Children, childRecord{WorkOriginID: origin, GoalRevision: revision, ParentOperationID: parent, State: "outstanding", LinkedAt: time.Now().UTC()})
-	return s.save(g)
+	link.State, link.LinkedAt = "outstanding", time.Now().UTC()
+	g.body.Children = append(g.body.Children, link)
+	return true, s.save(g)
 }
 
 // LinkGoalChildOriginToParentOperation binds an admitted child work origin to the exact parent
@@ -200,28 +210,38 @@ func (s *Store) LinkGoalChildOriginToParentOperation(ctx context.Context, parent
 }
 
 func (s *Store) linkChildToParent(parentOperationID, origin seam.OpaqueID) (seam.GoalExecutionSnapshot, bool, error) {
+	parent, found, _, err := s.linkRecordToParent(parentOperationID, childRecord{WorkOriginID: origin})
+	return parent, found, err
+}
+
+// linkRecordToParent links a child to the goal of the exact parent operation
+// snapshot. It reports the snapshot, whether the parent runs under a goal, and
+// whether this call added the link. The caller holds s.mu.
+func (s *Store) linkRecordToParent(parentOperationID seam.OpaqueID, link childRecord) (seam.GoalExecutionSnapshot, bool, bool, error) {
 	parent, found, err := s.snapshotFor(parentOperationID)
 	if err != nil {
-		return seam.GoalExecutionSnapshot{}, false, err
+		return seam.GoalExecutionSnapshot{}, false, false, err
 	}
 	if !found {
 		if _, selected := s.ops.selections[parentOperationID]; selected {
-			return seam.GoalExecutionSnapshot{}, false, nil
+			return seam.GoalExecutionSnapshot{}, false, false, nil
 		}
-		return seam.GoalExecutionSnapshot{}, false, fmt.Errorf("goals: parent operation %s has no goal selection result", parentOperationID)
+		return seam.GoalExecutionSnapshot{}, false, false, fmt.Errorf("goals: parent operation %s has no goal selection result", parentOperationID)
 	}
 	if parent.WorkRole != "primary" && parent.WorkRole != "delegated" {
-		return seam.GoalExecutionSnapshot{}, false, fmt.Errorf("goals: parent snapshot has unsupported work role")
+		return seam.GoalExecutionSnapshot{}, false, false, fmt.Errorf("goals: parent snapshot has unsupported work role")
 	}
-	if err = s.linkChild(parent.GoalID, parent.GoalRevision, parentOperationID, origin); err != nil {
-		return seam.GoalExecutionSnapshot{}, false, err
+	link.GoalRevision, link.ParentOperationID = parent.GoalRevision, parentOperationID
+	added, err := s.linkChildRecord(parent.GoalID, link)
+	if err != nil {
+		return seam.GoalExecutionSnapshot{}, false, false, err
 	}
-	return parent, true, nil
+	return parent, true, added, nil
 }
 
 // RecordGoalChildOriginOutcome records exact terminal child evidence.
 func (s *Store) RecordGoalChildOriginOutcome(ctx context.Context, goalID, origin seam.OpaqueID, state string, observed time.Time) error {
-	if goalID == "" || origin == "" || (state != "completed" && state != "failed" && state != "canceled" && state != "settled") {
+	if goalID == "" || origin == "" || (state != "completed" && state != "failed" && state != "canceled" && state != "interrupted" && state != "settled") {
 		return fmt.Errorf("goals: exact child origin and observed terminal state required")
 	}
 	if observed.IsZero() {
