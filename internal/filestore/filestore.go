@@ -56,7 +56,8 @@ func (s *Store) Path(rel string) (string, error) {
 
 // WriteJSON replaces rel with v as indented JSON: a temp file in the same
 // folder is written, synced and renamed over the old one, so a reader sees the
-// old file or the new one, never a mix.
+// old file or the new one, never a mix. A reader holding the old file open
+// does not fail the write; see replace.
 func (s *Store) WriteJSON(rel string, v any) error {
 	path, err := s.Path(rel)
 	if err != nil {
@@ -84,7 +85,7 @@ func (s *Store) WriteJSON(rel string, v any) error {
 		err = closeErr
 	}
 	if err == nil {
-		err = os.Rename(tmp.Name(), path)
+		err = s.replace(tmp.Name(), path, rel)
 	}
 	if err != nil {
 		_ = os.Remove(tmp.Name())
