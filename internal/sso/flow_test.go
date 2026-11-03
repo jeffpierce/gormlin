@@ -30,12 +30,13 @@ func (b *syncBuffer) String() string {
 }
 
 type flowRig struct {
-	f     *fakeIdP
-	sec   *memorySection
-	vault *memoryVault
-	logs  *syncBuffer
-	pages chan string
-	a     *Authority
+	f      *fakeIdP
+	sec    *memorySection
+	vault  *memoryVault
+	sealed Vault // when set, used instead of vault
+	logs   *syncBuffer
+	pages  chan string
+	a      *Authority
 }
 
 func newFlowRig(t *testing.T) *flowRig {
@@ -52,7 +53,11 @@ func (r *flowRig) authority(t *testing.T) *Authority {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	log := slog.New(slog.NewTextHandler(r.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	return New(Config{Store: NewStore(r.sec, log), Vault: r.vault, Lifetime: ctx, Log: log,
+	var vault Vault = r.vault
+	if r.sealed != nil {
+		vault = r.sealed
+	}
+	return New(Config{Store: NewStore(r.sec, log), Vault: vault, Lifetime: ctx, Log: log,
 		Open: func(_ context.Context, url string) error { go r.browse(url); return nil }})
 }
 

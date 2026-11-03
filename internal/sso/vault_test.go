@@ -1,0 +1,65 @@
+package sso
+
+import (
+	"bytes"
+	"context"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+// The real sealed file, through the OS secret store: the refresh token is
+// never on disk in plain text, a restart restores the session, and sign-out
+// then sign-in in one run still restores after the next restart (sealedfile's
+// Remove retires its File, so the vault must reopen it).
+func TestSealedVaultAcrossSignOutAndRestart(t *testing.T) {
+	root := t.TempDir()
+	vault, err := OpenSealedVault(root)
+	if err != nil {
+		t.Skipf("OS secret store unavailable here: %v", err)
+	}
+	r := newFlowRig(t)
+	r.sealed = vault
+	r.a = r.authority(t)
+
+	r.signIn(t)
+	assertNoPlainToken(t, root)
+	restart := func() *Authority {
+		next := r.authority(t)
+		next.Start()
+		waitFor(t, func() bool { s := next.View("").Session.State; return s == StateSignedIn || s == StateSignedOut })
+		return next
+	}
+	if s := restart().View("").Session; s.State != StateSignedIn {
+		t.Fatalf("first restart: %+v", s)
+	}
+
+	r.a.SignOut(context.Background(), "operator")
+	if _, err := vault.Read(); !os.IsNotExist(err) {
+		t.Fatalf("after sign-out the sealed session must be gone: %v", err)
+	}
+	r.signIn(t)
+	assertNoPlainToken(t, root)
+	if s := restart().View("").Session; s.State != StateSignedIn {
+		t.Fatalf("restart after sign-out and sign-in: %+v", s)
+	}
+}
+
+func assertNoPlainToken(t *testing.T, root string) {
+	t.Helper()
+	found := 0
+	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		found++
+		if raw, _ := os.ReadFile(path); bytes.Contains(raw, []byte("zzrefresh-")) || bytes.Contains(raw, []byte("sub-zz-1")) {
+			t.Errorf("%s holds the refresh token or subject in plain text", path)
+		}
+		return nil
+	})
+	if found == 0 {
+		t.Error("nothing was sealed under the data root")
+	}
+}
