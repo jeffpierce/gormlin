@@ -13,8 +13,11 @@ type runAdmission struct {
 }
 
 // admitTask admits one task's child and records the new attempt. One
-// admission runs at a time, so the plan it computed is still true when the
-// child is created. retry replaces the task's current attempt.
+// admission runs at a time, so the DAG state the plan computed is still true
+// when the child is created. The parent conversation is not under that lock:
+// its own turns advance its head at any moment, so its coordinate is read
+// again at the point of use, after the worktree is provisioned. retry
+// replaces the task's current attempt.
 func (s *Store) admitTask(ctx context.Context, producer *conversation.WorkProducer, runID, taskID seam.OpaqueID, retry bool) (seam.DAGAttemptSnapshot, error) {
 	s.admit.Lock()
 	defer s.admit.Unlock()
@@ -30,14 +33,18 @@ func (s *Store) admitTask(ctx context.Context, producer *conversation.WorkProduc
 	if err != nil {
 		return seam.DAGAttemptSnapshot{}, err
 	}
+	if err = s.parentAtUse(ctx, run, taskID, &plan); err != nil {
+		s.discardWorktree(ctx, run, wt, err)
+		return seam.DAGAttemptSnapshot{}, err
+	}
 	prepared, err := s.conversations.PrepareChildAdmission(ctx, plan.Command)
 	if err != nil {
-		s.discardWorktree(ctx, run, wt, err)
+		s.childRefused(ctx, run, taskID, plan, wt, err)
 		return seam.DAGAttemptSnapshot{}, err
 	}
 	child, err := s.conversations.AdmitExecutableSelectionPreparedChild(ctx, producer, prepared, plan.ParentBinding, plan.ParentRouteModel)
 	if err != nil {
-		s.discardWorktree(ctx, run, wt, err)
+		s.childRefused(ctx, run, taskID, plan, wt, err)
 		return seam.DAGAttemptSnapshot{}, err
 	}
 	workerPath := ""
