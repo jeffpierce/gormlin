@@ -146,7 +146,9 @@ the real app. It passes Chromium's `--log-net-log=<file>` (default capture mode,
 no response bytes) to CEF for that session only, and the `cef.host.start`
 receipt names the file in its `net_log` field. A relative path is refused:
 `--net-log must be an absolute file path (for example --net-log=C:\logs\net.json)`
-(`/tmp/net.json` on macOS and Linux). The file's folder must already exist.
+(`/tmp/net.json` on macOS and Linux). The file's folder must already exist,
+and the path must be ASCII and at most 1023 bytes. `--no-window` and
+`--dump-transcript` refuse it, because they never start the browser.
 
 Recipe, on any OS:
 

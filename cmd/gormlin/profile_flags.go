@@ -38,6 +38,10 @@ func applyNetLogFlag(flags cliFlags) error {
 	if flags.netLog == "" {
 		return nil
 	}
+	// The headless modes never start the browser, so no NetLog would be written.
+	if flags.noWindow || flags.dumpTranscript {
+		return errors.New("--net-log needs the browser; --no-window and --dump-transcript do not start it")
+	}
 	if !filepath.IsAbs(flags.netLog) {
 		return fmt.Errorf("--net-log must be an absolute file path (for example --net-log=%s), got %q",
 			exampleNetLogPath(), flags.netLog)
