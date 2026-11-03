@@ -122,6 +122,8 @@ func (k EventKind) String() string {
 		return "page_permission"
 	case EventPagePermissionWithdrawn:
 		return "page_permission_withdrawn"
+	case EventPageActivated:
+		return "page_activated"
 	default:
 		if isPopupKind(k) {
 			return popupKindName(k)
@@ -160,6 +162,7 @@ type Event struct {
 	Find              FindInfo
 	Popup             PopupInfo
 	PagePermission    PagePermissionRequest
+	PageActivation    string // EventPageActivated: pointer_down or focus
 }
 
 // consoleSep matches shim_handlers.c's packing of source+message into
@@ -216,6 +219,8 @@ func decodeEvent(handle Handle, kind int, str string, aux int64) Event {
 		ev.RenderGone = decodeRenderGone(str, aux)
 	case EventOpenLinkTab:
 		ev.LinkURL = str
+	case EventPageActivated:
+		ev.PageActivation = pageActivationCause(aux)
 	case EventContextCopyImage:
 		ev.ContextKind, ev.ContextTarget = int(aux), str
 	case EventContextSaveImage:

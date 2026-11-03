@@ -1,11 +1,15 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { createTransport, type FlatEnvelope } from '../bridge/transport';
+import { SchemaBrowserPageActivated } from '../bridge/generated/browser.gen';
 
 export type BrowserPanelName = 'downloads' | 'bookmarks' | 'site_rules';
 
 /**
  * The browser's one open panel (Downloads, Bookmarks, Site permissions). Opening
- * one replaces the others; Escape or a pointer-down outside a [data-browser-panel]
- * element closes it. Each panel keeps its own Close button.
+ * one replaces the others; Escape, a pointer-down outside a [data-browser-panel]
+ * element, or the host's page-activated event (a click in, or focus moved to,
+ * the web page, which is its own native window the shell never sees) closes it.
+ * Each panel keeps its own Close button.
  */
 export function useBrowserPanels(): {
   readonly open: BrowserPanelName | null;
@@ -13,6 +17,7 @@ export function useBrowserPanels(): {
   readonly toggle: (name: BrowserPanelName) => void;
   readonly hide: (name: BrowserPanelName) => void;
 } {
+  const transport = useMemo(() => createTransport(), []);
   const [open, setOpen] = useState<BrowserPanelName | null>(null);
   const show = useCallback((name: BrowserPanelName) => setOpen(name), []);
   const toggle = useCallback((name: BrowserPanelName) => setOpen((current) => (current === name ? null : name)), []);
@@ -24,9 +29,17 @@ export function useBrowserPanels(): {
       setOpen(null);
     };
     const onKeyDown = (event: KeyboardEvent): void => { if (event.key === 'Escape') setOpen(null); };
+    const onHost = (env: FlatEnvelope): void => {
+      if (env.kind === 'event' && env.schema_version === SchemaBrowserPageActivated) setOpen(null);
+    };
     document.addEventListener('pointerdown', onPointerDown, true);
     document.addEventListener('keydown', onKeyDown);
-    return () => { document.removeEventListener('pointerdown', onPointerDown, true); document.removeEventListener('keydown', onKeyDown); };
-  }, [open]);
+    const unsubscribe = transport.subscribe(onHost);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown, true);
+      document.removeEventListener('keydown', onKeyDown);
+      unsubscribe();
+    };
+  }, [open, transport]);
   return { open, show, toggle, hide };
 }

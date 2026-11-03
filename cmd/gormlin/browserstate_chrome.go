@@ -5,8 +5,8 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// routeChromeEvent handles the keyboard, download and find-in-page events and
-// reports whether it consumed the event.
+// routeChromeEvent handles the keyboard, download, find-in-page and page
+// activation events and reports whether it consumed the event.
 func (b *browserWiring) routeChromeEvent(ev cef.Event) bool {
 	switch ev.Kind {
 	case cef.EventKeyboard:
@@ -17,6 +17,8 @@ func (b *browserWiring) routeChromeEvent(ev cef.Event) bool {
 		b.observeDownload(ev)
 	case cef.EventFindResult:
 		b.observeFindResult(ev)
+	case cef.EventPageActivated:
+		b.observePageActivation(ev)
 	default:
 		return b.routePageAccessEvent(ev)
 	}
