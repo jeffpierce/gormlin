@@ -178,6 +178,9 @@ func TestOnePendingSignIn(t *testing.T) {
 func (r *flowRig) assertLogs(t *testing.T, receipts ...string) {
 	t.Helper()
 	logs := r.logs.String()
+	if testing.Verbose() {
+		t.Log("\n" + logs)
+	}
 	for _, receipt := range receipts {
 		if !strings.Contains(logs, "msg="+receipt) {
 			t.Errorf("missing receipt %s", receipt)
