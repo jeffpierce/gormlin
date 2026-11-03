@@ -66,7 +66,7 @@ export function PlanCard({ toolCallId, planText, declared }: { readonly toolCall
     {mode === 'edit'
       ? <div className="planCard__field">
         <label htmlFor={objectiveId}>Objective</label>
-        <input id={objectiveId} type="text" value={objectiveDraft} onChange={(event) => setObjectiveDraft(event.target.value)} />
+        <input id={objectiveId} className="planCard__objectiveInput" type="text" value={objectiveDraft} onChange={(event) => setObjectiveDraft(event.target.value)} />
         <label>Steps (these become the goal's checklist)</label>
         <PlanStepsEditor steps={stepsDraft} onChange={setStepsDraft} />
         {editProblem ? <span className="planCard__count" role="status">{editProblem}</span> : null}

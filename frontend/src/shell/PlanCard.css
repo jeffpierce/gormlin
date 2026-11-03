@@ -7,7 +7,7 @@
 .planCard__error { margin: 0; color: var(--color-error-text); line-height: 1.5; }
 .planCard__field { display: grid; gap: var(--space-sm); }
 .planCard__field label { color: var(--color-text-emphasis); }
-.planCard__field textarea { width: 100%; box-sizing: border-box; resize: vertical; padding: var(--space-md); border: 1px solid var(--color-border-default); border-radius: var(--radius-control); background: var(--color-surface-sunken); color: var(--color-text-primary); font: inherit; }
+.planCard__field textarea { resize: vertical; padding: var(--space-md); border: 1px solid var(--color-border-default); border-radius: var(--radius-control); background: var(--color-surface-sunken); color: var(--color-text-primary); font: inherit; }
 .planCard__count { color: var(--color-text-secondary); font-size: var(--font-size-14); }
 .planCard__actions { display: flex; flex-wrap: wrap; gap: var(--space-md); }
 .planCard__actions button { min-height: 44px; padding: var(--space-sm) var(--space-lg); border: 1px solid var(--color-border-default); border-radius: var(--radius-control); background: var(--color-surface-raised); color: var(--color-text-primary); font: inherit; cursor: pointer; }
@@ -26,5 +26,6 @@
 .planCard__objective { margin: 0; font-weight: 600; color: var(--color-text-emphasis); }
 .planStepsEditor { display: grid; gap: var(--space-sm); }
 .planStepsEditor__row { display: flex; gap: var(--space-sm); align-items: center; }
-.planStepsEditor__row input { flex: 1 1 auto; min-width: 0; padding: var(--space-sm); border: 1px solid var(--color-border-default); border-radius: var(--radius-control); background: var(--color-surface-sunken); color: var(--color-text-primary); font: inherit; }
+.planCard__objectiveInput, .planStepsEditor__row input { flex: 1 1 auto; min-width: 0; width: 100%; box-sizing: border-box; padding: var(--space-sm); border: 1px solid var(--color-border-default); border-radius: var(--radius-control); background: var(--color-surface-sunken); color: var(--color-text-primary); font: inherit; }
 .planStepsEditor__row button, .planStepsEditor > button { min-height: 44px; min-width: 44px; padding: 0 var(--space-md); border: 1px solid var(--color-border-default); border-radius: var(--radius-control); background: var(--color-surface-raised); color: var(--color-text-primary); font: inherit; cursor: pointer; }
+.planCard__objectiveInput { width: 100%; box-sizing: border-box; }
