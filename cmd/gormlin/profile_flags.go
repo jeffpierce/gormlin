@@ -42,6 +42,17 @@ func applyNetLogFlag(flags cliFlags) error {
 		return fmt.Errorf("--net-log must be an absolute file path (for example --net-log=%s), got %q",
 			exampleNetLogPath(), flags.netLog)
 	}
+	// The shim copies the path byte by byte into a 1024-unit UTF-16 buffer
+	// (shim_callhome_switches.c apply_net_log) and skips a longer one, so a
+	// longer or non-ASCII path would silently produce no NetLog.
+	if len(flags.netLog) > 1023 {
+		return fmt.Errorf("--net-log path is %d bytes; at most 1023", len(flags.netLog))
+	}
+	for i := 0; i < len(flags.netLog); i++ {
+		if flags.netLog[i] >= 0x80 {
+			return fmt.Errorf("--net-log path must be ASCII, got %q", flags.netLog)
+		}
+	}
 	if info, err := os.Stat(filepath.Dir(flags.netLog)); err != nil || !info.IsDir() {
 		return fmt.Errorf("--net-log directory %q does not exist", filepath.Dir(flags.netLog))
 	}
