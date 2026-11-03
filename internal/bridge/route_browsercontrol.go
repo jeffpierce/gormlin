@@ -18,6 +18,7 @@ const (
 	BrowserActionStop               = "stop"
 	BrowserActionState              = "state"
 	BrowserActionNewTab             = "new_tab"
+	BrowserActionNewSecureTab       = "new_secure_tab"
 	BrowserActionCloseTab           = "close_tab"
 	BrowserActionSwitchTab          = "switch_tab"
 	BrowserActionReopenClosedTab    = "reopen_closed_tab"
@@ -36,7 +37,7 @@ const (
 var browserControlActions = map[seam.BrowserControlAction]struct{}{
 	BrowserActionNavigate: {}, BrowserActionHome: {}, BrowserActionBack: {}, BrowserActionForward: {},
 	BrowserActionReload: {}, BrowserActionStop: {}, BrowserActionState: {},
-	BrowserActionNewTab: {}, BrowserActionCloseTab: {}, BrowserActionSwitchTab: {},
+	BrowserActionNewTab: {}, BrowserActionNewSecureTab: {}, BrowserActionCloseTab: {}, BrowserActionSwitchTab: {},
 	BrowserActionReopenClosedTab: {}, BrowserActionSetTabPinned: {}, BrowserActionMoveTab: {}, BrowserActionToggleBookmark: {},
 	BrowserActionRecordAnswer: {}, BrowserActionCloseAnswer: {}, BrowserActionRetryHistory: {},
 	BrowserActionSaveAnswerPalace: {}, BrowserActionAnswerPalaceState: {},

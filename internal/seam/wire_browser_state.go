@@ -113,6 +113,7 @@ type BrowserStateEvent struct {
 	PagePermissions  []BrowserPagePermission   `json:"page_permissions"`
 	Popups           []BrowserPopup            `json:"popups"`
 	PageRules        []PagePermissionRule      `json:"page_permission_rules"`
+	Secure           *BrowserSecureStatus      `json:"secure,omitempty"`
 	Error            string                    `json:"error,omitempty"`
 	Reason           string                    `json:"reason,omitempty"`
 }

@@ -49,7 +49,7 @@ export interface BrowserBookmark {
   readonly created_at: string;
 }
 
-export type BrowserControlAction = 'navigate' | 'home' | 'back' | 'forward' | 'reload' | 'stop' | 'state' | 'new_tab' | 'close_tab' | 'switch_tab' | 'reopen_closed_tab' | 'set_tab_pinned' | 'move_tab' | 'toggle_bookmark' | 'record_answer_ref' | 'close_answer_ref' | 'retry_history' | 'save_answer_palace' | 'answer_palace_state' | 'prepare_answer_prime' | 'answer_prime_state' | 'reload_hard' | 'close_other_tabs' | 'find' | 'stop_find' | 'download_open' | 'download_show' | 'download_cancel' | 'download_clear' | 'download_pause' | 'download_resume' | 'page_zoom_in' | 'page_zoom_out' | 'page_zoom_reset' | 'bookmark_remove' | 'history_remove' | 'history_clear' | 'page_permission_allow_once' | 'page_permission_always' | 'page_permission_block' | 'page_permission_dismiss' | 'page_permission_forget' | 'take_wheel' | 'resume_agent' | 'allow_agent' | 'stop_agent';
+export type BrowserControlAction = 'navigate' | 'home' | 'back' | 'forward' | 'reload' | 'stop' | 'state' | 'new_tab' | 'new_secure_tab' | 'close_tab' | 'switch_tab' | 'reopen_closed_tab' | 'set_tab_pinned' | 'move_tab' | 'toggle_bookmark' | 'record_answer_ref' | 'close_answer_ref' | 'retry_history' | 'save_answer_palace' | 'answer_palace_state' | 'prepare_answer_prime' | 'answer_prime_state' | 'reload_hard' | 'close_other_tabs' | 'find' | 'stop_find' | 'download_open' | 'download_show' | 'download_cancel' | 'download_clear' | 'download_pause' | 'download_resume' | 'page_zoom_in' | 'page_zoom_out' | 'page_zoom_reset' | 'bookmark_remove' | 'history_remove' | 'history_clear' | 'page_permission_allow_once' | 'page_permission_always' | 'page_permission_block' | 'page_permission_dismiss' | 'page_permission_forget' | 'take_wheel' | 'resume_agent' | 'allow_agent' | 'stop_agent';
 
 export interface BrowserControlEvent {
   readonly action: BrowserControlAction;
@@ -107,6 +107,7 @@ export interface BrowserControlResult {
   readonly popups?: readonly BrowserPopup[];
   readonly page_permission_rules?: readonly PagePermissionRule[];
   readonly source_progress?: BrowserSourceProgress;
+  readonly secure?: BrowserSecureStatus;
 }
 
 export interface BrowserDownload {
@@ -234,6 +235,22 @@ export interface BrowserPopup {
   readonly title: string;
 }
 
+export interface BrowserSecureNotice {
+  readonly id: string;
+  readonly code: string;
+  readonly message: string;
+  readonly tab_id?: string;
+}
+
+export interface BrowserSecureStatus {
+  readonly reach: string;
+  readonly reach_cause?: string;
+  readonly reach_label: string;
+  readonly cookies: string;
+  readonly cookies_label?: string;
+  readonly notice?: BrowserSecureNotice;
+}
+
 export interface BrowserSourceProgress {
   readonly operation_id: string;
   readonly standing_agent_id?: string;
@@ -270,6 +287,7 @@ export interface BrowserStateEvent {
   readonly page_permissions: readonly BrowserPagePermission[];
   readonly popups: readonly BrowserPopup[];
   readonly page_permission_rules: readonly PagePermissionRule[];
+  readonly secure?: BrowserSecureStatus;
   readonly error?: string;
   readonly reason?: string;
 }
@@ -280,6 +298,7 @@ export interface BrowserTab {
   readonly title: string;
   readonly loading: boolean;
   readonly pinned: boolean;
+  readonly secure?: boolean;
   readonly zoom_percent?: number;
   readonly favicon_url?: string;
 }

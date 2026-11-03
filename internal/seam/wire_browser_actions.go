@@ -13,6 +13,7 @@ const (
 	BrowserActionStop                    BrowserControlAction = "stop"
 	BrowserActionState                   BrowserControlAction = "state"
 	BrowserActionNewTab                  BrowserControlAction = "new_tab"
+	BrowserActionNewSecureTab            BrowserControlAction = "new_secure_tab"
 	BrowserActionCloseTab                BrowserControlAction = "close_tab"
 	BrowserActionSwitchTab               BrowserControlAction = "switch_tab"
 	BrowserActionReopenClosedTab         BrowserControlAction = "reopen_closed_tab"

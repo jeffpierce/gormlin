@@ -75,4 +75,5 @@ type BrowserControlResult struct {
 	// SourceProgress is absent until the host has observed a qualified page
 	// read by an accepted operation against this exact target/generation.
 	SourceProgress *BrowserSourceProgress `json:"source_progress,omitempty"`
+	Secure         *BrowserSecureStatus   `json:"secure,omitempty"`
 }
