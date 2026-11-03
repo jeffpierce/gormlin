@@ -80,3 +80,12 @@ type BillingSummary struct {
 type BillingReader interface {
 	Summary(context.Context, BillingQuery) (BillingSummary, error)
 }
+
+// A billing query that arrives after Gormlin's shutdown began, or whose read
+// fails because shutdown began under it, is refused with this read phase
+// (BillingReadPhase() of the reader's error), and the usage reply's billing
+// summary carries BillingReasonShuttingDown. It is not a fault.
+const (
+	BillingReadPhaseShuttingDown = "shutting_down"
+	BillingReasonShuttingDown    = "billing_shutting_down"
+)
