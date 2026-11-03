@@ -103,11 +103,20 @@ export function useDAGJobsArtifacts(client: HostClient, options: {
   };
   const sourceSet = snapshot ? runReviewSet(snapshot) : undefined;
   const canReviewAll = qualified && active && Boolean(onReviewProposal && sourceSet) && snapshot?.uncommitted_count !== 0;
+  // The host offers a run review set only for run work still uncommitted in the
+  // working tree; the disabled control says which condition withheld it.
+  const reviewAllUnavailable = canReviewAll ? '' : !qualified || !active || !onReviewProposal ? 'Run review is not available on this surface.'
+    : !snapshot ? 'Reading this run\u2019s artifact inventory.'
+      : snapshot.uncommitted_count === undefined ? 'This run\u2019s working-tree inventory is incomplete, so no set was offered to review as one change.'
+        : snapshot.uncommitted_count === 0 ? 'Nothing from this run is uncommitted in your working tree, so there is no set to review as one change. Task changesets are reviewed in Board \u203a What changes.'
+          : 'The host offered no review set for this artifact snapshot.';
+  const capture = observation.commands.filter((record) => record.kind === 'capture').pop();
   const reviewAll = () => {
     if (!canReviewAll || !sourceSet) return;
     void execute({ kind: 'capture', command: { command_id: crypto.randomUUID(), source_set: sourceSet }, pending: false, error: '' });
   };
-  return { ...observation, model: presentation?.model, canReviewAll, reviewAll,
+  return { ...observation, model: presentation?.model, canReviewAll, reviewAll, reviewAllUnavailable,
+    reviewAllPending: capture?.pending === true, reviewAllError: capture?.error ?? '',
     onDiff: onReviewProposal ? (id: string) => open(id, 'diff') : undefined, onOpen: (id: string) => open(id, 'open'),
     refresh, retry: (record: ArtifactCommandRecord) => void execute(record) };
 }
