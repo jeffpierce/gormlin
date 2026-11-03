@@ -1,7 +1,7 @@
 /**
  * The non-secret registration block of an OpenAI-compatible host, and its
  * client-side check. Mirrors internal/seam CompatConnect and
- * internal/provider/compatdialect/presets.go. No value imports: this file is
+ * the host-owned presets (read over gormlin.compat-presets.v1). No value imports: this file is
  * loaded directly by node tests (the type imports are erased). Nothing here ever sees the API key.
  */
 import type { CompatConnect, CompatHostKind, CompatPriceSource } from './generated/providers.gen';
@@ -9,15 +9,6 @@ export type { CompatConnect, CompatHostKind, CompatPriceSource };
 export const COMPAT_HOST_KINDS: readonly CompatHostKind[] = ['openrouter', 'fireworks', 'custom'];
 export const COMPAT_PRICE_SOURCES: readonly CompatPriceSource[] = ['listing', 'operator', 'unpriced'];
 export const COMPAT_ROUTE_TYPE_ID = 'RT-OPENAI-COMPAT-HTTP' as const;
-
-export interface CompatPreset {
-  readonly kind: CompatHostKind; readonly label: string; readonly baseURL: string; readonly priceSource: CompatPriceSource;
-}
-export const COMPAT_PRESETS: readonly CompatPreset[] = [
-  { kind: 'openrouter', label: 'OpenRouter', baseURL: 'https://openrouter.ai/api/v1', priceSource: 'listing' },
-  { kind: 'fireworks', label: 'Fireworks', baseURL: 'https://api.fireworks.ai/inference/v1', priceSource: 'unpriced' },
-  { kind: 'custom', label: 'Custom host', baseURL: '', priceSource: 'unpriced' },
-];
 
 const loopbackHost = (host: string): boolean => host === 'localhost' || host === '[::1]' || /^127(?:\.\d{1,3}){3}$/.test(host);
 const decimal = (value: unknown): boolean => typeof value === 'string' && /^\d{1,12}(?:\.\d{1,12})?$/.test(value);

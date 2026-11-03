@@ -18,11 +18,18 @@ import { OnboardingAPIKeyField } from './OnboardingAPIKeyField';
 import { OnboardingStateRow } from './OnboardingStateRow';
 import { KeySourceChoice } from './KeySourceChoice';
 import { PROVIDER_ROUTES, type ProviderRouteId } from '../providers/providerRoutes';
+import { CompatHostForm } from '../admin/CompatHostForm';
+import type { CompatHostKind } from '../bridge/compatConnect';
+import type { CompatConnectController } from '../admin/useCompatConnect';
+import '../admin/providerAccounts.css';
+import '../admin/compatHost.css';
 import { providerKeyGuidance } from '../providers/providerKeyGuidance';
 import { stateFor } from '../state-vocab';
 
 export interface OnboardingProviderQuestionProps {
   readonly account: AddAccountController;
+  /** The OpenAI-compatible hosts: the same Admin form and connect path, chosen from this list. */
+  readonly compat: { readonly controller: CompatConnectController; readonly kind: CompatHostKind | null; readonly choose: (kind: CompatHostKind) => void };
   readonly busy: boolean;
   readonly heading: RefObject<HTMLHeadingElement>;
   readonly selectedAccount?: string;
@@ -31,21 +38,45 @@ export interface OnboardingProviderQuestionProps {
 /** Claude Code's install is long-running, so its Run control says what it starts. */
 const RUN_LABEL = 'Run the install';
 const PANEL_TITLE = 'Install Claude Code';
+/** Select values for the OpenAI-compatible hosts are the preset kind behind this prefix; route ids never carry it. */
+const COMPAT_PREFIX = 'compat:';
 
-export function OnboardingProviderQuestion({ account, busy, heading, selectedAccount }: OnboardingProviderQuestionProps) {
-  const { route, screen, setup, apiKeys } = account;
-  const guidance = account.keyGuidance ? providerKeyGuidance[account.keyGuidance] : undefined;
+export function OnboardingProviderQuestion({ account, compat, busy, heading, selectedAccount }: OnboardingProviderQuestionProps) {
+  const { route, setup } = account;
+  const hosts = compat.controller.presets;
   const panelOpen = setup.panel !== 'none' || account.codexInstall.panelOpen;
   return <section className="setup__question">
     <h2 ref={heading} tabIndex={-1}>Who is your provider?</h2>
     <div className="setup__field">
       <label htmlFor="setup-provider-route">Provider</label>
-      <select id="setup-provider-route" value={route.id} disabled={busy || setup.busy || panelOpen}
-        onChange={(event) => account.setRoute(event.target.value as ProviderRouteId)}>
+      <select id="setup-provider-route" value={compat.kind ? `${COMPAT_PREFIX}${compat.kind}` : route.id}
+        disabled={busy || setup.busy || panelOpen || compat.controller.connecting}
+        onChange={(event) => {
+          const value = event.target.value;
+          if (value.startsWith(COMPAT_PREFIX)) compat.choose(value.slice(COMPAT_PREFIX.length) as CompatHostKind);
+          else account.setRoute(value as ProviderRouteId);
+        }}>
         {PROVIDER_ROUTES.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+        {hosts && <optgroup label="OpenAI-compatible hosts">
+          {hosts.map((host) => <option key={host.kind} value={`${COMPAT_PREFIX}${host.kind}`}>{host.label}</option>)}
+        </optgroup>}
       </select>
-      <span className={`onboarding__chip onboarding__chip--${route.cost.kind}`}>{route.cost.text}</span>
+      <span className={`onboarding__chip onboarding__chip--${compat.kind ? 'metered' : route.cost.kind}`}>{compat.kind ? 'Billed by the host' : route.cost.text}</span>
     </div>
+    {compat.kind && !selectedAccount && <CompatHostForm compat={compat.controller} embedded />}
+    {compat.kind && selectedAccount && <p>Current account: <strong>{selectedAccount}</strong>. Continue keeps this exact account and provider route.</p>}
+    {!compat.kind && <OnboardingRouteBody account={account} busy={busy} selectedAccount={selectedAccount} />}
+    {compat.controller.presetFailure && !hosts && <p className="providerAccounts__meta" role="status">
+      OpenAI-compatible hosts are not listed: the presets could not be read ({compat.controller.presetFailure}). <button type="button" onClick={compat.controller.retryPresets}>Try again</button></p>}
+  </section>;
+}
+
+/** Everything the question shows for a route Gormlin discovers or takes a key for. */
+function OnboardingRouteBody({ account, busy, selectedAccount }: { readonly account: AddAccountController; readonly busy: boolean; readonly selectedAccount?: string }) {
+  const { route, screen, setup, apiKeys } = account;
+  const guidance = account.keyGuidance ? providerKeyGuidance[account.keyGuidance] : undefined;
+  const panelOpen = setup.panel !== 'none' || account.codexInstall.panelOpen;
+  return <>
 
     {selectedAccount && <p>Current account: <strong>{selectedAccount}</strong>. Continue keeps this exact account and provider route.</p>}
     <OnboardingStateRow state={screen.state} line={screen.line} cause={screen.cause} />
@@ -88,7 +119,7 @@ export function OnboardingProviderQuestion({ account, busy, heading, selectedAcc
       line={account.filePickError} live="alert" />}
     {account.connectHold && <OnboardingStateRow state={stateFor('holding')}
       line={account.connectHold} live="status" />}
-  </section>;
+  </>;
 }
 
 export default OnboardingProviderQuestion;

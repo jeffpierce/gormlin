@@ -14,7 +14,7 @@ import { stateFor } from '../state-vocab';
 import { modelInventoryReuseText } from '../bridge/modelInventoryText';
 
 export interface OnboardingModelQuestionProps {
-  readonly route: ProviderRoute;
+  readonly route: Pick<ProviderRoute, 'label'>;
   readonly models: RouteModels;
   readonly modelId: string;
   readonly busy: boolean;

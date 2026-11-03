@@ -1,7 +1,7 @@
 import { useId } from 'react';
 import { StatusIndicator } from '../primitives/status-indicator/StatusIndicator';
 import { stateFor } from '../state-vocab';
-import { COMPAT_PRESETS, type CompatHostKind, type CompatPriceSource } from '../bridge/compatConnect';
+import type { CompatHostKind, CompatPriceSource } from '../bridge/compatConnect';
 import type { CompatConnectController } from './useCompatConnect';
 
 const PRICE_CHOICES: readonly (readonly [CompatPriceSource, string])[] = [
@@ -10,21 +10,28 @@ const PRICE_CHOICES: readonly (readonly [CompatPriceSource, string])[] = [
   ['unpriced', 'No price: spending is shown as not valued'],
 ];
 
-/** Add an OpenAI-compatible host: preset, names, key, and price source. The key is never echoed or kept after Connect. */
-export function CompatHostForm({ compat, onDone }: { readonly compat: CompatConnectController; readonly onDone: () => void }) {
+/**
+ * Add an OpenAI-compatible host: preset, names, key, and price source. The key is never echoed or kept after Connect.
+ * First run embeds the same form: the host is chosen in its provider list, and its footer owns Connect and Close.
+ */
+export function CompatHostForm({ compat, onDone, embedded = false }: { readonly compat: CompatConnectController; readonly onDone?: () => void; readonly embedded?: boolean }) {
   const id = useId();
   const { values, connecting } = compat;
   const shownProblem = values.baseURL.length > 0 || values.displayName.length > 0 ? compat.problem : undefined;
   return <form className="providerAccounts__form compatHost" aria-label="Add an OpenAI-compatible host" autoComplete="off"
-    onSubmit={(event) => { event.preventDefault(); void compat.connect(); }}>
-    <h3 className="compatHost__title">Add an OpenAI-compatible host</h3>
+    onSubmit={(event) => { event.preventDefault(); if (!embedded) void compat.connect(); }}>
+    {!embedded && <h3 className="compatHost__title">Add an OpenAI-compatible host</h3>}
+    {compat.presets === null && (compat.presetFailure
+      ? <p className="providerAccounts__cause" role="alert"><StatusIndicator state={stateFor('failed')} />
+        Host presets could not be read ({compat.presetFailure}). <button type="button" onClick={compat.retryPresets}>Try again</button></p>
+      : <p className="providerAccounts__meta" role="status"><StatusIndicator state={stateFor('loading')} />Reading host presets</p>)}
     <div className="providerAccounts__fields">
-      <div className="providerAccounts__field">
+      {!embedded && <div className="providerAccounts__field">
         <label htmlFor={`${id}-preset`}>Host</label>
-        <select id={`${id}-preset`} value={values.kind} disabled={connecting} onChange={(e) => compat.choosePreset(e.target.value as CompatHostKind)}>
-          {COMPAT_PRESETS.map((p) => <option key={p.kind} value={p.kind}>{p.label}</option>)}
+        <select id={`${id}-preset`} value={values.kind} disabled={connecting || compat.presets === null} onChange={(e) => compat.choosePreset(e.target.value as CompatHostKind)}>
+          {(compat.presets ?? []).map((p) => <option key={p.kind} value={p.kind}>{p.label}</option>)}
         </select>
-      </div>
+      </div>}
       <div className="providerAccounts__field">
         <label htmlFor={`${id}-name`}>Display name</label>
         <input id={`${id}-name`} type="text" value={values.displayName} maxLength={120} disabled={connecting} onChange={(e) => compat.change({ displayName: e.target.value })} />
@@ -63,10 +70,11 @@ export function CompatHostForm({ compat, onDone }: { readonly compat: CompatConn
     {compat.success && <p className="compatHost__success" role="status"><StatusIndicator state={stateFor('completed')} />
       Connected. {compat.success.models.length} {compat.success.models.length === 1 ? 'model' : 'models'} found{compat.success.inventory_observed ? '' : ' (the host did not list its models)'}.</p>}
     {compat.note && <p className="providerAccounts__meta" role="status">{compat.note}</p>}
-    <div className="providerAccounts__actions">
+    {!embedded && <div className="providerAccounts__actions">
       {!compat.success && <button type="submit" className="providerAccounts__primary" disabled={!compat.canConnect}>{connecting ? 'Connecting' : 'Connect'}</button>}
       {connecting && <button type="button" onClick={() => void compat.cancel()}>Cancel connection</button>}
       <button type="button" disabled={connecting} onClick={onDone}>{compat.success ? 'Done' : 'Close'}</button>
-    </div>
+    </div>}
+    {embedded && connecting && <button type="button" onClick={() => void compat.cancel()}>Cancel connection</button>}
   </form>;
 }
