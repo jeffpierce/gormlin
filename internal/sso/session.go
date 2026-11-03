@@ -91,15 +91,19 @@ func (a *Authority) seal(s *session, gen uint64) {
 	}
 }
 
-func (a *Authority) unseal(reason string) {
+// unseal removes the sealed session. A failure is a receipt and the returned
+// error; the next sign-out retries it.
+func (a *Authority) unseal(reason string) error {
 	if a.cfg.Vault == nil {
-		return
+		return nil
 	}
 	a.vaultMu.Lock()
 	defer a.vaultMu.Unlock()
 	if err := a.cfg.Vault.Remove(); err != nil && !errors.Is(err, os.ErrNotExist) {
 		a.log.Warn("sso: sealed session not removed", "receipt", true, "reason", reason, "error", err.Error())
+		return err
 	}
+	return nil
 }
 
 // redeemRefresh trades the refresh token for new tokens and verifies the new
@@ -211,8 +215,12 @@ func (a *Authority) SignOut(_ context.Context, reason string) {
 	}
 	a.gen++
 	a.mu.Unlock()
-	a.unseal(reason)
-	a.log.Info("sso.sign_out", "receipt", true, "subject", subject, "reason", reason, "sealed_removed", a.cfg.Vault != nil)
+	removed := a.cfg.Vault != nil
+	if err := a.unseal(reason); err != nil {
+		removed = false
+		a.setCause("sealed_session_not_removed: " + err.Error() + "; sign out again to retry")
+	}
+	a.log.Info("sso.sign_out", "receipt", true, "subject", subject, "reason", reason, "sealed_removed", removed)
 }
 
 // Start restores a sealed session by refreshing it. Until that completes the
