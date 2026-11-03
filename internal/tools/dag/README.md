@@ -53,8 +53,9 @@ attempt). They are stored on the worker attempt in the job file and appear in
 `status` under the attempt's `reports`, and in the Board run view.
 
 When the run workspace is a git repository, each worker attempt edits in its own
-git worktree and branch off the run base commit (under the Gormlin data root,
-`worktrees/<run>/<task>`). `status` shows it as the attempt's `worktree`. At task
+git worktree and branch off the run base commit, in the folder beside the
+Gormlin data root named `<data root>-worktrees/<run>/<task>` (outside the data
+root, which the agent sandbox protects). `status` shows it as the attempt's `worktree`. At task
 end the branch is offered as the task's one review changeset; approving it
 commits the approved files to the task branch and merges that branch onto the
 base branch. A conflict is reported as `ERR-REVIEW-CONFLICT` naming the files,

@@ -16,7 +16,9 @@ type Worktree struct {
 
 // Create adds a worktree at path on a new branch started at base.Commit. The
 // branch and path must not exist: a name collision means two attempts were
-// given one name, which is reported, never reused.
+// given one name, which is reported, never reused. A failed add fails here
+// with git's error and the path length (Windows long-path failures name
+// themselves), after removing only a branch this call itself created.
 func Create(ctx context.Context, log *slog.Logger, base Base, path, branch string) (Worktree, error) {
 	if !filepath.IsAbs(path) {
 		return Worktree{}, fail("worktree_path", "Worktree path %q is not absolute.", path)
@@ -27,8 +29,17 @@ func Create(ctx context.Context, log *slog.Logger, base Base, path, branch strin
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return Worktree{}, fail("worktree_parent", "Cannot create the worktree parent directory: %v", err)
 	}
-	if _, err := run(ctx, log, base.Repo, "worktree", "add", "-b", branch, path, base.Commit); err != nil {
-		return Worktree{}, fail("worktree_add", "Cannot create worktree %q on branch %q: %v", path, branch, err)
+	_, existed, err := branchTip(ctx, log, base.Repo, branch)
+	if err != nil {
+		return Worktree{}, fail("worktree_branch_unreadable", "Cannot read branch %q before creating its worktree: %v", branch, err)
+	}
+	if _, err = run(ctx, log, base.Repo, "worktree", "add", "-b", branch, path, base.Commit); err != nil {
+		if log != nil {
+			log.Warn("git worktree add failed", "module", "gitworktree", "repo", base.Repo, "branch", branch, "path", path,
+				"path_length", PathLength(path), "base_commit", base.Commit, "cause", err.Error())
+		}
+		cleanupFailedAdd(ctx, log, base, path, branch, existed)
+		return Worktree{}, fail("worktree_add", "Cannot create worktree %q (path length %d) on branch %q: %v", path, PathLength(path), branch, err)
 	}
 	return Worktree{Path: path, Branch: branch}, nil
 }
