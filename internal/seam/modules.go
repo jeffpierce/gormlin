@@ -95,6 +95,9 @@ const (
 	ModuleClaudeCode ModuleName = "claudecode"
 	ModuleUI         ModuleName = "ui"
 	ModuleUIEvents   ModuleName = "ui.events"
+	// ModuleSecureJar is the secure browser profile cookie jar: counts and
+	// durations only, never cookie names, values or domains.
+	ModuleSecureJar ModuleName = "securejar"
 	// ModuleSSO is the identity authority (internal/sso): discovery, sign-in,
 	// ID token validation, refresh, sign-out and each secure-browsing reach
 	// decision.
@@ -154,6 +157,7 @@ var registry = []ModuleName{
 	ModuleClaudeCode,
 	ModuleUI,
 	ModuleUIEvents,
+	ModuleSecureJar,
 	ModuleSSO,
 }
 

@@ -72,9 +72,9 @@ export function OnboardingWizard({ client, topology, ready, accessibility, model
         {flow.account.connectError && <OnboardingStateRow state={flow.account.connectErrorState ?? stateFor('failed')} line={flow.account.connectError} live="alert" />}
         {modelDefault.error && <OnboardingStateRow state={stateFor('unavailable')} line={modelDefault.error} live="alert" />}
         {modelDefault.persisting && <OnboardingStateRow state={stateFor('loading')} line="Saving the starting model automatically" />}
-        {flow.step === 'provider' && <OnboardingProviderQuestion account={flow.account} busy={flow.busy} heading={heading} selectedAccount={flow.chosenAccount} />}
+        {flow.step === 'provider' && <OnboardingProviderQuestion account={flow.account} compat={flow.compat} busy={flow.busy} heading={heading} selectedAccount={flow.chosenAccount} />}
         {flow.step === 'model' && <>
-          <OnboardingModelQuestion route={flow.account.route} models={flow.models} modelId={flow.modelId} busy={false} onModel={flow.setModelId} heading={heading} />
+          <OnboardingModelQuestion route={flow.compat.kind ? { label: flow.compat.controller.values.displayName || 'Host' } : flow.account.route} models={flow.models} modelId={flow.modelId} busy={false} onModel={flow.setModelId} heading={heading} />
           {flow.route && flow.route.execution_modes.length > 1 && <label>Execution mode<select value={flow.mode}
             onChange={(event) => flow.setMode(event.target.value as typeof flow.mode)}>{flow.route.execution_modes.map((mode) => <option key={mode} value={mode}>{mode === 'ordinary' ? 'Chat' : 'Native agent'}</option>)}</select></label>}
         </>}

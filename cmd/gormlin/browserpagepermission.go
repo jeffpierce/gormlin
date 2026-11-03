@@ -182,6 +182,12 @@ func (b *browserWiring) decidePagePermission(ctx context.Context, cmd bridge.Bro
 		decision, keep = cef.PagePermissionDismiss, cef.ChromiumKeepsDefault
 	}
 	if stored != "" {
+		b.mu.Lock()
+		secureTab := b.secureTabByIDLocked(p.prompt.TabID)
+		b.mu.Unlock()
+		if b.refuseSecureStore(ctx, "page_permission", secureTab) {
+			return causeSecureStoreRefused, fmt.Errorf("a secure tab keeps no saved permission; use Allow once or Dismiss")
+		}
 		for _, name := range p.prompt.Permissions {
 			if err := b.storePagePermission(ctx, seam.PagePermissionEdit{Origin: p.prompt.Origin, Permission: name, Decision: seam.PagePermissionChoice(stored)}); err != nil {
 				b.log.Warn("browser page permission store failed", "module", string(seam.ModuleBrowser), "receipt", true,

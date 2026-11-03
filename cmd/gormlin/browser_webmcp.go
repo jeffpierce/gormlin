@@ -42,7 +42,7 @@ func (b *browserWiring) startWebMCP(ctx context.Context, reg *tools.Registry, ho
 	if err := webmcptools.Register(reg, &webmcptools.Family{Host: svc, AgentsMayAct: b.agentsMayActInBrowser}); err != nil {
 		return fmt.Errorf("browser wiring: %w", err)
 	}
-	host.SetWebMCPSink(svc)
+	host.SetWebMCPSink(secureWebMCPSink{WebMCPPageSink: svc, b: b})
 	b.log.Info("webmcp wiring ready", "module", string(seam.ModuleBrowserWebMCP), "receipt", true,
 		"stage", "browser-wiring", "tool", webmcptools.FamilyName)
 	return nil
@@ -108,7 +108,7 @@ func (t browserWebMCPTabs) Lookup(handle int32) (webmcp.ActiveTab, bool) {
 
 func (t browserWebMCPTabs) tabLocked(handle cef.Handle) (webmcp.ActiveTab, bool) {
 	tab := t.b.tabs[handle]
-	if handle == 0 || tab == nil {
+	if handle == 0 || tab == nil || tab.Secure { // WebMCP never sees a secure tab
 		return webmcp.ActiveTab{}, false
 	}
 	return webmcp.ActiveTab{Handle: int32(handle), TabID: tab.ID, URL: tab.URL, Title: tab.Title}, true

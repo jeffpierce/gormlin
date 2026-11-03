@@ -4,6 +4,8 @@ import type { ProviderTopology } from '../bridge/generated/providers.gen';
 import type { ProviderTopologyObservation } from '../admin/providerTopologyObservation';
 import type { RouteModelChoice } from '../bridge/routeModelChoiceClient';
 import { useAddAccount } from '../admin/useAddAccount';
+import { useCompatConnect } from '../admin/useCompatConnect';
+import type { CompatHostKind } from '../bridge/compatConnect';
 import { createUIEventReporter } from '../diagnostic/uiEvent';
 import { onboardingModelSelection, onboardingProviderRoute, desiredDefaultPresent } from './onboardingSelection';
 import { setupCause } from './setupDiagnostics';
@@ -20,6 +22,7 @@ export function useOnboardingFlow(client: HostClient, topology: ProviderTopology
   const [reuse, setReuse] = useState(false);
   const [modelId, setModelId] = useState('');
   const [mode, setMode] = useState<RouteModelChoice['execution_mode']>('ordinary');
+  const [compatKind, setCompatKind] = useState<CompatHostKind | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const initialized = useRef(false);
@@ -29,6 +32,8 @@ export function useOnboardingFlow(client: HostClient, topology: ProviderTopology
   const revision = view?.config_revision ?? Number(ready?.config_revision ?? 0);
   const account = useAddAccount(client, Boolean(ready), revision,
     view?.accounts.map((row) => row.label) ?? [], topology.refresh, true, view ?? null);
+  // The OpenAI-compatible hosts connect through the Admin form's own controller; the step name rides on its receipts.
+  const compat = useCompatConnect(client, topology.refresh, 'provider');
   const route = view?.routes.find((row) => row.account_id === connected?.accountId && row.route_instance_id === connected?.routeInstanceId);
   const models = useRouteModels(client, step === 'model' && connected ? { ...connected, revision: view?.config_revision } : null);
   useEffect(() => {
@@ -36,8 +41,8 @@ export function useOnboardingFlow(client: HostClient, topology: ProviderTopology
     return () => { alive.current = false; reporter.current?.dispose(); reporter.current = undefined; };
   }, [client]);
   useEffect(() => {
-    reporter.current?.report({ level: 'info', event: 'onboarding.step', surface: 'onboarding', fields: { step, route: account.route.id } });
-  }, [step, account.route.id]);
+    reporter.current?.report({ level: 'info', event: 'onboarding.step', surface: 'onboarding', fields: { step, route: compatKind ? `compat:${compatKind}` : account.route.id } });
+  }, [step, account.route.id, compatKind]);
   useEffect(() => {
     if (initialized.current || !modelDefault.loaded || !view) return;
     initialized.current = true; const saved = modelDefault.current?.route_model ?? null;
@@ -52,14 +57,20 @@ export function useOnboardingFlow(client: HostClient, topology: ProviderTopology
   }, [models.choices, models.observed, modelId]);
   const failure = (value: unknown) => {
     const cause = setupCause(value); setError(`Setup could not confirm this step (${cause}). You can still skip setup.`);
-    reporter.current?.report({ level: 'warn', event: 'onboarding.step_failed', surface: 'onboarding', cause, fields: { step, route: account.route.id } });
+    reporter.current?.report({ level: 'warn', event: 'onboarding.step_failed', surface: 'onboarding', cause, fields: { step, route: compatKind ? `compat:${compatKind}` : account.route.id } });
   };
+  const connectChosen = async (): Promise<Connected | null> => {
+    if (!compatKind) return account.connect();
+    const reply = await compat.connect();
+    return reply ? { accountId: reply.account_id, routeInstanceId: reply.route_instance_id } : null;
+  };
+  const resetChoice = () => { initialized.current = true; setReuse(false); setConnected(null); setOwnTopology(null); setError(''); };
   const continueProvider = async () => {
     if (busy) return; initialized.current = true; setError('');
     if (reuse && connected) { setStep('model'); return; }
     setBusy(true);
     try {
-      const result = connected ?? await account.connect(); if (!result || !alive.current) return;
+      const result = connected ?? await connectChosen(); if (!result || !alive.current) return;
       setConnected(result);
       const observed = await topology.refresh(); if (!alive.current) return;
       const exact = observed.routes.find((row) => row.account_id === result.accountId && row.route_instance_id === result.routeInstanceId);
@@ -94,8 +105,9 @@ export function useOnboardingFlow(client: HostClient, topology: ProviderTopology
   }, [connected?.accountId, connected?.routeInstanceId, models.inventory?.config_revision, reuse, step, topology.refresh, view?.config_revision]);
   const chosenAccount = connected && reuse ? view?.accounts.find((row) => row.account_id === connected.accountId)?.label : undefined;
   return { step, busy, error, connected, route, models, modelId, setModelId, mode, setMode, chosenAccount,
-    account: { ...account, setRoute: (id: Parameters<typeof account.setRoute>[0]) => { initialized.current = true; setReuse(false); setConnected(null); setOwnTopology(null); setError(''); account.setRoute(id); } },
-    canContinueProvider: Boolean(connected) || account.canConnect,
+    account: { ...account, setRoute: (id: Parameters<typeof account.setRoute>[0]) => { resetChoice(); setCompatKind(null); account.setRoute(id); } },
+    compat: { controller: compat, kind: compatKind, choose: (kind: CompatHostKind) => { resetChoice(); setCompatKind(kind); compat.choosePreset(kind); } },
+    canContinueProvider: Boolean(connected) || (compatKind ? compat.canConnect : account.canConnect),
     continueProvider, continueModel, finishOllama: () => setStep('accessibility'), answerAccessibility: () => setStep('done'),
     back: () => { setError(''); setStep('provider'); } };
 }

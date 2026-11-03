@@ -17,6 +17,8 @@ func (r *Router) routeForOnboarding(schema string) routeHandler {
 		}
 	case seam.CredentialDiscoverySchema:
 		return r.routeCredentialDiscovery
+	case seam.CompatPresetsSchema:
+		return r.routeCompatPresets
 	case seam.CodexInstallSchema:
 		return r.routeCodexInstallOwned
 	case seam.SourceModelsSchema:
