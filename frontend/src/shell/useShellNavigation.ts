@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { StageTab } from './Stage';
 import type { FocusZone, useFocusZones } from './useFocusZones';
 import { readShellLayout, saveShellLayout } from './shellLayoutPreferences';
+import { TEAMS_UI_RELEASED } from './releaseFeatures';
 
 type Focus = Pick<ReturnType<typeof useFocusZones>, 'activeZone' | 'focusZone'>;
 
@@ -20,14 +21,19 @@ export function useShellNavigation({ setStageTab, announce, compact, focus, resu
   useEffect(() => {
     saveShellLayout({ ...readShellLayout(), compactChat, chatCollapsed });
   }, [compactChat, chatCollapsed]);
-  const openStage = useCallback((tab: StageTab) => {
-    setCompactChat(false);
-    setStageTab(tab);
-  }, [setStageTab]);
   const openChat = useCallback(() => {
     setCompactChat(true);
     setChatCollapsed(false);
   }, []);
+  const openStage = useCallback((tab: StageTab) => {
+    if (tab === 'teams' && !TEAMS_UI_RELEASED) {
+      console.info('shell.stage.unreleased', { tab, source: 'navigation', landed: 'chat' });
+      openChat();
+      return;
+    }
+    setCompactChat(false);
+    setStageTab(tab);
+  }, [openChat, setStageTab]);
   const openConversation = async (id: string) => {
     await resume(id);
     openChat();

@@ -1,5 +1,6 @@
 import { useKeyboardMap } from './useKeyboardMap';
 import { useBrowserChatbarFocus } from './useBrowserChatbarFocus';
+import { TEAMS_UI_RELEASED } from './releaseFeatures';
 import type { useAnnouncer } from './useAnnouncer';
 import type { useBrowserDriving } from './useBrowserDriving';
 import type { useBrowserControl } from '../browser/browserControl';
@@ -37,7 +38,8 @@ export function useShellKeyboard({ enabled, announce, driving, browser, focus, n
     },
     focusStage: () => focus.focusZone('stage'),
     collapseChat: navigation.collapseChat,
-    openTeams: () => navigation.openStage('teams'),
+    // Unbound while Teams is unreleased, so Ctrl+5 is left to the page.
+    openTeams: TEAMS_UI_RELEASED ? () => navigation.openStage('teams') : undefined,
     openBrowser: focusBrowserChatbar,
     openJobs: () => navigation.openStage('jobs'),
     openUsage: usage.open,
