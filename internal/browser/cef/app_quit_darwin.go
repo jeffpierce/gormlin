@@ -7,6 +7,8 @@ package cef
 */
 import "C"
 
+import "log/slog"
+
 var applicationQuitRequested = make(chan struct{}, 1)
 
 // ApplicationQuitRequested receives from the native AppKit event boundary
@@ -20,4 +22,26 @@ func goCefApplicationQuitRequested() {
 	case applicationQuitRequested <- struct{}{}:
 	default:
 	}
+}
+
+// goCefApplicationQuitCancelled is called from -[GormlinApplication
+// cancelTerminate:] when a page prompt (beforeunload) cancels a quit.
+//
+//export goCefApplicationQuitCancelled
+func goCefApplicationQuitCancelled(pending C.int) {
+	log := slog.Default()
+	if h := getActiveHost(); h != nil && h.log != nil {
+		log = h.log
+	}
+	// Drop a quit request that has not yet been consumed so a cancelled quit
+	// cannot shut the app down later.
+	drained := false
+	select {
+	case <-applicationQuitRequested:
+		drained = true
+	default:
+	}
+	log.Info("browser.app.quit_cancelled", "module", moduleBrowser, "receipt", true,
+		"pending_quit", pending != 0, "queued_request_dropped", drained,
+		"effect", "page prompt cancelled the quit; app remains usable")
 }

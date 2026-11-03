@@ -67,6 +67,8 @@ static BOOL cefWindowIsKey(NSApplication* app) {
 - (void)setHandlingSendEvent:(BOOL)value;
 - (void)requestApplicationQuit;
 - (void)completeApplicationQuit:(BOOL)success;
+- (void)cancelTerminate:(id)sender;
+- (void)tryToTerminateApplication:(id)sender;
 @end
 
 @implementation GormlinApplication
@@ -88,6 +90,25 @@ static BOOL cefWindowIsKey(NSApplication* app) {
   NSLog(@"[gormlin cef mac app] termination completion accepted");
   /* The owning main loop returns only after durable and native shutdown.
    * There is no AppKit deferred-termination loop to reply to. */
+}
+/* Chrome-style CEF sends this to NSApp when a page prompt (beforeunload
+ * "Leave site?") cancels a quit it was asked to confirm. Without it the
+ * unrecognized selector terminates the process. Reset the pending-quit state
+ * so the app stays fully usable and a later quit starts a fresh request. */
+- (void)cancelTerminate:(id)sender {
+  (void)sender;
+  BOOL was = terminationRequested_;
+  terminationRequested_ = NO;
+  NSLog(@"[gormlin cef mac app] termination cancelled by page prompt pending_quit_was=%d app remains active",
+        was ? 1 : 0);
+  goCefApplicationQuitCancelled(was ? 1 : 0);
+}
+/* Chromium asks NSApp to run its quit-confirmation path (beforeunload
+ * handlers) first; Gormlin's ordered shutdown is that path, so this is the
+ * same request as terminate:. */
+- (void)tryToTerminateApplication:(id)sender {
+  (void)sender;
+  [self requestApplicationQuit];
 }
 - (void)sendEvent:(NSEvent*)event {
   if (shim_mac_content_blocks_event(event)) return;

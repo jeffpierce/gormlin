@@ -89,6 +89,7 @@ extern void goCefSchedulePump(long long delay_ms);
 extern void goCefWindowDestroyed(void);
 extern void goCefWindowClosing(void);
 extern void goCefApplicationQuitRequested(void);
+extern void goCefApplicationQuitCancelled(int);
 void shim_mac_request_application_quit(void);
 void shim_mac_views_reset_close(void);
 #if defined(_WIN32)
