@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"time"
 )
 
@@ -29,6 +30,10 @@ func waitForWindowExit(ctx context.Context, shellDone <-chan struct{}, exitAfter
 	case <-ctx.Done():
 		if exitDeadlineExpired(ctx, exitAfterSeconds) {
 			return "exit-after-seconds"
+		}
+		var retired shellRetired
+		if errors.As(context.Cause(ctx), &retired) {
+			return string(retired)
 		}
 		return "interrupt"
 	case <-deadline:

@@ -20,7 +20,7 @@ import (
 type windowStartup struct {
 	computer         *computeruse.Service
 	ctx              context.Context
-	cancel           context.CancelFunc
+	cancel           context.CancelCauseFunc
 	d                windowDeps
 	startup          *providerhost.StartupSession
 	providers        *providerhost.Resources

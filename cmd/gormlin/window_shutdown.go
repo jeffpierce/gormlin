@@ -14,7 +14,6 @@ func (w *windowStartup) shutdown() error {
 		w.computer.RequestStop("host_shutdown")
 	}
 	w.gate.Close()
-	w.cancel()
 	var computerErr error
 	if w.computer != nil {
 		computerErr = w.computer.Close()

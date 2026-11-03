@@ -27,8 +27,8 @@ const windowCloseTimeout = 5 * time.Second
 // The native shell renders before provider startup. One automatic owner retries
 // unfinished stages while the same page handler retains valid early requests.
 func runWindow(ctx context.Context, d windowDeps, exitAfterSeconds int) (reason string, err error) {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
 	log := d.log
 	if log == nil {
 		log = slog.Default()
