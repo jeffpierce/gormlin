@@ -1,6 +1,7 @@
 import type { DAGLogEntry, Outcome, DAGRunSnapshot, DAGTaskSnapshot } from '../bridge/generated/dag.gen';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 import { stateFor, type StateKind } from '../state-vocab';
+import { teamsTime } from './teamsTime';
 
 const canonicalOutcomes: readonly Outcome[] = ['completed', 'failed', 'cancelled', 'held', 'interrupted'];
 const isOutcome = (value: string | undefined): value is Outcome => canonicalOutcomes.some((outcome) => outcome === value);
@@ -29,10 +30,6 @@ const presentationFor = (log: DAGLogEntry): Presentation => {
     default: return neutral('updated');
   }
 };
-const formatTime = (value: string): string => {
-  const parsed = Date.parse(value);
-  return Number.isNaN(parsed) ? value : new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', hour12: true }).format(new Date(parsed));
-};
 
 export interface TeamsMachineRowProps {
   readonly log: DAGLogEntry;
@@ -52,7 +49,7 @@ export function TeamsMachineRow({ log, run, task, agentDisplayName }: TeamsMachi
     <StatusIndicator state={status} showWord={false} /><span className="teamsStream__source" title="Dag Engine">Dag Engine</span>
     <svg className="teamsStream__arrow" width="12" height="12" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="M2 7h9M8 4l3 3-3 3" /></svg>
     <span className="teamsStream__target" title={target}>{target}</span><strong style={{ color: status.colorToken }}>{presentation.verb}</strong><span className="teamsStream__detail" title={detail}>{detail}</span>
-    <time dateTime={log.created_at} title={log.created_at}>{formatTime(log.created_at)}</time>
+    <time dateTime={log.created_at} title={log.created_at}>{teamsTime(log.created_at) ?? log.created_at}</time>
     <details><summary aria-label={`Raw event ${log.sequence}`}><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="M4.2 2.4L8 6l-3.8 3.6" /></svg></summary><div className="teamsStream__eventDetails">{missingReconciledOutcome && <p>Historical outcome is unavailable in this retained log.</p>}<pre>{JSON.stringify(log, null, 2)}</pre></div></details>
   </article>;
 }

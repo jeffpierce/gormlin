@@ -7,6 +7,7 @@ import { ChildResultProse } from './ChildResultProse';
 import { TeamsAvatar } from './TeamsAvatar';
 import { TeamsMachineRow } from './TeamsMachineRow';
 import { TeamsReply, TeamsReplyDetails } from './TeamsReply';
+import { teamsTime } from './teamsTime';
 
 const deliveryState = (state: string): StateKind => state === 'accepted' ? 'accepted' : state === 'completed' ? 'completed' : state === 'failed' ? 'failed' : state === 'pending' ? 'pending' : state === 'held' ? 'holding' : 'failed';
 const deliveryExecutionState = (delivery: TeamsDelivery): StateKind => delivery.error === 'inbox_removed' ? 'cancelled' : delivery.execution_outcome === 'completed' ? 'completed' : delivery.execution_outcome === 'failed' ? 'failed' : delivery.execution_outcome === 'cancelled' ? 'cancelled' : delivery.execution_outcome === 'held' ? 'holding' : delivery.execution_outcome === 'interrupted' ? 'interrupted' : deliveryState(delivery.state);
@@ -19,10 +20,6 @@ const messageState = (message: TeamsMessage, rows: readonly TeamsDelivery[]): St
 // Interrupted keeps its own word beside the failed glyph: the delivery was cut
 // off before its result was observed.
 const messageStateLabel = (message: TeamsMessage, rows: readonly TeamsDelivery[]): string => rows.length > 0 && rows.every((delivery) => delivery.error === 'inbox_removed') ? 'Removed before delivery' : rows.length > 0 && rows.every((delivery) => delivery.execution_outcome === 'cancelled') ? 'Cancelled' : message.state === 'interrupted' ? 'Interrupted' : message.state === 'held' ? 'Held' : message.state === 'partial' ? 'Partial' : message.state === 'accepted' ? 'Accepted' : message.state === 'pending' ? 'Pending' : message.state === 'completed' ? 'Completed' : message.state === 'failed' ? 'Failed' : message.state;
-const time = (value: string): string => {
-  const parsed = Date.parse(value);
-  return Number.isNaN(parsed) ? value : new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', hour12: true }).format(new Date(parsed));
-};
 
 interface ResultRow { readonly task: DAGTaskSnapshot; readonly attempt: DAGAttemptSnapshot; readonly result: DAGResultRef }
 export interface TeamsStreamProps {
@@ -45,7 +42,7 @@ export function TeamsStream({ messages, run, tasks, selectedAgent, members, even
     {items.map((item) => item.kind === 'message' ? <article className="teamsStream__prose" key={item.key}
       data-context-menu-message-id={item.message.message_id} data-context-menu-markdown={item.message.body}
       data-context-menu-failed="false">
-      <header><TeamsAvatar name={displayName(item.message.sender_id)} identity={item.message.sender_id} size="sm" /><strong>{displayName(item.message.sender_id)}</strong><StatusIndicator state={stateFor(messageState(item.message, deliveries[item.message.message_id] ?? []))} showWord={false} /><span className="teamsSurface__muted">{messageStateLabel(item.message, deliveries[item.message.message_id] ?? [])}</span><time dateTime={item.message.created_at} title={item.message.created_at}>{time(item.message.created_at)}</time></header>
+      <header><TeamsAvatar name={displayName(item.message.sender_id)} identity={item.message.sender_id} size="sm" /><strong>{displayName(item.message.sender_id)}</strong><StatusIndicator state={stateFor(messageState(item.message, deliveries[item.message.message_id] ?? []))} showWord={false} /><span className="teamsSurface__muted">{messageStateLabel(item.message, deliveries[item.message.message_id] ?? [])}</span><time dateTime={item.message.created_at} title={item.message.created_at}>{teamsTime(item.message.created_at) ?? item.message.created_at}</time></header>
       <div data-context-menu-message-content=""><p>{item.message.body}</p></div>
       {item.message.channel !== 'team' && (deliveries[item.message.message_id] ?? []).filter((delivery) => delivery.reply?.response).map((delivery) => <TeamsReply key={delivery.delivery_id} delivery={delivery} agentName={displayName(delivery.target_agent_id)} />)}
       {(deliveries[item.message.message_id] ?? []).length > 0 && <details><summary>Delivery evidence</summary><ul aria-label="Delivery outcomes">{(deliveries[item.message.message_id] ?? []).map((delivery) => <li key={delivery.delivery_id}><StatusIndicator state={stateFor(deliveryExecutionState(delivery))} showWord={false} /> {deliveryExecutionLabel(delivery)} · {displayName(delivery.target_agent_id)}<TeamsReplyDetails delivery={delivery} agentName={displayName(delivery.target_agent_id)} onOpenConversation={onOpenConversation} /></li>)}</ul><pre>{JSON.stringify(deliveries[item.message.message_id], null, 2)}</pre></details>}
