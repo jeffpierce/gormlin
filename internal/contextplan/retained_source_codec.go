@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"sort"
 	"strings"
@@ -51,7 +50,7 @@ func SealRetainedSummary(narrative string, retained []RetainedSourceExcerpt) (st
 		return "", errors.New("could not encode retained summary")
 	}
 	if len(body) > retainedEnvelopeLimit {
-		return "", fmt.Errorf("retained summary envelope exceeds %d bytes", retainedEnvelopeLimit)
+		return "", RetainedEnvelopeTooLarge{Bytes: len(body), Limit: retainedEnvelopeLimit}
 	}
 	return string(body), nil
 }

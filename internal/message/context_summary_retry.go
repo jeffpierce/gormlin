@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/jeffpierce/gormlin/internal/contextplan"
 	"github.com/jeffpierce/gormlin/internal/provider"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -180,7 +181,10 @@ func contextSummaryFailureReason(err error) string {
 	if errors.As(err, &refusal) && refusal.Reason == "context_summary_thinking_control_unavailable" {
 		return "thinking_control_unavailable"
 	}
+	var retained contextplan.RetainedEnvelopeTooLarge
 	switch {
+	case errors.As(err, &retained):
+		return "retained_source_too_large"
 	case errors.Is(err, errContextSummaryRetryExhausted):
 		return "output_cap_exhausted"
 	case errors.Is(err, errContextSummaryRetryNoSpace):

@@ -90,7 +90,7 @@ func (a *Authority) dispatchWithUsage(ctx context.Context, job *dispatchJob, ada
 		started := false
 		job.noteContextPreparationFailure(prepareErr) // names an overflow recovery's compaction failure
 		typed := contextPreparationFailure(prepareErr, job.usageAttemptIDs)
-		a.logContextPreparationFailure(job, typed)
+		a.logContextPreparationFailure(job, typed, prepareErr)
 		return seam.DispatchOutcome{Started: &started, Failure: &typed}, typed
 	}
 	req = prepared
