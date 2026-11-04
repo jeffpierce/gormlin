@@ -1,0 +1,47 @@
+import { useEffect, useState, type ReactElement } from 'react';
+import type { HostClient } from '../bridge/client';
+import type { DAGRunSummary, DAGTaskSnapshot } from '../bridge/generated/dag.gen';
+import { stuckRunText } from './stuckRunText';
+import '../dag/dag.css';
+
+export interface StuckRunCardsProps {
+  readonly client: HostClient;
+  /** Held runs with no open worker question: the runs the host badge counts that no hold card covers. */
+  readonly runs: readonly DAGRunSummary[];
+  readonly onOpenRun: (runId: string) => void;
+  readonly onStopRun: (run: DAGRunSummary) => void;
+  readonly stopping: (runId: string) => boolean;
+  readonly stopError: (runId: string) => string | undefined;
+}
+
+/** One read of the run's tasks per run revision, so the card follows the run without a poll of its own. */
+function useRunTasks(client: HostClient, run: DAGRunSummary): { readonly tasks: readonly DAGTaskSnapshot[] | undefined; readonly failed: boolean } {
+  const [read, setRead] = useState<{ readonly tasks?: readonly DAGTaskSnapshot[]; readonly failed: boolean }>({ failed: false });
+  useEffect(() => {
+    let current = true;
+    client.queryDAG({ run_id: run.run_id, limit: 1, hold_limit: 1 })
+      .then((snapshot) => { if (current) setRead({ tasks: snapshot.run?.tasks, failed: false }); })
+      .catch(() => { if (current) setRead((previous) => ({ ...previous, failed: true })); });
+    return () => { current = false; };
+  }, [client, run.run_id, run.revision]);
+  return { tasks: read.tasks, failed: read.failed };
+}
+
+function StuckRunCard({ client, run, onOpenRun, onStopRun, stopping, error }: { readonly client: HostClient; readonly run: DAGRunSummary; readonly onOpenRun: (runId: string) => void; readonly onStopRun: (run: DAGRunSummary) => void; readonly stopping: boolean; readonly error?: string }): ReactElement {
+  const { tasks, failed } = useRunTasks(client, run);
+  const why = tasks ? stuckRunText(tasks) : failed ? 'The run\'s tasks could not be read. Open the run to see why it waits.' : 'Reading the run\'s tasks…';
+  return <article className="dagHolds__card" aria-label={`Stuck run: ${run.title || run.run_id}`}>
+    <div className="dagRuns__taskHeading"><strong>{run.title || run.run_id}</strong><span>Waiting on you</span></div>
+    <p>{why}</p>
+    {error && <p className="dagRuns__error" role="alert">{error}</p>}
+    <div className="dagRuns__actions">
+      <button type="button" onClick={() => onOpenRun(run.run_id)}>Open run</button>
+      <button type="button" onClick={() => onStopRun(run)} disabled={stopping || run.stop_requested}>{stopping ? 'Requesting Stop…' : run.stop_requested ? 'Stop requested' : 'Stop run'}</button>
+    </div>
+  </article>;
+}
+
+export function StuckRunCards({ client, runs, onOpenRun, onStopRun, stopping, stopError }: StuckRunCardsProps): ReactElement | null {
+  if (runs.length === 0) return null;
+  return <div aria-label="Stuck runs">{runs.map((run) => <StuckRunCard key={run.run_id} client={client} run={run} onOpenRun={onOpenRun} onStopRun={onStopRun} stopping={stopping(run.run_id)} error={stopError(run.run_id)} />)}</div>;
+}

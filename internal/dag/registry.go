@@ -87,7 +87,8 @@ func (s *Store) persist(r *runDoc) error {
 		return err
 	}
 	created := parseTime(r.CreatedAt)
-	return jobs.Write(jobfiles.Job{ID: string(r.RunID), Kind: kindDAG, Title: r.Title, State: envelopeState(r), CreatedAt: created,
+	state := envelopeState(r)
+	return jobs.Write(jobfiles.Job{ID: string(r.RunID), Kind: kindDAG, Title: r.Title, State: state, Cause: runCause(r, state), CreatedAt: created,
 		Owner: jobfiles.Owner{ConversationID: string(r.Parent.ConversationID), StandingAgentID: string(r.Parent.StandingAgentID)}, Body: body})
 }
 

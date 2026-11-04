@@ -67,9 +67,11 @@ export interface DAGHoldsProps {
   readonly policyParkError?: string | null;
   readonly policyParkAttention?: boolean;
   readonly policyParkFocusId?: string;
+  /** Held runs with no worker question; the ruling inbox shows a card for each, so they keep it visible. */
+  readonly stuckRunCount?: number;
 }
 
-export function DAGHolds({ client, runId, projection, onRefreshProjection, projectionLoading = false, projectionError = null, initiallyExpanded = false, holdView, active = true, focusTaskId, focusAttemptId, focusHold, rulingInbox, globalRulings, policyParkCount, policyParkComplete = false, policyParkLoading = false, policyParkError, policyParkAttention = false, policyParkFocusId }: DAGHoldsProps) {
+export function DAGHolds({ client, runId, projection, onRefreshProjection, projectionLoading = false, projectionError = null, initiallyExpanded = false, holdView, active = true, focusTaskId, focusAttemptId, focusHold, rulingInbox, globalRulings, policyParkCount, policyParkComplete = false, policyParkLoading = false, policyParkError, policyParkAttention = false, policyParkFocusId, stuckRunCount = 0 }: DAGHoldsProps) {
   const external = projection !== undefined;
   const [expanded, setExpanded] = useState(initiallyExpanded); const [localSnapshot, setSnapshot] = useState<DAGSnapshot | null>(null);
   const snapshot = external ? projection : localSnapshot;
@@ -160,7 +162,7 @@ export function DAGHolds({ client, runId, projection, onRefreshProjection, proje
   const more = snapshot?.holds_has_more && snapshot.next_hold_sequence !== undefined;
   const activeHoldCount = snapshot?.holds.filter(isActiveHold).length;
   const rulingHoldCount = globalRulings ? (globalRulings.observed ? globalRulings.count : undefined) : activeHoldCount;
-  const combinedCount = (rulingHoldCount ?? 0) + (policyParkCount ?? 0);
+  const combinedCount = (rulingHoldCount ?? 0) + (policyParkCount ?? 0) + stuckRunCount;
   const rulingBoard = rulingInbox !== undefined && rulingInbox !== null;
   const locked = busy || retained !== null || Boolean(external && projectionError);
   const reading = external ? projectionLoading : queryBusy;
@@ -175,7 +177,7 @@ export function DAGHolds({ client, runId, projection, onRefreshProjection, proje
   const emptyRulingObservation = useRef({ key: '', confirmed: false });
   const emptyRulingKey = `${runId ?? ''}:${cursor ?? ''}:${settled ? 'settled' : 'active'}`;
   if (emptyRulingObservation.current.key !== emptyRulingKey) emptyRulingObservation.current = { key: emptyRulingKey, confirmed: false };
-  const contraryRulingData = globalHolds.length > 0 || (snapshot !== null && snapshot !== undefined && (snapshot.holds.length > 0 || snapshot.holds_has_more)) || (policyParkCount !== undefined && policyParkCount > 0);
+  const contraryRulingData = globalHolds.length > 0 || (snapshot !== null && snapshot !== undefined && (snapshot.holds.length > 0 || snapshot.holds_has_more)) || (policyParkCount !== undefined && policyParkCount > 0) || stuckRunCount > 0;
   if (contraryRulingData) emptyRulingObservation.current.confirmed = false;
   const globalEmpty = globalRulings ? isCompleteGlobalRulingEmpty(globalRulings) : snapshot !== null && snapshot !== undefined && snapshot.holds.length === 0 && !snapshot.holds_has_more;
   const emptyRulingEligible = rulingBoard && external && snapshot !== null && snapshot !== undefined
@@ -184,7 +186,7 @@ export function DAGHolds({ client, runId, projection, onRefreshProjection, proje
     && !readError && !mutationError && status === null && !busy && retained === null
     && !focusHold && !policyParkFocusId && !settled && cursor === undefined
     && activeHoldCount === 0 && snapshot.holds.length === 0 && !snapshot.holds_has_more
-    && policyParkCount === 0;
+    && policyParkCount === 0 && stuckRunCount === 0;
   if (emptyRulingEligible) emptyRulingObservation.current.confirmed = true;
   const hideEmptyRulingInbox = rulingBoard && emptyRulingObservation.current.confirmed
     && (!globalRulings || isCompleteGlobalRulingEmpty(globalRulings))
