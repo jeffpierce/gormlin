@@ -117,7 +117,7 @@ export function useBrowserControl(): BrowserControlApi {
     if (!currentOwnerAction && (target_id === '' || state.generation === null)) throw new Error('Browser target is not attached');
     const correlation_id = uuid();
     const payload: BrowserControlEvent = { action, target_id, generation,
-    ...(action === 'navigate' || action === 'new_tab' || action === 'bookmark_remove' || action === 'history_remove' ? { url: url ?? '' } : {}),
+    ...(action === 'navigate' || action === 'new_tab' || action === 'new_secure_tab' || action === 'bookmark_remove' || action === 'history_remove' ? { url: url ?? '' } : {}),
       ...(options?.tab_id === undefined ? {} : { tab_id: options.tab_id }),
       ...(options?.pinned === undefined ? {} : { pinned: options.pinned }), ...(options?.to_index === undefined ? {} : { to_index: options.to_index }),
       ...(options?.answer_id === undefined ? {} : { answer_id: options.answer_id }),

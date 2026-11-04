@@ -11,7 +11,7 @@ export interface BrowserChromeKeysInput {
   readonly onDraftChange: (value: string) => void; readonly beginInputEditing: () => void; readonly markEditing: (value: boolean) => void;
 }
 
-/** Ctrl/Cmd+L focuses the address, +W closes the tab or answer, +T opens or reopens a tab, while the browser surface has focus. */
+/** Ctrl/Cmd+L focuses the address, +W closes the tab or answer, +T opens or reopens a tab, +Shift+N opens a secure tab, while the browser surface has focus. */
 export function useBrowserChromeKeys({ state, answer, answerSelected, navigationDisabled, inputRef, onAction, onDraftChange, beginInputEditing, markEditing }: BrowserChromeKeysInput): void {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -28,6 +28,11 @@ export function useBrowserChromeKeys({ state, answer, answerSelected, navigation
         return;
       }
       if (navigationDisabled) return;
+      if (key === 'n' && event.shiftKey) {
+        event.preventDefault(); event.stopPropagation();
+        if (answerSelected) answer?.onSelectAnswer('');
+        onAction('new_secure_tab', 'about:blank'); return;
+      }
       if (key === 't') {
         event.preventDefault(); event.stopPropagation();
         if (answerSelected) answer?.onSelectAnswer('');

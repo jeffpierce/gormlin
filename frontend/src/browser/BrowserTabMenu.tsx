@@ -36,6 +36,7 @@ export function BrowserTabMenu({ anchor, tab, openTabs, disabled, onAction, onCl
     }}>
     <button type="button" role="menuitem" disabled={disabled} onClick={() => run('set_tab_pinned', undefined, { tab_id: tab.id, pinned: !tab.pinned })}>{tab.pinned ? 'Unpin tab' : 'Pin tab'}</button>
     <button type="button" role="menuitem" disabled={disabled} onClick={() => run('new_tab', 'about:blank')}>New tab</button>
+    <button type="button" role="menuitem" disabled={disabled} onClick={() => run('new_secure_tab', 'about:blank')}>New secure tab</button>
     <button type="button" role="menuitem" disabled={disabled || tab.pinned} title={tab.pinned ? 'Unpin this tab before closing it' : undefined} onClick={() => run('close_tab', undefined, { tab_id: tab.id })}>Close tab</button>
     <button type="button" role="menuitem" disabled={disabled || openTabs < 2} title="Pinned tabs stay open" onClick={() => run('close_other_tabs', undefined, { tab_id: tab.id })}>Close other tabs</button>
   </div>;

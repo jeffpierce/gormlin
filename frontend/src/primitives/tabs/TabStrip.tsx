@@ -45,7 +45,7 @@ export function TabStrip({
         const tabStateSlot = tabSlot(tab);
 
         return (
-          <span key={tab.id} className={`tabs__item${tab.pinned ? ' tabs__item--pinned' : ''}${tab.onClose ? ' tabs__item--closeable' : ''}${dragId === tab.id ? ' tabs__item--dragging' : ''}${overId === tab.id && dragId !== undefined && dragId !== tab.id ? ' tabs__item--drop-target' : ''}`} style={{ width: tabWidth(tab, activeTabId) }}
+          <span key={tab.id} data-tone={tab.tone} className={`tabs__item${tab.pinned ? ' tabs__item--pinned' : ''}${tab.onClose ? ' tabs__item--closeable' : ''}${dragId === tab.id ? ' tabs__item--dragging' : ''}${overId === tab.id && dragId !== undefined && dragId !== tab.id ? ' tabs__item--drop-target' : ''}`} style={{ width: tabWidth(tab, activeTabId) }}
             draggable={onDropTab !== undefined && !tab.disabled}
             onContextMenu={tab.onContextMenu === undefined ? undefined : (event) => { event.preventDefault(); tab.onContextMenu?.({ x: event.clientX, y: event.clientY }); }}
             onDragStart={(event) => { setDragId(tab.id); event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', tab.id); }}

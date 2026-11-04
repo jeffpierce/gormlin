@@ -17,12 +17,14 @@ import { BrowserTabMenu } from './BrowserTabMenu';
 import { useBrowserPanels } from './useBrowserPanels';
 import { useBrowserShortcutReceipts, useBrowserShortcuts } from './useBrowserShortcuts';
 import { Tabs } from '../primitives/tabs';
-import { BookmarkIcon, LockIcon, PlusIcon, SendIcon } from './browserChromeIcons';
+import { BookmarkIcon, LockIcon, SendIcon } from './browserChromeIcons';
 import { BrowserNavButtons } from './BrowserNavButtons';
 import { useBrowserShortcutFocus } from './useBrowserShortcutFocus';
 import { useBrowserChromeKeys } from './useBrowserChromeKeys';
 import { buildSuggestions } from './browserChromeSuggestions';
 import { buildTabItems } from './browserTabItems';
+import { BrowserNewTabButtons } from './BrowserNewTabButtons';
+import { BrowserSecureBadge, BrowserSecureNotice, BrowserSecureStatusLine } from './BrowserSecureStatusLine';
 import './BrowserChrome.css';
 
 export interface BrowserChromeProps {
@@ -99,7 +101,7 @@ export function BrowserChrome({
   const dispatchNavigation = (action: BrowserControlAction, url?: string, options?: BrowserControlOptions): void => {
     // A new tab acts on no tab: it goes to the host, which creates it or says why not.
     const human = state.input_owner.state === 'human', targeted = state.target_id !== null && state.generation !== null;
-    if (navigationDisabled && !(action === 'new_tab' && human && targeted)) {
+    if (navigationDisabled && !((action === 'new_tab' || action === 'new_secure_tab') && human && targeted)) {
       setNotice(!human ? 'Browser input is unavailable until human ownership is observed.' : `Browser is not attached${state.reason ? `: ${state.reason}` : ''}.`);
       return;
     }
@@ -116,6 +118,7 @@ export function BrowserChrome({
     if (command === 'home' || command === 'go home') { dispatchNavigation('home'); return true; }
     if (command === 'stop' || command === 'stop loading') { onAction('stop'); return true; }
     if (command === 'open new tab' || command === 'new tab') { dispatchNavigation('new_tab', 'about:blank'); return true; }
+    if (command === 'new secure tab' || command === 'open new secure tab') { dispatchNavigation('new_secure_tab', 'about:blank'); return true; }
     if (command === 'reopen closed tab') { dispatchNavigation('reopen_closed_tab'); return true; }
     if (command === 'pin current tab' || command === 'unpin current tab') { const tab = state.tabs.find((candidate) => candidate.id === state.active_tab_id); if (tab) { onAction('set_tab_pinned', undefined, { tab_id: tab.id, pinned: !tab.pinned }); return true; } }
     return false;
@@ -211,6 +214,7 @@ export function BrowserChrome({
       else if (typed.startsWith('@')) setNotice('Choose an exact agent target before asking.');
     }
   };
+  const activeSecure = state.tabs.find((tab) => tab.id === state.active_tab_id)?.secure === true;
   const tabItems = buildTabItems(state, answer, onAction, (anchor, tabId) => setTabMenu({ ...anchor, tabId }));
   const activeTabId = answerSelected && answer?.activeAnswerId ? `answer:${answer.activeAnswerId}` : `page:${state.active_tab_id}`;
   return <>
@@ -226,15 +230,13 @@ export function BrowserChrome({
           ariaLabel="Browser tabs"
           className="browser-chrome__tab-primitive" />
         <span className="browser-chrome__tab-count" aria-label={`${state.tabs.length} browser tabs`}>{state.tabs.length}</span>
-        <button type="button" className="browser-chrome__new-tab target-size" aria-label="Open new tab" onClick={() => dispatchNavigation('new_tab', 'about:blank')}>
-        <PlusIcon />
-        </button>
+        <BrowserNewTabButtons onNewTab={() => dispatchNavigation('new_tab', 'about:blank')} onNewSecureTab={() => dispatchNavigation('new_secure_tab', 'about:blank')} />
         </div>
         <form ref={toolbarRef} className="browser-chrome__toolbar" onSubmit={submit} onBlur={handleFocusBoundaryBlur} aria-label={`${toolbarLabel} browser input`}>
         <BrowserNavButtons state={state} disabled={navigationDisabled} busy={navigationBusy} busyActions={busyActions} nativeLoading={nativeLoading} lifecycle={lifecycle} onNavigate={dispatchNavigation} />
-        <div className="browser-chrome__chatbar" data-editing={editing} data-intent={mode}>
+        <div className="browser-chrome__chatbar" data-editing={editing} data-intent={mode} data-secure={activeSecure ? 'true' : undefined}>
         <button type="button" className="browser-chrome__mode target-size" aria-label={`Current intent ${toolbarLabel}; click to cycle`} onClick={() => { if (answerSelected) beginInputEditing(); setModeOverride(nextIntent(mode)); setHighlightedSuggestionId(null); }}>{toolbarLabel}<kbd>Tab</kbd>
-        </button>{!answerSelected && isHTTPS(state.url) && <span className="browser-chrome__lock" aria-label="HTTPS page">
+        </button>{activeSecure && <BrowserSecureBadge />}{!answerSelected && !activeSecure && isHTTPS(state.url) && <span className="browser-chrome__lock" aria-label="HTTPS page">
         <LockIcon />
         </span>}
         <input ref={inputRef} value={answerFieldValue}
@@ -270,6 +272,8 @@ export function BrowserChrome({
         <WebMCPSiteTools />
         <BrowserCommandMenu state={state} nativeLoading={nativeLoading} onBookmarks={() => panels.show('bookmarks')} onSitePermissions={() => panels.show('site_rules')} onNavigate={dispatchNavigation} onAction={onAction} />
         </form>
+        {activeSecure && <BrowserSecureStatusLine secure={state.secure} />}
+        <BrowserSecureNotice secure={state.secure} />
         {suggestionOpen && <div ref={popupRef} className="browser-one-field__popup" data-browser-overlay="suggestions" data-browser-overlay-rect="suggestions" onBlur={handleFocusBoundaryBlur}>
         <BrowserOneFieldSuggestions
           id={listboxId}

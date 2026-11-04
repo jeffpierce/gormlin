@@ -1,0 +1,11 @@
+/* Secure tabs: one accent (--color-success, defined for light and dark) reads as "protected". */
+.browser-chrome__new-secure-tab { margin-inline-start: 0; color: var(--color-success-text); }
+.browser-chrome__new-secure-tab svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.3; }
+.browser-chrome__secure-pill { display: inline-block; margin-inline-end: 6px; padding: 0 5px; border-radius: 3px; background: color-mix(in oklch, var(--color-success) 24%, transparent); color: var(--color-success-text); font-size: 0.625rem; font-weight: 600; letter-spacing: .03em; text-transform: uppercase; }
+.browser-chrome__tab-primitive .tabs__item[data-tone='secure'] { border-top: 2px solid var(--color-success); background: color-mix(in oklch, var(--color-success) 10%, transparent); }
+.browser-chrome__tab-primitive .tabs__item[data-tone='secure'] .tabs__tab-icon { color: var(--color-success-text); }
+.browser-chrome__chatbar[data-secure='true'] { border-color: var(--color-success); background: color-mix(in oklch, var(--color-success) 8%, oklch(0.112 0.008 260)); }
+.browser-chrome__secure-badge { display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto; padding: 2px 8px; border-radius: 999px; background: color-mix(in oklch, var(--color-success) 24%, transparent); color: var(--color-success-text); font-size: 0.6875rem; font-weight: 600; }
+.browser-chrome__secure-badge svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.3; }
+.browser-chrome__secure-status { display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 5px 16px; border-top: 1px solid var(--color-shell-divider); color: var(--color-success-text); font-size: 0.6875rem; }
+.browser-chrome__secure-cookies { color: var(--color-warning-text); }

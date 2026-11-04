@@ -46,7 +46,7 @@ export function buildSuggestions(input: SuggestionInput): readonly BrowserOneFie
     }
     if (forcedSearch) return rows;
     const commands: [string, string, BrowserControlAction][] = nativeLoading ? [['Stop loading', 'stop loading', 'stop']] : [['Reload page', 'reload page', 'reload']];
-    commands.push(['Go home', 'go home', 'home'], ['Open new tab', 'open new tab', 'new_tab'], ['Reopen closed tab', 'reopen closed tab', 'reopen_closed_tab']);
+    commands.push(['Go home', 'go home', 'home'], ['Open new tab', 'open new tab', 'new_tab'], ['New secure tab', 'new secure tab', 'new_secure_tab'], ['Reopen closed tab', 'reopen closed tab', 'reopen_closed_tab']);
     if (state.active_tab_id) commands.push([state.tabs.find((tab) => tab.id === state.active_tab_id)?.pinned ? 'Unpin current tab' : 'Pin current tab', 'pin current tab', 'set_tab_pinned']);
     rows.push(...commands.filter(([label, value]) => forcedCommand ? explicitCommand === '' || `${label} ${value}`.toLowerCase().includes(explicitCommand.toLowerCase()) : `${label} ${value}`.toLowerCase().includes(typed.toLowerCase())).map(([label, value, action]) => ({ id: `command:${value}`, label, detail: `browser:${action}${action === 'reopen_closed_tab' ? ' · Ctrl+Shift+T' : ''}`,
         group: 'COMMAND' as const, kind: 'command' as const, value })));

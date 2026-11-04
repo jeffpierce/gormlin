@@ -17,6 +17,8 @@ export interface TabItem {
   /** Optional source-specific width; conversation defaults remain unchanged. */
   width?: number;
   pinned?: boolean;
+  /** Optional visual tone, rendered as data-tone on the tab item. */
+  tone?: 'secure';
   onClose?: () => void;
   /** Right-click or the context-menu key on the tab; the consumer owns the menu. */
   onContextMenu?: (anchor: { readonly x: number; readonly y: number }) => void;
