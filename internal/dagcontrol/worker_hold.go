@@ -68,7 +68,7 @@ func (s *Service) WaitForRuling(ctx context.Context, actor seam.DAGWorkerIdentit
 		if err != nil && ctx.Err() == nil {
 			currentCause := cause(err)
 			if currentCause != lastCause || time.Since(lastWarning) >= time.Minute {
-				log.Warn("DAG ruling read unavailable; worker remains held", "cause", currentCause)
+				log.Warn("DAG ruling read unavailable; worker remains held", "cause", currentCause, "effect", "worker waits for a ruling")
 				lastCause, lastWarning = currentCause, time.Now()
 			}
 			timer.Reset(time.Second)

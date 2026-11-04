@@ -152,7 +152,7 @@ func (s *Store) readFolder(folder, kind string) ([]Job, error) {
 	for _, name := range names {
 		var job Job
 		if err := s.files.ReadJSON(folder+"/"+name, &job); err != nil {
-			s.log.Error("job file unreadable", "module", "jobs", "file", folder+"/"+name, "error", err.Error())
+			s.log.Error("job file unreadable", "module", "jobs", "file", folder+"/"+name, "error", err.Error(), "effect", "job skipped; it will not appear in Jobs")
 			continue
 		}
 		if kind == "" || job.Kind == kind {

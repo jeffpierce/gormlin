@@ -60,7 +60,7 @@ func (s *Store) setAll(principal seam.OpaqueID, op string, match func(*seam.Hear
 		for id, old := range previous {
 			*s.schedules[id] = old
 		}
-		s.log.Warn("heartbeat."+op+"_failed", "changed", 0, "cause", err.Error())
+		s.log.Error("heartbeat."+op+"_failed", "changed", 0, "cause", err.Error(), "effect", "schedules unchanged; change not saved")
 		return seam.HeartbeatBulkResult{}, err
 	}
 	s.log.Info("heartbeat."+op, "receipt", true, "changed", out.Changed, "schedule_ids", out.ScheduleIDs)

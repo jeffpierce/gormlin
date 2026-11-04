@@ -46,7 +46,7 @@ func (s *Store) unclosedReservations(ctx context.Context) (int64, int64, error) 
 		}
 		row := rowFromCoverage(*record.Output)
 		if _, err := s.fromLog(record.JobTarget, &row); err != nil {
-			s.log.Warn("job output log unreadable while seeding the quota", "job_id", record.JobID, "cause", err.Error())
+			s.log.Warn("job output log unreadable while seeding the quota", "job_id", record.JobID, "cause", err.Error(), "effect", "job output not counted against the quota")
 			continue
 		}
 		bytes += row.reservedBytes - record.Output.ReservedBytes

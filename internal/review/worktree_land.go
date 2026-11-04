@@ -20,16 +20,16 @@ func settleWorktree(ctx context.Context, log *slog.Logger, proposal Proposal, re
 	var conflict *gitworktree.ConflictError
 	switch {
 	case errors.As(err, &conflict):
-		log.Warn("review worktree merge conflict", "module", "review", "proposal_id", proposal.ID, "branch", w.Branch, "base_ref", w.BaseRef, "files", conflict.Files)
+		log.Info("review worktree merge conflict", "module", "review", "receipt", true, "proposal_id", proposal.ID, "branch", w.Branch, "base_ref", w.BaseRef, "files", conflict.Files)
 		return "failed", "conflict", conflict.Error()
 	case err != nil:
-		log.Error("review worktree merge failed", "module", "review", "proposal_id", proposal.ID, "branch", w.Branch, "base_ref", w.BaseRef, "cause", err.Error())
+		log.Warn("review worktree merge failed", "module", "review", "proposal_id", proposal.ID, "branch", w.Branch, "base_ref", w.BaseRef, "cause", err.Error(), "effect", "proposal not landed; branch kept")
 		return "failed", "failed", err.Error()
 	}
 	receipt.MergeCommit = commit
 	log.Info("review worktree merged", "module", "review", "proposal_id", proposal.ID, "branch", w.Branch, "base_ref", w.BaseRef, "merge_commit", commit)
 	if err = gitworktree.Remove(ctx, log, w.Repo, w.Path); err != nil {
-		log.Error("review worktree removal failed after landing", "module", "review", "proposal_id", proposal.ID, "path", w.Path, "cause", err.Error())
+		log.Warn("review worktree removal failed after landing", "module", "review", "proposal_id", proposal.ID, "path", w.Path, "cause", err.Error(), "effect", "landed; worktree directory left on disk")
 		return "completed", "landed", "landed; worktree not removed: " + err.Error()
 	}
 	log.Info("review worktree removed", "module", "review", "proposal_id", proposal.ID, "path", w.Path, "branch_kept", w.Branch)

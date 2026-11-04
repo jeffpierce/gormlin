@@ -33,7 +33,7 @@ func (s *Store) addAction(target seam.JobTarget, a seam.JobAction) error {
 			}
 		}
 		if external >= seam.JobMaxActionsPerJob {
-			s.log.Warn("job action refused", "job_id", target.JobID, "decision", "action_capacity", "bound", seam.JobMaxActionsPerJob)
+			s.log.Info("job action refused", "receipt", true, "job_id", target.JobID, "decision", "action_capacity", "bound", seam.JobMaxActionsPerJob)
 			return jobErr(seam.CodeJobCapacity, "job action capacity is full")
 		}
 	}

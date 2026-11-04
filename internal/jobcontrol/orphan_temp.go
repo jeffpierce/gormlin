@@ -12,7 +12,7 @@ const sandboxTempPrefix = "gormlin-sbx-"
 
 func (a *Authority) logTempHeld(job seam.JobRecord, cause string) {
 	if job.LaunchTemp != "" {
-		a.Logger.Warn("orphan job temp folder held", "job_id", job.JobID, "job_attempt_id", job.JobAttemptID, "cause", cause)
+		a.warnOnTransition("temp:"+string(job.JobAttemptID), cause, "orphan job temp folder held", "job_id", job.JobID, "job_attempt_id", job.JobAttemptID, "cause", cause, "effect", "temp folder kept on disk until the owner is resolved")
 	}
 }
 
@@ -32,7 +32,7 @@ func (a *Authority) releaseOrphanTemp(job seam.JobRecord) {
 	}
 	if err != nil || !strings.HasPrefix(filepath.Base(dir), sandboxTempPrefix) {
 		a.Logger.Error("orphan job temp folder refused", "job_id", job.JobID, "job_attempt_id", job.JobAttemptID,
-			"cause", "not_a_sandbox_temp_folder_under_system_temp")
+			"cause", "not_a_sandbox_temp_folder_under_system_temp", "effect", "folder left on disk")
 		return
 	}
 	if err := os.RemoveAll(dir); err != nil {

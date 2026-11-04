@@ -46,7 +46,7 @@ func (s *Store) ExportDAGLog(ctx context.Context, command seam.DAGLogExportComma
 	stage := "validate"
 	defer func() {
 		if err != nil {
-			s.log.Warn("DAG transition-log export refused", "module", "dag", "command_id", command.CommandID, "run_id", command.RunID, "phase", stage, "cause", logExportCause(err), "duration_ms", time.Since(started).Milliseconds())
+			s.log.Log(ctx, refusalLevel(err), "DAG transition-log export refused", refusalAttrs(err, "no log object was published", "module", "dag", "command_id", command.CommandID, "run_id", command.RunID, "phase", stage, "cause", logExportCause(err), "duration_ms", time.Since(started).Milliseconds())...)
 		}
 	}()
 	if command.CommandID == "" || command.RunID == "" {

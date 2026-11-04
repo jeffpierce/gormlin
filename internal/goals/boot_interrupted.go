@@ -36,7 +36,7 @@ func MarkInterruptedAtBoot(jobs *jobfiles.Store, log *slog.Logger) (int, error) 
 	for _, job := range list {
 		g, err := decodeGoal(job)
 		if err != nil {
-			log.Error("goal file unreadable at boot", "module", "goals", "goal_id", job.ID, "error", err.Error())
+			log.Error("goal file unreadable at boot", "module", "goals", "goal_id", job.ID, "error", err.Error(), "effect", "goal skipped")
 			continue
 		}
 		before := g.body.State

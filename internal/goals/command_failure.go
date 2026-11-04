@@ -47,7 +47,7 @@ func (s *Store) RecordCommandContinuationFailure(ctx context.Context, receipt se
 	}
 	if blocked {
 		s.log.Warn("goal command continuation failed", "module", "goals", "goal_id", receipt.GoalID,
-			"command_id", receipt.CommandID, "receipt_id", receipt.ReceiptID, "state", seam.GoalBlocked, "cause_type", "continuation_failed")
+			"command_id", receipt.CommandID, "receipt_id", receipt.ReceiptID, "state", seam.GoalBlocked, "cause_type", "continuation_failed", "effect", "goal blocked until the operator resumes it")
 	}
 	return nil
 }

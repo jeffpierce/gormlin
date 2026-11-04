@@ -75,5 +75,5 @@ func (s *Store) noteError(what, deliveryID string, err error) {
 	s.mu.Lock()
 	s.lastError = fmt.Sprintf("%s for delivery %s: %v", what, deliveryID, err)
 	s.mu.Unlock()
-	s.log.Warn("teams.reconcile_failed", "step", what, "delivery_id", deliveryID, "cause", err.Error())
+	s.log.Warn("teams.reconcile_failed", "step", what, "delivery_id", deliveryID, "cause", err.Error(), "effect", "delivery stays unsettled; retried")
 }

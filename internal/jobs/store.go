@@ -41,6 +41,8 @@ type Store struct {
 	actions     map[seam.JobTarget][]seam.JobAction           // control progress, in-process only
 	outbox      map[seam.OpaqueID]*seam.JobResultOutboxRecord // pending result deliveries, in-process only
 	outboxByJob map[seam.JobTarget]seam.OpaqueID
+
+	skipped sync.Map // job id to the last decode error logged for it
 }
 
 var _ seam.JobRepository = (*Store)(nil)
@@ -137,7 +139,11 @@ func (s *Store) all() ([]body, error) {
 	for _, job := range files {
 		b, err := decodeBody(job, seam.JobTarget{})
 		if err != nil {
-			s.log.Error("command job file skipped", "job_id", job.ID, "decision", "skip", "error", err.Error())
+			if prior, seen := s.skipped.Swap(job.ID, err.Error()); seen && prior == err.Error() {
+				s.log.Debug("command job file still skipped", "job_id", job.ID, "error", err.Error())
+			} else {
+				s.log.Error("command job file skipped", "job_id", job.ID, "decision", "skip", "error", err.Error(), "effect", "job hidden from Jobs until the file is fixed")
+			}
 			continue
 		}
 		out = append(out, b)

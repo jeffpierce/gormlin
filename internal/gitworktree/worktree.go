@@ -36,7 +36,7 @@ func Create(ctx context.Context, log *slog.Logger, base Base, path, branch strin
 	if _, err = run(ctx, log, base.Repo, "worktree", "add", "-b", branch, path, base.Commit); err != nil {
 		if log != nil {
 			log.Warn("git worktree add failed", "module", "gitworktree", "repo", base.Repo, "branch", branch, "path", path,
-				"path_length", PathLength(path), "base_commit", base.Commit, "cause", err.Error())
+				"path_length", PathLength(path), "base_commit", base.Commit, "cause", err.Error(), "effect", "worktree not created")
 		}
 		cleanupFailedAdd(ctx, log, base, path, branch, existed)
 		return Worktree{}, fail("worktree_add", "Cannot create worktree %q (path length %d) on branch %q: %v", path, PathLength(path), branch, err)
@@ -102,7 +102,13 @@ func Discard(ctx context.Context, log *slog.Logger, repo, path, branch, base str
 	}
 	l := log.With("module", "gitworktree", "repo", repo, "path", path, "branch", branch, "base_commit", base)
 	refuse := func(err error, tip string) error {
-		l.Warn("worktree discard refused", "branch_tip", tip, "cause", err.Error())
+		l.Warn("worktree discard failed", "branch_tip", tip, "cause", err.Error(), "effect", "worktree and branch kept")
+		return err
+	}
+	// refuseKept is the by-design refusal: the worktree holds work or has moved,
+	// so Discard keeps both it and the branch, which is the product doing its job.
+	refuseKept := func(err error, tip string) error {
+		l.Info("worktree discard refused", "receipt", true, "branch_tip", tip, "cause", err.Error(), "effect", "worktree and branch kept")
 		return err
 	}
 	tip, found, err := branchTip(ctx, log, repo, branch)
@@ -110,9 +116,9 @@ func Discard(ctx context.Context, log *slog.Logger, repo, path, branch, base str
 	case err != nil:
 		return refuse(fail("branch_unreadable", "Cannot read branch %q before discarding worktree %q: %v", branch, path, err), "")
 	case !found:
-		return refuse(fail("branch_missing", "Branch %q does not exist (base %s); worktree %q is kept.", branch, base, path), "")
+		return refuseKept(fail("branch_missing", "Branch %q does not exist (base %s); worktree %q is kept.", branch, base, path), "")
 	case tip != base:
-		return refuse(fail("branch_has_work", "Branch %q holds work: its tip %s is not the base commit %s. The worktree %q and the branch are kept.",
+		return refuseKept(fail("branch_has_work", "Branch %q holds work: its tip %s is not the base commit %s. The worktree %q and the branch are kept.",
 			branch, tip, base, path), tip)
 	}
 	paths, head, err := ChangedPaths(ctx, log, path, base)
@@ -120,10 +126,10 @@ func Discard(ctx context.Context, log *slog.Logger, repo, path, branch, base str
 	case err != nil:
 		return refuse(err, tip)
 	case head != base:
-		return refuse(fail("worktree_head_moved", "Worktree %q is at %s, not at the base commit %s of branch %q (tip %s). The worktree and the branch are kept.",
+		return refuseKept(fail("worktree_head_moved", "Worktree %q is at %s, not at the base commit %s of branch %q (tip %s). The worktree and the branch are kept.",
 			path, head, base, branch, tip), tip)
 	case len(paths) > 0:
-		return refuse(fail("worktree_has_changes", "Worktree %q on branch %q (tip %s, base %s) has %d uncommitted or untracked changes, first %q. The worktree and the branch are kept.",
+		return refuseKept(fail("worktree_has_changes", "Worktree %q on branch %q (tip %s, base %s) has %d uncommitted or untracked changes, first %q. The worktree and the branch are kept.",
 			path, branch, tip, base, len(paths), paths[0]), tip)
 	}
 	if err = Remove(ctx, log, repo, path); err != nil {
@@ -131,7 +137,7 @@ func Discard(ctx context.Context, log *slog.Logger, repo, path, branch, base str
 	}
 	if _, err = run(ctx, log, repo, "update-ref", "-d", "refs/heads/"+branch, base); err != nil {
 		err = fail("branch_delete", "Worktree %q was removed, but its unused branch %q at base %s could not be deleted: %v", path, branch, base, err)
-		l.Warn("worktree removed; branch delete failed", "branch_tip", tip, "cause", err.Error())
+		l.Warn("worktree removed; branch delete failed", "branch_tip", tip, "cause", err.Error(), "effect", "unused branch left in the repository")
 		return err
 	}
 	l.Info("worktree discarded with its unused branch", "receipt", true, "branch_tip", tip)

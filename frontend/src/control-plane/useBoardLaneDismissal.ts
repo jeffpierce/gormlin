@@ -49,7 +49,7 @@ export function useBoardLaneDismissal(client: HostClient, plane: ControlPlane): 
     const key = laneKey(runId, agentId);
     const capturedLifecycle = lifecycle.current;
     if (!runId|| flight.current !== null || hiddenLanes.current.has(key)) return;
-    if (hiddenLanes.current.size >= 128) { console.warn('board.lane_dismiss.refused', { run_id: runId, standing_agent_id: agentId, cause: 'memory_bound' }); announce('Dismissal limit reached. Restore a lane before dismissing another.', 'alert'); return; }
+    if (hiddenLanes.current.size >= 128) { console.info('board.lane_dismiss.refused', { run_id: runId, standing_agent_id: agentId, cause: 'memory_bound' }); announce('Dismissal limit reached. Restore a lane before dismissing another.', 'alert'); return; }
     console.info('board.lane_dismiss.requested', { run_id: runId, standing_agent_id: agentId });
     const flightToken = capturedLifecycle;
     flight.current = { key, token: flightToken }; setVersion((value) => value + 1);
@@ -68,7 +68,7 @@ export function useBoardLaneDismissal(client: HostClient, plane: ControlPlane): 
       announce(`Dismissed ${observed.display_name || agentId} from this Board view.`);
       requestAnimationFrame(() => { if (mounted.current && lifecycle.current === capturedLifecycle && selectedRun.current === runId) restoreButtonRef.current?.focus({ preventScroll: true }); });
     }).catch((cause) => {
-      console.warn('board.lane_dismiss.refused', { run_id: runId, standing_agent_id: agentId, cause: cause instanceof Error ? cause.message : 'unavailable' });
+      console.info('board.lane_dismiss.refused', { run_id: runId, standing_agent_id: agentId, cause: cause instanceof Error ? cause.message : 'unavailable' });
       if (mounted.current && capturedLifecycle === lifecycle.current) announce(cause instanceof Error ? cause.message : 'The lane could not be dismissed.', 'alert');
     }).finally(() => { if (flight.current?.token === flightToken) flight.current = null; if (mounted.current) setVersion((value) => value + 1); });
   }, [announce, client]);

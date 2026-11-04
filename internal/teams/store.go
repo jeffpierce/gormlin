@@ -105,12 +105,12 @@ func (s *Store) AdmitChannelSnapshot(ctx context.Context, req MessageRequest, re
 	}
 	pending, err := s.admitLocked(&message, req, recipients, channelRevision, memberIDs, now)
 	if err != nil {
-		s.log.Warn("teams.admit_refused", "channel", req.Channel, "channel_id", req.ChannelID, "cause", err.Error())
+		s.log.Warn("teams.admit_refused", "channel", req.Channel, "channel_id", req.ChannelID, "cause", err.Error(), "effect", "message not admitted")
 		return Message{}, nil, err
 	}
 	for _, delivery := range pending {
 		if wakeErr := s.queueWake(ctx, message, delivery, req.WakeText); wakeErr != nil {
-			s.log.Warn("teams.wake_failed", "message_id", message.MessageID, "delivery_id", delivery.DeliveryID, "cause", wakeErr.Error())
+			s.log.Warn("teams.wake_failed", "message_id", message.MessageID, "delivery_id", delivery.DeliveryID, "cause", wakeErr.Error(), "effect", "delivery settled failed; recipient not woken")
 			if settleErr := s.Settle(ctx, delivery.DeliveryID, DeliveryReceipt{State: DeliveryFailed, Error: "wake_admission_failed: " + wakeErr.Error()}); settleErr != nil {
 				return Message{}, nil, settleErr
 			}

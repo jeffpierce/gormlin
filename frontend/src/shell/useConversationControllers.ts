@@ -39,7 +39,7 @@ export function useConversationControllers(options: UseConversationControllersOp
   const refreshRef = useRef<() => Promise<ConversationCatalogEntry[]>>(async () => []);
   const onCommittedHeadAdvanced = useCallback((conversationId: string, _headId: string, _generation: number) => {
     void refreshRef.current().catch((error) =>
-      console.warn('conversation.catalog.refresh.failed', typedErrorOf(error)?.code ?? 'unavailable', conversationId));
+      console.warn('conversation.catalog.refresh.failed', typedErrorOf(error)?.code ?? 'unavailable', conversationId, 'effect: conversation list may be stale'));
   }, []);
   const journal = useConversationJournal(client, onCommittedHeadAdvanced);
   const { controllers, current, write, mutate, hydrate } = journal;
@@ -71,7 +71,7 @@ export function useConversationControllers(options: UseConversationControllersOp
   const archive = useConversationArchive(client, refresh, tabs.forgetTab, useCallback((id: string) => current.current[id] !== undefined, [current]));
   const onAcceptedInput = useCallback(() => {
     void refreshRef.current().catch((error) =>
-      console.warn('conversation.catalog.refresh.failed', typedErrorOf(error)?.code ?? 'unavailable'));
+      console.warn('conversation.catalog.refresh.failed', typedErrorOf(error)?.code ?? 'unavailable', 'effect: conversation list may be stale'));
   }, []);
   const { operations, inbox, permissionTier, defaultPermissionTier } = useConversationMessaging(client, journal, activeID, ready, options.announce, undefined, onAcceptedInput);
   const images = useComposerImages(client, journal, activeID, ready, options.browser ?? {
@@ -98,7 +98,7 @@ export function useConversationControllers(options: UseConversationControllersOp
     try {
       await refresh();
     } catch (error) {
-      console.warn('conversation.catalog.refresh.failed', typedErrorOf(error)?.code ?? 'unavailable');
+      console.warn('conversation.catalog.refresh.failed', typedErrorOf(error)?.code ?? 'unavailable', 'effect: conversation list may be stale');
       announceRef.current?.('assertive', 'The conversation opened, but the saved conversation list could not be refreshed.');
     }
   }, [catalog, client, openMutation, refresh]);

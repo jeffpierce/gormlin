@@ -9,11 +9,11 @@ import (
 func (h *Host) executeRunLanding(task string, proposal Proposal) {
 	receipt, err := h.readRunEffectTask(h.ctx, task, proposal)
 	if err != nil {
-		h.log.Error("whole-run approved receipt unavailable", "module", "review", "task_id", task, "cause", err)
+		h.log.Error("whole-run approved receipt unavailable", "module", "review", "task_id", task, "cause", err, "effect", "whole-run effect stopped; inspect its receipt")
 		return
 	}
 	if err := h.saveRunEffects(h.ctx, task, proposal, receipt); err != nil {
-		h.log.Error("whole-run initial receipt unavailable", "module", "review", "task_id", task, "cause", err)
+		h.log.Error("whole-run initial receipt unavailable", "module", "review", "task_id", task, "cause", err, "effect", "whole-run effect stopped; inspect its receipt")
 		return
 	}
 	coAuthors := h.currentCoAuthors()
@@ -60,11 +60,11 @@ func (h *Host) executeRunLanding(task string, proposal Proposal) {
 		err := h.saveRunEffects(settle, task, proposal, receipt)
 		stop()
 		if err != nil {
-			h.log.Error("whole-run repository receipt unavailable", "module", "review", "task_id", task, "location_id", item.LocationID, "cause", err)
+			h.log.Error("whole-run repository receipt unavailable", "module", "review", "task_id", task, "location_id", item.LocationID, "cause", err, "effect", "whole-run effect stopped; inspect its receipt")
 			return
 		}
 	}
 	if err := h.settleRunEffects(task, proposal, receipt, false); err != nil && !errors.Is(err, context.Canceled) {
-		h.log.Error("whole-run settlement unavailable", "module", "review", "task_id", task, "cause", err)
+		h.log.Error("whole-run settlement unavailable", "module", "review", "task_id", task, "cause", err, "effect", "whole-run effect stopped; inspect its receipt")
 	}
 }

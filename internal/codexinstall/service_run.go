@@ -201,7 +201,7 @@ func (s *Service) finishWithoutProcess(op *operation, cause seam.CodexInstallCau
 	close(op.done)
 	s.mu.Unlock()
 	s.log.Warn("codex install did not start", "module", "codexinstall", "command_id", op.commandID,
-		"cause_type", cause, "codex_found", op.observation.CodexFound, "codex_path", op.observation.CodexPath)
+		"cause_type", cause, "effect", "codex install not started", "codex_found", op.observation.CodexFound, "codex_path", op.observation.CodexPath)
 }
 
 func (s *Service) discover(ctx context.Context) discoveryResult {

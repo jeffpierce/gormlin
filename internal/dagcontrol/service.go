@@ -34,6 +34,7 @@ type Service struct {
 	cursor       int64
 	holds        map[seam.OpaqueID]holdState
 	evidenceDone <-chan struct{}
+	scanFailing  string // cause of the current discovery failure; loop goroutine only
 }
 type holdState struct {
 	reason string
@@ -114,8 +115,17 @@ func (s *Service) loop() {
 func (s *Service) tick() {
 	runs, more, err := s.cfg.Store.ScanRuns(s.ctx, s.cursor, 25)
 	if err != nil {
-		s.cfg.Logger.Warn("DAG discovery unavailable", "cause", cause(err))
+		if c := cause(err); c != s.scanFailing {
+			s.cfg.Logger.Warn("DAG discovery unavailable", "cause", c, "effect", "no runs are advanced until the scan recovers")
+			s.scanFailing = c
+		} else {
+			s.cfg.Logger.Debug("DAG discovery still unavailable", "cause", c)
+		}
 		return
+	}
+	if s.scanFailing != "" {
+		s.cfg.Logger.Info("DAG discovery recovered", "previous_cause", s.scanFailing)
+		s.scanFailing = ""
 	}
 	if more && len(runs) > 0 {
 		s.cursor = runs[len(runs)-1].Sequence
@@ -164,7 +174,7 @@ func (s *Service) hold(run seam.OpaqueID, stage string, err error) {
 		delay = time.Minute
 	}
 	if prior.reason != reason {
-		s.cfg.Logger.Warn("DAG reconciliation held", "run_id", run, "cause", reason)
+		s.cfg.Logger.Warn("DAG reconciliation held", "run_id", run, "cause", reason, "effect", "run not advanced; retrying")
 	}
 	if len(s.holds) >= 4096 {
 		clear(s.holds)

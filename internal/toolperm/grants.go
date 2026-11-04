@@ -38,7 +38,7 @@ func (a *Authority) addGrant(req Request, subject, scope string) (Grant, error) 
 		}
 	}
 	if len(a.grants) >= maxGrants {
-		a.log.Warn("conversation grant table is full", "module", "tools", "limit", maxGrants, "conversation_id", req.ConversationID)
+		a.log.Warn("conversation grant table is full", "module", "tools", "limit", maxGrants, "conversation_id", req.ConversationID, "cause", "grant limit reached", "effect", "new grant refused until some are revoked")
 		return Grant{}, fmt.Errorf("%d conversation grants are already held; revoke some in Admin before adding another", maxGrants)
 	}
 	a.grantSeq++

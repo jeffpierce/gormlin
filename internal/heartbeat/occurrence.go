@@ -97,7 +97,7 @@ func (s *Store) ResolveOccurrence(_ context.Context, principal seam.OpaqueID, cm
 		if persistErr := s.persistLocked(); persistErr != nil {
 			// The resolution holds in this process; the saved record is behind
 			// and the next write catches it up.
-			s.log.Warn("heartbeat.last_resolution_not_saved", "schedule_id", o.ScheduleID, "occurrence_id", o.OccurrenceID, "cause", persistErr.Error())
+			s.log.Warn("heartbeat.last_resolution_not_saved", "schedule_id", o.ScheduleID, "occurrence_id", o.OccurrenceID, "cause", persistErr.Error(), "effect", "saved schedule record is behind until the next write")
 		}
 	}
 	s.log.Info("heartbeat.occurrence_resolved", "schedule_id", o.ScheduleID, "occurrence_id", o.OccurrenceID, "resolution", string(cmd.Resolution), "resolution_revision", next, "cause", hold, "command_id", cmd.CommandID)

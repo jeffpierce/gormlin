@@ -80,7 +80,7 @@ func (a *Authority) releaseLaunch(e *execution, spec seam.JobProcessSpec) {
 		return
 	}
 	if e.holdRelease.Load() {
-		a.Logger.Warn("job launch resources kept: process group not confirmed ended", "job_id", e.job.JobID, "job_attempt_id", e.job.JobAttemptID)
+		a.Logger.Warn("job launch resources kept: process group not confirmed ended", "job_id", e.job.JobID, "job_attempt_id", e.job.JobAttemptID, "cause", "process group not confirmed ended", "effect", "launch temp resources kept on disk")
 		return
 	}
 	spec.Release()

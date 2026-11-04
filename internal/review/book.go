@@ -180,7 +180,7 @@ func (b *book) flush() error {
 			}
 		}
 		if err := b.jobs.WriteSidecar(run, jobfiles.ReviewExt, file); err != nil {
-			b.log.Error("review run sidecar write failed", "module", "review", "run_id", run, "cause", err.Error())
+			b.log.Error("review run sidecar write failed", "module", "review", "run_id", run, "cause", err.Error(), "effect", "review run not retained")
 			if first == nil {
 				first = fmt.Errorf("review: retain run %s: %w", run, err)
 			}

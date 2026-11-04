@@ -48,7 +48,7 @@ func (r *runEvidenceRefresh) loop() {
 		cancel()
 		if err != nil {
 			if reason := cause(err); r.ctx.Err() == nil && reason != scanFailure {
-				r.log.Warn("Jobs run evidence discovery incomplete", "source", "run_artifacts", "cause", reason)
+				r.log.Warn("Jobs run evidence discovery incomplete", "source", "run_artifacts", "cause", reason, "effect", "run evidence stale")
 				scanFailure = reason
 			}
 		} else {
@@ -93,7 +93,7 @@ func (r *runEvidenceRefresh) observe(ctx context.Context, run seam.OpaqueID) {
 	}
 	reason := cause(err)
 	if reason != prior {
-		r.log.Warn("Jobs run evidence refresh incomplete", "run_id", run, "source", "run_artifacts", "cause", reason)
+		r.log.Warn("Jobs run evidence refresh incomplete", "run_id", run, "source", "run_artifacts", "cause", reason, "effect", "run evidence stale")
 	}
 	if len(r.failures) >= 4096 {
 		clear(r.failures)

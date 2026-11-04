@@ -26,6 +26,7 @@ func (p *unixProcess) observe() {
 		}
 		if observedErr != nil {
 			fields = append(fields, errorFields(observedErr)...)
+			fields = append(fields, "effect", "job outcome recorded without full process evidence")
 			p.log.Error("job observation ended with incomplete evidence", fields...)
 		} else {
 			p.log.Info("job process group observed terminal", fields...)

@@ -38,6 +38,7 @@ type Authority struct {
 	closed    chan struct{}
 	link      atomic.Pointer[AdmissionLink]    // observers.go
 	terminal  atomic.Pointer[TerminalObserver] // observers.go
+	repeats   sync.Map                        // repeat_log.go: key to last warned cause
 }
 
 type execution struct {
@@ -173,6 +174,12 @@ func (a *Authority) recordError(e *execution, phase string, err error) {
 	var number syscall.Errno
 	if errors.As(err, &number) {
 		fields = append(fields, "os_error", uint64(number))
+	}
+	fields = append(fields, "effect", "job step did not complete")
+	if errorCode(err) == "dependency_cancelled" {
+		// A cancelled step is the lifecycle working (stop, quit), not a fault.
+		a.Logger.Info("job step cancelled", append(fields, "receipt", true)...)
+		return
 	}
 	a.Logger.Error("job dependency failed", fields...)
 }

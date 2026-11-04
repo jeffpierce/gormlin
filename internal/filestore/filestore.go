@@ -183,7 +183,7 @@ func (s *Store) cutTornTail(rel string, file *os.File) error {
 	if err := file.Truncate(keep); err != nil {
 		return fmt.Errorf("cut torn tail of %s: %w", rel, err)
 	}
-	s.log.Warn("filestore torn line cut", "module", "filestore", "path", rel, "dropped_bytes", info.Size()-keep)
+	s.log.Warn("filestore torn line cut", "module", "filestore", "path", rel, "dropped_bytes", info.Size()-keep, "cause", "interrupted write", "effect", "incomplete final line dropped")
 	return nil
 }
 
@@ -207,7 +207,7 @@ func (s *Store) ReadJSONL(rel string, fn func(line []byte) error) error {
 		line, readErr := readLine(reader)
 		if len(line) > 0 {
 			if line[len(line)-1] != '\n' {
-				s.log.Warn("filestore torn line skipped", "module", "filestore", "path", rel, "line", n, "bytes", len(line))
+				s.log.Warn("filestore torn line skipped", "module", "filestore", "path", rel, "line", n, "bytes", len(line), "cause", "interrupted write", "effect", "incomplete final line ignored")
 				return nil
 			}
 			if err := fn(line[:len(line)-1]); err != nil {

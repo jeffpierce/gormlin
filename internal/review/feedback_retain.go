@@ -50,7 +50,7 @@ func (a *FeedbackAuthority) retainFeedbackRequest(endpoint seam.SurfaceEndpoint,
 			b.dirty[string(row.Proposal.RunID)] = struct{}{}
 			return nil
 		}); rollbackErr != nil {
-			a.store.log.Error("review feedback request could not be withdrawn", "module", "review", "task_id", task, "cause", rollbackErr.Error())
+			a.store.log.Error("review feedback request could not be withdrawn", "module", "review", "task_id", task, "cause", rollbackErr.Error(), "effect", "proposal left in an inconsistent state")
 		}
 	}
 	return undo, replay, replayed, err

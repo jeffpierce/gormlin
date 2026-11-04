@@ -72,6 +72,13 @@ func (t *releaseTrace) attrs(extra ...any) []any {
 	return append(out, extra...)
 }
 
+// releaseRefusedByDesign lists the release decisions that are the product's
+// own answer to an invalid or ill-timed request, not a failed dependency.
+var releaseRefusedByDesign = map[string]bool{
+	"command_invalid": true, "interrupted_requires_recovery": true, "shared_batch_active": true,
+	"wake_already_admitted": true, "unadmitted_not_held": true,
+}
+
 // refused explains why this release did not advance the schedule. The wake
 // remains pending and the occurrence remains open, so the next scan still
 // declines to generate further provider work for the same schedule.
@@ -83,7 +90,12 @@ func (t *releaseTrace) refused(decision string, err error) {
 	if err != nil {
 		cause = err.Error()
 	}
-	t.log.Warn("heartbeat.release_refused", t.attrs("decision", decision, "advanced", false, "cause", cause)...)
+	if releaseRefusedByDesign[decision] {
+		// An operator release the product declined with a clear message back.
+		t.log.Info("heartbeat.release_refused", t.attrs("decision", decision, "advanced", false, "cause", cause, "receipt", true)...)
+		return
+	}
+	t.log.Warn("heartbeat.release_refused", t.attrs("decision", decision, "advanced", false, "cause", cause, "effect", "schedule not advanced; wake stays pending")...)
 }
 
 // withdrawn records the receipted wake withdrawal that made the advance legal.

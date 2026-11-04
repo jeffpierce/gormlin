@@ -26,7 +26,7 @@ func (s *Store) watchDelivery(item PendingDelivery) {
 	for {
 		select {
 		case <-ctx.Done():
-			s.log.Warn("teams.watch_bound_reached", "delivery_id", id, "agent_id", item.Delivery.TargetAgentID, "bound", watchBound.String())
+			s.log.Warn("teams.watch_bound_reached", "delivery_id", id, "agent_id", item.Delivery.TargetAgentID, "bound", watchBound.String(), "cause", "watch time limit", "effect", "delivery no longer watched live")
 			return
 		case <-ticker.C:
 		}

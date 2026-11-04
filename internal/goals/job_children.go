@@ -127,7 +127,7 @@ func (s *Store) RecordChildJobContinuationFailure(ctx context.Context, goalID, j
 	}
 	if err == nil {
 		s.log.Warn("goal child job continuation failed", "module", "goals", "goal_id", goalID, "job_id", job,
-			"state", seam.GoalBlocked, "cause", cause)
+			"state", seam.GoalBlocked, "cause", cause, "effect", "goal blocked until the operator resumes it")
 	}
 	return err
 }

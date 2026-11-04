@@ -70,7 +70,7 @@ func (h *Host) reject(ctx context.Context, endpoint seam.SurfaceEndpoint, comman
 	})
 	if replayed || err != nil {
 		if err != nil {
-			h.log.WarnContext(ctx, "review reject refused", "module", "review", "command_id", command.CommandID, "proposal_id", command.ProposalID, "cause", err.Error())
+			h.log.InfoContext(ctx, "review reject refused", "module", "review", "receipt", true, "command_id", command.CommandID, "proposal_id", command.ProposalID, "cause", err.Error())
 		}
 		return replay, err
 	}
@@ -83,7 +83,7 @@ func (h *Host) reject(ctx context.Context, endpoint seam.SurfaceEndpoint, comman
 	}
 	if hookErr := h.rejectedHook(ctx, rejected); hookErr != nil {
 		receipt.Error = hookErr.Error()
-		h.log.WarnContext(ctx, "review rejected-proposal release failed", "module", "review", "proposal_id", rejected.ID, "cause", hookErr.Error())
+		h.log.WarnContext(ctx, "review rejected-proposal release failed", "module", "review", "proposal_id", rejected.ID, "cause", hookErr.Error(), "effect", "proposal rejected but its worktree/release step did not run")
 		_ = h.book.with(func() error {
 			if a := h.book.actionByCommand(string(endpoint.PrincipalID), string(command.CommandID)); a != nil {
 				h.book.setAction(a, "rejected", "", hookErr.Error())

@@ -48,7 +48,7 @@ func NewHostWithCoAuthors(ctx context.Context, store *Store, editor EditorReader
 				next = "revert_interrupted"
 			}
 			store.book.move(row, next)
-			store.log.Warn("review effect interrupted by host stop", "module", "review", "proposal_id", a.ProposalID, "task_id", a.Task, "action_state", a.State, "state", next)
+			store.log.Info("review effect interrupted by host stop", "module", "review", "receipt", true, "proposal_id", a.ProposalID, "task_id", a.Task, "action_state", a.State, "state", next)
 		}
 		for _, a := range store.book.actions {
 			switch a.State {
@@ -148,6 +148,7 @@ func (h *Host) Command(ctx context.Context, endpoint seam.SurfaceEndpoint, comma
 
 func (h *Host) run() {
 	defer h.done.Done()
+	claimFailing := "" // cause of the current claim failure; this goroutine only
 	for {
 		select {
 		case <-h.ctx.Done():
@@ -157,7 +158,12 @@ func (h *Host) run() {
 		for h.ctx.Err() == nil {
 			task, action, proposal, found, err := h.claim()
 			if err != nil {
-				h.log.Error("review task claim failed", "module", "review", "cause", err.Error())
+				if cause := err.Error(); cause != claimFailing {
+					h.log.Error("review task claim failed", "module", "review", "cause", cause, "effect", "queued review effects wait; retried every 2s")
+					claimFailing = cause
+				} else {
+					h.log.Debug("review task claim still failing", "module", "review", "cause", cause)
+				}
 				select {
 				case <-h.ctx.Done():
 					return
@@ -165,6 +171,10 @@ func (h *Host) run() {
 					h.notify()
 				}
 				break
+			}
+			if claimFailing != "" {
+				h.log.Info("review task claim recovered", "module", "review", "previous_cause", claimFailing)
+				claimFailing = ""
 			}
 			if !found {
 				break

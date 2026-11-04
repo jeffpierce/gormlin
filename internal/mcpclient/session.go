@@ -248,7 +248,7 @@ func openRuntime(ctx, ownerCtx context.Context, cfg seam.MCPServerConfig, operat
 			s.retire(true)
 			return nil, connectionFailure{cause: "auth_required", stderr: stderrText(stderr)}
 		}
-		log.Warn("mcp client connected with stale catalog", "module", "mcp.client", "server", cfg.Name, "generation", generation, "config_revision", revision, "cause", safeCause(err))
+		log.Warn("mcp client connected with stale catalog", "module", "mcp.client", "server", cfg.Name, "generation", generation, "config_revision", revision, "cause", safeCause(err), "effect", "MCP tool list may be stale")
 	}
 	if err := ctx.Err(); err != nil {
 		s.retire(true)

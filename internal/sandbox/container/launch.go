@@ -66,7 +66,7 @@ func (m *Manager) Wrap(ctx context.Context, req Request) (Launch, error) {
 	network, err := Network(req.Egress)
 	if err != nil {
 		m.log.WarnContext(ctx, "sandbox.container.refused", "module", "sandbox.container", "receipt", true,
-			"agent", req.Sandbox.Agent, "egress", req.Egress, "cause", err.Error())
+			"agent", req.Sandbox.Agent, "egress", req.Egress, "cause", err.Error(), "effect", "command not run")
 		return Launch{}, fmt.Errorf("container sandbox: agent %q is refused: %w; change its egress row or its sandbox row in Admin", req.Sandbox.Agent, err)
 	}
 	det := m.Current()

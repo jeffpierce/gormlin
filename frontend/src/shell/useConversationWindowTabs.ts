@@ -218,7 +218,7 @@ export function useConversationWindowTabs(options: {
       readyRef.current = value; setReady(value);
       await restore();
     }).catch((error) => {
-      if (!disposed && !waiting.signal.aborted) console.warn('conversation.boot.failed', typedErrorOf(error)?.code ?? 'unavailable');
+      if (!disposed && !waiting.signal.aborted) console.warn('conversation.boot.failed', typedErrorOf(error)?.code ?? 'unavailable', 'effect: conversations not restored');
     });
     return () => { disposed = true; alive.current = false; waiting.abort(); };
   }, [client, readyRef, restore, setReady]);

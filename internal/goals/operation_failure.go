@@ -39,7 +39,7 @@ func (s *Store) RecordOperationContinuationFailure(ctx context.Context, goalID, 
 	}
 	if blocked {
 		s.log.Warn("goal operation continuation failed", "module", "goals", "goal_id", goalID, "operation_id", operation,
-			"state", seam.GoalBlocked, "cause_type", "continuation_failed")
+			"state", seam.GoalBlocked, "cause_type", "continuation_failed", "effect", "goal blocked until the operator resumes it")
 	}
 	return nil
 }

@@ -41,7 +41,7 @@ func (s *Store) prepareOpen(ctx context.Context, endpoint seam.SurfaceEndpoint, 
 	receipt := seam.RunArtifactsOpenReceipt{CommandID: command.CommandID, RunID: command.RunID, ArtifactID: command.ArtifactID, SourceID: command.SourceID, LocationID: command.LocationID}
 	snap, ok := s.mem.snapshot(command.SnapshotID, command.RunID)
 	if !ok {
-		s.log.WarnContext(ctx, "run artifact action refused", "run_id", command.RunID, "snapshot_id", command.SnapshotID, "decision", "snapshot_unavailable")
+		s.log.InfoContext(ctx, "run artifact action refused", "receipt", true, "run_id", command.RunID, "snapshot_id", command.SnapshotID, "decision", "snapshot_unavailable")
 		return receipt, objects.Ref{}, nil, artifactError("snapshot_unavailable", "The selected snapshot is no longer available; query the run again.")
 	}
 	var file seam.RunArtifactFile

@@ -13,6 +13,7 @@ type Service struct {
 	cancel context.CancelFunc
 	done   chan struct{}
 	once   sync.Once
+	notes  failureNotes
 }
 
 func New(ctx context.Context, cfg Config) (*Service, error) {
@@ -65,9 +66,10 @@ func (s *Service) tick(now time.Time) {
 		items, err := s.Store.List(ctx, s.Endpoint.PrincipalID, cursor, 100)
 		cancel()
 		if err != nil {
-			s.Logger.Warn("heartbeat.scan_failed", "module", "heartbeat", "cause", err.Error())
+			s.notes.note(s.Logger, "scan", "heartbeat.scan_failed", err.Error(), "module", "heartbeat", "effect", "no schedule is checked until the scan recovers")
 			return
 		}
+		s.notes.recovered(s.Logger, "scan", "heartbeat.scan_recovered", "module", "heartbeat")
 		for _, schedule := range items.Schedules {
 			s.tickSchedule(schedule, now)
 		}

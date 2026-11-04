@@ -2,6 +2,7 @@ package toolperm
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -91,6 +92,9 @@ func (a *Authority) Ask(ctx context.Context, req Request, v Verdict, intro strin
 	level := slog.LevelInfo
 	if err != nil {
 		level = slog.LevelWarn
+		if errors.Is(err, context.Canceled) {
+			level = slog.LevelInfo // the operator cancelled the wait
+		}
 	}
 	a.log.Log(ctx, level, "tool permission asked", "module", "tools", "receipt", true,
 		"operation_id", req.OperationID, "tool_call_id", req.ToolCallID, "conversation_id", req.ConversationID,

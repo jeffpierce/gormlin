@@ -38,7 +38,7 @@ export function MonacoDiff({ path, lines, label }: { readonly path: string; read
       themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
       dispose = () => { themeWatch.disconnect(); listeners.forEach((l) => l.dispose()); editor.dispose(); original.dispose(); modified.dispose(); };
     }).catch((error: unknown) => {
-      console.error('monaco review diff failed to load', { path, error });
+      console.error('monaco review diff failed to load', { path, error, effect: 'diff view unavailable' });
       if (!cancelled) setFailure(`The diff viewer failed to load: ${error instanceof Error ? error.message : String(error)}`);
     });
     return () => { cancelled = true; dispose(); };

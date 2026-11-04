@@ -48,7 +48,7 @@ func (g *guardClient) del(pgid int) {
 		return
 	}
 	if _, err := fmt.Fprintf(g.input, "del %d\n", pgid); err != nil {
-		g.log.Warn("job guard registration failed", "module", "jobs", "op", "del", "pgid", pgid, "cause", "guard input unavailable")
+		g.log.Warn("job guard registration failed", "module", "jobs", "op", "del", "pgid", pgid, "cause", "guard input unavailable", "effect", "crash guard keeps a stale group entry")
 		return
 	}
 	g.log.Debug("job guard registration", "module", "jobs", "op", "del", "pgid", pgid)

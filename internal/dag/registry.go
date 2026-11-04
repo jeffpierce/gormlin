@@ -51,7 +51,7 @@ func (s *Store) loadLocked() error {
 	for _, j := range list {
 		var r runDoc
 		if err := json.Unmarshal(j.Body, &r); err != nil || r.RunID == "" {
-			s.log.Error("dag run file unreadable", "module", "dag", "job_id", j.ID, "error", fmt.Sprint(err))
+			s.log.Error("dag run file unreadable", "module", "dag", "job_id", j.ID, "error", fmt.Sprint(err), "effect", "run skipped at load")
 			continue
 		}
 		s.reg.runs[r.RunID] = &r
@@ -124,7 +124,7 @@ func (s *Store) mutate(id seam.OpaqueID, fn func(*runDoc) error) error {
 		return err
 	}
 	if err := s.persist(c); err != nil {
-		s.log.Error("dag run write failed", "module", "dag", "run_id", id, "error", err.Error())
+		s.log.Error("dag run write failed", "module", "dag", "run_id", id, "error", err.Error(), "effect", "change not saved")
 		return err
 	}
 	s.reg.runs[id] = c

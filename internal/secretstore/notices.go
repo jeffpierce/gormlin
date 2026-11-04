@@ -23,7 +23,7 @@ func NoteUnprotected(subject string, cause error) {
 		return
 	}
 	notices[subject] = text
-	slog.Default().Warn("credential.material.unprotected", "module", "credential", "subject", subject, "store", platformMethod, "cause", text)
+	slog.Default().Warn("credential.material.unprotected", "module", "credential", "subject", subject, "store", platformMethod, "cause", text, "effect", "secret kept in plaintext")
 }
 
 // ClearNotice drops subject's notice once it is protected or gone.

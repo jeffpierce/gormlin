@@ -102,7 +102,7 @@ func (a *Authority) action(job seam.JobRecord, commandID seam.OpaqueID, state se
 			}
 		}
 		a.Logger.Warn("job control progress persistence incomplete", "receipt", true, "job_id", job.JobID,
-			"command_id", commandID, "requested_state", state, "reason", reason, "cause_code", errorCode(err))
+			"command_id", commandID, "requested_state", state, "reason", reason, "cause_code", errorCode(err), "effect", "action progress not saved; may repeat after restart")
 	}
 }
 

@@ -34,8 +34,8 @@ func (s *Store) parentAtUse(ctx context.Context, run *runDoc, taskID seam.Opaque
 // named, then discards the attempt's unused worktree.
 func (s *Store) childRefused(ctx context.Context, run *runDoc, taskID seam.OpaqueID, plan taskAdmissionPlan, wt *worktreeDoc, cause error) {
 	parent := plan.Command.Source
-	s.log.Warn("DAG child admission refused", "module", "dag", "run_id", run.RunID, "task_id", taskID,
+	s.log.Log(ctx, refusalLevel(cause), "DAG child admission refused", refusalAttrs(cause, "attempt not started; its worktree is discarded", "module", "dag", "run_id", run.RunID, "task_id", taskID,
 		"parent_conversation_id", parent.ConversationID, "parent_head_id", parent.HeadID, "parent_generation", parent.Generation,
-		"cause", diagnosticCause(cause))
+		"cause", diagnosticCause(cause))...)
 	s.discardWorktree(ctx, run, wt, cause)
 }
