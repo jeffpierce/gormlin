@@ -5,9 +5,13 @@ import (
 )
 
 // reconcileCaptureExclusion keeps the top-level window out of screen capture
-// exactly while the active tab is secure. postState reports the active tab's
+// exactly while the active tab is secure, where the whole window is the unit
+// of exclusion (secureCaptureWholeWindow). postState reports the active tab's
 // flag; the change runs off the caller, and each change re-reads the latest.
 func (b *browserWiring) reconcileCaptureExclusion(secureActive bool) {
+	if !secureCaptureWholeWindow {
+		return // each secure page's own window is excluded at creation
+	}
 	b.secure.mu.Lock()
 	same := b.secure.captureOn == secureActive // the window starts shared
 	b.secure.mu.Unlock()
