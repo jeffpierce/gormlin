@@ -38,6 +38,9 @@ export interface BoardRow {
   /** Set on goal rows: the goal's steps, Jobs and identity. */
   readonly goal?: BoardGoal;
   readonly stop: BoardStop;
+  /** A command an agent ran as a tool step: its outcome went back to that agent, which may fix and rerun it,
+   * so it is not a Board failure of its own (Jeff 2026-11-04: failures for commands that get redone are not a good look). */
+  readonly agentStep?: boolean;
 }
 
 /** A presentation state plus the plain-language qualifier shown beside its word (the closed vocabulary has no `stopping` or `queued`). */
@@ -109,7 +112,14 @@ export function jobRow(job: JobRecord): BoardRow {
   return { key: `job:${job.job_id}/${job.job_attempt_id}`, live, kind: 'command', jobId: job.job_id, name: (job.command?.command || job.command?.executable || 'command').split(/[\\/]/).pop() || 'command',
     ...(job.cancel_requested && live ? word(stateFor('cancelled'), 'stopping') : shown), task: commandText(job), startedAt: job.created_at, endedAt: live ? undefined : job.updated_at,
     conversationId, noTabReason: 'The host did not report which conversation started this job.',
+    agentStep: Boolean(job.producer?.tool_call_id),
     stop: live && !job.cancel_requested ? { kind: 'command', job } : { kind: 'none', reason: live ? 'Stop already requested.' : 'This job has finished.' } };
+}
+
+/** The Board's "Failed recently" count: failed rows the operator would act on. An agent's own tool-step
+ * command is left out (its row still shows the real outcome in Recent jobs). */
+export function failedRecentlyCount(recent: readonly BoardRow[]): number {
+  return recent.filter((row) => row.state === stateFor('failed') && row.agentStep !== true).length;
 }
 
 export function heartbeatRow(schedule: HeartbeatSchedule, occurrence: HeartbeatOccurrence): BoardRow | undefined {

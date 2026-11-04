@@ -1,6 +1,5 @@
 import type { ReactElement } from 'react';
-import { stateFor } from '../state-vocab';
-import type { BoardRow } from './boardWork';
+import { failedRecentlyCount, type BoardRow } from './boardWork';
 import './BoardSummaryCards.css';
 
 export interface BoardSummaryCardsProps {
@@ -25,7 +24,7 @@ function Card({ label, value, note, attention }: { readonly label: string; reado
 /** Overall status at a glance: what is working, what waits on the operator, what failed, what today cost.
  * Every figure comes from a read the Board or the usage strip already makes. */
 export function BoardSummaryCards({ active, recent, rulings, spendToday }: BoardSummaryCardsProps): ReactElement {
-  const failed = recent.filter((row) => row.state === stateFor('failed')).length;
+  const failed = failedRecentlyCount(recent);
   const spendText = spendToday === undefined ? undefined : String(spendToday);
   const spendValue = spendText?.match(DOLLARS)?.[0] ?? '—';
   return <ul className="boardCards" aria-label="Overall status">
