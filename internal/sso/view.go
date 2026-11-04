@@ -40,6 +40,9 @@ func (a *Authority) View(commandID seam.OpaqueID) Reply {
 	view := &reply.Session
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.persistErr != "" {
+		view.PersistError = "The refresh token could not be sealed on this machine (" + a.persistErr + "), so the sign-in lasts only while Gormlin runs."
+	}
 	view.Cause = a.cause
 	if s := a.session; s != nil && err == nil && s.issuer == policy.issuer && s.clientID == policy.clientID {
 		view.Name, view.PreferredUsername = s.claims.Name, s.claims.PreferredUsername

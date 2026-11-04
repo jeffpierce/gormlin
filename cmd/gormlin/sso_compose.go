@@ -14,8 +14,8 @@ import (
 // configuring, editing or clearing SSO applies to the next navigation; while
 // SSO is not configured it answers (true, "sso_not_configured").
 func (w *windowStartup) composeSSO(d windowDeps, browser *browserWiring) *sso.Authority {
-	vault, vaultErr := openSSOVault(d.cfg.DataRoot)
-	authority := sso.New(sso.Config{Store: sso.NewStore(d.homes.Settings, w.log), Vault: vault, VaultError: vaultErr,
+	vault := openSSOVault(d.cfg.DataRoot)
+	authority := sso.New(sso.Config{Store: sso.NewStore(d.homes.Settings, w.log), Vault: vault,
 		Lifetime: w.ctx, Log: w.log, Open: func(ctx context.Context, url string) error {
 			if browser.adapter == nil {
 				return errors.New("the browser engine is not available")
@@ -31,7 +31,7 @@ func (w *windowStartup) composeSSO(d windowDeps, browser *browserWiring) *sso.Au
 		log.Warn("sso: reach gate wired; secure_browsing settings are invalid, so secure tabs reach nothing until they are fixed",
 			"receipt", true, "cause", sso.CauseConfigInvalid, "error", err.Error())
 	case policy.Configured():
-		log.Info("sso: reach gate wired", "receipt", true, "issuer", policy.Issuer(), "vault", vault != nil)
+		log.Info("sso: reach gate wired", "receipt", true, "issuer", policy.Issuer())
 	default:
 		log.Info("sso: reach gate wired; SSO is not configured, so secure tabs are unrestricted", "receipt", true,
 			"cause", sso.CauseNotConfigured)

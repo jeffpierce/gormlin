@@ -49,15 +49,16 @@ type Authority struct {
 
 	vaultMu sync.Mutex // orders sealed-file writes; never held with mu
 
-	mu        sync.Mutex
-	providers map[string]*providerEntry // by issuer
-	pending   *pendingSignIn
-	loops     map[*loopback]struct{} // live redirect listeners
-	session   *session
-	restoring bool
-	cause     string // why the last sign-in, refresh or session failed or ended
-	gen       uint64 // bumped on every session change; async work compares it
-	timer     *time.Timer
+	mu         sync.Mutex
+	providers  map[string]*providerEntry // by issuer
+	pending    *pendingSignIn
+	loops      map[*loopback]struct{} // live redirect listeners
+	session    *session
+	restoring  bool
+	cause      string // why the last sign-in, refresh or session failed or ended
+	persistErr string // why the last refresh token could not be sealed, "" when it was
+	gen        uint64 // bumped on every session change; async work compares it
+	timer      *time.Timer
 }
 
 type providerEntry struct {

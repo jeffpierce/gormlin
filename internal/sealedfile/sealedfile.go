@@ -55,22 +55,47 @@ func secretID(name, root string) string {
 	return "gormlin-sealed:" + name + ":" + hex.EncodeToString(sum[:])[:12]
 }
 
+// locate names the secure directory and the two files of name under dataRoot.
+func locate(dataRoot, name string) (root, dir, dataPath, keyPath string, err error) {
+	if !nameRe.MatchString(name) {
+		return "", "", "", "", fmt.Errorf("sealedfile: name %q must match [a-z0-9-]{1,40}", name)
+	}
+	if root, err = filepath.Abs(dataRoot); err != nil {
+		return "", "", "", "", fmt.Errorf("sealedfile: data root: %w", err)
+	}
+	root = filepath.Clean(root)
+	dir = filepath.Join(root, "secure")
+	return root, dir, filepath.Join(dir, name+".sealed"), filepath.Join(dir, name+".key"), nil
+}
+
+// Present reports whether name's data file or key file is on disk, creating
+// nothing, so a caller can skip Open (which creates a key) when nothing exists.
+func Present(dataRoot, name string) (bool, error) {
+	_, _, dataPath, keyPath, err := locate(dataRoot, name)
+	if err != nil {
+		return false, err
+	}
+	for _, p := range []string{dataPath, keyPath} {
+		if _, err := os.Stat(p); err == nil {
+			return true, nil
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return false, fmt.Errorf("sealedfile: stat: %w", err)
+		}
+	}
+	return false, nil
+}
+
 // Open loads or creates the key for name under dataRoot. An error means the
 // file cannot be used safely; it names the cause and never falls back.
 func Open(dataRoot, name string) (*File, error) {
-	if !nameRe.MatchString(name) {
-		return nil, fmt.Errorf("sealedfile: name %q must match [a-z0-9-]{1,40}", name)
-	}
-	root, err := filepath.Abs(dataRoot)
+	root, dir, dataPath, keyPath, err := locate(dataRoot, name)
 	if err != nil {
-		return nil, fmt.Errorf("sealedfile: data root: %w", err)
+		return nil, err
 	}
-	root = filepath.Clean(root)
-	dir := filepath.Join(root, "secure")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("sealedfile: create secure directory: %w", err)
 	}
-	f := &File{name: name, dataPath: filepath.Join(dir, name+".sealed"), keyPath: filepath.Join(dir, name+".key")}
+	f := &File{name: name, dataPath: dataPath, keyPath: keyPath}
 	key, err := f.loadOrCreateKey(secretID(name, root))
 	if err != nil {
 		return nil, err

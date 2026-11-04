@@ -1,27 +1,35 @@
 package sso
 
-import "github.com/jeffpierce/gormlin/internal/sealedfile"
+import (
+	"os"
+
+	"github.com/jeffpierce/gormlin/internal/sealedfile"
+)
 
 // VaultName is the sealed file that holds the refresh token.
 const VaultName = "sso-refresh"
 
-// OpenSealedVault is the Vault over internal/sealedfile. An error (the OS
-// secret store cannot protect the key) means no vault: sessions then last only
+// SealedVault is the Vault over internal/sealedfile. It creates nothing until
+// the first sign-in seals a refresh token, so a Gormlin without SSO keeps no
+// SSO key on disk. When the OS secret store cannot protect the key, Write
+// fails with the cause (notePersist shows it): the session then lasts only
 // while Gormlin runs, never in plain text.
-func OpenSealedVault(dataRoot string) (Vault, error) {
-	if _, err := sealedfile.Open(dataRoot, VaultName); err != nil {
-		return nil, err
-	}
-	return sealedVault{root: dataRoot}, nil
-}
+func SealedVault(dataRoot string) Vault { return sealedVault{root: dataRoot} }
 
 // sealedVault opens the sealed file for each operation. sealedfile.Remove
 // retires its File (the key goes with the data), so a sign-out followed by a
 // sign-in needs a fresh Open, and a failed removal can be retried. The
-// Authority serializes the calls.
+// Authority serializes the calls. Read and Remove open nothing that is not on
+// disk, because Open creates a key.
 type sealedVault struct{ root string }
 
 func (v sealedVault) Read() ([]byte, error) {
+	if present, err := sealedfile.Present(v.root, VaultName); err != nil || !present {
+		if err == nil {
+			err = os.ErrNotExist
+		}
+		return nil, err
+	}
 	f, err := sealedfile.Open(v.root, VaultName)
 	if err != nil {
 		return nil, err
@@ -38,9 +46,27 @@ func (v sealedVault) Write(plain []byte) error {
 }
 
 func (v sealedVault) Remove() error {
+	if present, err := sealedfile.Present(v.root, VaultName); err != nil || !present {
+		return err
+	}
 	f, err := sealedfile.Open(v.root, VaultName)
 	if err != nil {
 		return err
 	}
 	return f.Remove()
+}
+
+// notePersist records whether the last seal reached disk. The session panel
+// shows a failure (view.go); the WARN names it at the sign-in it affects.
+func (a *Authority) notePersist(subject string, err error) {
+	a.mu.Lock()
+	a.persistErr = ""
+	if err != nil {
+		a.persistErr = err.Error()
+	}
+	a.mu.Unlock()
+	if err != nil {
+		a.log.Warn("sso: refresh token not sealed; the session ends when Gormlin exits", "receipt", true,
+			"subject", subject, "error", err.Error())
+	}
 }

@@ -15,9 +15,19 @@ import (
 // Remove retires its File, so the vault must reopen it).
 func TestSealedVaultAcrossSignOutAndRestart(t *testing.T) {
 	root := t.TempDir()
-	vault, err := OpenSealedVault(root)
-	if err != nil {
+	vault := SealedVault(root)
+	// Gormlin without SSO restores at every boot: that read creates no key.
+	if _, err := vault.Read(); !os.IsNotExist(err) {
+		t.Fatalf("empty vault read: %v", err)
+	}
+	if entries, _ := os.ReadDir(root); len(entries) != 0 {
+		t.Fatalf("an empty vault's read created %d entries under the data root", len(entries))
+	}
+	if err := vault.Write([]byte("probe")); err != nil {
 		t.Skipf("OS secret store unavailable here: %v", err)
+	}
+	if err := vault.Remove(); err != nil {
+		t.Fatal(err)
 	}
 	r := newFlowRig(t)
 	r.sealed = vault

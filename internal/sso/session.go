@@ -88,9 +88,7 @@ func (a *Authority) seal(s *session, gen uint64) {
 		return
 	}
 	plain, _ := json.Marshal(sealedSession{Version: 1, Issuer: s.issuer, ClientID: s.clientID, Sub: s.sub, Nonce: s.nonce, RefreshToken: s.refreshToken})
-	if err := a.cfg.Vault.Write(plain); err != nil {
-		a.log.Warn("sso: refresh token not sealed; the session ends when Gormlin exits", "receipt", true, "subject", s.subject, "error", err.Error())
-	}
+	a.notePersist(s.subject, a.cfg.Vault.Write(plain))
 }
 
 // unseal removes the sealed session. A failure is a receipt and the returned
