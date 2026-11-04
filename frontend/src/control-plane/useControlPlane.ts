@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { IdleBackoff, observeReply, scheduleIdle } from '../bridge/idleBackoff';
+import { subscribePushedRead } from '../bridge/stateTopic';
 import type { HostClient } from '../bridge/client';
 import type { DAGMutation, DAGRunStopCommand, DAGSnapshot } from '../bridge/generated/dag.gen';
 import { newestRun } from '../dag/newestRun';
@@ -100,7 +100,6 @@ export function useControlPlane(client: HostClient, enabled: boolean) {
     setStopReceipt(null); setStopError(null);
   }, []);
 
-  const idle = useRef(new IdleBackoff(2000, 10_000));
   const refresh = useCallback(async () => {
     if (!enabled || !mounted.current || inFlight.current) return;
     const flight = {};
@@ -114,7 +113,6 @@ export function useControlPlane(client: HostClient, enabled: boolean) {
         ...(holdSelection.current.after === undefined ? {} : { holds_after_sequence: holdSelection.current.after }),
         include_settled_holds: holdSelection.current.includeSettled, limit: 32, hold_limit: 100 });
       if (!mounted.current || token !== generation.current) return;
-      observeReply(idle.current, next);
       if (selected.runId && next.run?.run_id !== selected.runId) throw new RunMismatch('The host returned a different run; refresh the selected run.');
       const newest = pinned.current ? undefined : newestRun(next.runs);
       const autoRunId = newest && newest.run_id !== selected.runId ? newest.run_id : '';
@@ -152,9 +150,7 @@ export function useControlPlane(client: HostClient, enabled: boolean) {
   useEffect(() => {
     mounted.current = true;
     generation.current += 1;
-    void refresh();
-    idle.current.reset();
-    const stop = scheduleIdle(idle.current, () => { void refresh(); });
+    const stop = subscribePushedRead(client, 'dag', refresh);
     return () => { mounted.current = false; generation.current += 1; stop(); };
   }, [refresh]);
   useEffect(() => { void refresh(); }, [selectedRunId, beforeSequence, holdQuery, refresh]);

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { IdleBackoff } from '../bridge/idleBackoff';
+import { subscribePushedRead } from '../bridge/stateTopic';
 import type { HostClient, HostReady } from '../bridge/client';
 import type { ConfigView } from '../bridge/configClient';
 import type { DAGCreateCommand, DAGDefinition, DAGMutation, DAGNativeAbandonRetryReceipt, DAGOrdinaryOrphanRetryReceipt, DAGSnapshot, DAGTaskCommand, DAGTaskSnapshot, DAGTaskSpec } from '../bridge/generated/dag.gen';
@@ -78,7 +78,7 @@ export function DAGRuns({ client, ready = null, onResumeConversation, selectedRu
   const [queryError, setQueryError] = useState<string | null>(null); const [mutationError, setMutationError] = useState<string | null>(null); const [status, setStatus] = useState<string | null>(null); const [retained, setRetained] = useState<Retained | null>(null); const [focusRunId, setFocusRunId] = useState<string | null>(null);
   const [childOpenId, setChildOpenId] = useState<string | null>(null); const [childOpenError, setChildOpenError] = useState<string | null>(null);
   const mounted = useRef(true); const querySequence = useRef(0); const mutationSequence = useRef(0); const configSequence = useRef(0);
-  const queryInFlight = useRef(false); const configInFlight = useRef(false); const mutationInFlight = useRef(false); const choiceInFlight = useRef(false); const choiceRefreshRequested = useRef(false); const queryContextRef = useRef(''); const mutationContextRef = useRef(''); const runDetailRef = useRef<HTMLElement | null>(null); const inspectRef = useRef<() => void>(() => undefined); const idleRef = useRef(new IdleBackoff(2000, 10_000)); const loadConfigRef = useRef<() => void>(() => undefined);
+  const queryInFlight = useRef(false); const configInFlight = useRef(false); const mutationInFlight = useRef(false); const choiceInFlight = useRef(false); const choiceRefreshRequested = useRef(false); const queryContextRef = useRef(''); const mutationContextRef = useRef(''); const runDetailRef = useRef<HTMLElement | null>(null); const inspectRef = useRef<() => void>(() => undefined); const loadConfigRef = useRef<() => void>(() => undefined);
   const attachment = ready?.attachment; const queryKey = [selectedRunId, beforeSequence ?? 0].join(':'); const mutationKey = [ready?.conversation_id ?? '', ready?.conversation_head_id ?? '', ready?.conversation_generation ?? -1, attachment?.attachment_id ?? '', attachment?.attachment_revision ?? -1, selectedRunId, beforeSequence ?? 0].join(':');
   queryContextRef.current = queryKey; mutationContextRef.current = mutationKey;
   const query = useMemo(() => ({ ...(selectedRunId ? { run_id: selectedRunId } : {}), ...(beforeSequence === undefined ? {} : { before_sequence: beforeSequence }), limit: 32 }), [beforeSequence, selectedRunId]);
@@ -91,7 +91,7 @@ export function DAGRuns({ client, ready = null, onResumeConversation, selectedRu
 
   const inspect = useCallback(async () => {
     if (!expanded || queryInFlight.current || mutationInFlight.current) return; const key = queryKey; const token = ++querySequence.current; queryInFlight.current = true; setQueryBusy(true);
-    try { const next = await client.queryDAG(query); if (ownsQuery(key, token)) { setQueryError(null); setSnapshot(next); idleRef.current.observe(next.revision); const newest = selectedRunId ? undefined : newestRun(next.runs); if (newest) setSelectedRunId(newest.run_id); } }
+    try { const next = await client.queryDAG(query); if (ownsQuery(key, token)) { setQueryError(null); setSnapshot(next); const newest = selectedRunId ? undefined : newestRun(next.runs); if (newest) setSelectedRunId(newest.run_id); } }
     catch { /* A failed background read keeps the last observed snapshot; the bridge already logged the cause. */ }
     finally { queryInFlight.current = false; if (mounted.current && querySequence.current === token) setQueryBusy(false); if (mounted.current && queryContextRef.current !== key && expanded && !mutationInFlight.current) inspectRef.current(); }
   }, [client, expanded, ownsQuery, query, queryKey, selectedRunId]);
@@ -125,7 +125,7 @@ export function DAGRuns({ client, ready = null, onResumeConversation, selectedRu
   }, [expanded, loadChoices]);
   inspectRef.current = () => { void inspect(); };
   loadConfigRef.current = () => { void loadConfig(); };
-  useEffect(() => { if (!expanded) return; setQueryError(null); inspectRef.current(); loadConfigRef.current(); void loadChoices(); idleRef.current.reset(); let timer: number | undefined; const again = () => { timer = window.setTimeout(() => { inspectRef.current(); again(); }, idleRef.current.delayMs()); }; again(); return () => window.clearTimeout(timer); }, [expanded, loadChoices, queryKey]);
+  useEffect(() => { if (!expanded) return; setQueryError(null); loadConfigRef.current(); void loadChoices(); const stop = subscribePushedRead(client, 'dag', async () => { inspectRef.current(); }); return stop; }, [client, expanded, loadChoices, queryKey]);
   useEffect(() => { if (expanded) setSnapshot(null); }, [queryKey, expanded]);
 
   const validate = useCallback((): string | null => {

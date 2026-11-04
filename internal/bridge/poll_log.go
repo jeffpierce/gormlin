@@ -11,7 +11,7 @@ func pollingQuery(env Envelope) bool {
 		return false
 	}
 	switch env.SchemaVersion {
-	case seam.DAGQuerySchema, seam.SchemaReviewQuery, seam.SchemaWebMCPState, seam.SchemaJobsList,
+	case seam.SchemaReviewQuery, seam.SchemaWebMCPState,
 		seam.SchemaGlobalWork, seam.SchemaContextStatus,
 		seam.SchemaHostDiagnostics, seam.ChildResultCaptureRefusalSchema, seam.SchemaConfigRead, seam.SchemaUsageSummary:
 		return true

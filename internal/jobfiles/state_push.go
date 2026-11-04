@@ -24,8 +24,11 @@ func (s *Store) changed(kind string) {
 	if box == nil || box.sink == nil {
 		return
 	}
+	box.sink.Changed(seam.StateTopicJobs, seam.StateScopeGlobal, 0)
 	if kind == "dag" || kind == "" {
-		// The alert list is derived from the DAG jobs (held, failed, done).
+		// DAG runs and holds are job files of this kind (internal/dag persists every run through here), and the
+		// alert list is derived from them (held, failed, done).
+		box.sink.Changed(seam.StateTopicDAG, seam.StateScopeGlobal, 0)
 		box.sink.Changed(seam.StateTopicAlerts, seam.StateScopeGlobal, 0)
 	}
 }

@@ -17,6 +17,8 @@ const (
 	StateTopicConversationInbox       StateTopic = "conversation.inbox"
 	StateTopicAskUserPending          StateTopic = "ask_user.pending"
 	StateTopicAlerts                  StateTopic = "alerts"
+	StateTopicJobs                    StateTopic = "jobs"
+	StateTopicDAG                     StateTopic = "dag"
 )
 
 // StateScopeGlobal is the scope of a topic that has one state for the whole host.

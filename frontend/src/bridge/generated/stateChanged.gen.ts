@@ -11,4 +11,4 @@ export interface StateChanged {
   readonly sequence: number;
 }
 
-export type StateTopic = 'conversation.frames' | 'conversation.notices' | 'conversation.model_choice' | 'conversation.inbox' | 'ask_user.pending' | 'alerts';
+export type StateTopic = 'conversation.frames' | 'conversation.notices' | 'conversation.model_choice' | 'conversation.inbox' | 'ask_user.pending' | 'alerts' | 'jobs' | 'dag';
