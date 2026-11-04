@@ -1,3 +1,4 @@
+import { subscribePushedRead } from '../bridge/stateTopic';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { ConversationPlanState } from '../bridge/generated/plan.gen';
@@ -5,7 +6,6 @@ import type { PermissionTier, ResolvedPermissionTier } from '../bridge/permissio
 import { approveBlockedReason, type PlanSurface } from './planSurface';
 
 /** Re-read cadence while an operation is live; the read also follows every transcript change. */
-const LIVE_REFRESH_MS = 3000;
 
 /**
  * The conversation's plan facts, read from the host (they are transcript lines
@@ -32,10 +32,10 @@ export function usePlanSurface(client: HostClient, ready: boolean, conversationI
   useEffect(() => { epoch.current += 1; }, [conversationId]);
   useEffect(() => { void refresh(); }, [refresh, revision]);
   useEffect(() => {
-    if (!live) return;
-    const timer = window.setInterval(() => { void refresh(); }, LIVE_REFRESH_MS);
-    return () => window.clearInterval(timer);
-  }, [live, refresh]);
+    if (!live || !conversationId) return;
+    // Plan state is facts appended to the conversation, so any write to it can have moved the plan.
+    return subscribePushedRead(client, 'conversation.activity', refresh, { scope: conversationId, minGapMs: 1000 });
+  }, [client, conversationId, live, refresh]);
 
   const mine = loaded.id === conversationId;
   const state = mine ? loaded.state : null;

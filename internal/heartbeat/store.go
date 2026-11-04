@@ -29,6 +29,7 @@ const (
 // history and the revision token end with the process.
 type Store struct {
 	homes *homes.Homes
+	sink  stateSinkRef
 	log   *slog.Logger
 
 	mu          sync.Mutex
@@ -108,6 +109,7 @@ func (s *Store) persistLocked() error {
 	if err := s.homes.Settings.Write(settingsSection, doc); err != nil {
 		return fmt.Errorf("heartbeat: save schedules: %w", err)
 	}
+	s.changed()
 	return nil
 }
 

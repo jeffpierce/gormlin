@@ -87,6 +87,7 @@ func (s *Service) action(ctx context.Context, req Request) (Response, error) {
 	s.state.ElementID = req.ElementID
 	s.state.ActionCount++
 	s.state.UpdatedAt = time.Now().UTC()
+	s.stateChanged()
 	state := s.state
 	sessionCtx := s.ctx
 	s.mu.Unlock()
@@ -172,6 +173,7 @@ func (s *Service) action(ctx context.Context, req Request) (Response, error) {
 		s.afterWindowManagement(req, &response)
 	}
 	s.state.UpdatedAt = time.Now().UTC()
+	s.stateChanged()
 	state = s.state
 	s.mu.Unlock()
 	clearCleanup := mayHoldInput(req.Action) && !inputUncertain && !response.CleanupUnconfirmed

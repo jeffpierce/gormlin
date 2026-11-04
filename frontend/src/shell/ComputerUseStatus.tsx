@@ -1,3 +1,4 @@
+import { subscribePushedRead } from '../bridge/stateTopic';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { ComputerUseState } from '../bridge/computerUseClient';
@@ -72,17 +73,8 @@ export function ComputerUseStatus({ client, enabled, announce }: {
 
   useEffect(() => {
     if (!enabled) return;
-    let timer: ReturnType<typeof setTimeout>;
-    let stopped = false;
-    const poll = async () => {
-      await refresh();
-      if (stopped) return;
-      const active = state?.status === 'active' || state?.status === 'stopping';
-      timer = setTimeout(poll, active ? 750 : 2500);
-    };
-    void poll();
-    return () => { stopped = true; clearTimeout(timer); };
-  }, [enabled, refresh, state?.status]);
+    return subscribePushedRead(client, 'computer_use', refresh);
+  }, [client, enabled, refresh]);
 
   const stop = useCallback(async () => {
     if (state === null || !state.can_stop || stopInFlight.current) return false;

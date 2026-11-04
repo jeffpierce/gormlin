@@ -1,3 +1,4 @@
+import { subscribePushedRead } from '../bridge/stateTopic';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { HeartbeatScheduleCreate, HeartbeatScheduleUpdate, HeartbeatSchedule, HeartbeatOccurrence, HeartbeatReleaseCommand } from '../bridge/generated/heartbeat.gen';
@@ -111,20 +112,15 @@ export function HeartbeatPanel({ client, agentID }: { readonly client: HostClien
   }, [client, agentID]);
   useEffect(() => {
     let disposed = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
     readGeneration.current += 1;
     historyRef.current = {};
     queuedHistory.current = null;
     setBusy(false);
     setSchedules(null); setHistory({});
-    const tick = async () => {
-      if (disposed) return;
-      await observe();
-      if (!disposed) timer = setTimeout(() => void tick(), 2000);
-    };
-    void tick();
-    return () => { disposed = true; readGeneration.current += 1; if (timer !== undefined) clearTimeout(timer); };
-  }, [observe]);
+    // Schedules are saved settings and each occurrence is work the host drives: read when either moves.
+    const stop = subscribePushedRead(client, ['heartbeat', 'global_work'], async () => { if (!disposed) await observe(); }, { minGapMs: 500 });
+    return () => { disposed = true; readGeneration.current += 1; stop(); };
+  }, [client, observe]);
   const submit = async (attempt: Pending, intentKey?: string) => {
     const ownerClient = client;
     const ownerAgent = agentID;

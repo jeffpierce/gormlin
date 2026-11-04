@@ -54,7 +54,7 @@ export function useContextStatusPanel({ client, conversation, onSendIntent, onOp
     let disposed = false;
     // The checkpoint, rollover and context state of one conversation: read when it is shown and when the host reports
     // activity in it (a transcript line or a journal frame), at most once a second.
-    const stop = subscribePushedRead(client, 'context_status', async () => {
+    const stop = subscribePushedRead(client, 'conversation.activity', async () => {
       const reply = await client.readContextStatus(target);
       if (!disposed) setStatusSnapshot({ conversationID: target.conversation_id, status: reply, loaded: true });
     }, { scope: target.conversation_id, minGapMs: 1000 });

@@ -1,3 +1,4 @@
+import { subscribePushedRead } from '../bridge/stateTopic';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { WorkerRosterPage } from '../bridge/workerRosterClient';
@@ -88,10 +89,9 @@ export function useWorkerRoster(client: HostClient, enabled: boolean, parentConv
 
   useEffect(() => {
     if (!enabled) return;
-    let disposed = false; let timer: ReturnType<typeof setTimeout>;
-    const poll = async () => { if (!disposed) await refresh(); if (!disposed) timer = setTimeout(() => void poll(), 2500); };
-    void poll(); return () => { disposed = true; clearTimeout(timer); };
-  }, [enabled, refresh]);
+    // Spawned workers are child job files plus the work they drive.
+    return subscribePushedRead(client, ['jobs', 'global_work'], refresh, { minGapMs: 1000 });
+  }, [client, enabled, refresh]);
 
   const stop = useCallback(async (row: WorkerRosterRow) => {
     setBusy(row.work_origin_id);
