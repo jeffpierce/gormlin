@@ -121,7 +121,9 @@ export function createHostClient(options: HostClientOptions = {}): HostClient {
     const expected = typeof flat.correlation_id === 'string' ? pending.get(flat.correlation_id)?.schemas : undefined;
     const inbound = parseInbound(flat, expected);
     if ('ok' in inbound) {
-      reportUnparsed({ reason: inbound.reason, schema_version: flat.schema_version, kind: flat.kind });
+      reportUnparsed({ reason: inbound.reason, schema_version: flat.schema_version, kind: flat.kind,
+        pending: typeof flat.correlation_id === 'string' && pending.has(flat.correlation_id),
+        payload_type: flat.payload === null ? 'null' : Array.isArray(flat.payload) ? 'array' : typeof flat.payload });
       const current = flat.kind === 'reply' && typeof flat.correlation_id === 'string'
         ? pending.get(flat.correlation_id) : undefined;
       if (current) {

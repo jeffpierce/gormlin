@@ -11,12 +11,12 @@ const { createUnparsedReporter } = await import('data:text/javascript;base64,' +
 test('an unparsed host message is one structured record per schema and reason per minute, with a count', () => {
   const sent = []; let clock = 0;
   const report = createUnparsedReporter((event) => sent.push(event), 60_000, () => clock);
-  for (let i = 0; i < 5; i += 1) report({ reason: 'unknown-schema-version', schema_version: 'gormlin.x.v1', kind: 'event' });
-  report({ reason: 'missing-payload', schema_version: 'gormlin.x.v1', kind: 'event' });
+  for (let i = 0; i < 5; i += 1) report({ reason: 'unknown-schema-version', schema_version: 'gormlin.x.v1', kind: 'event', pending: false, payload_type: 'object' });
+  report({ reason: 'missing-payload', schema_version: 'gormlin.x.v1', kind: 'event', pending: false, payload_type: 'object' });
   assert.equal(sent.length, 2);
-  assert.deepEqual(sent[0].fields, { reason: 'unknown-schema-version', schema_version: 'gormlin.x.v1', kind: 'event', count: 1 });
+  assert.deepEqual(sent[0].fields, { reason: 'unknown-schema-version', schema_version: 'gormlin.x.v1', kind: 'event', pending: false, payload_type: 'object', count: 1 });
   clock = 61_000;
-  report({ reason: 'unknown-schema-version', schema_version: 'gormlin.x.v1', kind: 'event' });
+  report({ reason: 'unknown-schema-version', schema_version: 'gormlin.x.v1', kind: 'event', pending: false, payload_type: 'object' });
   assert.equal(sent.length, 3);
   assert.equal(sent[2].fields.count, 5, 'the next record carries the 4 suppressed plus this one');
 });
