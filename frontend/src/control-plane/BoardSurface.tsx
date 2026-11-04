@@ -15,6 +15,8 @@ import { usePolicyParks } from './usePolicyParks';
 import { BoardSummaryCards } from './BoardSummaryCards';
 import { PolicyParkCards } from './PolicyParkCard';
 import type { RulingBannerState } from './useRulingBanner';
+import { StuckRunCards } from './StuckRunCards';
+import { dagRunRow } from './boardWork';
 import './BoardSurface.css';
 
 export interface BoardSurfaceProps {
@@ -29,6 +31,8 @@ export interface BoardSurfaceProps {
   readonly runEvidence?: ReactNode;
   readonly policyParkFocusId?: string;
   readonly rulingBannerState: RulingBannerState;
+  /** The host alerts badge's waiting count when it is observed and fresh: the one count of held runs and parked ceilings. */
+  readonly waitingCount?: number;
   /** Conversations mid-turn right now, from the shell's host work observation. */
   readonly operations?: readonly ActiveWorkItem[];
   readonly catalog?: readonly ConversationCatalogEntry[];
@@ -38,7 +42,7 @@ export interface BoardSurfaceProps {
 
 const taskTitle = (task: DAGTaskSnapshot): string => task.spec.title || task.spec.key;
 
-export function BoardSurface({ active, plane, client, onOpenConversation, onOpenJobs, dismissal, taskActions, observationBody, runEvidence, policyParkFocusId, rulingBannerState, operations = [], catalog = [], spendToday }: BoardSurfaceProps) {
+export function BoardSurface({ active, plane, client, onOpenConversation, onOpenJobs, dismissal, taskActions, observationBody, runEvidence, policyParkFocusId, rulingBannerState, waitingCount, operations = [], catalog = [], spendToday }: BoardSurfaceProps) {
   const [detailOpen, setDetailOpen] = useState(false);
   const policyParks = usePolicyParks(client, active);
   const { snapshot } = plane;
@@ -47,7 +51,9 @@ export function BoardSurface({ active, plane, client, onOpenConversation, onOpen
   const progress = run?.progress;
   const runStatus = run ? boardState(run.state) : undefined;
   const work = useBoardWork({ client, active, operations, catalog, runs: snapshot?.runs ?? [], refreshRuns: () => { void plane.refresh(); } });
-  const rulings = rulingBannerState.observed && policyParks.page ? rulingBannerState.count + policyParks.page.total : undefined;
+  const rulings = waitingCount;
+  const heldRunIds = new Set([...rulingBannerState.observedHolds, ...(snapshot?.holds ?? [])].filter((hold) => ['open', 'ruled', 'cancel_requested'].includes(hold.state)).map((hold) => hold.run_id));
+  const stuckRuns = (snapshot?.runs ?? []).filter((item) => item.state === 'held' && !heldRunIds.has(item.run_id));
   useEffect(() => { if (plane.selectedHold) setDetailOpen(true); }, [plane.selectedHold]);
   const selectRun = (runId: string) => { plane.selectRun(runId); setDetailOpen(true); };
   const agents = snapshot?.agents ?? [];
@@ -70,7 +76,8 @@ export function BoardSurface({ active, plane, client, onOpenConversation, onOpen
     <BoardSummaryCards active={work.active} recent={work.recent} rulings={rulings} spendToday={spendToday} />
     <DAGHolds client={client} runId={plane.selectedRunId || undefined} active={active} focusTaskId={plane.selectedTaskId} focusAttemptId={selectedTask?.current_attempt_id ?? null} focusHold={plane.selectedHold}
       projection={snapshot} onRefreshProjection={() => { void plane.refresh(); }} projectionLoading={plane.loading} projectionError={plane.error} globalRulings={rulingBannerState}
-      initiallyExpanded holdView={plane.holdView} rulingInbox={<PolicyParkCards controller={policyParks} focusParkId={policyParkFocusId} active={active} />}
+      initiallyExpanded holdView={plane.holdView} stuckRunCount={stuckRuns.length}
+      rulingInbox={<><StuckRunCards client={client} runs={stuckRuns} onOpenRun={selectRun} onStopRun={(item) => void work.stop(dagRunRow(item))} stopping={(runId) => work.busy.has(`run:${runId}`)} stopError={(runId) => work.stopErrors[`run:${runId}`]} /><PolicyParkCards controller={policyParks} focusParkId={policyParkFocusId} active={active} /></>}
       policyParkCount={policyParks.page?.total} policyParkComplete={Boolean(policyParks.page && policyParks.after === undefined && !policyParks.page.has_more && policyParks.page.items.length === 0)}
       policyParkLoading={policyParks.loading} policyParkError={policyParks.error}
       policyParkAttention={policyParks.busy || Boolean(policyParks.mutationError || policyParks.retained)} policyParkFocusId={policyParkFocusId} />

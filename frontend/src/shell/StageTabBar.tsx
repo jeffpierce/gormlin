@@ -220,7 +220,7 @@ export function StageTabBar({
               >
                 <span className="stage-tab__icon">{ICONS[tab]}</span>
                 <span className="stage-tab__label">{TAB_LABEL[tab]}</span>
-                {tab === 'board' && variant === 'surface' ? <StageTabBadge badge={boardBadgeText(boardBadge)} /> : null}
+                {tab === 'board' ? <StageTabBadge badge={boardBadgeText(boardBadge)} /> : null}
               </button>
             </div>
           );
