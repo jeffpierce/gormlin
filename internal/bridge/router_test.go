@@ -25,7 +25,7 @@ type fakePageChannel struct {
 	posts   []postedMessage
 }
 
-func (f *fakePageChannel) PostToPage(kind string, payload any) error {
+func (f *fakePageChannel) PostToPage(_ seam.ModuleName, kind string, payload any) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.posts = append(f.posts, postedMessage{kind: kind, payload: payload})

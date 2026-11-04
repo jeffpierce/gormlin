@@ -9,12 +9,14 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 type replyChannelFailure struct{ err error }
 
-func (f replyChannelFailure) PostToPage(string, any) error              { return f.err }
-func (replyChannelFailure) OnPageMessage(func(string, json.RawMessage)) {}
+func (f replyChannelFailure) PostToPage(seam.ModuleName, string, any) error { return f.err }
+func (replyChannelFailure) OnPageMessage(func(string, json.RawMessage))     {}
 
 func TestReplyAfterPageCloseIsObservedWithoutErrorNoise(t *testing.T) {
 	for _, tc := range []struct {

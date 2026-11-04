@@ -11,7 +11,7 @@ import (
 // postState treats page delivery as best-effort while retaining real live
 // channel refusals for the producer to report.
 func (r *Router) postState(kind string, payload any, correlationID string) error {
-	if err := r.ch.PostToPage(kind, payload); err != nil {
+	if err := r.ch.PostToPage(seam.ModuleBrowser, kind, payload); err != nil {
 		if errors.Is(err, io.ErrClosedPipe) {
 			log := r.log
 			if log == nil {

@@ -27,12 +27,7 @@ func (s *Shell) Stop(_ context.Context) error {
 }
 
 // PostToPage always fails typed on a non-Windows build.
-func (s *Shell) PostToPage(_ string, _ any) error {
-	return ErrUnsupportedPlatform
-}
-
-// PostToPageIn fails typed on a non-Windows build.
-func (s *Shell) PostToPageIn(_ seam.ModuleName, _ string, _ any) error {
+func (s *Shell) PostToPage(_ seam.ModuleName, _ string, _ any) error {
 	return ErrUnsupportedPlatform
 }
 

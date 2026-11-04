@@ -129,10 +129,9 @@ func logRefusalContext(log *slog.Logger, msg string, err error, fallback seam.Co
 // postTo posts through the page channel. A polling read's reply names the poll
 // debug module as a declared argument, so the channel logs its dispatch there.
 func (r *Router) postTo(kind string, payload any, corr string) error {
+	module := seam.ModuleBrowser
 	if r.lanes != nil && r.lanes.IsPoll(corr) {
-		if ch, ok := r.ch.(seam.ModulePageChannel); ok {
-			return ch.PostToPageIn(seam.ModulePoll, kind, payload)
-		}
+		module = seam.ModulePoll
 	}
-	return r.ch.PostToPage(kind, payload)
+	return r.ch.PostToPage(module, kind, payload)
 }

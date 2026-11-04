@@ -4,6 +4,7 @@ package shell
 
 import (
 	"fmt"
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // AttachCEFPageChannel connects the shell's existing PageChannel contract to
@@ -28,7 +29,7 @@ func (s *Shell) AttachCEFPageChannel() error {
 	return nil
 }
 
-func (s *Shell) postToCEFPage(module, kind, message string) error {
+func (s *Shell) postToCEFPage(module seam.ModuleName, kind, message string) error {
 	attachMu.Lock()
 	a := attachment
 	attachMu.Unlock()
@@ -41,7 +42,7 @@ func (s *Shell) postToCEFPage(module, kind, message string) error {
 	if s.pageChannelRetired.Load() {
 		return cefPageChannelClosedError(kind)
 	}
-	return a.pageState.postIn(module, a.host, a.shellHandle, kind, message, s.logReceipt)
+	return a.pageState.post(module, a.host, a.shellHandle, kind, message, s.logReceipt)
 }
 
 // RetireCEFPageChannel fences sends and discards retained state as soon as the

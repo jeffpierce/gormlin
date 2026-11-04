@@ -127,12 +127,12 @@ func clipboardCause(cause string) string {
 func (r *Router) PostClipboardRequest(payload ClipboardRequestEvent) error {
 	kind, body := OutboundWire(KindEvent, SchemaClipboardRequest,
 		string(seam.NewOpaqueID()), payload)
-	return r.ch.PostToPage(kind, body)
+	return r.ch.PostToPage(seam.ModuleBrowser, kind, body)
 }
 
 // PostClipboardOutcome carries browser-content write results to the shell.
 func (r *Router) PostClipboardOutcome(payload ClipboardOutcomeEvent) error {
 	kind, body := OutboundWire(KindEvent, SchemaClipboardOutcome,
 		string(seam.NewOpaqueID()), payload)
-	return r.ch.PostToPage(kind, body)
+	return r.ch.PostToPage(seam.ModuleBrowser, kind, body)
 }

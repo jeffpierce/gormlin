@@ -33,12 +33,7 @@ func (s *Shell) cefShell() (*cef.Host, cef.Handle, bool) {
 	return s.host, s.shellHandle, s.host != nil && s.shellHandle != 0
 }
 
-func (s *Shell) PostToPage(kind string, payload any) error {
-	return s.PostToPageIn("", kind, payload)
-}
-
-// PostToPageIn posts under the named debug module for the reply's dispatch lines.
-func (s *Shell) PostToPageIn(module seam.ModuleName, kind string, payload any) error {
+func (s *Shell) PostToPage(module seam.ModuleName, kind string, payload any) error {
 	message, err := marshalPageEnvelope(kind, payload)
 	if err != nil {
 		return err
@@ -53,7 +48,7 @@ func (s *Shell) PostToPageIn(module seam.ModuleName, kind string, payload any) e
 	if s.pageChannelRetired.Load() {
 		return cefPageChannelClosedError(kind)
 	}
-	return s.pageState.postIn(string(module), host, handle, kind, message, s.logReceipt)
+	return s.pageState.post(module, host, handle, kind, message, s.logReceipt)
 }
 
 // RetireCEFPageChannel fences sends and discards retained state as soon as the
