@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { IdleBackoff, observeReply, scheduleIdle } from '../bridge/idleBackoff';
 import type { HostClient } from '../bridge/client';
 import type { AlertEvent, AlertsView } from '../bridge/generated/alerts.gen';
 import { alertPresentation, batchAlertAnnouncement, type AlertAnnouncementLevel, type AlertPresentation } from './alertPresentation';
@@ -17,6 +18,7 @@ export function useAlertNotifications(client: HostClient, enabled: boolean, anno
   const [view, setView] = useState<AlertsView | null>(null); const [stale, setStale] = useState(true); const [notice, setNotice] = useState<AlertNotice | null>(null);
   const observedOwner = useRef<{ client: HostClient } | null>(null);
   const seen = useRef(new Set<string>()); const baseline = useRef(false); const generation = useRef(0); const inFlight = useRef<{ readonly token: number; readonly promise: Promise<void> } | null>(null);
+  const idle = useRef(new IdleBackoff(2000, 10_000));
   const poll = useCallback((): Promise<void> => {
     if (!enabled) return Promise.resolve();
     if (inFlight.current) return inFlight.current.promise;
@@ -25,6 +27,7 @@ export function useAlertNotifications(client: HostClient, enabled: boolean, anno
       try {
       const next = await client.readAlerts();
       if (generation.current !== token) return;
+      observeReply(idle.current, next.events);
       const isBaseline = !baseline.current; const fresh = isBaseline ? [] : next.events.filter((event) => !seen.current.has(event.id));
       next.events.forEach((event) => seen.current.add(event.id)); baseline.current = true; observedOwner.current = { client }; setView(next); setStale(false);
       setNotice((current) => {
@@ -50,8 +53,8 @@ export function useAlertNotifications(client: HostClient, enabled: boolean, anno
   useEffect(() => {
     generation.current += 1; seen.current = new Set(); baseline.current = false; setView(null); setNotice(null); setStale(true);
     if (!enabled || typeof window === 'undefined') return;
-    void poll(); const timer = window.setInterval(() => { void poll(); }, 2000);
-    return () => { generation.current += 1; window.clearInterval(timer); };
+    idle.current.reset(); void poll(); const stop = scheduleIdle(idle.current, () => { void poll(); });
+    return () => { generation.current += 1; stop(); };
   }, [enabled, poll]);
   const dismiss = useCallback(() => setNotice(null), []);
   const refresh = useCallback(async () => {

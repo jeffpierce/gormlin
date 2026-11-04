@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { IdleBackoff, observeReply } from '../bridge/idleBackoff';
 import type { UseShellStateResult } from './useShellState';
 import type { UsageSummaryClient } from '../usage/usageClient';
 import type { SubscriptionComparisonClient } from '../usage/subscriptionClient';
@@ -141,13 +142,14 @@ export function useUsageDialog(value: UsageDialogOptions | UseShellStateResult) 
   useEffect(() => {
     if (client === undefined) return;
     let disposed = false;
-    let timer: number | undefined;
+    let timer: number | undefined; const idle = new IdleBackoff(30_000, 120_000);
     const poll = async (): Promise<void> => {
       if (disposed) return;
       await refreshAmbient();
+      observeReply(idle, ambientReplyRef.current);
       if (disposed) return;
       const active = (activeOperations ?? ambientReplyRef.current?.live.active_operations ?? 0) > 0 || (ambientReplyRef.current?.live.active_sessions ?? 0) > 0;
-      timer = window.setTimeout(() => { void poll(); }, active ? 5_000 : 30_000);
+      timer = window.setTimeout(() => { void poll(); }, active ? 5_000 : idle.delayMs());
     };
     void poll();
     return () => { disposed = true; generation.current += 1; if (timer !== undefined) window.clearTimeout(timer); };

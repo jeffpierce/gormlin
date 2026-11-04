@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { IdleBackoff, observeReply, scheduleIdle } from '../bridge/idleBackoff';
 import type { HostClient, HostReady } from '../bridge/client';
 import { withLiveOperations, type ConversationController } from './conversationControllerState';
 import type { ActiveWorkItem } from '../bridge/generated/globalWork.gen';
@@ -26,14 +27,14 @@ export function useGlobalWorkObservation(client: HostClient, ready: HostReady | 
     if (ready === null) return undefined;
     setCounts(ready.global_work_counts); apply(ready.global_work_counts);
     let disposed = false;
-    let inFlight = false;
+    let inFlight = false; const idle = new IdleBackoff(5000, 15_000);
     const refresh = () => {
       setFreshnessTick((tick) => tick + 1);
       if (inFlight) return;
       inFlight = true;
       void client.globalWorkCounts().then((value) => {
         if (disposed) return;
-        setCounts(value); apply(value);
+        observeReply(idle, value); setCounts(value); apply(value);
       }).catch(() => {
         // A failed background read keeps the last observed counts; their observed_at ages them out
         // (globalWorkFreshnessMs) and the bridge already logged the cause.
@@ -42,8 +43,8 @@ export function useGlobalWorkObservation(client: HostClient, ready: HostReady | 
       });
     };
     refresh();
-    const timer = window.setInterval(refresh, 5000);
-    return () => { disposed = true; window.clearInterval(timer); };
+    const stop = scheduleIdle(idle, refresh);
+    return () => { disposed = true; stop(); };
   }, [apply, client, ready]);
   useEffect(() => {
     if (ready !== null) apply(counts);

@@ -29,7 +29,11 @@ func (h *Host) dispatchEvent(ev Event) {
 			"total_bytes", ev.Download.TotalBytes, "state", ev.Download.State,
 			"interrupt_reason", ev.Download.InterruptReason)
 	} else {
-		h.log.Info("cef.event", "module", moduleBrowser, "handle", ev.Handle, "kind", ev.Kind.String())
+		attrs := []any{"module", moduleBrowser, "handle", ev.Handle, "kind", ev.Kind.String()}
+		if ev.Kind == EventConsole {
+			attrs = append(attrs, consoleLogAttrs(ev.Console)...)
+		}
+		h.log.Info("cef.event", attrs...)
 	}
 
 	select {

@@ -95,7 +95,7 @@ export function useShellMode(options: UseShellModeOptions = {}): UseShellModeRes
   useEffect(() => {
     const previous = previousMode.current;
     previousMode.current = mode;
-    console.info('shell.responsive.mode', {
+    if (previous !== mode) console.info('shell.responsive.mode', {
       mode,
       body_width: bodyWidth,
       viability_width: viabilityWidth,

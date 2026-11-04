@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { IdleBackoff, observeReply, scheduleIdle } from '../bridge/idleBackoff';
 import type { HostClient } from '../bridge/client';
 import type { DAGHoldSnapshot } from '../bridge/generated/dag.gen';
 import type { HoldTarget } from './useControlPlane';
@@ -32,6 +33,7 @@ export function useRulingBanner(client: HostClient, ready: boolean, onNavigate: 
   const inFlight = useRef(false);
   const pollGeneration = useRef(0);
   const observedClient = useRef<HostClient | null>(null);
+  const idle = useRef(new IdleBackoff(2000, 8000));
   const poll = useCallback(async () => {
     if (!ready || !mounted.current || inFlight.current) return;
     inFlight.current = true;
@@ -40,6 +42,7 @@ export function useRulingBanner(client: HostClient, ready: boolean, onNavigate: 
     try {
       const snapshot = await client.queryDAG({ limit: 1, hold_limit: 100 });
       if (!mounted.current || pollGeneration.current !== generation) return;
+      observeReply(idle.current, snapshot.holds);
       const actionable = snapshot.holds.filter((hold) => hold.state === 'open' && (hold.can_reply || hold.can_approve));
       observedClient.current = client;
       setObservedHolds(snapshot.holds); setAsOf(snapshot.generated_at);
@@ -56,8 +59,9 @@ export function useRulingBanner(client: HostClient, ready: boolean, onNavigate: 
     mounted.current = true;
     setStale(true); setLoading(ready);
     if (ready) void poll();
-    const timer = window.setInterval(() => { void poll(); }, 2000);
-    return () => { mounted.current = false; pollGeneration.current += 1; window.clearInterval(timer); };
+    idle.current.reset();
+    const stop = scheduleIdle(idle.current, () => { void poll(); });
+    return () => { mounted.current = false; pollGeneration.current += 1; stop(); };
   }, [poll, ready]);
   const onRule = useCallback(() => {
     const hold = holds[0];

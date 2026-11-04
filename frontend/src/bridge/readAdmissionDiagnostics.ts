@@ -31,8 +31,11 @@ export function createReadAdmissionDiagnostics(report: (event: UIEventInput) => 
       const errors = lane === 'foreground' ? window.counts.queue_full + window.counts.expired + window.counts.unavailable
         : window.counts.unavailable;
       const refused = window.counts.queue_full + window.counts.expired + window.counts.unavailable;
-      // Only an actionable refusal is a warning; background back-pressure is info and a clean window is debug (--debug=ui.events).
-      report({ level: errors > 0 ? 'warn' : refused > 0 ? 'info' : 'debug', event: 'bridge.read_admission.summary', surface: 'shell', fields: {
+      // A clean window posts nothing: the host's poll debug module already records each read, and a summary event
+      // every 5 s per lane was itself a steady bridge write on an idle window.
+      if (refused === 0) continue;
+      // Only an actionable refusal is a warning; background back-pressure is info.
+      report({ level: errors > 0 ? 'warn' : 'info', event: 'bridge.read_admission.summary', surface: 'shell', fields: {
         lane, ...window.counts, high_inflight: window.highInflight, high_waiting: window.highWaiting,
         max_wait_ms: window.maxWait, max_age_ms: window.maxAge, host_state: hostState(),
         last_schema: window.last.schema, last_correlation_id: window.last.correlation_id,
