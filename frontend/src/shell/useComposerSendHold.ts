@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { IdleBackoff } from '../bridge/idleBackoff';
 import type { HostClient, HostReady } from '../bridge/client';
 import { composerPermissionTier } from '../bridge/permissionTierProjection';
 import type { PermissionTier, ResolvedPermissionTier } from '../bridge/permissionTierProjection';
@@ -45,7 +46,7 @@ export function useComposerSendHold(client: HostClient, ready: HostReady | null,
 
   useEffect(() => {
     if (identity === null) return;
-    const targetConversation = conversationId;
+    const targetConversation = conversationId; const idle = new IdleBackoff(15_000, 120_000);
     let disposed = false, reading = false, refreshPending = false, failures = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const publishTier = (tier: ResolvedPermissionTier | null, configRevision: number | null, cause: string) => {
@@ -79,7 +80,7 @@ export function useComposerSendHold(client: HostClient, ready: HostReady | null,
         observeDisplayDefaults(config);
         const permissionTier = composerPermissionTier(config);
         publishTier(permissionTier, config.revision, permissionTier === null ? 'permission_tier_unavailable' : 'config_read');
-        failures = 0;
+        failures = 0; idle.observe(config.revision);
       } catch {
         failures += 1;
         const priorRevision = lastPublished.current.conversationId === targetConversation ? lastPublished.current.revision : null;
@@ -87,7 +88,7 @@ export function useComposerSendHold(client: HostClient, ready: HostReady | null,
       } finally {
         reading = false;
         if (!disposed && refreshPending) { refreshPending = false; void read(); }
-        else if (!disposed) timer = setTimeout(() => { void read(); }, Math.min(60_000, 15_000 * 2 ** Math.min(failures, 2)));
+        else if (!disposed) timer = setTimeout(() => { void read(); }, failures > 0 ? Math.min(60_000, 15_000 * 2 ** Math.min(failures, 2)) : idle.delayMs());
       }
     };
     const refresh = () => { void read(); };
