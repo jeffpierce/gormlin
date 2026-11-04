@@ -47,7 +47,7 @@ func (s *Store) effectiveResultID(ctx context.Context, id seam.WorkProducerIdent
 			}
 			if !effective {
 				s.log.Debug("jobs result source not effective", "module", "jobs", "run_id", id.ResourceID, "task_id", task.TaskID, "result_id", ref.ResultID,
-					"source_kind", ref.Source.Kind, "source_operation_id", ref.Source.OperationID, "cause", "superseded_by_later_invocation")
+					"source_kind", ref.Source.Kind, "source_operation_id", ref.Source.OperationID, "cause", s.notEffectiveCause(ref.Source.Kind, attempt.WorkOriginID, observation))
 				continue
 			}
 			if preferredObservation(best, observation) {
@@ -74,4 +74,11 @@ func resultOutcome(found seam.OpaqueID) string {
 		return "missing"
 	}
 	return "found"
+}
+
+func (s *Store) notEffectiveCause(kind string, origin seam.OpaqueID, obs seam.ChildResultObservation) string {
+	if s.invocationsLeftBehind(origin) && s.leftBehindRolloverCloseout(obs) {
+		return "rollover_closeout_successor_result_not_retained"
+	}
+	return "superseded_by_later_invocation"
 }

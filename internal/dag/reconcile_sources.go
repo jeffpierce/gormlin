@@ -94,7 +94,7 @@ func (s *Store) effectiveSource(ctx context.Context, id seam.WorkProducerIdentit
 	}
 	if obs.Source.Kind != "admission_decision" {
 		if s.invocationsLeftBehind(origin) {
-			return true, nil
+			return !s.leftBehindRolloverCloseout(obs), nil
 		}
 		latest, found, err := readDAGInvocation(ctx, s.conversations, id, origin, "")
 		if err != nil {
@@ -136,4 +136,19 @@ func (s *Store) invocationOperation(ctx context.Context, id seam.WorkProducerIde
 // invocation in this process is still checked against it exactly.
 func (s *Store) invocationsLeftBehind(origin seam.OpaqueID) bool {
 	return !s.conversations.WorkOriginHasInvocation(origin)
+}
+
+// leftBehindRolloverCloseout applies the live rule to a result whose
+// invocation did not survive a restart: a completed closeout of a context
+// rollover is a historical handoff, not the task's result, until the
+// successor's own result exists. The rollover is read from the successor's
+// transcript fact; a rollover that never committed left no record.
+func (s *Store) leftBehindRolloverCloseout(obs seam.ChildResultObservation) bool {
+	if obs.Outcome != seam.OutcomeCompleted {
+		return false
+	}
+	if s.hasRollover != nil {
+		return s.hasRollover(obs.Source.OperationID)
+	}
+	return s.conversations.OperationHasRollover(obs.Source.OperationID)
 }
