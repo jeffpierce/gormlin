@@ -15,7 +15,12 @@ const (
 	StateTopicConversationNotices     StateTopic = "conversation.notices"
 	StateTopicConversationModelChoice StateTopic = "conversation.model_choice"
 	StateTopicConversationInbox       StateTopic = "conversation.inbox"
+	StateTopicAskUserPending          StateTopic = "ask_user.pending"
+	StateTopicAlerts                  StateTopic = "alerts"
 )
+
+// StateScopeGlobal is the scope of a topic that has one state for the whole host.
+const StateScopeGlobal = ""
 
 // StateChanged is the push body. Scope is the topic's owner key (a conversation id for the
 // conversation topics). Sequence increases by one for every push of a (topic, scope), so the

@@ -26,6 +26,21 @@ type Service struct {
 	byID    map[seam.OpaqueID]*record
 	byCall  map[string]*record
 	ordered []seam.OpaqueID
+	sink    seam.StateChangeSink
+}
+
+// SetStateChangeSink gives the service the sink its pending-question list is pushed through.
+func (s *Service) SetStateChangeSink(sink seam.StateChangeSink) {
+	s.mu.Lock()
+	s.sink = sink
+	s.mu.Unlock()
+}
+
+// changed reports that the pending list moved; s.mu is held. The sink never blocks.
+func (s *Service) changed() {
+	if s.sink != nil {
+		s.sink.Changed(seam.StateTopicAskUserPending, seam.StateScopeGlobal, 0)
+	}
 }
 
 func New() *Service {
@@ -67,6 +82,7 @@ func (s *Service) wait(ctx context.Context, id Identity, request Request, secret
 		s.byID[q.ID], s.byCall[key] = r, r
 		s.ordered = append(s.ordered, q.ID)
 		s.pruneSettled()
+		s.changed()
 	}
 	s.mu.Unlock()
 
@@ -77,6 +93,7 @@ func (s *Service) wait(ctx context.Context, id Identity, request Request, secret
 		if r.reply.Outcome == "" {
 			r.reply = Reply{QuestionID: r.question.ID, Outcome: OutcomeInterrupted}
 			close(r.done)
+			s.changed()
 		}
 		s.mu.Unlock()
 	}
@@ -152,6 +169,7 @@ func (s *Service) Answer(answer Answer) (Reply, error) {
 	if err := r.lifetime.Err(); err != nil {
 		r.reply = Reply{QuestionID: r.question.ID, Outcome: OutcomeInterrupted}
 		close(r.done)
+		s.changed()
 		return Reply{}, fmt.Errorf("ERR-ASK-USER-INTERRUPTED: the agent turn has ended")
 	}
 	reply := Reply{QuestionID: answer.QuestionID, CommandID: answer.CommandID,
@@ -166,6 +184,7 @@ func (s *Service) Answer(answer Answer) (Reply, error) {
 	}
 	r.reply = reply
 	close(r.done)
+	s.changed()
 	return reply, nil
 }
 

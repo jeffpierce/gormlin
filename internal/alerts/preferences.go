@@ -70,6 +70,7 @@ func (s *Store) writePreference(kind seam.AlertEventKind, channel seam.AlertChan
 	if err := s.homes.Settings.Write("alerts", sec); err != nil {
 		return fmt.Errorf("alerts: write alerts settings: %w", err)
 	}
+	s.changed()
 	return nil
 }
 

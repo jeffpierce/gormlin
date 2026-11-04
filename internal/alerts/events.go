@@ -24,6 +24,7 @@ func (s *Store) Record(event seam.AlertEvent) {
 	s.mu.Lock()
 	s.recorded[event.ID] = event
 	s.mu.Unlock()
+	s.changed()
 	s.log.Info("alerts event recorded", "module", "alerts", "event_id", event.ID, "event_kind", event.EventKind, "policy_park", event.PolicyParkID)
 }
 
@@ -42,6 +43,9 @@ func (s *Store) Retire(eventID string) {
 	_, had := s.recorded[eventID]
 	delete(s.recorded, eventID)
 	s.mu.Unlock()
+	if had {
+		s.changed()
+	}
 	s.log.Info("alerts event retired", "module", "alerts", "event_id", eventID, "was_recorded", had)
 }
 

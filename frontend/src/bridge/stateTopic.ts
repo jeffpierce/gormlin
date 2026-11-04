@@ -32,3 +32,20 @@ export function subscribeStateTopic(client: TopicClient, topic: StateTopic,
     onChange(scope, 'gap');
   });
 }
+
+/**
+ * Keeps a page view current from a pushed topic: one read when subscribed, then one read per push. A push that
+ * lands while a read is in flight is not lost; exactly one more read runs after it settles. There is no timer.
+ */
+export function subscribePushedRead(client: TopicClient, topic: StateTopic, read: () => Promise<unknown>): () => void {
+  let alive = true, running = false, again = false;
+  const run = async (): Promise<void> => {
+    if (running) { again = true; return; }
+    running = true;
+    try { await read(); } catch { /* the reader reports its own failure; the next push reads again */ }
+    finally { running = false; if (again && alive) { again = false; void run(); } }
+  };
+  void run();
+  const stop = subscribeStateTopic(client, topic, () => { void run(); });
+  return () => { alive = false; stop(); };
+}
