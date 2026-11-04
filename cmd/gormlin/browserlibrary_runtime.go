@@ -4,11 +4,11 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"sync/atomic"
 	"time"
 
 	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
 	browserlibrary "github.com/jeffpierce/gormlin/internal/browser/library"
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -92,7 +92,7 @@ func (b *browserWiring) restoreSavedTabs(ctx context.Context, host *cef.Host, sa
 }
 
 // librarySaveFailing is true while the session save is failing, so only the transition is logged at ERROR.
-var librarySaveFailing atomic.Bool
+var librarySaveFailing diag.Transition
 
 func (b *browserWiring) saveLibrary() error {
 	if b.libraryStore == nil {
@@ -134,15 +134,10 @@ func (b *browserWiring) saveLibrary() error {
 	defer cancel()
 	sessionErr := b.libraryStore.SaveSession(ctx, snapshot)
 	// ERROR on the transition to failing, DEBUG on repeats (this saves on every tab change), INFO on recovery.
-	if sessionErr == nil && librarySaveFailing.CompareAndSwap(true, false) {
-		b.log.Info("browser library save recovered", "module", string(seam.ModuleBrowser))
-	}
-	if sessionErr != nil {
-		level := slog.LevelDebug
-		if librarySaveFailing.CompareAndSwap(false, true) {
-			level = slog.LevelError
-		}
-		b.log.Log(context.Background(), level, "browser library save failed", "effect", "browser_session_not_saved_tabs_may_not_restore", "module", string(seam.ModuleBrowser), "error", sessionErr.Error())
+	if sessionErr == nil {
+		librarySaveFailing.Recover(b.log, "save", "browser library save recovered", "module", string(seam.ModuleBrowser))
+	} else {
+		librarySaveFailing.Fail(b.log, slog.LevelError, "save", "", "browser library save failed", "effect", "browser_session_not_saved_tabs_may_not_restore", "module", string(seam.ModuleBrowser), "error", sessionErr.Error())
 	}
 	// A history storage failure must not undo an independently committed answer.
 	b.saveHistory(ctx, snapshot.History)

@@ -5,15 +5,15 @@ import (
 	"log/slog"
 	"sort"
 	"sync"
-	"sync/atomic"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // budgetBoundWarned and budgetUnreadableWarned keep a per-request failure to one
 // WARN on the transition into it; repeats log at debug.
-var budgetBoundWarned, budgetUnreadableWarned atomic.Bool
+var budgetBoundWarned, budgetUnreadableWarned diag.Transition
 
 // Session budget thresholds, in whole percent of the budget.
 var budgetThresholds = [...]int{80, 100}
@@ -102,25 +102,17 @@ func (s *Store) budgetFinished(ctx context.Context, v seam.UsageAttemptView) {
 	conversation := v.Attribution.ConversationID
 	_, after, ok := s.budget.add(conversation, lineTokens(v.Counters))
 	if !ok {
-		level := slog.LevelDebug
-		if budgetBoundWarned.CompareAndSwap(false, true) {
-			level = slog.LevelWarn
-		}
-		s.log.Log(ctx, level, "usage: session total not kept", "module", "usage", "conversation_id", conversation,
+		budgetBoundWarned.Fail(s.log, slog.LevelWarn, "bound", "", "usage: session total not kept", "module", "usage", "conversation_id", conversation,
 			"bound", maxBudgetConversations, "decision", "not_counted", "effect", "this conversation gets no session budget warnings")
 		return
 	}
 	budget, err := s.sessionBudget(ctx)
 	if err != nil {
-		level := slog.LevelDebug
-		if budgetUnreadableWarned.CompareAndSwap(false, true) {
-			level = slog.LevelWarn
-		}
-		s.log.Log(ctx, level, "usage: session budget unreadable", "module", "usage", "conversation_id", conversation,
-			"decision", "no_warning_checked", "cause", err.Error(), "effect", "session budget warnings are not checked until the setting is readable")
+		budgetUnreadableWarned.Fail(s.log, slog.LevelWarn, "unreadable", "", "usage: session budget unreadable", "module", "usage", "cause", err.Error(), "conversation_id", conversation,
+			"decision", "no_warning_checked", "effect", "session budget warnings are not checked until the setting is readable")
 		return
 	}
-	budgetUnreadableWarned.Store(false)
+	budgetUnreadableWarned.Clear("unreadable")
 	crossed := s.budget.newlyCrossed(conversation, after, budget)
 	if len(crossed) == 0 {
 		return

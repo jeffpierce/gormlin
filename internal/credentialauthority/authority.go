@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -31,10 +32,9 @@ type Authority struct {
 	qualifications  map[string]CredentialQualification
 	mu              sync.RWMutex
 	closed          bool
-	// metadataCauses is the last reported unavailable cause per metadata
-	// target, so a repeating cause is not a WARN per poll.
-	metadataMu     sync.Mutex
-	metadataCauses map[string]string
+	// metadataOutcomes tracks each metadata target's unavailable episode, so a
+	// repeating cause is not a WARN per poll.
+	metadataOutcomes diag.Transition
 }
 
 func New(options Options) (*Authority, error) {

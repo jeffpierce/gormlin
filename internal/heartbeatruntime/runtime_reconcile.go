@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/heartbeat"
@@ -41,10 +42,10 @@ func (s *Service) reconcile(schedule seam.HeartbeatSchedule) bool {
 	}
 	cmd := seam.HeartbeatOccurrenceResolution{CommandID: resolutionCommandID(o, result.ReceiptID), OccurrenceID: o.OccurrenceID, ExpectedResolutionRevision: o.ResolutionRevision, Resolution: resolution, ReferenceID: result.ReceiptID, HoldReason: terminalCause(result)}
 	if _, err = s.Store.ResolveOccurrence(ctx, o.PrincipalID, cmd); err != nil {
-		s.notes.note(s.Logger, "resolve:"+string(o.OccurrenceID), "heartbeat.resolve_failed", err.Error(), "module", "heartbeat", "occurrence_id", o.OccurrenceID, "effect", "occurrence stays unresolved; retried each tick")
+		s.notes.Fail(s.Logger, slog.LevelWarn, "resolve:"+string(o.OccurrenceID), err.Error(), "heartbeat.resolve_failed", "module", "heartbeat", "occurrence_id", o.OccurrenceID, "effect", "occurrence stays unresolved; retried each tick", "cause", err.Error())
 		return false
 	}
-	s.notes.recovered(s.Logger, "resolve:"+string(o.OccurrenceID), "heartbeat.resolve_recovered", "module", "heartbeat", "occurrence_id", o.OccurrenceID)
+	s.notes.Recover(s.Logger, "resolve:"+string(o.OccurrenceID), "heartbeat.resolve_recovered", "module", "heartbeat", "occurrence_id", o.OccurrenceID)
 	s.Logger.Info("heartbeat.occurrence_resolved", "module", "heartbeat", "schedule_id", schedule.ScheduleID, "occurrence_id", o.OccurrenceID, "work_origin_id", o.WakeOriginID, "receipt_id", result.ReceiptID, "resolution", resolution, "cause", cmd.HoldReason)
 	return true
 }
@@ -79,10 +80,10 @@ func resolutionCommandID(o seam.HeartbeatOccurrence, receipt seam.OpaqueID) seam
 func (s *Service) reconcileFromTranscript(ctx context.Context, schedule seam.HeartbeatSchedule, o seam.HeartbeatOccurrence) bool {
 	wake, err := s.Conversations.ReadTranscriptWake(ctx, o.Destination.ConversationID, heartbeatInboxSourceRef(o))
 	if err != nil {
-		s.notes.note(s.Logger, "transcript:"+string(o.OccurrenceID), "heartbeat.transcript_read_failed", err.Error(), "module", "heartbeat", "occurrence_id", o.OccurrenceID, "effect", "occurrence stays unresolved; retried each tick")
+		s.notes.Fail(s.Logger, slog.LevelWarn, "transcript:"+string(o.OccurrenceID), err.Error(), "heartbeat.transcript_read_failed", "module", "heartbeat", "occurrence_id", o.OccurrenceID, "effect", "occurrence stays unresolved; retried each tick", "cause", err.Error())
 		return false
 	}
-	s.notes.recovered(s.Logger, "transcript:"+string(o.OccurrenceID), "heartbeat.transcript_read_recovered", "module", "heartbeat", "occurrence_id", o.OccurrenceID)
+	s.notes.Recover(s.Logger, "transcript:"+string(o.OccurrenceID), "heartbeat.transcript_read_recovered", "module", "heartbeat", "occurrence_id", o.OccurrenceID)
 	if wake == nil || wake.Result == nil || wake.Result.ReceiptID == "" {
 		return false
 	}
@@ -92,10 +93,10 @@ func (s *Service) reconcileFromTranscript(ctx context.Context, schedule seam.Hea
 	}
 	cmd := seam.HeartbeatOccurrenceResolution{CommandID: resolutionCommandID(o, wake.Result.ReceiptID), OccurrenceID: o.OccurrenceID, ExpectedResolutionRevision: o.ResolutionRevision, Resolution: resolution, ReferenceID: wake.Result.ReceiptID, HoldReason: terminalCause(wake.Result)}
 	if _, err = s.Store.ResolveOccurrence(ctx, o.PrincipalID, cmd); err != nil {
-		s.notes.note(s.Logger, "resolve:"+string(o.OccurrenceID), "heartbeat.resolve_failed", err.Error(), "module", "heartbeat", "occurrence_id", o.OccurrenceID, "effect", "occurrence stays unresolved; retried each tick")
+		s.notes.Fail(s.Logger, slog.LevelWarn, "resolve:"+string(o.OccurrenceID), err.Error(), "heartbeat.resolve_failed", "module", "heartbeat", "occurrence_id", o.OccurrenceID, "effect", "occurrence stays unresolved; retried each tick", "cause", err.Error())
 		return false
 	}
-	s.notes.recovered(s.Logger, "resolve:"+string(o.OccurrenceID), "heartbeat.resolve_recovered", "module", "heartbeat", "occurrence_id", o.OccurrenceID)
+	s.notes.Recover(s.Logger, "resolve:"+string(o.OccurrenceID), "heartbeat.resolve_recovered", "module", "heartbeat", "occurrence_id", o.OccurrenceID)
 	s.Logger.Info("heartbeat.occurrence_resolved_from_transcript", "module", "heartbeat", "schedule_id", schedule.ScheduleID, "occurrence_id", o.OccurrenceID, "operation_id", wake.OperationID, "receipt_id", wake.Result.ReceiptID, "resolution", resolution)
 	return true
 }

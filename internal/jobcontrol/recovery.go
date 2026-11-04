@@ -3,6 +3,7 @@ package jobcontrol
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -74,13 +75,13 @@ func (a *Authority) Recover(ctx context.Context) (RecoveryResult, error) {
 				}
 				retainUnresolved(&result, job, cause)
 				a.logTempHeld(job, cause)
-				a.warnOnTransition("orphan:"+string(job.JobAttemptID), cause, "orphaned job process unresolved", "receipt", true, "job_id", job.JobID,
+				a.repeats.Fail(a.Logger, slog.LevelWarn, "orphan:"+string(job.JobAttemptID), cause, "orphaned job process unresolved", "receipt", true, "job_id", job.JobID,
 					"job_attempt_id", job.JobAttemptID, "pid", job.Process.PID,
 					"creation_token", job.Process.CreationToken, "pgid", job.Process.PID,
 					"cause", cause, "kill_requested", killed, "effect", "the process may still be running; retried every second")
 				continue
 			}
-			a.clearRepeat("orphan:" + string(job.JobAttemptID))
+			a.repeats.Clear("orphan:" + string(job.JobAttemptID))
 			a.Logger.Info("orphaned job process reconciled", "receipt", true, "job_id", job.JobID,
 				"job_attempt_id", job.JobAttemptID, "pid", job.Process.PID,
 				"creation_token", job.Process.CreationToken, "pgid", job.Process.PID,
@@ -91,7 +92,7 @@ func (a *Authority) Recover(ctx context.Context) (RecoveryResult, error) {
 		if job.Process != nil && a.KillOrphan == nil {
 			retainUnresolved(&result, job, "orphan_observer_unavailable")
 			a.logTempHeld(job, "orphan_observer_unavailable")
-			a.warnOnTransition("orphan:"+string(job.JobAttemptID), "orphan_observer_unavailable", "orphaned job process unresolved", "receipt", true, "job_id", job.JobID,
+			a.repeats.Fail(a.Logger, slog.LevelWarn, "orphan:"+string(job.JobAttemptID), "orphan_observer_unavailable", "orphaned job process unresolved", "receipt", true, "job_id", job.JobID,
 				"job_attempt_id", job.JobAttemptID, "pid", job.Process.PID,
 				"creation_token", job.Process.CreationToken, "cause", "orphan_observer_unavailable", "effect", "the process may still be running; no observer to check it")
 			continue
@@ -134,10 +135,10 @@ func (a *Authority) ReconcileOrphans(ctx context.Context) (RecoveryResult, error
 		} else if ctx.Err() != nil {
 			return result, ctx.Err()
 		} else {
-			a.warnOnTransition("pass", string(errorCode(err)), "job orphan reconciliation pass failed", "receipt", true, "cause", errorCode(err), "effect", "orphans not reconciled this pass; retried every second")
+			a.repeats.Fail(a.Logger, slog.LevelWarn, "pass", string(errorCode(err)), "job orphan reconciliation pass failed", "receipt", true, "cause", errorCode(err), "effect", "orphans not reconciled this pass; retried every second")
 		}
 		if err == nil {
-			a.clearRepeat("pass")
+			a.repeats.Clear("pass")
 		}
 		if err == nil && len(result.Unresolved) == 0 {
 			return result, nil

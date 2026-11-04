@@ -10,6 +10,7 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/conversation"
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/message"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -63,7 +64,7 @@ type Executor struct {
 	}
 	log      *slog.Logger
 	interval time.Duration
-	notes    failureNotes
+	notes    diag.Transition
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -166,9 +167,9 @@ func (e *Executor) Tick(ctx context.Context) error {
 
 func (e *Executor) tick() {
 	if err := e.Tick(e.ctx); err != nil && !errors.Is(err, context.Canceled) {
-		e.notes.note(e.log, slog.LevelError, "tick", "reconcile failed", boundedError(err), "effect", "work results and enrolled work wait; retried each interval")
+		e.notes.Fail(e.log, slog.LevelError, "tick", boundedError(err), "reconcile failed", "effect", "work results and enrolled work wait; retried each interval", "cause", boundedError(err))
 	} else if err == nil {
-		e.notes.recovered(e.log, "tick", "reconcile recovered")
+		e.notes.Recover(e.log, "tick", "reconcile recovered")
 	}
 }
 
@@ -201,7 +202,7 @@ func (e *Executor) reconcile(ctx context.Context) (err error) {
 		return at("read_live_config", err)
 	}
 	if err := e.reconcileJobResults(ctx, snapshot.Revision); err != nil {
-		e.notes.note(e.log, slog.LevelWarn, "job_results", "job result reconciliation held", boundedError(err), "effect", "job results not delivered this pass")
+		e.notes.Fail(e.log, slog.LevelWarn, "job_results", boundedError(err), "job result reconciliation held", "effect", "job results not delivered this pass", "cause", boundedError(err))
 	}
 	sends := 0
 	for _, enrollment := range page.Entries {

@@ -2,7 +2,8 @@ package openai
 
 import (
 	"log/slog"
-	"sync"
+
+	"github.com/jeffpierce/gormlin/internal/diag"
 )
 
 // rejectionLevel: only a 413 (oversized input shown in chat) is an INFO receipt.
@@ -16,14 +17,10 @@ func rejectionLevel(status int) slog.Level {
 	return slog.LevelWarn
 }
 
-var warnedOnce sync.Map
+var warnedOnce diag.Transition
 
-// warnOnce warns on the first occurrence of key and logs repeats at DEBUG, so
-// a setting that is ignored on every request warns once, not on every turn.
+// warnOnce warns on the first occurrence of key and logs repeats at DEBUG, so a
+// condition that holds for every request warns once, not on every turn.
 func warnOnce(log *slog.Logger, key, msg string, attrs ...any) {
-	if _, repeat := warnedOnce.LoadOrStore(key, struct{}{}); repeat {
-		log.Debug(msg+" (repeat)", attrs...)
-		return
-	}
-	log.Warn(msg, attrs...)
+	warnedOnce.Fail(log, slog.LevelWarn, key, "", msg, attrs...)
 }

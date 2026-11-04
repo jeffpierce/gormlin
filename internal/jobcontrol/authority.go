@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -38,7 +39,7 @@ type Authority struct {
 	closed    chan struct{}
 	link      atomic.Pointer[AdmissionLink]    // observers.go
 	terminal  atomic.Pointer[TerminalObserver] // observers.go
-	repeats   sync.Map                        // repeat_log.go: key to last warned cause
+	repeats   diag.Transition                  // orphan reconciliation: one episode per key
 }
 
 type execution struct {

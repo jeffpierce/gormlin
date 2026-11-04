@@ -6,6 +6,8 @@ import (
 	"log/slog"
 	"sync"
 	"time"
+
+	"github.com/jeffpierce/gormlin/internal/diag"
 )
 
 type Service struct {
@@ -13,7 +15,7 @@ type Service struct {
 	cancel context.CancelFunc
 	done   chan struct{}
 	once   sync.Once
-	notes  failureNotes
+	notes  diag.Transition
 }
 
 func New(ctx context.Context, cfg Config) (*Service, error) {
@@ -66,10 +68,10 @@ func (s *Service) tick(now time.Time) {
 		items, err := s.Store.List(ctx, s.Endpoint.PrincipalID, cursor, 100)
 		cancel()
 		if err != nil {
-			s.notes.note(s.Logger, "scan", "heartbeat.scan_failed", err.Error(), "module", "heartbeat", "effect", "no schedule is checked until the scan recovers")
+			s.notes.Fail(s.Logger, slog.LevelWarn, "scan", err.Error(), "heartbeat.scan_failed", "module", "heartbeat", "effect", "no schedule is checked until the scan recovers", "cause", err.Error())
 			return
 		}
-		s.notes.recovered(s.Logger, "scan", "heartbeat.scan_recovered", "module", "heartbeat")
+		s.notes.Recover(s.Logger, "scan", "heartbeat.scan_recovered", "module", "heartbeat")
 		for _, schedule := range items.Schedules {
 			s.tickSchedule(schedule, now)
 		}
