@@ -133,7 +133,7 @@ func (o *dispatchObs) received(ctx context.Context, status int, requestID string
 	}
 }
 
-func (o *dispatchObs) rejected(ctx context.Context, e *HTTPError, requestID string) {
+func (o *dispatchObs) rejected(ctx context.Context, e *HTTPError, requestID string, overflowed bool) {
 	if o == nil {
 		return
 	}
@@ -142,8 +142,12 @@ func (o *dispatchObs) rejected(ctx context.Context, e *HTTPError, requestID stri
 	if e.RetryDelayMS != nil {
 		attrs = append(attrs, "retry_delay_ms", *e.RetryDelayMS)
 	}
-	attrs = append(attrs, "receipt", rejectionLevel(e.Code) == slog.LevelInfo, "cause", "provider_rejected_request", "effect", "reply_not_produced")
-	o.log.Log(ctx, rejectionLevel(e.Code), "gemini request rejected", attrs...)
+	level := rejectionLevel(e.Code)
+	if overflowed {
+		level = slog.LevelInfo // classified as a context overflow, which logs its own INFO line
+	}
+	attrs = append(attrs, "receipt", level == slog.LevelInfo, "cause", "provider_rejected_request", "effect", "reply_not_produced")
+	o.log.Log(ctx, level, "gemini request rejected", attrs...)
 }
 
 func (o *dispatchObs) transportFailed(ctx context.Context, err error) {

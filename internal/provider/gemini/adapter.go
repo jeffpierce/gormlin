@@ -175,7 +175,7 @@ func (a *Adapter) rejected(ctx context.Context, req seam.DispatchRequest, sink s
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, providerErrorLimit+1))
 	httpErr := readHTTPError(resp.StatusCode, bytes.NewReader(raw))
 	overflow, overflowed := readContextOverflow(bytes.NewReader(raw), resp.StatusCode)
-	obs.rejected(ctx, httpErr, requestID)
+	obs.rejected(ctx, httpErr, requestID, overflowed)
 	if httpErr.RetryDelayMS != nil && (out.Evidence[0].RetryAfterMS == nil || *httpErr.RetryDelayMS > *out.Evidence[0].RetryAfterMS) {
 		delay := *httpErr.RetryDelayMS
 		out.Evidence[0].RetryAfterMS = &delay
