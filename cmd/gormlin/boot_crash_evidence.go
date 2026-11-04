@@ -29,7 +29,7 @@ var openDispatchKeys = []string{"dispatch_id", "action", "native_unit", "handle"
 func reportPreviousSession(log *slog.Logger, path string, bootStarted time.Time, sessionID string, owner, crashReported bool) {
 	sessions, err := diag.ScanPreviousSessions(path, diag.PreviousLogReadLimit, bootStarted, sessionID)
 	if err != nil {
-		log.Warn("previous session evidence unreadable", "effect", "previous_session_crash_cannot_be_reported", "module", "cli", "receipt", true,
+		log.Error("previous session evidence unreadable", "effect", "previous_session_crash_cannot_be_reported", "module", "cli", "receipt", true,
 			"path", path, "cause", err.Error())
 		return
 	}
