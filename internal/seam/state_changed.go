@@ -29,6 +29,8 @@ const (
 	StateTopicSecureBrowsing       StateTopic = "secure_browsing"
 	// StateTopicWorkspacePicker says a native folder picker closed. Its scope is the picker's command id.
 	StateTopicWorkspacePicker StateTopic = "workspace_picker"
+	// StateTopicPalaceIndex says an index run of one Palace database moved. Its scope is the database name.
+	StateTopicPalaceIndex     StateTopic = "palace.index"
 	StateTopicDiagnostics     StateTopic = "diagnostics"
 	StateTopicCaptureRefusals StateTopic = "child_capture_refusals"
 	StateTopicConfig          StateTopic = "config"

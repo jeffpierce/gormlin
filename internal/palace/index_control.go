@@ -78,6 +78,7 @@ func (s *IndexService) ControlIndex(ctx context.Context, in seam.PalaceIndexCont
 		s.store.mu.Unlock()
 		return seam.PalaceIndexRun{}, indexError(seam.CodeCommitConflict, seam.PhaseCommit, seam.RetryReconcileFirst, "The index control could not be persisted.", "snapshot_save_failed")
 	}
+	s.changed(in.Database)
 	s.store.mu.Unlock()
 	s.store.semanticDiagnostic("info", "palace index maintenance", "module", "palace", "receipt", true,
 		"action", "index_control", "command_id", in.CommandID, "run_id", run.RunID,

@@ -3,6 +3,7 @@ package palace
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -18,6 +19,22 @@ type IndexService struct {
 	unresolvedDatabases map[string]struct{}
 	closed              bool
 	wg                  sync.WaitGroup
+	sink                atomic.Pointer[indexSinkBox]
+}
+
+type indexSinkBox struct{ sink seam.StateChangeSink }
+
+// SetStateChangeSink gives the service the sink index run changes are pushed through.
+func (s *IndexService) SetStateChangeSink(sink seam.StateChangeSink) {
+	s.sink.Store(&indexSinkBox{sink: sink})
+}
+
+// changed reports that an index run of this database was saved. Every run save but the boot-time owner-loss
+// reconcile passes one of four call sites; the reconcile runs before any page exists.
+func (s *IndexService) changed(database string) {
+	if box := s.sink.Load(); box != nil && box.sink != nil {
+		box.sink.Changed(seam.StateTopicPalaceIndex, database, 0)
+	}
 }
 
 type indexWorkerHandle struct {
@@ -133,6 +150,7 @@ func (s *IndexService) StartIndex(ctx context.Context, in seam.PalaceIndexStart)
 		return seam.PalaceIndexRun{}, indexError(seam.CodeCommitConflict, seam.PhaseCommit, seam.RetryReconcileFirst, "The index run could not be persisted.", "snapshot_save_failed")
 	}
 	s.store.mu.Unlock()
+	s.changed(in.Database)
 	s.store.semanticDiagnostic("info", "palace index maintenance", "module", "palace", "receipt", true,
 		"action", "index_start", "command_id", in.CommandID, "run_id", run.RunID,
 		"writer_kind", writer.Kind, "principal", receiptPrincipal(writer), "operation_id", writer.OperationID,

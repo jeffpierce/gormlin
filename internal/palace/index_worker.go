@@ -187,6 +187,7 @@ func (s *IndexService) persistRun(database, runID string, mutate func(*indexRun)
 		s.store.engines[database] = engine
 		return original, err
 	}
+	s.changed(database)
 	return run, nil
 }
 
