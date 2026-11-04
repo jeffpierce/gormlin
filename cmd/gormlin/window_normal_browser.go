@@ -46,7 +46,7 @@ func (w *windowStartup) startNormalBrowser(d windowDeps, browser *browserWiring,
 	// Outbound posts are safe before normal ingress is published.
 	browser.SetRouter(w.gate.OutboundRouter())
 	if wireErr := browser.Start(w.ctx, w.registry, d.cfg.DataRoot, string(d.standing.ConversationID), d.cfg.BrowserHomepage); wireErr != nil {
-		w.log.Error("window browser wiring failed", "module", "cli", "receipt", true,
+		w.log.Error("window browser wiring failed", "effect", "browser_unavailable", "module", "cli", "receipt", true,
 			"stage", "browser-wiring", "error_type", fmt.Sprintf("%T", wireErr), "error", wireErr.Error())
 	}
 	return identity

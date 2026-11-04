@@ -33,7 +33,7 @@ func armGoroutineDump(log *slog.Logger, logsDir string, afterSeconds int) {
 		buf := captureAllStacks()
 		err := os.WriteFile(path, buf, 0o600)
 		if err != nil {
-			log.Error("goroutine dump failed", "module", "cli", "receipt", true, "stage", "goroutine-dump",
+			log.Error("goroutine dump failed", "effect", "goroutine_dump_not_written", "module", "cli", "receipt", true, "stage", "goroutine-dump",
 				"error_type", fmt.Sprintf("%T", err), "error", err.Error(), "path", path)
 			return
 		}

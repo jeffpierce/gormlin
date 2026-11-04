@@ -66,13 +66,13 @@ func scanWindowsErrorReports(log *slog.Logger, exe string, since time.Time, main
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000} // CREATE_NO_WINDOW
 	out, err := cmd.Output()
 	if err != nil {
-		log.Warn("crash report scan failed", "module", "cli", "receipt", true, "source", "windows_error_reporting",
+		log.Warn("crash report scan failed", "effect", "os_crash_reports_not_attached_to_diagnostics", "module", "cli", "receipt", true, "source", "windows_error_reporting",
 			"cause", err.Error())
 		return
 	}
 	var parsed werEvents
 	if err = xml.Unmarshal([]byte("<Events>"+string(out)+"</Events>"), &parsed); err != nil {
-		log.Warn("crash report scan failed", "module", "cli", "receipt", true, "source", "windows_error_reporting",
+		log.Warn("crash report scan failed", "effect", "os_crash_reports_not_attached_to_diagnostics", "module", "cli", "receipt", true, "source", "windows_error_reporting",
 			"cause", "unparsed event XML: "+err.Error())
 		return
 	}
@@ -104,7 +104,7 @@ func scanWindowsErrorReports(log *slog.Logger, exe string, since time.Time, main
 			continue
 		}
 		reported++
-		log.Warn("previous crash report", args...)
+		log.Warn("previous crash report", append(args, "effect", "previous_session_crashed_see_report")...)
 	}
 	log.Info("crash report scan", "module", "cli", "receipt", true, "source", "windows_error_reporting",
 		"since", evidenceStamp(since), "previous_main_pid", pidText(mainPID), "reports", reported,

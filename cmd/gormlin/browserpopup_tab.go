@@ -45,7 +45,7 @@ func (b *browserWiring) adoptPopupTab(ev cef.Event) {
 			"effect", "host_shutdown_closes_it")...)
 		return
 	case duplicate:
-		b.log.Warn("browser popup tab adoption refused", append(args, "reason", "handle_already_a_tab")...)
+		b.log.Warn("browser popup tab adoption refused", append(args, "effect", "popup_tab_not_adopted", "reason", "handle_already_a_tab")...)
 		return
 	}
 	b.log.Info("browser popup tab registered", args...)
@@ -181,12 +181,12 @@ func (b *browserWiring) dropAdoptedTab(ctx context.Context, host *cef.Host, hand
 	closeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	if err := host.Close(closeCtx, handle); err != nil {
-		b.log.Warn("browser popup tab cleanup close failed", "module", string(seam.ModuleBrowser),
+		b.log.Warn("browser popup tab cleanup close failed", "effect", "popup_browser_may_stay_open", "module", string(seam.ModuleBrowser),
 			"receipt", true, "native_handle", handle, "error", err)
 	}
 	if hidOld {
 		if err := host.Show(old, visible); err != nil {
-			b.log.Warn("browser popup tab restore failed", "module", string(seam.ModuleBrowser),
+			b.log.Warn("browser popup tab restore failed", "effect", "previous_tab_may_stay_hidden", "module", string(seam.ModuleBrowser),
 				"receipt", true, "native_handle", old, "error", err)
 		}
 		b.logNativeVisibility(old, oldID, "adopt.restore_previous", causeRestore, visible)

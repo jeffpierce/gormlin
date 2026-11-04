@@ -28,7 +28,7 @@ func (b *browserWiring) findInPage(ctx context.Context, query string, forward, n
 	}
 	b.mu.Unlock()
 	if err := b.adapter.host.Find(ctx, handle, query, forward, next); err != nil {
-		b.log.Warn("browser find failed", "module", string(seam.ModuleBrowser), "handle", handle,
+		b.log.Warn("browser find failed", "effect", "find_in_page_not_performed", "module", string(seam.ModuleBrowser), "handle", handle,
 			"forward", forward, "next", next, "error", err)
 		return err
 	}
@@ -49,7 +49,7 @@ func (b *browserWiring) stopFind(ctx context.Context) error {
 		return nil
 	}
 	if err := b.adapter.host.StopFinding(ctx, handle); err != nil {
-		b.log.Warn("browser find stop failed", "module", string(seam.ModuleBrowser), "handle", handle, "error", err)
+		b.log.Warn("browser find stop failed", "effect", "find_highlights_may_remain", "module", string(seam.ModuleBrowser), "handle", handle, "error", err)
 		return err
 	}
 	b.log.Debug("browser find stopped", "module", string(seam.ModuleBrowser), "handle", handle, "had_search", had)
@@ -69,7 +69,7 @@ func (b *browserWiring) stopFindOnTabChange(old cef.Handle) {
 	ctx, cancel := context.WithTimeout(context.Background(), keyboardActionTimeout)
 	defer cancel()
 	if err := b.adapter.host.StopFinding(ctx, old); err != nil {
-		b.log.Warn("browser find stop on tab change failed", "module", string(seam.ModuleBrowser), "handle", old, "error", err)
+		b.log.Warn("browser find stop on tab change failed", "effect", "find_highlights_may_remain_on_previous_tab", "module", string(seam.ModuleBrowser), "handle", old, "error", err)
 	}
 }
 

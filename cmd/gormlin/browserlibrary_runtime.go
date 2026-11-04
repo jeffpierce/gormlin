@@ -129,7 +129,7 @@ func (b *browserWiring) saveLibrary() error {
 	defer cancel()
 	sessionErr := b.libraryStore.SaveSession(ctx, snapshot)
 	if sessionErr != nil {
-		b.log.Warn("browser library save failed", "module", string(seam.ModuleBrowser), "error", sessionErr.Error())
+		b.log.Warn("browser library save failed", "effect", "browser_session_not_saved_tabs_may_not_restore", "module", string(seam.ModuleBrowser), "error", sessionErr.Error())
 	}
 	// A history storage failure must not undo an independently committed answer.
 	b.saveHistory(ctx, snapshot.History)

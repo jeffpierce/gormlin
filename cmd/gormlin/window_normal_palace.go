@@ -101,7 +101,7 @@ func composeWindowPalace(registry *tools.Registry, palace *palacestore.Store,
 	out.bootstrap = composePalaceBootstrap(palace, d.configAuthority, log)
 	out.bootstrap.registerBootstrapTool(registry, log)
 	if err := toolspalace.Register(registry); err != nil {
-		log.Error("Palace in-app family unavailable", "module", "tools", "cause", err)
+		log.Error("Palace in-app family unavailable", "effect", "palace_tools_unavailable", "module", "tools", "cause", err)
 	}
 	return out
 }

@@ -78,8 +78,8 @@ func (r *activationRelay) Deliver(uri string) {
 		if len(r.pending) >= pendingActivationLimit {
 			dropped := r.pending[0]
 			r.pending = r.pending[1:]
-			r.log.Warn("activation held queue full", "module", "alerts",
-				"error_type", "pending_activation_overflow", "dropped_bytes", len(dropped),
+			r.log.Warn("activation held queue full", "effect", "oldest_held_notification_click_dropped", "module", "alerts",
+				"error_type", "pending_activation_overflow", "cause", "queue_full", "dropped_bytes", len(dropped),
 				"queue_capacity", pendingActivationLimit)
 		}
 		r.pending = append(r.pending, uri)
@@ -121,19 +121,19 @@ func (r *activationRelay) resolve(authority *alerts.Authority, uri string) {
 		focus := r.focus
 		r.mu.Unlock()
 		if focus == nil {
-			r.log.Warn("launch focus unavailable", "module", "singleinstance", "receipt", true, "cause", "window_focus_not_bound")
+			r.log.Warn("launch focus unavailable", "effect", "second_launch_does_not_raise_the_running_window", "module", "singleinstance", "receipt", true, "cause", "window_focus_not_bound")
 			return
 		}
 		observed, err := focus()
 		if err != nil {
-			r.log.Warn("launch focus failed", "module", "singleinstance", "receipt", true, "cause", err)
+			r.log.Warn("launch focus failed", "effect", "second_launch_does_not_raise_the_running_window", "module", "singleinstance", "receipt", true, "cause", err)
 		} else {
 			r.log.Info("launch focus observed", "module", "singleinstance", "receipt", true, "window_state", observed)
 		}
 		return
 	}
 	if _, err := authority.Activate(r.ctx, uri); err != nil {
-		r.log.Warn("activation not resolved", "module", "alerts",
+		r.log.Warn("activation not resolved", "effect", "notification_click_does_nothing", "module", "alerts",
 			"uri_bytes", len(uri), "error_type", "activation", "error", err.Error())
 	}
 }

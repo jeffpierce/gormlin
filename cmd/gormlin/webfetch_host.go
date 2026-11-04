@@ -61,7 +61,7 @@ func (s *cefFetchSession) pump() {
 			select {
 			case s.out <- webfetch.Event{Kind: kind, Aux: ev.FetchAux}:
 			default:
-				s.log.Warn("web_fetch event dropped", "module", "web_fetch", "kind", ev.Kind.String(), "cause", "tool event buffer full")
+				s.log.Warn("web_fetch event dropped", "effect", "fetch_progress_event_lost", "module", "web_fetch", "kind", ev.Kind.String(), "cause", "tool event buffer full")
 			}
 		case <-s.done:
 			return

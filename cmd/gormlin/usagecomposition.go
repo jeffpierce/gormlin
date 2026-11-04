@@ -29,7 +29,7 @@ func livePolicyConfig(authority *config.Authority, log *slog.Logger) func(contex
 	return func(ctx context.Context, revision uint64) (config.Snapshot, error) {
 		snapshot, err := authority.Read(ctx)
 		if err != nil {
-			log.Warn("usage policy configuration unreadable", "module", "usage",
+			log.Warn("usage policy configuration unreadable", "effect", "usage_policy_checks_fail_until_config_readable", "module", "usage",
 				"configuration_revision", revision, "cause", err.Error())
 			return config.Snapshot{}, fmt.Errorf("usage policy configuration read: %w", err)
 		}

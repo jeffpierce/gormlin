@@ -28,7 +28,7 @@ func (w *windowStartup) composeSSO(d windowDeps, browser *browserWiring) *sso.Au
 	policy, err := authority.Policy()
 	switch {
 	case err != nil:
-		log.Warn("sso: reach gate wired; secure_browsing settings are invalid, so secure tabs reach nothing until they are fixed",
+		log.Warn("sso: reach gate wired; secure_browsing settings are invalid, so secure tabs reach nothing until they are fixed", "effect", "secure_tabs_reach_nothing",
 			"receipt", true, "cause", sso.CauseConfigInvalid, "error", err.Error())
 	case policy.Configured():
 		log.Info("sso: reach gate wired", "receipt", true, "issuer", policy.Issuer())

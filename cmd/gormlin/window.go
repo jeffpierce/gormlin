@@ -182,8 +182,8 @@ func runWindow(ctx context.Context, d windowDeps, exitAfterSeconds int) (reason 
 		recovery.Activated()
 		if replayErr := sh.FlushCEFPageState(); replayErr != nil {
 			if !errors.Is(replayErr, io.ErrClosedPipe) {
-				log.Error("shell state replay failed", "module", "shell", "receipt", true,
-					"cause_type", fmt.Sprintf("%T", replayErr))
+				log.Error("shell state replay failed", "effect", "window_page_may_show_stale_state", "module", "shell", "receipt", true,
+					"cause_type", fmt.Sprintf("%T", replayErr), "cause", replayErr.Error())
 			}
 		}
 	})

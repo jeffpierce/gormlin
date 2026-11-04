@@ -72,7 +72,7 @@ func composePalaceBootstrap(palace *palacestore.Store, authority *config.Authori
 		initial := authority.PalaceProfilesConfigInput()
 		migrated, err := palace.InitializePalaceProfiles(context.Background(), initial)
 		if err != nil {
-			log.Warn("Palace profile catalog migration unavailable", "module", string(seam.ModulePalace),
+			log.Warn("Palace profile catalog migration unavailable", "effect", "palace_profiles_not_migrated", "module", string(seam.ModulePalace),
 				"cause_type", "native_profile_catalog_initialize_failed", "cause", err.Error())
 		} else if migrated {
 			log.Info("Palace profile catalog migrated", "module", string(seam.ModulePalace),
@@ -94,7 +94,7 @@ func composePalaceBootstrap(palace *palacestore.Store, authority *config.Authori
 		}
 		release, err := authority.BindPalaceProfiles(projection, writer)
 		if err != nil {
-			log.Warn("Palace profile configuration projection unavailable", "module", string(seam.ModulePalace),
+			log.Warn("Palace profile configuration projection unavailable", "effect", "palace_profile_settings_not_synced", "module", string(seam.ModulePalace),
 				"cause_type", "native_profile_projection_install_failed", "cause", err.Error())
 		} else {
 			out.releaseProfiles = release

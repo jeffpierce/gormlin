@@ -95,7 +95,7 @@ func attachConfigFileStatus(router *bridge.Router, log *slog.Logger) {
 	}
 	post := func(status configFileStatus) {
 		if err := router.PostConfigFileStatus(status); err != nil {
-			log.Error("configuration file status could not reach the page", "module", "config",
+			log.Error("configuration file status could not reach the page", "effect", "page_not_told_the_config_file_outcome", "module", "config",
 				"sequence", status.Sequence, "outcome", status.Outcome, "cause", err.Error())
 		}
 	}

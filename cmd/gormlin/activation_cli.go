@@ -84,7 +84,7 @@ func openActivationRoute(relay *activationRelay, holder *singleinstance.Holder, 
 
 	executable, execErr := os.Executable()
 	if execErr != nil {
-		log.Warn("activation protocol not registered", "module", "alerts", "receipt", true,
+		log.Warn("activation protocol not registered", "effect", "notification_clicks_do_not_activate_gormlin", "module", "alerts", "receipt", true,
 			"stage", "activation-protocol", "error_type", fmt.Sprintf("%T", execErr), "error", execErr.Error())
 	} else if registration, regErr := alerts.RegisterActivationProtocol(executable, launchRoot, log); regErr != nil {
 		// A host with no protocol handler to register (Linux) is a designed state;
@@ -110,7 +110,7 @@ func openActivationRoute(relay *activationRelay, holder *singleinstance.Holder, 
 	return func() {
 		once.Do(func() {
 			if closeErr := holder.Close(); closeErr != nil {
-				log.Warn("single instance release failed", "module", "singleinstance", "receipt", true,
+				log.Warn("single instance release failed", "effect", "single_instance_claim_released_by_process_exit_instead", "module", "singleinstance", "receipt", true,
 					"error_type", fmt.Sprintf("%T", closeErr), "error", closeErr.Error())
 				return
 			}

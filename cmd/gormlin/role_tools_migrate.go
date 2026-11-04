@@ -44,7 +44,7 @@ func migrateRetiredRoleTools(ctx context.Context, palace *palacestore.Store, log
 		_, err = palace.Set(ctx, palacestore.AgentsDatabase, seam.PalaceMemory{ID: role.ID, MemoryType: role.MemoryType, Subject: role.Subject,
 			Content: standingagent.FormatRoleTools(rewritten, prose), Keywords: role.Keywords, Tags: role.Tags, Foundational: role.Foundational})
 		if err != nil {
-			log.Warn("retired role tools rewrite failed; role left unchanged", "module", "agents", "standing_agent_id", agent.StandingAgentID,
+			log.Warn("retired role tools rewrite failed; role left unchanged", "effect", "old_role_tools_remain", "module", "agents", "standing_agent_id", agent.StandingAgentID,
 				"role_entry", role.ID, "error", err.Error())
 			continue
 		}

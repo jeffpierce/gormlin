@@ -49,7 +49,7 @@ func (b *browserWiring) restoreFinalTab(closed cef.Handle, closedTabID, source s
 			b.stateError = "The last Browser tab closed and Gormlin could not open a Home tab: " + err.Error()
 		}
 		b.mu.Unlock()
-		b.log.Error("browser final tab restore failed", append(args, "error", err)...)
+		b.log.Error("browser final tab restore failed", append(args, "effect", "browser_has_no_tab_open", "error", err)...)
 		b.postState()
 		return
 	}

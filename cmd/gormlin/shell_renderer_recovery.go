@@ -95,7 +95,7 @@ func (r *shellRecovery) RendererGone(handle cef.Handle, info cef.RenderGoneInfo)
 			attempt.count, int(shellRecoveryWindow/time.Minute)))
 		return
 	}
-	r.log.Warn("shell.renderer.recovering", "module", string(seam.ModuleShell), "receipt", true,
+	r.log.Warn("shell.renderer.recovering", "effect", "window_page_reloading", "module", string(seam.ModuleShell), "receipt", true,
 		"operation_id", attempt.id, "handle", handle, "status", info.StatusName(),
 		"error_code", info.Code, "crashes_in_window", attempt.count,
 		"window_seconds", int(shellRecoveryWindow/time.Second), "action", "reload_shell_document")
@@ -123,7 +123,7 @@ func (r *shellRecovery) reload(attempt *shellRecoveryAttempt) {
 		if err = r.navigate(target); err == nil {
 			break
 		}
-		r.log.Warn("shell.renderer.reload_refused", "module", string(seam.ModuleShell), "receipt", true,
+		r.log.Warn("shell.renderer.reload_refused", "effect", "window_reload_retried_or_given_up", "module", string(seam.ModuleShell), "receipt", true,
 			"operation_id", attempt.id, "try", try, "max_tries", shellRecoveryNavigateAttempts, "cause", err.Error())
 		if try < shellRecoveryNavigateAttempts {
 			time.Sleep(time.Duration(try) * shellRecoveryNavigateBackoff)
@@ -196,7 +196,7 @@ func (r *shellRecovery) giveUp(attempt *shellRecoveryAttempt, reason string, cau
 		r.skipExhausted(attempt.id, attempt.status)
 		return
 	}
-	r.log.Error("shell.renderer.recovery_exhausted", "module", string(seam.ModuleShell), "receipt", true,
+	r.log.Error("shell.renderer.recovery_exhausted", "effect", "gormlin_closes_after_alert", "module", string(seam.ModuleShell), "receipt", true,
 		"operation_id", attempt.id, "reason", reason, "status", attempt.status,
 		"crashes_in_window", attempt.count, "cause", cause.Error(), "action", "native_alert_then_quit")
 	body := fmt.Sprintf("The Gormlin window's page process stopped (%s) and could not be restored: %s.\n\n"+
@@ -204,7 +204,7 @@ func (r *shellRecovery) giveUp(attempt *shellRecoveryAttempt, reason string, cau
 		"Admin > Diagnostics shows this event (operation %s).", humanStatus(attempt.status), cause.Error(), attempt.id)
 	go func() {
 		if err := r.alert(nativealert.Alert{Title: "Gormlin's window stopped working", Body: body}); err != nil {
-			r.log.Error("shell.renderer.alert_failed", "module", string(seam.ModuleShell), "receipt", true,
+			r.log.Error("shell.renderer.alert_failed", "effect", "operator_not_told_why_window_closed", "module", string(seam.ModuleShell), "receipt", true,
 				"operation_id", attempt.id, "cause", err.Error())
 		}
 		r.lostOnce.Do(func() { close(r.lost) })

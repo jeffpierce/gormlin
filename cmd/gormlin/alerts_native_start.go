@@ -9,6 +9,9 @@ import (
 // native sink (Linux without a toast service) is a designed state whose effect
 // is stated: in-app alerts still deliver. Any other failure loses native alerts.
 func noteNativeAlertStart(log *slog.Logger, startErr error) {
+	if startErr == nil {
+		return
+	}
 	if strings.HasPrefix(startErr.Error(), "alerts: native toast sink unavailable") {
 		log.Info("alerts native delivery unavailable", "module", "alerts", "receipt", true, "error_type", "sink_start",
 			"effect", "in_app_alerts_only", "error", startErr.Error())

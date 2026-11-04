@@ -75,7 +75,7 @@ func buildProviderRegistries(cfg config.Config, registry *tools.Registry, log *s
 				CodexHome: cfg.CodexHome, Logger: log,
 			})
 		default:
-			log.Warn("window: no adapter for route type", "module", "cli",
+			log.Warn("window: no adapter for route type", "effect", "route_type_unusable", "cause", "no_adapter_registered", "module", "cli",
 				"route_type_id", string(coord.RouteTypeID), "model_binding_id", string(coord.ModelBindingID))
 		}
 	}

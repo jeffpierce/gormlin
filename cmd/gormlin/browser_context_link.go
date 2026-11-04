@@ -41,7 +41,7 @@ func (b *browserWiring) openContextLinkTab(ev cef.Event) {
 		ctx = cef.WithInputGuard(ctx, b.ownership.HumanGuard(owner.Revision))
 		tabID, err := b.createTabWith(ctx, ev.LinkURL, false, tabCreateOptions{secure: secure, cause: causeContextMenuLink})
 		if err != nil {
-			b.log.Warn("browser context link tab failed", "module", string(seam.ModuleBrowser),
+			b.log.Warn("browser context link tab failed", "effect", "link_not_opened_in_a_new_tab", "module", string(seam.ModuleBrowser),
 				"receipt", true, "handle", ev.Handle, "secure", secure,
 				"url", secureLogURL(secure, ev.LinkURL), "error", err)
 			return

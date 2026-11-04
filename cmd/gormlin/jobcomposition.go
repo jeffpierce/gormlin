@@ -53,7 +53,7 @@ func closeCommandJobs(authority *jobcontrol.Authority, log *slog.Logger) {
 	err := authority.Close(ctx)
 	cancel()
 	if err != nil {
-		log.Warn("command jobs shutdown still draining; keeping homes open", "module", "jobs", "receipt", true)
+		log.Warn("command jobs shutdown still draining; keeping homes open", "effect", "shutdown_waits_for_job_writers", "module", "jobs", "receipt", true, "cause", err.Error())
 		// The shell is already stopped. Retain the homes until owned process
 		// callbacks and output writers finish, rather than abandoning job file writers.
 		_ = authority.Close(context.Background())

@@ -82,8 +82,8 @@ func (r *agentPresenceRuntime) desired(ctx context.Context) (map[seam.OpaqueID]s
 		return nil, err
 	}
 	if observed.omittedRoutes > 0 {
-		r.log.Warn("agent.presence.assignment_limit", "module", "shell",
-			"requested", len(observed.routes)+len(observed.unavailable)+observed.omittedRoutes, "limit", 128)
+		r.log.Warn("agent.presence.assignment_limit", "effect", "routes_beyond_the_limit_are_not_assigned", "module", "shell",
+			"cause", "assignment_limit_reached", "requested", len(observed.routes)+len(observed.unavailable)+observed.omittedRoutes, "limit", 128)
 	}
 	r.reportAgentRefusals(observed)
 	desired := make(map[seam.OpaqueID]seam.StandingRoute, len(observed.definitions))
@@ -121,7 +121,7 @@ func (r *agentPresenceRuntime) reportAgentRefusals(observed configuredAgentRoute
 				r.log.Info("agent.presence.assignment_pending", "module", "agents", "standing_agent_id", id,
 					"config_revision", observed.configRevision, "catalog_revision", observed.catalogRevision, "cause", cause)
 			} else {
-				r.log.Warn("agent.presence.assignment_refused", "module", "agents", "standing_agent_id", id,
+				r.log.Warn("agent.presence.assignment_refused", "effect", "standing_agent_not_assigned_a_route", "module", "agents", "standing_agent_id", id,
 					"config_revision", observed.configRevision, "catalog_revision", observed.catalogRevision, "cause", cause)
 			}
 		}

@@ -73,7 +73,7 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 	logsDir := filepath.Join(launchRoot, "logs")
 	logPath := filepath.Join(logsDir, logFileName)
 	if err := ring.SeedPrevious(logPath, diag.PreviousLogReadLimit); err != nil {
-		early.Warn("previous diagnostics could not be read", "module", "cli", "cause", "previous_log_unreadable")
+		early.Warn("previous diagnostics could not be read", "effect", "earlier_sessions_not_shown_in_diagnostics", "module", "cli", "cause", "previous_log_unreadable")
 	}
 	if err := os.MkdirAll(logsDir, 0o755); err != nil {
 		return failBoot(early, "diag-sinks", err, nil, nil, stderrSink, flags)
@@ -112,7 +112,7 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 	// without CEF; a windowed launch requires CEF because it owns the shell.
 	log.Info("boot receipt", gate.Receipt()...)
 	if gateErr != nil {
-		log.Warn("cef gate degraded", "module", "cli", "receipt", true, "stage", "cef-gate",
+		log.Warn("cef gate degraded", "effect", "browser_unavailable_until_cef_is_present", "module", "cli", "receipt", true, "stage", "cef-gate",
 			"error_type", fmt.Sprintf("%T", gateErr), "error", gateErr.Error())
 	}
 
@@ -162,7 +162,7 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 	}
 	_, _, observedFormat, observedPath, _ := fileSink.State()
 	if err := ring.SeedPreviousFormatBefore(observedPath, diag.PreviousLogReadLimit, observedFormat, bootStarted); err != nil {
-		log.Warn("previous diagnostics could not be read from active log sink", "module", "cli", "cause", "previous_log_unreadable")
+		log.Warn("previous diagnostics could not be read from active log sink", "effect", "earlier_sessions_not_shown_in_diagnostics", "module", "cli", "cause", "previous_log_unreadable")
 	}
 	reportPreviousSession(log, observedPath, bootStarted, sessionID, instance.Primary(), crashReported)
 	defer stopConfig()

@@ -63,7 +63,7 @@ func applyLoggingSink(log *slog.Logger, slot *diag.FileSinkSlot, diagnostics *di
 	}
 	if err := slot.Swap(prepared, format, path); err != nil {
 		publishLoggingState(slot, diagnostics, snapshot.Revision, budget)
-		log.Error("diagnostic file sink swapped but previous sink close failed", "module", "config", "receipt", true,
+		log.Error("diagnostic file sink swapped but previous sink close failed", "effect", "diagnostic_sink_state_uncertain", "module", "config", "receipt", true,
 			"revision", snapshot.Revision, "observed_format", format, "observed_path", path, "cause", err.Error())
 		return err
 	}
@@ -77,7 +77,7 @@ func noteLoggingPreparationFailure(log *slog.Logger, slot *diag.FileSinkSlot, di
 	snapshot config.Snapshot, format, path string, err error) error {
 	slot.NoteFailure(format, path, err)
 	publishLoggingState(slot, diagnostics, snapshot.Revision, effectiveLogRetentionBudget(snapshot.Config.LoggingRetentionBudgetBytes))
-	log.Error("diagnostic file sink preparation failed; previous sink remains active", "module", "config", "receipt", true,
+	log.Error("diagnostic file sink preparation failed; previous sink remains active", "effect", "previous_log_sink_stays_in_use", "module", "config", "receipt", true,
 		"revision", snapshot.Revision, "desired_format", format, "desired_path", path,
 		"observed_format", stateObservedFormat(slot), "observed_path", stateObservedPath(slot), "error_type", fmt.Sprintf("%T", err), "cause", err.Error())
 	return err

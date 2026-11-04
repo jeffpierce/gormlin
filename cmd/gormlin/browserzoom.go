@@ -56,7 +56,7 @@ func (b *browserWiring) applyPageZoom(ctx context.Context, handle cef.Handle, ac
 	if err != nil {
 		fields = append(fields, "old_level", before.Level, "old_factor", before.Factor,
 			"old_epoch", before.Epoch, "outcome", "rejected", "error", err.Error())
-		b.log.Warn("browser page zoom decision", fields...)
+		b.log.Warn("browser page zoom decision", append(fields, "effect", "page_zoom_not_changed")...)
 		return err
 	}
 	fields = append(fields, "old_level", before.Level, "old_factor", before.Factor,
@@ -117,6 +117,6 @@ func (b *browserWiring) pageZoomRejected(fields []any, code string, err error) e
 	if code == "native_zoom_unavailable" || code == "zoom_observation_failed" {
 		level = slog.LevelWarn
 	}
-	b.log.Log(context.Background(), level, "browser page zoom decision", fields...)
+	b.log.Log(context.Background(), level, "browser page zoom decision", append(fields, "effect", "page_zoom_not_changed")...)
 	return fmt.Errorf("browser page zoom %s: %w", code, err)
 }

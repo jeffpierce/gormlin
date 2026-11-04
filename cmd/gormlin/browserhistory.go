@@ -140,7 +140,7 @@ func (b *browserWiring) logHistoryOutcome(action string, started time.Time, err 
 		if errors.Is(err, context.Canceled) {
 			b.log.Info("browser history operation cancelled", fields...)
 		} else {
-			b.log.Warn("browser history operation failed", fields...)
+			b.log.Warn("browser history operation failed", append(fields, "effect", "bookmark_or_history_change_not_saved")...)
 		}
 	} else if action == "save" && !status.Loading {
 		b.log.Debug("browser history operation observed", fields...)

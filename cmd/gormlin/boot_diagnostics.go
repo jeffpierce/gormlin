@@ -24,7 +24,7 @@ func applyDebugSelection(log *slog.Logger, handler *diag.Handler, snapshot confi
 	}
 	mods, err := diag.ParseDebugFlag(raw, registryNames())
 	if err != nil {
-		log.Error("debug selection rejected", "module", "cli", "revision", snapshot.Revision,
+		log.Error("debug selection rejected", "effect", "requested_debug_modules_not_enabled", "module", "cli", "revision", snapshot.Revision,
 			"error_type", fmt.Sprintf("%T", err), "error", err.Error())
 		return err
 	}

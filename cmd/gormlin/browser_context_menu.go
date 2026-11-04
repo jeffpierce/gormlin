@@ -31,7 +31,7 @@ func (b *browserWiring) routeContextMenuEvent(ev cef.Event) {
 	if ev.Kind == cef.EventContextSaveImage {
 		err := b.adapter.host.ContextMenuStartDownload(ev.Handle, ev.ContextKind, requestID, ev.ContextTarget)
 		if err != nil {
-			b.log.Warn("cef.context_menu.download_dispatch", "module", string(seam.ModuleBrowser),
+			b.log.Warn("cef.context_menu.download_dispatch", "effect", "image_not_saved", "module", string(seam.ModuleBrowser),
 				"receipt", true, "operation_id", requestID, "handle", ev.Handle,
 				"context_kind", ev.ContextKind, "decision", "rejected", "cause", "cef_start_download_refused")
 		}
@@ -39,7 +39,7 @@ func (b *browserWiring) routeContextMenuEvent(ev cef.Event) {
 	}
 	action, ok := contextMenuAction(ev.Kind)
 	if !ok {
-		b.log.Warn("cef.context_menu.clipboard_dispatch", "module", string(seam.ModuleBrowser),
+		b.log.Warn("cef.context_menu.clipboard_dispatch", "effect", "context_menu_action_ignored", "module", string(seam.ModuleBrowser),
 			"receipt", true, "operation_id", requestID, "handle", ev.Handle,
 			"decision", "rejected", "cause", "unsupported_context_action")
 		return
@@ -54,7 +54,7 @@ func (b *browserWiring) routeContextMenuEvent(ev cef.Event) {
 	if ev.ContextKind != 1 || b.adapter == nil {
 		b.postClipboardOutcome(requestID, ev.Handle, action, "failed",
 			"renderer_effect_unavailable")
-		b.log.Warn("cef.context_menu.clipboard_dispatch", "module", string(seam.ModuleBrowser),
+		b.log.Warn("cef.context_menu.clipboard_dispatch", "effect", "clipboard_action_not_performed", "module", string(seam.ModuleBrowser),
 			"receipt", true, "operation_id", requestID, "handle", ev.Handle,
 			"context_kind", ev.ContextKind, "action", action,
 			"decision", "rejected", "cause", "unsupported_context_or_host_unavailable")
@@ -94,7 +94,7 @@ func (b *browserWiring) postClipboardOutcome(requestID string, handle cef.Handle
 		"operation_id", requestID, "handle", handle, "request_id", requestID,
 		"action", action, "outcome", outcome, "decision", decision, "cause", cause}
 	if err != nil {
-		b.log.Warn("cef.context_menu.clipboard_outcome", args...)
+		b.log.Warn("cef.context_menu.clipboard_outcome", append(args, "effect", "clipboard_action_not_performed")...)
 		return
 	}
 	b.log.Info("cef.context_menu.clipboard_outcome", args...)
@@ -113,14 +113,14 @@ func (w *windowStartup) routeShellContextMenu(host *cef.Host, handle cef.Handle,
 	}
 	requestID := string(seam.NewOpaqueID())
 	if ev.ContextKind != 2 {
-		w.log.Warn("shell.context_menu.route", "module", string(seam.ModuleShell),
+		w.log.Warn("shell.context_menu.route", "effect", "context_menu_action_ignored", "module", string(seam.ModuleShell),
 			"receipt", true, "operation_id", requestID, "handle", handle,
 			"context_kind", ev.ContextKind, "decision", "rejected", "cause", "unexpected_shell_context")
 		return
 	}
 	if ev.Kind == cef.EventContextSaveImage {
 		if err := host.ContextMenuStartDownload(handle, ev.ContextKind, requestID, ev.ContextTarget); err != nil {
-			w.log.Warn("shell.context_menu.download_dispatch", "module", string(seam.ModuleShell),
+			w.log.Warn("shell.context_menu.download_dispatch", "effect", "image_not_saved", "module", string(seam.ModuleShell),
 				"receipt", true, "operation_id", requestID, "handle", handle,
 				"context_kind", ev.ContextKind, "decision", "rejected", "cause", "cef_start_download_refused")
 			w.postShellContextMenuNotice(handle, requestID, "image_save_unavailable")
@@ -129,7 +129,7 @@ func (w *windowStartup) routeShellContextMenu(host *cef.Host, handle cef.Handle,
 	}
 	action, ok := contextMenuAction(ev.Kind)
 	if !ok {
-		w.log.Warn("shell.context_menu.route", "module", string(seam.ModuleShell),
+		w.log.Warn("shell.context_menu.route", "effect", "context_menu_action_ignored", "module", string(seam.ModuleShell),
 			"receipt", true, "operation_id", requestID, "handle", handle,
 			"context_kind", ev.ContextKind, "decision", "rejected", "cause", "unsupported_context_action")
 		return
@@ -151,7 +151,7 @@ func (w *windowStartup) routeShellContextMenu(host *cef.Host, handle cef.Handle,
 		w.mu.Lock()
 		delete(w.pendingClipboard, requestID)
 		w.mu.Unlock()
-		w.log.Warn("shell.clipboard.request", "module", string(seam.ModuleShell),
+		w.log.Warn("shell.clipboard.request", "effect", "clipboard_action_not_performed", "module", string(seam.ModuleShell),
 			"receipt", true, "operation_id", requestID, "request_id", requestID,
 			"action", action, "decision", "rejected", "cause", "page_channel_unavailable")
 		return
@@ -169,13 +169,13 @@ func (w *windowStartup) postShellContextMenuNotice(handle cef.Handle, operationI
 	kind, body := bridge.OutboundWire(bridge.KindEvent, hostwire.SchemaShellContextMenuNotice, operationID,
 		hostwire.ShellContextMenuNotice{Cause: hostwire.ContextMenuNoticeCause(cause)})
 	if w.sh == nil {
-		w.log.Warn("shell.context_menu.surface_notice", "module", string(seam.ModuleShell),
+		w.log.Warn("shell.context_menu.surface_notice", "effect", "context_menu_notice_not_shown", "module", string(seam.ModuleShell),
 			"receipt", true, "operation_id", operationID, "handle", handle,
 			"decision", "rejected", "cause", "page_channel_unavailable")
 		return
 	}
 	if err := w.sh.PostToPage(seam.ModuleBrowser, kind, body); err != nil {
-		w.log.Warn("shell.context_menu.surface_notice", "module", string(seam.ModuleShell),
+		w.log.Warn("shell.context_menu.surface_notice", "effect", "context_menu_notice_not_shown", "module", string(seam.ModuleShell),
 			"receipt", true, "operation_id", operationID, "handle", handle,
 			"decision", "rejected", "cause", "page_channel_unavailable")
 		return

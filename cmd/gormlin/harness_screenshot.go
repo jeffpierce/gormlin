@@ -73,7 +73,7 @@ func registerHarnessScreenshot(registry *tools.Registry, host *cef.Host, shellHa
 		}
 		result, err := capture.CaptureWithDispatcher(ctx, nativeView, uint32(os.Getpid()), host.DoContext)
 		if err != nil {
-			log.WarnContext(ctx, "harness screenshot failed", "module", "shell", "receipt", true,
+			log.WarnContext(ctx, "harness screenshot failed", "effect", "screenshot_not_returned_to_the_agent", "module", "shell", "receipt", true,
 				"tool_call_id", call.ID, "native_target", nativeView,
 				"cause_type", fmt.Sprintf("%T", err), "cause", err,
 				"elapsed_ms", time.Since(started).Milliseconds())

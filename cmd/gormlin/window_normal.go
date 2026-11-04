@@ -192,9 +192,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 	normal.toolFace = normal.startFace(d, palace, palaceIndex, palaceSide, w.log) // same startToolFace as headless.go
 	registerToolFaceDiagnostics(d.diagnostics, normal.toolFace, w.log)
 	normal.workspaceChooser, normal.onboardingAPIKey = w.composeWorkspaceChooser(d), w.composeOnboardingAPIKey(d)
-	if startErr := toastDelivery.Start(w.ctx); startErr != nil {
-		noteNativeAlertStart(w.log, startErr)
-	}
+	noteNativeAlertStart(w.log, toastDelivery.Start(w.ctx))
 	identity := w.startNormalBrowser(d, browser, authority, palace)
 	if err := ctx.Err(); err != nil {
 		return nil, err

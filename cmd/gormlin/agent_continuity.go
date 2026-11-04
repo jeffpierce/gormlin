@@ -18,11 +18,11 @@ func (w *windowStartup) initializeAgentRoutes(ctx context.Context) error {
 				"standing_agent_id", missing.StandingAgentID, "config_revision", report.ConfigRevision, "cause", missing.Reason)
 			continue
 		}
-		w.log.Warn("configured agent route unavailable", "module", "agents", "receipt", true,
+		w.log.Warn("configured agent route unavailable", "effect", "standing_agent_is_not_started_until_its_route_is_configured", "module", "agents", "receipt", true,
 			"standing_agent_id", missing.StandingAgentID, "config_revision", report.ConfigRevision, "cause", missing.Reason)
 	}
 	for _, ambiguous := range report.Ambiguous {
-		w.log.Warn("configured agent destination requires selection", "module", "agents", "receipt", true,
+		w.log.Warn("configured agent destination requires selection", "effect", "standing_agent_waits_for_the_operator_to_pick_a_conversation", "cause", "multiple_candidate_conversations", "module", "agents", "receipt", true,
 			"standing_agent_id", ambiguous.StandingAgentID, "config_revision", report.ConfigRevision,
 			"candidate_count", len(ambiguous.ConversationIDs), "conversation_ids", ambiguous.ConversationIDs)
 	}

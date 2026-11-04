@@ -16,7 +16,7 @@ import (
 // list it copied before the removal.
 func (b *browserWiring) controlLibraryEdit(ctx context.Context, cmd bridge.BrowserControlEvent, result bridge.BrowserControlResult) bridge.BrowserControlResult {
 	reject := func(code string, err error) bridge.BrowserControlResult {
-		b.log.Warn("browser library edit failed", "module", "browser", "receipt", true, "action", cmd.Action,
+		b.log.Warn("browser library edit failed", "effect", "bookmark_or_history_edit_not_applied", "module", "browser", "receipt", true, "action", cmd.Action,
 			"error_code", code, "error", err.Error())
 		result.Outcome, result.ErrorCode, result.Error = "rejected", code, err.Error()
 		return result

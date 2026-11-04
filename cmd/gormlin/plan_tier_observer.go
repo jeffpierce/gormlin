@@ -29,7 +29,7 @@ func watchPlanReturnTier(authority *config.Authority, service *plan.Service, log
 			err := service.RecordReturnTier(ctx, conversationID, string(previous[conversationID]))
 			cancel()
 			if err != nil {
-				log.Warn("plan return tier not recorded", "module", "plan", "conversation_id", conversationID,
+				log.Warn("plan return tier not recorded", "effect", "plan_return_permission_tier_not_restored", "module", "plan", "conversation_id", conversationID,
 					"config_revision", snapshot.Revision, "cause", err.Error())
 			}
 		}

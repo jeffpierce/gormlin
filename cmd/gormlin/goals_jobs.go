@@ -36,7 +36,7 @@ func composeGoalChildJobs(lifetime context.Context, jobs *jobcontrol.Authority, 
 		ctx, cancel := context.WithTimeout(lifetime, goalChildJobTimeout)
 		defer cancel()
 		if err := goals.ObserveChildJobTerminal(ctx, lifetime, store, job, selectRoute); err != nil && lifetime.Err() == nil {
-			log.Warn("goal child job terminal observation failed", "module", "goals", "job_id", job.JobID,
+			log.Warn("goal child job terminal observation failed", "effect", "goal_not_advanced_by_that_job_result", "module", "goals", "job_id", job.JobID,
 				"job_attempt_id", job.JobAttemptID, "outcome", job.Outcome, "cause", err.Error())
 		}
 	})

@@ -43,7 +43,7 @@ func (b *browserWiring) applyCaptureExclusion() {
 	args := []any{"module", string(seam.ModuleBrowser), "receipt", true, "surface", "top_level_window",
 		"secure_active", want, "active_tab_id", tabID, "os_readback", readback}
 	if err != nil {
-		b.log.Warn("browser.secure.capture_exclusion", append(args, "capture_exclusion", "failed", "error", err)...)
+		b.log.Warn("browser.secure.capture_exclusion", append(args, "effect", "secure_window_may_appear_in_screen_capture", "capture_exclusion", "failed", "error", err)...)
 		return
 	}
 	b.log.Info("browser.secure.capture_exclusion", append(args, "capture_exclusion", state)...)

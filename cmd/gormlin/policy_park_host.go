@@ -68,7 +68,7 @@ func (h *policyParkHost) RulePolicyPark(ctx context.Context, command seam.Policy
 			"park_id", receipt.ParkID, "ruling_command_id", receipt.CommandID, "runtime_outcome", outcome,
 			"terminal_written", false)
 		if cancelErr != nil {
-			h.log.Warn("policypark.cancel_signal_unavailable", "module", "conversation", "operation_id", receipt.OperationID,
+			h.log.Warn("policypark.cancel_signal_unavailable", "effect", "parked_work_may_keep_running", "module", "conversation", "operation_id", receipt.OperationID,
 				"park_id", receipt.ParkID, "cause_type", fmt.Sprintf("%T", cancelErr), "terminal_written", false)
 		}
 	}
@@ -80,7 +80,7 @@ func (h *policyParkHost) Close() {
 	select {
 	case <-h.done:
 	case <-time.After(windowCloseTimeout):
-		h.log.Warn("policypark.host_close_pending", "module", "conversation", "terminal_written", false)
+		h.log.Warn("policypark.host_close_pending", "effect", "shutdown_continues_without_policy_park_host", "module", "conversation", "cause", "close_timeout", "terminal_written", false)
 	}
 }
 
@@ -150,7 +150,7 @@ func (h *policyParkHost) observeError(id seam.OpaqueID, err error) {
 		return
 	}
 	h.lastCauses[id] = cause
-	h.log.Warn("policypark.recovery_pending", "module", "conversation", "park_or_recovery_id", id,
+	h.log.Warn("policypark.recovery_pending", "effect", "parked_work_not_resumed_yet", "module", "conversation", "park_or_recovery_id", id,
 		"cause_type", cause, "provider_dispatch_attempted", false, "terminal_written", false)
 }
 
