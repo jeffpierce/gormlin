@@ -95,14 +95,23 @@ func (s *Store) persistDispatchAdmission(ctx context.Context, cmd seam.SendComma
 	}
 	if accepted.SelectedRouteModel != nil {
 		if requireGUI {
-			revision, _, err := saveRouteModelChoice(ctx, cmd.ConversationID, accepted.SelectedRouteModel.RouteModelIntent)
+			// The conversation remembers what the operator chose. For a pool that
+			// is the pool: it picks a member per message (seam.RouteModelIntent.PoolID),
+			// and the accepted member is this turn's frozen coordinate only. Saving
+			// the member made a pool one-shot (witnessed 2026-11-04 00:22).
+			choice := accepted.SelectedRouteModel.RouteModelIntent
+			if cmd.RouteModel != nil && cmd.RouteModel.IsPool() {
+				choice = *cmd.RouteModel
+			}
+			revision, _, err := saveRouteModelChoice(ctx, cmd.ConversationID, choice)
 			if err != nil {
 				return err
 			}
 			s.log.Info("conversation.model_choice.set", "module", "conversation", "command_id", cmd.CommandID,
 				"conversation_id", cmd.ConversationID, "account_id", accepted.SelectedRouteModel.AccountID,
 				"route_instance_id", accepted.SelectedRouteModel.RouteInstanceID,
-				"vendor_model_id", accepted.SelectedRouteModel.VendorModelID, "revision", revision, "prior_revision", revision-1)
+				"vendor_model_id", accepted.SelectedRouteModel.VendorModelID, "pool_id", choice.PoolID,
+				"revision", revision, "prior_revision", revision-1)
 		} else if err := s.seedAcceptedWorkRouteModelChoice(ctx, cmd, accepted); err != nil {
 			return err
 		}
