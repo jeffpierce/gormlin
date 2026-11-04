@@ -72,6 +72,8 @@ func (a *Authority) selectRouteForSend(ctx context.Context, cmd *seam.SendComman
 	}
 	routing.LogChoice(log, "route_choice", pool, decision, sig, revision.String())
 	pick := &poolPick{pool: pool, decision: decision}
+	poolChoice := *cmd.RouteModel
+	cmd.ChosenFromPool = &poolChoice
 	var last currentRouteSelection
 	for n, idx := range decision.Order {
 		member := pool.Members[idx]

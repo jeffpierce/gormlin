@@ -100,8 +100,8 @@ func (s *Store) persistDispatchAdmission(ctx context.Context, cmd seam.SendComma
 			// and the accepted member is this turn's frozen coordinate only. Saving
 			// the member made a pool one-shot (witnessed 2026-11-04 00:22).
 			choice := accepted.SelectedRouteModel.RouteModelIntent
-			if cmd.RouteModel != nil && cmd.RouteModel.IsPool() {
-				choice = *cmd.RouteModel
+			if cmd.ChosenFromPool != nil {
+				choice = *cmd.ChosenFromPool
 			}
 			revision, _, err := saveRouteModelChoice(ctx, cmd.ConversationID, choice)
 			if err != nil {

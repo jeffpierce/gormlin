@@ -69,6 +69,11 @@ type SendCommand struct {
 	ExpectedBinding *BindingIntent `json:"expected_binding,omitempty"` // page-observed identity; required at page ingress.
 	// RouteModel is the v2 choice; it excludes a binding.
 	RouteModel *RouteModelIntent `json:"route_model,omitempty"`
+	// ChosenFromPool is the pool reference RouteModel was resolved from, set by
+	// the message authority when it replaces a pool choice with the member it
+	// picked (internal/message/route_pool.go). In-process only: the conversation
+	// keeps the pool as its choice, while the member is this turn's coordinate.
+	ChosenFromPool *RouteModelIntent `json:"-"`
 	// Input is canonical user content; adapters do not change identity coordinates (wire-contract.v1.md:46).
 	Input                Content               `json:"input"`
 	BrowserAnswerForward *BrowserAnswerForward `json:"browser_answer_forward,omitempty"`
