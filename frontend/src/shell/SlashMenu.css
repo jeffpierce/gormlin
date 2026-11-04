@@ -1,0 +1,19 @@
+/* Zero-height anchor above the composer field; the popup grows upward from it. */
+.gormlinSlashMenu__anchor { position: relative; height: 0; }
+.gormlinSlashMenu {
+  --slash-menu-max-height: min(14rem, 45vh);
+  position: absolute; z-index: 20; inset-inline: 0; bottom: var(--space-xs);
+  max-height: var(--slash-menu-max-height); overflow: auto;
+  padding: var(--space-xs); border: 1px solid var(--color-border-default); border-radius: var(--radius-control);
+  background: var(--color-surface-overlay); color: var(--color-text-primary);
+  box-shadow: 0 8px 24px var(--color-shadow-menu);
+}
+.gormlinSlashMenu__row { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-xs) var(--space-md); min-height: var(--target-min); box-sizing: border-box; padding: var(--space-xs) var(--space-sm); border-radius: var(--radius-row); font-size: var(--font-size-12-5); cursor: pointer; }
+.gormlinSlashMenu__row[data-active='true'] { background: var(--color-surface-selected); }
+.gormlinSlashMenu__text { font-weight: var(--font-weight-semibold); overflow-wrap: anywhere; }
+.gormlinSlashMenu__desc { color: var(--color-text-secondary); font-size: var(--font-size-11-5); overflow-wrap: anywhere; }
+@media (forced-colors: active) {
+  .gormlinSlashMenu { border-color: CanvasText; background: Canvas; color: CanvasText; box-shadow: none; }
+  .gormlinSlashMenu__row[data-active='true'] { background: Highlight; color: HighlightText; }
+  .gormlinSlashMenu__desc { color: inherit; }
+}

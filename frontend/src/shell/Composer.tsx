@@ -14,6 +14,8 @@ import type { EffortChoice } from '../bridge/modelCapabilities';
 import { ComposerImageChips } from './ComposerImageChips';
 import { ComposerChipView, EffortChipSelect, AccessChip, BindingChipSelect } from './ComposerChips';
 import { ImageOutputChip } from './ImageOutputChip';
+import { SlashMenu } from './SlashMenu';
+import { useSlashMenu } from './useSlashMenu';
 import { recordDiagnosticMetadata } from '../diagnostic/metadataRing';
 
 export type { ComposerProps, ComposerFocusObservation } from './composerInterface';
@@ -129,7 +131,15 @@ export function Composer({
     if (controlledValue === undefined) updateValue('');
   }
 
+  const slash = useSlashMenu({ draft, disabled: noHost, setDraft: updateValue, run: (text) => {
+    if (sendDisabled) return false;
+    onSend(text, false);
+    if (controlledValue === undefined) updateValue('');
+    return true;
+  } });
+
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>): void {
+    if (slash.onKeyDown(event)) return;
     if (event.key === 'Escape' && inbox?.escape()) { event.preventDefault(); event.stopPropagation(); return; }
     if (!inputProbe.current.keySeen) {
       inputProbe.current.keySeen = true;
@@ -171,6 +181,7 @@ export function Composer({
   return (
     <div className="gormlinComposer">
       <div className="gormlinComposer__inner">
+        <SlashMenu menu={slash} />
         <div className="gormlinComposer__field" data-state={fieldState}>
           <textarea
             ref={textareaRef}
@@ -179,6 +190,7 @@ export function Composer({
             data-context-menu-editable=""
             data-context-menu-composer=""
             aria-label="Message"
+            {...(slash.open ? { role: 'combobox', 'aria-expanded': true, 'aria-haspopup': 'listbox', 'aria-autocomplete': 'list', 'aria-controls': slash.listId, 'aria-activedescendant': slash.optionId(slash.active) } as const : {})}
             aria-describedby={sendDescribedBy}
             placeholder={noHost ? 'No agent host connected.' : placeholder}
             value={draft}
