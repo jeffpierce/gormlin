@@ -17,11 +17,6 @@ type secureJarStore interface {
 	Save(cookies []cef.SecureCookie, now time.Time) error
 }
 
-// openSecureJar opens the sealed jar under the data root
-// (browsersecure_jar.go). It fails, never falling back to plaintext, when the
-// OS secret store is unavailable.
-var openSecureJar func(dataRoot string) (secureJarStore, error)
-
 // loadSecureJar puts the saved persistent cookies into the secure profile
 // before the first secure tab navigates. Without a jar, secure tabs keep
 // cookies in memory only, and the shell says so on the reach line.
@@ -31,11 +26,8 @@ func (b *browserWiring) loadSecureJar(ctx context.Context, host *cef.Host, dataR
 	b.secure.mu.Unlock()
 	defer close(ready)
 	started := time.Now()
-	if openSecureJar == nil {
-		b.secureCookiesMemoryOnly("sealed_jar_not_in_build", nil)
-		return
-	}
-	jar, err := openSecureJar(dataRoot)
+	// Fails, never falling back to plaintext, when the OS secret store is unavailable.
+	jar, err := openSealedJar(dataRoot)
 	if err != nil {
 		b.secureCookiesMemoryOnly("sealed_jar_unavailable", err)
 		return
@@ -138,15 +130,4 @@ func (b *browserWiring) ensureSecureSaveLoop() {
 		b.secure.saving = false
 		b.secure.mu.Unlock()
 	}()
-}
-
-func (b *browserWiring) anySecureTab() bool {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	for _, tab := range b.tabs {
-		if tab.Secure {
-			return true
-		}
-	}
-	return false
 }

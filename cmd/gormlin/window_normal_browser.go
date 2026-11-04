@@ -8,12 +8,14 @@ import (
 	palacestore "github.com/jeffpierce/gormlin/internal/palace"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/shell"
+	"github.com/jeffpierce/gormlin/internal/sso"
 	"github.com/jeffpierce/gormlin/internal/tools"
 	"github.com/jeffpierce/gormlin/internal/webmcp"
 )
 
 // startNormalBrowser keeps the browser setup at its original composition point.
-func (w *windowStartup) startNormalBrowser(d windowDeps, browser *browserWiring, authority *message.Authority, palace *palacestore.Store) {
+// It returns the identity authority whose reach gate the secure tabs use.
+func (w *windowStartup) startNormalBrowser(d windowDeps, browser *browserWiring, authority *message.Authority, palace *palacestore.Store) *sso.Authority {
 	browser.configureOwnership(d.homes, palace, w.surface.Endpoint, authority.Cancel)
 	browser.webmcpConfig = webmcp.Config{Settings: d.homes.Settings, Palace: palace,
 		RedactURL: shell.RedactNavigationURL, Log: w.log}
@@ -40,10 +42,12 @@ func (w *windowStartup) startNormalBrowser(d windowDeps, browser *browserWiring,
 	}
 	browser.pageAccess.subscribe = d.configAuthority.SubscribeConsumer
 	browser.toolbarOrigin = tools.Origin{Kind: "local-gui-browser-controls", ID: string(w.surface.Endpoint.EndpointID)}
+	identity := w.composeSSO(d, browser)
 	// Outbound posts are safe before normal ingress is published.
 	browser.SetRouter(w.gate.OutboundRouter())
 	if wireErr := browser.Start(w.ctx, w.registry, d.cfg.DataRoot, string(d.standing.ConversationID), d.cfg.BrowserHomepage); wireErr != nil {
 		w.log.Error("window browser wiring failed", "module", "cli", "receipt", true,
 			"stage", "browser-wiring", "error_type", fmt.Sprintf("%T", wireErr), "error", wireErr.Error())
 	}
+	return identity
 }

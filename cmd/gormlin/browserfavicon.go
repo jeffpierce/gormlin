@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"net/url"
 
 	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
@@ -49,20 +50,19 @@ func (b *browserWiring) observeFavicon(ev cef.Event) {
 		b.mu.Unlock()
 		return
 	}
-	if tab.Secure && icon != "" {
-		// The host's fetch would be a second, cookie-less request outside the
-		// secure profile: a secure tab shows the placeholder icon instead.
-		b.mu.Unlock()
-		b.log.Debug("browser favicon fetch skipped", "module", string(seam.ModuleBrowser), "tab_handle", ev.Handle,
-			"reason", "secure_tab")
-		return
-	}
 	tab.faviconSource = icon
+	secureURL, secure := tab.URL, tab.Secure
+	if secure {
+		icon = "" // the host never fetches an icon for a secure tab (it would leave the secure profile)
+	}
 	changed := icon == "" && tab.FaviconURL != ""
 	if icon == "" {
 		tab.FaviconURL = ""
 	}
 	b.mu.Unlock()
+	if secure {
+		b.logSecureRefused(context.Background(), "favicon", causeSecureStoreRefused, secureURL)
+	}
 	if icon != "" {
 		go b.loadFavicon(ev.Handle, icon, func(dataURL string) { b.applyFetchedFavicon(ev.Handle, icon, dataURL) })
 	}

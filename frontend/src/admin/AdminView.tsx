@@ -19,6 +19,7 @@ import { sectionMatches } from './adminSearchIndex';
 import { useAdminSearchFocus } from './useAdminSearchFocus';
 import type { ProviderTopologyObservation } from './providerTopologyObservation';
 import { GeneralPanel } from './GeneralPanel';
+import { SecureBrowsingPanel } from './SecureBrowsingPanel';
 import { CredentialsAdminPanel, IntegrationsAdminPanel, MemoryBankAdminPanel, SessionsAdminPanel, ToolsAdminPanel } from './AdminRuntimePanels';
 import { AlertsCeilingsSurface } from '../control-plane/AlertsCeilingsSurface';
 import type { AlertNotifications } from '../control-plane/useAlertNotifications';
@@ -31,7 +32,7 @@ import type { MemoryGraphMutationController } from './useMemoryGraphMutationCont
 import { TEAMS_UI_RELEASED } from '../shell/releaseFeatures';
 
 /** Canonical rail sections plus the two legacy deep links retained for Board. */
-export type AdminSection = 'general' | 'providers' | 'agents' | 'teamsChannels' | 'sessions' | 'memory' | 'tools' | 'integrations' | 'credentials' | 'diagnostics' | 'usage' | 'alerts' | 'runs';
+export type AdminSection = 'general' | 'providers' | 'agents' | 'teamsChannels' | 'sessions' | 'memory' | 'tools' | 'secureBrowsing' | 'integrations' | 'credentials' | 'diagnostics' | 'usage' | 'alerts' | 'runs';
 
 const sections: readonly { id: AdminSection; label: string }[] = [
   { id: 'general', label: 'General' },
@@ -41,6 +42,7 @@ const sections: readonly { id: AdminSection; label: string }[] = [
   { id: 'sessions', label: 'Sessions' },
   { id: 'memory', label: 'Memory Bank' },
   { id: 'tools', label: 'Tools & Sandbox' },
+  { id: 'secureBrowsing', label: 'Secure browsing' },
   { id: 'integrations', label: 'Integrations' },
   { id: 'credentials', label: 'Credentials' },
   { id: 'diagnostics', label: 'Diagnostics' },
@@ -75,12 +77,14 @@ export interface AdminViewProps {
   readonly onProbeBoard?: () => void;
   readonly onOpenUsage?: () => void;
   readonly onOpenSetup?: () => void;
+  /** Shows the Browser stage, where a sign-in's secure tab opens. */
+  readonly onOpenBrowser?: () => void;
   readonly topology: ProviderTopologyObservation;
   readonly section?: AdminSection;
   readonly onSectionChange?: (section: AdminSection) => void;
 }
 
-export function AdminView({ displayControls, client, memoryBank, memorySemantic, memoryIndex, memoryGraph, alerts, alertActivation, onOpenAlertEvent, conversationId, ready, bindings = [], onNewAgentConversation, onResumeConversation, commandJobs, runListObservation, teamsChannels, selectedRunId, onSelectRun, onOpenUsage, onOpenSetup, topology, section, onSectionChange }: AdminViewProps) {
+export function AdminView({ displayControls, client, memoryBank, memorySemantic, memoryIndex, memoryGraph, alerts, alertActivation, onOpenAlertEvent, conversationId, ready, bindings = [], onNewAgentConversation, onResumeConversation, commandJobs, runListObservation, teamsChannels, selectedRunId, onSelectRun, onOpenUsage, onOpenSetup, onOpenBrowser, topology, section, onSectionChange }: AdminViewProps) {
   const [localSection, setLocalSection] = useState<AdminSection>('general');
   const [query, setQuery] = useState('');
   const requestedSection = section ?? localSection;
@@ -119,6 +123,7 @@ export function AdminView({ displayControls, client, memoryBank, memorySemantic,
         {activeSection === 'memory' && <MemoryBankAdminPanel client={client} controller={memoryBank} semantic={memorySemantic} index={memoryIndex} graph={memoryGraph} />}
         {activeSection === 'sessions' && <SessionsAdminPanel client={client} ready={ready} topology={topology} conversationId={conversationId} onResumeConversation={onResumeConversation} />}
         {activeSection === 'tools' && <ToolsAdminPanel client={client} ready={ready} topology={topology} />}
+        {activeSection === 'secureBrowsing' && <SecureBrowsingPanel client={client} onOpenBrowser={onOpenBrowser} />}
         {activeSection === 'integrations' && <IntegrationsAdminPanel client={client} ready={ready} topology={topology} />}
         {activeSection === 'credentials' && <CredentialsAdminPanel client={client} topology={topology} />}
       </div>

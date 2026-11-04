@@ -110,6 +110,8 @@ type Deps struct {
 	GoalEfficiency seam.GoalEfficiencyAuthority
 	// RoutePools is Admin's list/save/delete of named route pools.
 	RoutePools RoutePoolAdmin
+	// SecureBrowsing is Admin's SSO settings, sign-in and sign-out (sso.Authority).
+	SecureBrowsing SecureBrowsingAdmin
 	// DiscordAdmin reads and applies the operator-bound Discord integration.
 	// Its endpoint is always the host-stamped endpoint below.
 	DiscordAdmin seam.DiscordAdminAuthority

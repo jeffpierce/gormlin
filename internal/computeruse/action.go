@@ -55,7 +55,7 @@ func (s *Service) action(ctx context.Context, req Request) (Response, error) {
 		}
 		if ownProcessWindow(obs.Window) {
 			s.mu.Unlock()
-			return Response{Cause: "target_window_is_gormlin", Message: "computer_use does not target Gormlin's own windows"}, nil
+			return s.ownWindowRefusal(req.Action, obs.Window.ID), nil
 		}
 		if req.ElementID != "" {
 			found := false

@@ -47,12 +47,11 @@ func secureLogURL(secure bool, raw string) string {
 	return shell.RedactNavigationURL(raw)
 }
 
-// tabSecure reports whether handle is a live secure tab.
+// tabSecure reports whether handle is a live secure tab (handleSecure,
+// browsersecure_guard.go, is the one predicate).
 func (b *browserWiring) tabSecure(handle cef.Handle) bool {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	tab := b.tabs[handle]
-	return tab != nil && tab.Secure
+	secure, _ := b.handleSecure(handle)
+	return secure
 }
 
 // tabSecureByID reports whether the tab with this ID, open or recently

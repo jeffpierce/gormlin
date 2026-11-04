@@ -41,6 +41,32 @@ func (s *Service) SetPromptProbe(probe PromptProbe) {
 	s.prompts = probe
 }
 
+// SetSecureProbe installs the probe of open secure browser tabs. While it
+// reports true, any action that would observe or drive a Gormlin window is
+// refused as secure_tab_capture_refused: the UI Automation tree carries page text
+// even when the pixels are excluded from capture.
+func (s *Service) SetSecureProbe(probe func() bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.secure = probe
+}
+
+// ownWindowRefusal is the refusal for an action that reached a Gormlin window.
+// Its cause names the secure tab when one exists, and then writes the receipt.
+func (s *Service) ownWindowRefusal(action, windowID string) Response {
+	s.mu.Lock()
+	probe := s.secure
+	s.mu.Unlock()
+	if probe != nil && probe() {
+		s.log.Warn("browser.secure.refused", "module", "computeruse", "receipt", true, "feature", "computer_use",
+			"cause", "secure_tab_capture_refused", "action", action, "window_id", windowID)
+		return Response{Cause: "secure_tab_capture_refused", Message: "computer_use can't act on Gormlin's windows while a secure tab is open"}
+	}
+	s.log.Info("computer use refused", "module", "computeruse", "receipt", true, "action", action,
+		"cause", "target_window_is_gormlin", "window_id", windowID)
+	return Response{Cause: "target_window_is_gormlin", Message: "computer_use does not target Gormlin's own windows"}
+}
+
 // holderError refuses an owner who is not a configured holder. A missing
 // holder source refuses with that cause.
 func (s *Service) holderError(owner Owner) error {
@@ -91,10 +117,14 @@ func ownProcessWindow(w *Window) bool {
 // replaced by a refusal.
 func (s *Service) hideOwnWindows(req Request, response *Response) bool {
 	if ownProcessWindow(response.Window) {
-		s.log.Info("computer use refused", "module", "computeruse", "receipt", true, "action", req.Action,
-			"cause", "target_window_is_gormlin", "window_id", response.Window.ID)
-		*response = Response{Cause: "target_window_is_gormlin", Message: "computer_use does not target Gormlin's own windows"}
+		*response = s.ownWindowRefusal(req.Action, response.Window.ID)
 		return true
+	}
+	s.mu.Lock()
+	secure := s.secure
+	s.mu.Unlock()
+	if secure != nil && secure() && ownProcessWindow(response.ForegroundWindow) {
+		response.ForegroundWindow = nil // a Gormlin window title may carry the secure page's
 	}
 	kept := response.Windows[:0:0]
 	for i := range response.Windows {

@@ -28,6 +28,8 @@ func (r *Router) routeForMessage(schema string) routeHandler {
 		return r.routeConversationWorkspace
 	case SchemaRoutePools:
 		return r.routeRoutePools
+	case SchemaSecureBrowsing:
+		return r.routeSecureBrowsing
 	case SchemaConversationModelChoice:
 		return r.routeConversationModelChoice
 	case SchemaConversationSelection, SchemaAgentRoute, SchemaConversationWindowState:

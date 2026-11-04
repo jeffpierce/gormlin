@@ -13,8 +13,13 @@ func (b *browserWiring) listToolTabs() browsertools.TabList {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	list := browsertools.TabList{TargetID: b.targetID, Generation: b.generation, ActiveTabID: b.activeTabID, Tabs: []browsertools.TabInfo{}}
+	// A secure tab is not listed at all, and as the active tab it is not named:
+	// the agent sees no id, URL or title for it.
+	if active := b.activeTabLocked(); active != nil && active.Secure {
+		list.ActiveTabID = ""
+	}
 	for _, handle := range b.tabOrder {
-		if tab := b.tabs[handle]; tab != nil {
+		if tab := b.tabs[handle]; tab != nil && !tab.Secure {
 			list.Tabs = append(list.Tabs, browsertools.TabInfo{ID: tab.ID, URL: tab.URL, Title: tab.Title,
 				Loading: tab.Loading, Pinned: tab.Pinned, Active: tab.ID == b.activeTabID})
 		}

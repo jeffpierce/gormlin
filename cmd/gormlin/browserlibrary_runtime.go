@@ -102,16 +102,13 @@ func (b *browserWiring) saveLibrary() error {
 	// only history (below) and the sealed cookie jar outlive them.
 	snapshot := browserlibrary.Snapshot{History: append([]seam.BrowserHistoryEntry(nil), b.history...)}
 	secureIDs := map[string]struct{}{}
-	for _, tab := range b.tabSnapshotsLocked() {
+	open := b.tabSnapshotsLocked()
+	for _, tab := range open {
 		if tab.Secure {
 			secureIDs[tab.ID] = struct{}{}
-			continue
 		}
-		snapshot.Tabs = append(snapshot.Tabs, tab)
 	}
-	if _, secureActive := secureIDs[b.activeTabID]; !secureActive {
-		snapshot.ActiveID = b.activeTabID
-	}
+	snapshot.Tabs, snapshot.ActiveID = persistableTabs(open, b.activeTabID)
 	for _, tab := range b.closedTabs {
 		if tab.Secure {
 			secureIDs[tab.ID] = struct{}{}
