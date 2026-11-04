@@ -221,6 +221,7 @@ export interface ChildResultObservation {
   readonly hold?: Hold;
   readonly source_observed_at: string;
   readonly source_digest: string;
+  readonly closeout_rollover_command_id?: string;
   readonly created_at: string;
 }
 
