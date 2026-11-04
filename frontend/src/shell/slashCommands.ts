@@ -29,7 +29,14 @@ export function slashRows(draft: string, showAll: boolean): readonly SlashRow[] 
   const matches = SLASH_COMMANDS.filter((command) => command.text.startsWith(prefix));
   if (matches.length === 0) return [];
   if (showAll) return matches;
-  return [...matches.filter((command) => command.common).slice(0, SLASH_COMMON_LIMIT), SLASH_ALL_ROW];
+  const common = matches.filter((command) => command.common).slice(0, SLASH_COMMON_LIMIT);
+  // No common command matches what was typed: the matches are already the short list, and an All row would hide them.
+  return common.length === 0 ? matches : [...common, SLASH_ALL_ROW];
+}
+
+/** The draft text choosing a command inserts; a command that takes a message gets a trailing space. */
+export function slashInsertText(command: SlashCommand): string {
+  return command.takes_message ? `${command.text} ` : command.text;
 }
 
 export function slashRowName(row: SlashRow): string {

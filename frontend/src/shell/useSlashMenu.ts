@@ -1,6 +1,6 @@
 import { useEffect, useId, useState, type KeyboardEvent } from 'react';
-import { recordDiagnosticMetadata } from '../diagnostic/metadataRing';
-import { SLASH_ALL_ROW, slashRows, type SlashRow } from './slashCommands';
+import { reportActiveUIEvent } from '../diagnostic/uiEvent';
+import { SLASH_ALL_ROW, slashInsertText, slashRows, type SlashRow } from './slashCommands';
 
 interface SlashMenuInput {
   readonly draft: string;
@@ -37,13 +37,13 @@ export function useSlashMenu({ draft, disabled, setDraft, run }: SlashMenuInput)
     const row = rows[index];
     if (row === undefined) return;
     if (row === SLASH_ALL_ROW) {
-      recordDiagnosticMetadata('composer.slash.choose', { row: index, how, action: 'all' }, 'debug');
+      reportActiveUIEvent({ level: 'debug', event: 'composer.slash.choose', surface: 'shell', fields: { row: index, how, action: 'all' } });
       setShowAll(true);
       return;
     }
     const ran = how !== 'tab' && row.run_on_enter && run(row.text);
-    recordDiagnosticMetadata('composer.slash.choose', { command: row.text, row: index, how, action: ran ? 'run' : 'insert' }, 'debug');
-    if (!ran) setDraft(row.takes_message ? `${row.text} ` : row.text);
+    reportActiveUIEvent({ level: 'debug', event: 'composer.slash.choose', surface: 'shell', fields: { command: row.text, row: index, how, action: ran ? 'run' : 'insert' } });
+    if (!ran) setDraft(slashInsertText(row));
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>): boolean {
@@ -52,7 +52,7 @@ export function useSlashMenu({ draft, disabled, setDraft, run }: SlashMenuInput)
     if (key === 'ArrowDown' || key === 'ArrowUp') {
       setActive((current + (key === 'ArrowDown' ? 1 : rows.length - 1)) % rows.length);
     } else if (key === 'Escape') {
-      recordDiagnosticMetadata('composer.slash.escape', { rows: rows.length }, 'debug');
+      reportActiveUIEvent({ level: 'debug', event: 'composer.slash.escape', surface: 'shell', fields: { rows: rows.length } });
       setDismissed(draft);
     } else if (key === 'Tab' && !event.shiftKey) {
       choose(current, 'tab');
