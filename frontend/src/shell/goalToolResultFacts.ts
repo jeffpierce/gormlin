@@ -95,6 +95,11 @@ function readSummary(result: Row): string {
   return `Read ${count} ${noun}${stateFact ? ` · ${stateFact}` : ''}`;
 }
 
+const doneWords: Record<string, string> = {
+  create: 'created', progress: 'progress recorded', revise: 'revised', block: 'marked blocked',
+  complete: 'completed', pause: 'paused', resume: 'resumed', stop: 'stopped',
+};
+
 export function describeGoalToolResult(action: string, rawResult: string): string {
   if (rawResult.length > 128_000) return '';
   let parsed: unknown;
@@ -106,11 +111,12 @@ export function describeGoalToolResult(action: string, rawResult: string): strin
   const revision = typeof result.revision === 'number' && Number.isFinite(result.revision) ? result.revision : null;
   const state = stateLabel(result.state);
   if (revision === null || !state || typeof result.action !== 'string') return '';
-  const saved = `Goal ${result.action} saved · ${state} · revision ${revision}`;
+  const done = doneWords[result.action] ?? `${stateLabel(result.action)} recorded`;
+  const saved = `Goal ${done} · ${state} · revision ${revision}`;
   const failure = object(result.follow_up_failure);
   if (!failure) return saved;
   const code = boundedText(failure.code, 32);
   const cause = boundedText(failure.cause, 64);
   const detail = [code, cause].filter(Boolean).join(': ');
-  return `Goal ${result.action} saved, but follow-up failed${detail ? ` (${detail})` : ''} · ${state} · revision ${revision}`;
+  return `Goal ${done}, but follow-up failed${detail ? ` (${detail})` : ''} · ${state} · revision ${revision}`;
 }
