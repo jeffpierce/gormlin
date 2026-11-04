@@ -176,7 +176,7 @@ func sortJobs(jobs []Job) {
 
 // MarkInterrupted runs once at startup: a job still marked running or held
 // has no live worker, so it becomes interrupted with the cause stated. Kinds
-// whose envelope is a view of their own record (command, goal) are skipped.
+// whose envelope is a view of their own record (command, goal, dag) are skipped.
 func (s *Store) MarkInterrupted() (int, error) {
 	jobs, err := s.List("")
 	if err != nil {
@@ -187,8 +187,10 @@ func (s *Store) MarkInterrupted() (int, error) {
 		// A command job's envelope state is derived from its record by the
 		// jobs store and its recovery pass settles it; a goal's is derived from
 		// the goal body, which goals.MarkInterruptedAtBoot settles (a paused
-		// goal stays paused). Neither is rewritten here.
-		if job.Kind == "command" || job.Kind == "goal" || (job.State != StateRunning && job.State != StateHeld) {
+		// goal stays paused). A DAG run's is written from its run doc, which
+		// stays the authority for held and running runs (the DAG store settles
+		// them and matches the envelope on load). None is rewritten here.
+		if job.Kind == "command" || job.Kind == "goal" || job.Kind == "dag" || (job.State != StateRunning && job.State != StateHeld) {
 			continue
 		}
 		job.Cause = strings.TrimSpace("Gormlin stopped while this job was " + job.State + ". " + job.Cause)

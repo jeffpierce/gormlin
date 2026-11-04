@@ -171,15 +171,7 @@ func (d *ToastDelivery) deliver(ctx context.Context) {
 }
 func toastText(event seam.AlertEvent) (string, string) {
 	if event.EventKind == seam.AlertTaskHolding {
-		switch event.Reason {
-		case "blocked_by_failed_tasks":
-			return "Gormlin needs a ruling", "A run is stuck on failed tasks. Open the Board to retry or stop it."
-		case "admission_held":
-			return "Gormlin needs a ruling", "A run is waiting to start a task. Open the Board to see why."
-		case "worker_question":
-			return "Gormlin needs a ruling", "A worker is waiting for your answer. Open the Board to reply."
-		}
-		return "Gormlin needs a ruling", "A task is parked on a hold. Open Gormlin to review the saved evidence."
+		return holdNotice(event.Reason)
 	}
 	if event.EventKind == seam.AlertAgentNotify {
 		return event.Title, event.Reason

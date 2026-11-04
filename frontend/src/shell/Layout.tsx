@@ -207,7 +207,7 @@ export function Layout() {
       <WebMCPInteractionNotice onShowBrowser={() => openStage('browser')} />
       <TopBar
         conversationCount={host.conversationCount}
-        liveCluster={<LiveCluster counts={host.counts} onOpenBoard={() => openStage('board')} onOpenDiagnostics={() => controlPanels.onOpenAdmin('diagnostics')}
+        liveCluster={<LiveCluster counts={host.counts} waiting={controlPanels.alerts.stale || controlPanels.alerts.view?.badge.observed !== true ? undefined : controlPanels.alerts.view.badge.waiting_count} onOpenBoard={() => openStage('board')} onOpenDiagnostics={() => controlPanels.onOpenAdmin('diagnostics')}
           problems={hostProblems.error !== null || hostProblems.reply === null ? null : { errors: hostProblems.unseen, warnings: hostProblems.unseenWarnings }}
           problemsError={hostProblems.error} />}
         conversationPicker={<ConversationWorkflowControls ref={conversationPickerRef}

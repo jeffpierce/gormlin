@@ -48,6 +48,9 @@ type AlertChannelCapability struct {
 	// settings keep them from showing normally; Reason says how.
 	Degraded bool `json:"degraded,omitempty"`
 }
+
+// NoticeTitle and NoticeBody are the host-worded text of a hold event, from the
+// same cause mapping as the OS toast; empty for every other kind.
 type AlertEvent struct {
 	HoldID          string                `json:"hold_id,omitempty"`
 	HoldGeneration  int64                 `json:"hold_generation,omitempty"`
@@ -62,6 +65,8 @@ type AlertEvent struct {
 	ConversationID  string                `json:"conversation_id,omitempty"`
 	Reason          string                `json:"reason,omitempty"`
 	Title           string                `json:"title,omitempty"`
+	NoticeTitle     string                `json:"notice_title,omitempty"`
+	NoticeBody      string                `json:"notice_body,omitempty"`
 	ObservedAt      string                `json:"observed_at"`
 	DiscordDelivery *AlertDeliveryReceipt `json:"discord_delivery,omitempty"`
 }

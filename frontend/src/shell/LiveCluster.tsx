@@ -4,7 +4,7 @@ import './LiveCluster.css';
 
 export interface LiveClusterCounts {
   readonly running?: number;
-  readonly holds?: number;
+  readonly holds?: number; // not shown: the waiting chip reads the host alerts badge
 }
 
 /** Unseen current-session host problems from Admin > Diagnostics; null when
@@ -14,6 +14,8 @@ export interface HostProblemCounts { readonly errors: number; readonly warnings:
 interface LiveClusterDisplayCounts extends LiveClusterCounts { readonly unobserved?: number; readonly as_of?: string; readonly scope?: string; readonly completeness?: string; }
 export interface LiveClusterProps {
   readonly counts?: LiveClusterDisplayCounts;
+  /** The host alerts badge's waiting_count, the one fact the Board card and tab badge show; undefined while stale or unobserved. */
+  readonly waiting?: number;
   readonly problems?: HostProblemCounts | null;
   /** Why problems is null: the host diagnostics read error, when one is known. */
   readonly problemsError?: string | null;
@@ -24,7 +26,7 @@ export interface LiveClusterProps {
 interface ChipProps { readonly count?: number; readonly state: PresentationState; readonly className: string; readonly word?: string; readonly onOpen?: () => void; }
 
 function ClusterChip({ count, state, className, word = state.word, onOpen }: ChipProps) {
-  const label = count === undefined ? `${word} host work count unavailable` : `${count} ${word} host work items observed`;
+  const label = count === undefined ? `${word} count unavailable` : `${count} ${word}`;
   const body = <>
     <StatusIndicator state={state} inheritColor showWord={false} />
     <span className="gormlinLiveCluster__count">{count ?? '—'}</span>
@@ -63,11 +65,11 @@ function ProblemChip({ problems, error, onOpen }: { readonly problems?: HostProb
   return <button type="button" className={`gormlinLiveCluster__chip gormlinLiveCluster__chip--action ${className}`} aria-label={label} title={label} onClick={onOpen}>{body}</button>;
 }
 
-export function LiveCluster({ counts, problems, problemsError, onOpenDiagnostics, onOpenBoard }: LiveClusterProps) {
+export function LiveCluster({ counts, waiting, problems, problemsError, onOpenDiagnostics, onOpenBoard }: LiveClusterProps) {
   return (
     <div className="gormlinLiveCluster" role="group" aria-label={counts?.scope === 'host-active-work' ? `Host work items observed, as of ${counts.as_of ?? 'not reported'}` : 'Host work counts unavailable'}>
       <ClusterChip count={counts?.running} state={stateFor('running')} word="running" className="gormlinLiveCluster__chip--running" onOpen={onOpenBoard} />
-      <ClusterChip count={counts?.holds} state={stateFor('holding')} word={counts?.holds === 1 ? 'hold' : 'holds'} className="gormlinLiveCluster__chip--holding" onOpen={onOpenBoard} />
+      <ClusterChip count={waiting} state={stateFor('holding')} word="waiting on you" className="gormlinLiveCluster__chip--holding" onOpen={onOpenBoard} />
       <ProblemChip problems={problems} error={problemsError} onOpen={onOpenDiagnostics} />
     </div>
   );
