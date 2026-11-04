@@ -71,7 +71,7 @@ export function OnboardingWizard({ client, topology, ready, accessibility, model
         {flow.error && <OnboardingStateRow state={stateFor('failed')} line={flow.error} live="alert" retry={{ run: flow.retry }} />}
         {flow.account.connectError && <OnboardingStateRow state={flow.account.connectErrorState ?? stateFor('failed')} line={flow.account.connectError} live="alert" />}
         {modelDefault.error && <OnboardingStateRow state={stateFor('unavailable')} line={modelDefault.error} live="alert" retry={{ run: modelDefault.read }} />}
-        {modelDefault.persisting && <OnboardingStateRow state={stateFor('loading')} line="Saving the starting model automatically" />}
+        {modelDefault.persisting && <OnboardingStateRow state={stateFor('loading')} line="Saving the starting model" />}
         {flow.step === 'provider' && <OnboardingProviderQuestion account={flow.account} compat={flow.compat} busy={flow.busy} heading={heading} selectedAccount={flow.chosenAccount} />}
         {flow.step === 'model' && <>
           <OnboardingModelQuestion route={flow.compat.kind ? { label: flow.compat.controller.values.displayName || 'Host' } : flow.account.route} models={flow.models} modelId={flow.modelId} busy={false} onModel={flow.setModelId} heading={heading} />
@@ -85,7 +85,7 @@ export function OnboardingWizard({ client, topology, ready, accessibility, model
             <OnboardingStateRow state={stateFor('loading')} line="Reading the current accessibility preference" />
             {accessibility.error && <OnboardingStateRow state={stateFor('unavailable')} line={accessibility.error} live="alert" retry={{ run: accessibility.read }} />}</section>)}
         {flow.step === 'done' && <section className="setup__question"><h2 ref={heading} tabIndex={-1}>Open Gormlin</h2>
-          <p>Open Chat whenever you are ready. Pending preference saves continue automatically.</p></section>}
+          <p>Open Chat whenever you are ready. A preference save still in progress finishes in the background. If one fails, the failure shows at the top of the workspace with a Retry button; nothing is retried on its own.</p></section>}
       </div>
       <footer className="onboarding__footer">
         <button type="button" onClick={onSkip} disabled={onSkip === undefined}>Skip setup</button>
