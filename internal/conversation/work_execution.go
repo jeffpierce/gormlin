@@ -15,7 +15,7 @@ func (s *Store) EnrollWorkExecution(ctx context.Context, p *WorkProducer, c seam
 	defer workAdmitMu.Unlock()
 	out, err = s.enrollWorkExecution(ctx, p, c)
 	if err != nil {
-		s.log.Warn("conversation.work.execution_enroll_refused", "module", "conversation", "work_origin_id", c.WorkOriginID, "code", admissionErrorCode(err), "cause_type", admissionErrorCause(err))
+		refusalLog(s.log, err, "conversation.work.execution_enroll_refused", "module", "conversation", "work_origin_id", c.WorkOriginID, "code", admissionErrorCode(err), "cause_type", admissionErrorCause(err))
 		return out, err
 	}
 	if err = p.validFor(s); err != nil {

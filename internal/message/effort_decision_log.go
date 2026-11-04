@@ -63,7 +63,7 @@ func warnUnsentConfiguredEffort(log *slog.Logger, op *opState, reason string) {
 		levels = seam.AdvertisedEffortLevels(op.routeModel.Capabilities.Effort).Levels
 	}
 	kind, model := effortBasisOf(op.routeModel)
-	log.Warn("message: configured effort not sent as configured", "decision_point", "acceptance",
+	log.Warn("message: configured effort not sent as configured", "effect", "the provider receives a different effort than the one configured", "decision_point", "acceptance",
 		"reason", reason, "configured_effort", settings.ConfiguredEffort,
 		"configured_effort_source", settings.ConfiguredEffortSource, "native_effort", settings.Effort,
 		"effort_source", settings.EffortSource, "offered_levels", levels,

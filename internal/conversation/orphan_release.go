@@ -13,7 +13,7 @@ const orphanReleaseAction = "orphan-release"
 func (s *Store) ReleaseOrphan(ctx context.Context, cmd seam.OrphanReleaseCommand) (reply seam.OrphanReleaseReply, err error) {
 	defer func() {
 		if err != nil {
-			s.log.Warn("conversation.orphan.release_refused", "module", "conversation", "command_id", cmd.CommandID, "operation_id", cmd.OperationID, "conversation_id", cmd.ConversationID, "observation_id", cmd.ObservationID, "cause", err)
+			refusalLog(s.log, err, "conversation.orphan.release_refused", "module", "conversation", "command_id", cmd.CommandID, "operation_id", cmd.OperationID, "conversation_id", cmd.ConversationID, "observation_id", cmd.ObservationID, "cause", err)
 		}
 	}()
 	if !cmd.AcknowledgeUncertainty {

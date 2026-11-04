@@ -16,7 +16,8 @@ func (a *Authority) explainBinding(ctx context.Context, runtimeCause string, id 
 	}
 	named := a.explainMissingBinding(ctx, id)
 	if named != nil && a.log != nil {
-		a.log.Warn("message: selected binding refused with a named cause", "module", "message", "decision_point", "route_selection",
+		a.log.Info("message: selected binding refused with a named cause", "module", "message", "receipt", true, "decision_point", "route_selection",
+			"effect", "the send was refused and the chat names the cause",
 			"model_binding_id", id, "runtime_cause", runtimeCause, "cause", named.UnderlyingCause.Type)
 	}
 	return named

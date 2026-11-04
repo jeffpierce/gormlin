@@ -135,7 +135,7 @@ func (a *Authority) recordNonCompleted(job *dispatchJob, actualBinding *seam.Bin
 			a.finalize(job, wireOutcome, typedErr.Code)
 			return
 		}
-		log.Warn("message: partial commit failed", "decision_point", "commit",
+		log.Error("message: partial commit failed", "effect", "partial work could not be saved to the conversation transcript", "decision_point", "commit",
 			"cause_type", typedCauseType(err), "cause", err.Error(), "outcome", wireOutcome, "partial_committed", false)
 		result.PartialCommitted = false
 		result.ConversationHeadID = cmd.ConversationHeadID
@@ -260,7 +260,7 @@ func (a *Authority) finalize(job *dispatchJob, outcome seam.Outcome, errCode sea
 	a.finishControlledContext(op)
 	if goal := op.goalExecution; goal != nil && goal.WorkRole == "primary" && a.onGoalTerminal != nil {
 		if err := a.onGoalTerminal(context.Background(), *goal, job.cmd, job.binding, seam.WorkBindingIntent{}, seam.CloneRouteModelCoordinate(job.routeModel), outcome, errCode, job.receiptID); err != nil {
-			a.logWith(op.operationID, op.traceID).Warn("message: goal terminal observation failed", "decision_point", "goal_continuation", "outcome", outcome, "cause_type", typedCauseType(err))
+			a.logWith(op.operationID, op.traceID).Warn("message: goal terminal observation failed", "effect", "goal continuation is not advanced for this operation", "decision_point", "goal_continuation", "outcome", outcome, "cause_type", typedCauseType(err))
 		}
 	}
 

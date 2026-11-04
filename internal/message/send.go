@@ -153,7 +153,7 @@ func (a *Authority) send(ctx context.Context, cmd seam.SendCommand, sink Sink, a
 		typedErr = roleErr
 	}
 	if typedErr != nil {
-		log.Warn("message: rejected at validation", "reason", typedErr.Code, "decision_point", "route_selection",
+		log.Info("message: rejected at validation", "receipt", true, "reason", typedErr.Code, "decision_point", "route_selection",
 			"cause_type", typedErr.UnderlyingCause.Type, "cause", typedErr.UnderlyingCause.Message,
 			"conversation_id", cmd.ConversationID, "caller_head", cmd.ConversationHeadID,
 			"caller_generation", cmd.ExpectedConversationGeneration)

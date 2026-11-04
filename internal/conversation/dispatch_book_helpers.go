@@ -72,7 +72,7 @@ func abandonIntentAtHead(operation, head seam.OpaqueID, generation int, reason s
 		d.Active, d.State, d.TerminalAt, d.TerminalReason, abandoned = false, "abandoned_unobserved", &at, reason, true
 	})
 	if !abandoned {
-		slog.Warn("conversation.dispatch.abandon_refused", "module", "conversation", "operation_id", operation,
+		slog.Info("conversation.dispatch.abandon_refused", "module", "conversation", "receipt", true, "effect", "the release is refused because the dispatch already changed", "operation_id", operation,
 			"head_id", head, "generation", generation, "prior_state", prior, "reason", reason)
 		return orphanHeld("dispatch_changed", "The dispatch is no longer the active reservation at this head.")
 	}

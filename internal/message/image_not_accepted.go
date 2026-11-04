@@ -128,5 +128,5 @@ func (a *Authority) observeImagesNotAccepted(ctx context.Context, req seam.Dispa
 	if noticeErr != nil {
 		fields = append(fields, "notice_cause", noticeErr)
 	}
-	log.Warn("message: images replaced by placeholders", fields...)
+	log.Info("message: images replaced by placeholders", append(fields, "effect", "the model sees placeholders instead of the images")...)
 }

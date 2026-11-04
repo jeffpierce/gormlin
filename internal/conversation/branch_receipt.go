@@ -106,12 +106,12 @@ func (s *Store) logBranchCreated(cmd seam.BranchConversationCommand, result seam
 	}
 	s.log.Info("conversation.branch.created", attrs...)
 	if receipt.SourceCheckpointGeneration > 0 {
-		s.log.Warn("conversation.branch.checkpoint_not_inherited", "module", "conversation", "conversation_id", result.Conversation.ConversationID,
+		s.log.Info("conversation.branch.checkpoint_not_inherited", "module", "conversation", "receipt", true, "effect", "the branch's first turn sends the whole copied history", "conversation_id", result.Conversation.ConversationID,
 			"source_conversation_id", cmd.ConversationID, "source_checkpoint_generation", receipt.SourceCheckpointGeneration,
 			"copied_bytes", receipt.CopiedBytes, "reason", "context checkpoints are bound to their creator operation in the source conversation; the branch's first turn sends the whole copied history")
 	}
 	if receipt.ModelChoiceSource == "none" {
-		s.log.Warn("conversation.branch.model_choice_missing", "module", "conversation", "conversation_id", result.Conversation.ConversationID,
+		s.log.Info("conversation.branch.model_choice_missing", "module", "conversation", "receipt", true, "effect", "the branch uses the agent preference or principal default", "conversation_id", result.Conversation.ConversationID,
 			"source_conversation_id", cmd.ConversationID, "reason", "the source has no saved model choice and no accepted turn with a complete route; the branch uses the agent preference or principal default")
 	}
 }

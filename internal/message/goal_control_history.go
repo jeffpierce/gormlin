@@ -22,7 +22,7 @@ func (a *Authority) mergeDeliveredToolRoundHistory(ctx context.Context, history 
 	}
 	items, err := inbox.ListInbox(ctx, cmd.Origin.AttachmentCoordinate)
 	if err != nil {
-		a.logWith(cmd.OperationID, cmd.TraceID).Warn("message: goal control delivery history unavailable",
+		a.logWith(cmd.OperationID, cmd.TraceID).Warn("message: goal control delivery history unavailable", "effect", "goal control delivery history is omitted from this turn's context",
 			"decision_point", "goal_control_history", "source", "conversation_inbox", "cause_type", fmt.Sprintf("%T", err), "cause", err.Error())
 		return byOperation
 	}
@@ -46,7 +46,7 @@ func (a *Authority) mergeDeliveredToolRoundHistory(ctx context.Context, history 
 	}
 	events, err := reader.GoalControlEventsForInboxItems(ctx, toolRoundIDs)
 	if err != nil {
-		a.logWith(cmd.OperationID, cmd.TraceID).Warn("message: goal control decision history unavailable",
+		a.logWith(cmd.OperationID, cmd.TraceID).Warn("message: goal control decision history unavailable", "effect", "goal control decision history is omitted from this turn's context",
 			"decision_point", "goal_control_history", "source", "continuation_decisions", "cause_type", fmt.Sprintf("%T", err), "cause", err.Error(),
 			"tool_round_items", len(toolRoundIDs))
 		return byOperation

@@ -45,5 +45,5 @@ func (s *Store) logModelChoiceCommandFailure(commandID seam.OpaqueID, action str
 	if revision > 0 {
 		fields = append(fields, "revision", revision)
 	}
-	s.log.Warn("conversation.model_choice.command_failed", fields...)
+	refusalLog(s.log, err, "conversation.model_choice.command_failed", fields...)
 }

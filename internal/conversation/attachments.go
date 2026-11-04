@@ -34,7 +34,7 @@ func validateAttachment(_ context.Context, attachmentID seam.OpaqueID) (seam.Con
 func (s *Store) ValidateAttachment(ctx context.Context, coordinate seam.AttachmentCoordinate) (seam.ConversationAttachment, error) {
 	a, err := validateAttachment(ctx, coordinate.AttachmentID)
 	if err != nil {
-		s.log.Warn("conversation: attachment missing", "module", "conversation", "attachment_id", coordinate.AttachmentID,
+		s.log.Info("conversation: attachment missing", "module", "conversation", "receipt", true, "effect", "the attachment check is refused and the caller sees why", "attachment_id", coordinate.AttachmentID,
 			"conversation_id", coordinate.ConversationID, "cause_type", "attachment_validation")
 	}
 	return a, err

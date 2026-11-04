@@ -33,7 +33,7 @@ func qualifyChildStopProducer(ctx context.Context, producer *WorkProducer, revis
 func (s *Store) StopUnadmittedChild(ctx context.Context, producer *WorkProducer, command seam.ChildStopCommand) (out seam.ChildStopReply, err error) {
 	defer func() {
 		if err != nil && s != nil && s.log != nil {
-			s.log.Warn("conversation.child.stop_refused", "module", "conversation",
+			refusalLog(s.log, err, "conversation.child.stop_refused", "module", "conversation",
 				"child_work_origin_id", safeLogID(command.ChildWorkOriginID),
 				"command_id", safeLogID(command.CommandID), "producer_revision", command.ProducerRevision,
 				"code", admissionErrorCode(err), "cause_type", admissionErrorCause(err))

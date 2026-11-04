@@ -38,7 +38,7 @@ func (s *Store) RecoverDiscordDeliveries(ctx context.Context, endpoint seam.Surf
 	st.mu.Unlock()
 	for i, id := range sending {
 		if i == maxDiscordBootResends {
-			s.log.Warn("conversation.discord.resend_bound_reached", "module", "conversation", "bound", maxDiscordBootResends, "deliveries", len(sending))
+			s.log.Warn("conversation.discord.resend_bound_reached", "effect", "deliveries past the bound are not resent at boot", "module", "conversation", "bound", maxDiscordBootResends, "deliveries", len(sending))
 		}
 		s.recoverSendingDelivery(ctx, files, id, i >= maxDiscordBootResends)
 	}

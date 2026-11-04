@@ -97,11 +97,13 @@ func (a *Authority) logNativeContextPressure(job *dispatchJob, pressure nativeCo
 		observedAt = m.ObservedAt.UTC().Format(time.RFC3339Nano)
 	}
 	logAt := a.log.Info
+	effect := "none"
 	if pressure.reason == "native_context_budget_unavailable" {
 		// Automatic native compaction is off for this turn; say so loudly.
 		logAt = a.log.Warn
+		effect = "automatic native compaction is off for this turn"
 	}
-	logAt("message.native_context_preparation_decision", "module", "message", "receipt", true,
+	logAt("message.native_context_preparation_decision", "module", "message", "receipt", true, "effect", effect,
 		"operation_id", job.op.operationID, "trace_id", job.op.traceID,
 		"config_revision", job.op.configRevision,
 		"conversation_id", job.cmd.ConversationID, "trigger", pressure.trigger, "reason", pressure.reason,

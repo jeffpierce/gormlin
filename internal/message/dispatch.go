@@ -42,7 +42,7 @@ func (a *Authority) runDispatch(job *dispatchJob) {
 
 	resolver := job.provider.resolver
 	if resolver == nil {
-		log.Warn("message: no credential resolver registered", "decision_point", "route_selection")
+		log.Warn("message: no credential resolver registered", "effect", "the turn fails before dispatch; no credentials were read", "decision_point", "route_selection")
 		typedErr := seam.TypedError{
 			Code: seam.CodeCredentialUnavailable, Phase: seam.PhaseCredential,
 			Retryability: seam.RetryExplicitPolicyOnly, Fallback: seam.FallbackNever,
@@ -58,7 +58,7 @@ func (a *Authority) runDispatch(job *dispatchJob) {
 
 	handle, err := resolver.Resolve(dispatchCtx)
 	if err != nil {
-		log.Warn("message: credential resolution failed", "decision_point", "route_selection", "err", err)
+		log.Warn("message: credential resolution failed", "effect", "the turn fails before dispatch; nothing was sent to the provider", "decision_point", "route_selection", "err", err)
 		typedErr := seam.TypedError{
 			Code: seam.CodeCredentialUnavailable, Phase: seam.PhaseCredential,
 			Retryability: seam.RetryExplicitPolicyOnly, Fallback: seam.FallbackNever,

@@ -37,7 +37,7 @@ func (f *TranscriptFiles) SettleUnfinishedAdmissions(ctx context.Context, inProc
 			return settled, failed, err
 		}
 		if scanned >= maxAdmissionSweepFiles {
-			slog.Warn("admission sweep stopped at its transcript file bound", "module", "conversation", "bound_files", maxAdmissionSweepFiles)
+			slog.Warn("admission sweep stopped at its transcript file bound", "effect", "unsettled admissions in older transcripts are not swept", "module", "conversation", "bound_files", maxAdmissionSweepFiles)
 			break
 		}
 		raw, decodeErr := hex.DecodeString(strings.TrimSuffix(strings.TrimPrefix(name, "gen-"), ".jsonl"))

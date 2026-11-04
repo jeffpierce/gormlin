@@ -62,7 +62,7 @@ func logChildDeliveryShape(s *Store, obs seam.ChildResultObservation, sum childT
 		"reasoning_blocks", sum.ReasoningBlocks, "delivered_blocks", sum.DeliveredBlocks, "delivered_text_bytes", sum.DeliveredBytes,
 		"delivered_input_bytes", deliveredBytes, "final_text", sum.FinalText}
 	if sum.FinalText == "absent" {
-		s.log.Warn("conversation.child.result_final_text_absent", append(attrs, "cause", sum.FinalTextNote)...)
+		s.log.Warn("conversation.child.result_final_text_absent", append(attrs, "cause", sum.FinalTextNote, "effect", "the parent wake carries no final text from the child")...)
 		return
 	}
 	s.log.Info("conversation.child.result_delivery_shaped", attrs...)

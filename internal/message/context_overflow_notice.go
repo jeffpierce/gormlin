@@ -116,7 +116,7 @@ func (a *Authority) noteContextOverflowCompacted(_ context.Context, job *dispatc
 		return
 	}
 	r.checkpointID, r.estimatedBefore, r.estimatedAfter = created.ID, created.EstimatedTokensBefore, created.EstimatedTokensAfter
-	a.logWith(job.op.operationID, job.op.traceID).Warn("message: context overflow compacted",
+	a.logWith(job.op.operationID, job.op.traceID).Info("message: context overflow compacted", "receipt", true,
 		"conversation_id", job.cmd.ConversationID, "config_revision", job.op.configRevision.String(),
 		"provider", r.overflow.Provider, "model", job.binding.VendorModelID, "checkpoint_id", created.ID,
 		"rejected_request", r.rejected.kind, "estimated_tokens_before", created.EstimatedTokensBefore,
@@ -128,7 +128,8 @@ func (a *Authority) noteContextOverflowCompacted(_ context.Context, job *dispatc
 // request it rejected, and whether this request is compacted and retried.
 func (a *Authority) logContextOverflow(job *dispatchJob, req seam.DispatchRequest, r *contextOverflowRecovery, recovery, reason string) {
 	o := r.overflow
-	a.logWith(job.op.operationID, job.op.traceID).Warn("message: provider context overflow",
+	a.logWith(job.op.operationID, job.op.traceID).Log(context.Background(), warnWhen(recovery == "not_attempted"), "message: provider context overflow",
+		"receipt", true, "effect", "recovery "+recovery+"; a request that is not retried ends the turn with the provider's refusal",
 		"decision_point", "context_overflow_recovery", "conversation_id", job.cmd.ConversationID,
 		"config_revision", job.op.configRevision.String(), "provider", o.Provider,
 		"provider_code", o.ProviderCode, "limit_kind", o.LimitKind, "model", req.Binding.VendorModelID,
@@ -146,7 +147,8 @@ func (a *Authority) logContextOverflowFinished(job *dispatchJob, r *contextOverf
 	if retryErr != nil {
 		causeType = typedCauseType(retryErr)
 	}
-	a.logWith(job.op.operationID, job.op.traceID).Warn("message: context overflow recovery finished",
+	a.logWith(job.op.operationID, job.op.traceID).Log(context.Background(), warnWhen(compaction == "failed" || retry == "failed" || retry == "rejected_again" || retry == "not_sent"), "message: context overflow recovery finished",
+		"receipt", true, "effect", "compaction "+compaction+", retry "+retry,
 		"conversation_id", job.cmd.ConversationID, "provider", r.overflow.Provider, "rejected_request", r.rejected.kind,
 		"limit_tokens", overflowCount(r.overflow.LimitTokens), "requested_tokens", overflowCount(r.overflow.RequestedTokens),
 		"compaction_outcome", compaction, "compaction_reason", r.failure, "checkpoint_id", r.checkpointID,

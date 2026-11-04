@@ -120,7 +120,7 @@ func (w *WorkDispatch) BeginWorkDispatch(ctx context.Context, cmd seam.SendComma
 	}
 	defer func() {
 		if err != nil {
-			w.store.log.Warn("conversation.work.dispatch_refused", "module", "conversation", "work_origin_id", w.command.WorkOriginID, "command_id", w.command.CommandID, "cause_type", admissionErrorCause(err), "code", admissionErrorCode(err))
+			refusalLog(w.store.log, err, "conversation.work.dispatch_refused", "module", "conversation", "work_origin_id", w.command.WorkOriginID, "command_id", w.command.CommandID, "cause_type", admissionErrorCause(err), "code", admissionErrorCode(err))
 		}
 	}()
 	workAdmitMu.Lock()

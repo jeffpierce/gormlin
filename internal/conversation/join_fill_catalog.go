@@ -42,7 +42,7 @@ func listConversationFacts(ctx context.Context) ([]conversationFacts, error) {
 			// (once per file per process) and left out; it never hides the
 			// rest of the list.
 			if _, seen := ownerlessReported.LoadOrStore(id, true); !seen {
-				slog.Default().Warn("conversation catalog: transcript does not state a conversation; it is not listed", "module", string(seam.ModuleConversation),
+				slog.Default().Warn("conversation catalog: transcript does not state a conversation; it is not listed", "effect", "the conversation is not listed", "module", string(seam.ModuleConversation),
 					"conversation_id", id, "cause", typed.UnderlyingCause.Type)
 			}
 			continue

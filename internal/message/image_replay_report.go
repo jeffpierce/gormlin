@@ -101,5 +101,5 @@ func (a *Authority) warnImageReplay(ctx context.Context, req seam.DispatchReques
 	if noticeErr != nil {
 		fields = append(fields, "notice_cause", noticeErr)
 	}
-	log.Warn("message: earlier images omitted from request", fields...)
+	log.Warn("message: earlier images omitted from request", append(fields, "effect", "earlier images are left out of the provider request; the transcript is unchanged")...)
 }

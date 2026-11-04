@@ -29,7 +29,7 @@ func (a *Authority) attributeGoalUsage(ctx context.Context, job *dispatchJob, at
 		return nil, nil
 	}
 	typed := goalUsageUnrecorded(err)
-	a.logWith(job.op.operationID, job.op.traceID).Warn("message: goal usage attribution failed", "decision_point", "goal_usage_membership",
+	a.logWith(job.op.operationID, job.op.traceID).Warn("message: goal usage attribution failed", "effect", "this attempt's usage is not attributed to the goal and the attempt is settled failed", "decision_point", "goal_usage_membership",
 		"goal_id", goal.GoalID, "goal_revision", goal.GoalRevision, "attempt_id", attempt, "work_role", goal.WorkRole,
 		"cause_type", typedCauseType(err), "cause", err.Error(), "error_code", typed.Code)
 	settle, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)

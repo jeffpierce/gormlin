@@ -51,7 +51,7 @@ func (s *Store) CaptureChildResult(ctx context.Context, producer *WorkProducer, 
 		refusal, settledNow, settleErr := s.settleChildResultCaptureRefusal(ctx, producer, command, err)
 		if settleErr == nil {
 			if settledNow && s.log != nil {
-				s.log.Warn("conversation.child.result_capture_refused", "module", "conversation", "command_id", safeLogID(command.CommandID),
+				s.log.Info("conversation.child.result_capture_refused", "module", "conversation", "receipt", true, "effect", "the child's result is settled as refused and no parent wake is published", "command_id", safeLogID(command.CommandID),
 					"child_origin_id", safeLogID(command.ChildWorkOriginID), "operation_id", safeLogID(command.Source.OperationID),
 					"source_kind", command.Source.Kind, "source_receipt_id", safeLogID(command.Source.ReceiptID), "code", admissionErrorCode(err),
 					"cause_type", refusal.CauseType, "cause", refusal.Cause)
@@ -62,7 +62,7 @@ func (s *Store) CaptureChildResult(ctx context.Context, producer *WorkProducer, 
 	}
 	if s.log != nil {
 		code, causeType, cause := childCaptureRefusalCause(err)
-		s.log.Warn("conversation.child.result_capture_refused", "module", "conversation", "command_id", safeLogID(command.CommandID),
+		refusalLog(s.log, err, "conversation.child.result_capture_refused", "module", "conversation", "command_id", safeLogID(command.CommandID),
 			"child_origin_id", safeLogID(command.ChildWorkOriginID), "operation_id", safeLogID(command.Source.OperationID),
 			"source_kind", command.Source.Kind, "source_receipt_id", safeLogID(command.Source.ReceiptID), "code", code, "cause_type", causeType, "cause", cause)
 	}

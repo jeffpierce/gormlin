@@ -42,7 +42,7 @@ func (s *Store) QualifyPolicyProviderRuntime(_ context.Context, actual seam.Usag
 		return policyParkMalformed("policy_runtime_source_missing", nil)
 	}
 	if err := config.QualifyPolicyProviderContinuation(*accepted, actual, home); err != nil {
-		s.log.Warn("conversation.policy_park.runtime_refused", "module", "conversation", "operation_id", actual.OperationID,
+		s.log.Warn("conversation.policy_park.runtime_refused", "effect", "the parked turn does not resume on the leased account", "module", "conversation", "operation_id", actual.OperationID,
 			"park_id", h.id, "accepted_account_id", accepted.SelectedBinding.AccountID, "leased_account_id", actual.SelectedBinding.AccountID,
 			"leased_credential_reference_id", actual.CredentialReferenceID, "leased_billing_lane_id", actual.Metadata.BillingLaneID, "error", err)
 		return err

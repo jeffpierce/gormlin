@@ -26,7 +26,8 @@ func (a *Authority) noteReplyStoppedAtContextWindow(ctx context.Context, job *di
 	attempt := job.currentUsageAttemptID
 	receipt := a.recordContextNotice(ctx, job, noticeWindowReached, message,
 		"context-window:"+string(job.op.operationID)+":"+string(attempt))
-	a.logWith(job.op.operationID, job.op.traceID).Warn("message: reply stopped at context window",
+	a.logWith(job.op.operationID, job.op.traceID).Log(ctx, warnWhen(!receipt.recorded), "message: reply stopped at context window", "receipt", true,
+		"effect", "the reply is cut off at the model's window; the chat notice says how to continue",
 		"conversation_id", job.cmd.ConversationID, "config_revision", job.op.configRevision.String(),
 		"model", model, "route_instance_id", req.Binding.RouteInstanceID, "usage_attempt_id", attempt,
 		"tool_calls_not_run", len(outcome.ToolCalls), "notice_recorded", receipt.recorded,

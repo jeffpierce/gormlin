@@ -18,7 +18,7 @@ func (a *Authority) captureSkillContext(ctx context.Context, job *dispatchJob) c
 	catalog, err := a.readSkillCatalog(ctx, job.op.configRevision)
 	if err != nil {
 		if ctx.Err() == nil {
-			a.log.Warn("message: skill catalog unavailable", "module", "message",
+			a.log.Warn("message: skill catalog unavailable", "effect", "this turn runs without the skill catalog", "module", "message",
 				"operation_id", job.op.operationID, "config_revision", job.op.configRevision.String(),
 				"cause_type", fmt.Sprintf("%T", err))
 		}

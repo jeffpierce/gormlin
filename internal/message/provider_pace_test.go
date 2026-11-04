@@ -247,7 +247,7 @@ func TestProviderPaceLongCooldownWaitsUntilCancelledBeforeDispatch(t *testing.T)
 	}()
 	select {
 	case record := <-handler.records:
-		if record.Message != "message: provider route cooldown wait" || record.Level != slog.LevelWarn {
+		if record.Message != "message: provider route cooldown wait" || record.Level != slog.LevelInfo {
 			t.Fatalf("unexpected first pacing diagnostic: %s %q", record.Level, record.Message)
 		}
 	case <-time.After(time.Second):

@@ -41,7 +41,7 @@ func (a *Authority) waitForPolicyPark(ctx context.Context, job *dispatchJob, par
 		if err != nil {
 			cause := typedCauseType(err)
 			if cause != lastCause {
-				a.logWith(job.op.operationID, job.op.traceID).Warn("message: policy park signal unavailable",
+				a.logWith(job.op.operationID, job.op.traceID).Warn("message: policy park signal unavailable", "effect", "the parked turn keeps waiting and re-reads the signal",
 					"park_id", parkID, "cause_type", cause, "terminal_written", false)
 				lastCause = cause
 			}

@@ -30,7 +30,7 @@ func (s *Store) policyParkRuntimeSources(ctx context.Context, operationID, strea
 	}
 	next, err := policyParkStreamCursor(operationID, streamID)
 	if err != nil {
-		s.log.Warn("conversation.policy_park.runtime_stream_rejected", "module", "conversation", "operation_id", operationID,
+		s.log.Warn("conversation.policy_park.runtime_stream_rejected", "effect", "the parked turn cannot resume its stream", "module", "conversation", "operation_id", operationID,
 			"stream_id", streamID, "cause", err.Error())
 		return out, err
 	}
