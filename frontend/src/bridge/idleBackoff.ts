@@ -3,7 +3,7 @@
  * consecutive reply that carries the same signature, and returns to baseMs when the signature changes or reset() is
  * called. Every other page view is driven by a host push (stateTopic.ts); delete this file with the last poller.
  */
-export function backoffMs(baseMs: number, maxMs: number, idle: number): number {
+function backoffMs(baseMs: number, maxMs: number, idle: number): number {
   return Math.min(maxMs, baseMs * 2 ** Math.min(idle, 16));
 }
 
