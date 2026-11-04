@@ -22,9 +22,6 @@ export class ConversationPollCadence {
   }
 
   due(id: string, selected: boolean, now: number): boolean {
-    // The journal tick is the selected conversation's 1.5 s cadence. Comparing against the time the previous sweep
-    // finished would skip every other tick (the sweep takes time), which made the real cadence 3 s.
-    if (selected) return true;
     const seen = this.seen.get(id);
     return seen === undefined || now - seen.lastAt >= this.intervalMs(seen.idle, selected);
   }
