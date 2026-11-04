@@ -113,7 +113,8 @@ func (c *externalMCPClients) run() {
 			c.mu.Unlock()
 			if err != nil && !superseded {
 				c.log.Warn("external MCP configuration applied with unavailable servers", "module", "mcp.client",
-					"config_revision", snapshot.Revision, "cause_type", "server_preparation_failed")
+					"config_revision", snapshot.Revision, "cause_type", "server_preparation_failed", "cause", err.Error(),
+					"effect", "tools_of_unavailable_servers_missing_until_they_connect")
 			}
 		}
 	}

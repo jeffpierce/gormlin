@@ -128,7 +128,7 @@ func (w *windowStartup) repost() {
 		return
 	}
 	if err := w.gate.PostState(w.startup.Status()); err != nil {
-		w.log.Error("startup state post failed", "module", "bridge", "receipt", true, "cause_type", "page_state_post_failed")
+		w.log.Error("startup state post failed", "module", "bridge", "receipt", true, "cause_type", "page_state_post_failed", "cause", err.Error(), "effect", "page_shows_stale_startup_state")
 	}
 }
 
@@ -138,7 +138,7 @@ func (w *windowStartup) postNormal(normal *windowNormal) {
 	}
 	if err := normal.router.PostReady(normal.ready); err != nil {
 		w.log.Error("window ready post failed", "module", "cli", "receipt", true,
-			"stage", "host-ready", "cause_type", "page_state_post_failed")
+			"stage", "host-ready", "cause_type", "page_state_post_failed", "cause", err.Error(), "effect", "page_does_not_receive_ready_state")
 	}
 	attachConfigFileStatus(normal.router, w.log)
 	normal.browser.RepostState()

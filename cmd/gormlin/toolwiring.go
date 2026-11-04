@@ -170,7 +170,8 @@ func configuredBraveKey(authority *config.Authority, log *slog.Logger) func() st
 		}
 		key := snapshot.Config.WebSearchBraveKey
 		if secretstore.IsProtected(key) {
-			log.Error("web search key is saved but could not be opened; save it again in Admin > Integrations", "module", "tools.web_search", "store", secretstore.Method())
+			log.Error("web search key is saved but could not be opened; save it again in Admin > Integrations", "module", "tools.web_search", "store", secretstore.Method(),
+				"cause", "stored_key_not_decryptable", "effect", "web_search_unavailable_until_key_saved_again")
 			return ""
 		}
 		return key

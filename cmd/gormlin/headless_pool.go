@@ -70,7 +70,7 @@ func (p *headlessBrowsers) lease(ctx context.Context) (*headlessLease, error) {
 		return lease, nil
 	}
 	if len(p.leases) >= headlessMaxBrowsers {
-		p.log.Warn("headless browser pool full", "module", "browser", "receipt", true,
+		p.log.Info("headless browser pool full", "module", "browser", "receipt", true,
 			"operation_id", execution.OperationID, "open", len(p.leases), "limit", headlessMaxBrowsers)
 		return nil, fmt.Errorf("headless browser: %d agent browsers are already open; retry when another agent run ends", len(p.leases))
 	}

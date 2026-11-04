@@ -10,6 +10,6 @@ func (w *windowStartup) recoverGoalContinuations() {
 		return
 	}
 	if err := normal.recoverGoals(w.ctx); err != nil && w.ctx.Err() == nil {
-		w.log.Warn("goal continuation recovery failed", "module", "goals", "cause_type", "continuation_recovery_failed")
+		w.log.Warn("goal continuation recovery failed", "module", "goals", "cause_type", "continuation_recovery_failed", "cause", err.Error(), "effect", "goal_continuations_not_resumed")
 	}
 }

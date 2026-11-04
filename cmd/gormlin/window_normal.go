@@ -193,7 +193,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 	registerToolFaceDiagnostics(d.diagnostics, normal.toolFace, w.log)
 	normal.workspaceChooser, normal.onboardingAPIKey = w.composeWorkspaceChooser(d), w.composeOnboardingAPIKey(d)
 	if startErr := toastDelivery.Start(w.ctx); startErr != nil {
-		w.log.Warn("alerts native delivery unavailable", "module", "alerts", "error_type", "sink_start", "error", startErr.Error())
+		noteNativeAlertStart(w.log, startErr)
 	}
 	identity := w.startNormalBrowser(d, browser, authority, palace)
 	if err := ctx.Err(); err != nil {

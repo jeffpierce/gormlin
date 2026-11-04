@@ -134,7 +134,7 @@ func (b *browserWiring) applyTabPresentation(handle cef.Handle, rect cef.Rect, h
 	}
 	err, presentationErr := b.adapter.host.ApplyPresentation(handle, renderer, holes, zoom, visible)
 	if runtime.GOOS == "darwin" && errors.Is(err, cef.ErrStageMeasurementPending) {
-		b.log.Warn("browser selected tab awaiting current geometry", "module", "browser", "handle", handle, "cause", err, "retry", "current_shell_remeasure")
+		b.log.Debug("browser selected tab awaiting current geometry", "module", "browser", "handle", handle, "cause", err, "retry", "current_shell_remeasure")
 		return nil
 	}
 	if presentationErr != nil {

@@ -75,7 +75,7 @@ func startConfigFileWatch(ctx context.Context, authority *config.Authority, path
 					if lastSeenDigest == digest {
 						lastSeenDigest = ""
 					}
-					log.Warn("configuration file apply raced another settings change; retrying against the new revision", "module", "config",
+					log.Info("configuration file apply raced another settings change; retrying against the new revision", "module", "config",
 						"file_digest", digest, "command_id", commandID, "cause", "config_stale", "expected_revision", expected,
 						"observed_revision", observed, "attempt", staleAttempts, "max_attempts", fileStaleRetries)
 					publish(configFileStatus{FileDigest: digest, CommandID: commandID, Outcome: configFileWaiting,

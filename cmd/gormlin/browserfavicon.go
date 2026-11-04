@@ -34,10 +34,10 @@ func validFaviconURL(raw string) string {
 func (b *browserWiring) observeFavicon(ev cef.Event) {
 	icon, refusal := ev.FaviconURL, ""
 	if ev.FaviconUnreadable {
-		b.log.Warn("browser favicon list unreadable", "module", string(seam.ModuleBrowser), "tab_handle", ev.Handle)
+		b.log.Debug("browser favicon list unreadable", "module", string(seam.ModuleBrowser), "tab_handle", ev.Handle)
 	} else if icon != "" {
 		if refusal = validFaviconURL(icon); refusal != "" {
-			b.log.Warn("browser favicon refused", "module", string(seam.ModuleBrowser), "tab_handle", ev.Handle, "reason", refusal)
+			b.log.Debug("browser favicon refused", "module", string(seam.ModuleBrowser), "tab_handle", ev.Handle, "reason", refusal)
 		}
 	}
 	if refusal != "" || ev.FaviconUnreadable {

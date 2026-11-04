@@ -41,7 +41,7 @@ func (b *browserWiring) adoptPopupTab(ev cef.Event) {
 	b.mu.Unlock()
 	switch {
 	case stopping || b.browserWindowTearingDown():
-		b.log.Warn("browser popup tab adoption refused", append(args, "reason", "browser_shutting_down",
+		b.log.Info("browser popup tab adoption refused", append(args, "reason", "browser_shutting_down",
 			"effect", "host_shutdown_closes_it")...)
 		return
 	case duplicate:

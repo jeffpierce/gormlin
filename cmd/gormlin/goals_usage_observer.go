@@ -76,14 +76,14 @@ func (o *goalUsageObserver) run() {
 		next, err := o.runtime.ReconcileCompletionAccountingPage(o.ctx, cursor, 25)
 		if err != nil {
 			if o.ctx.Err() == nil {
-				o.log.Warn("goal accounting startup recovery failed", "module", "goals", "cause_type", "completion_accounting_recovery_failed")
+				o.log.Warn("goal accounting startup recovery failed", "module", "goals", "cause_type", "completion_accounting_recovery_failed", "cause", err.Error(), "effect", "goal_usage_not_settled_until_next_recovery")
 			}
 		}
 		if next == "" {
 			break
 		}
 		if next == cursor {
-			o.log.Error("goal accounting recovery cursor repeated", "module", "goals", "cause_type", "recovery_cursor_repeated")
+			o.log.Error("goal accounting recovery cursor repeated", "module", "goals", "cause_type", "recovery_cursor_repeated", "effect", "completion_accounting_recovery_stopped_early")
 			break
 		}
 		cursor = next
@@ -104,7 +104,7 @@ func (o *goalUsageObserver) run() {
 					return
 				}
 				if err := o.runtime.ObserveUsageAttemptChange(o.ctx, attempt); err != nil && o.ctx.Err() == nil {
-					o.log.Warn("goal accounting usage settlement failed", "module", "goals", "attempt_id", attempt, "cause_type", "completion_accounting_observation_failed")
+					o.log.Warn("goal accounting usage settlement failed", "module", "goals", "attempt_id", attempt, "cause_type", "completion_accounting_observation_failed", "cause", err.Error(), "effect", "goal_usage_not_settled_until_next_change")
 				}
 			}
 			for goal := range goals {
@@ -112,7 +112,7 @@ func (o *goalUsageObserver) run() {
 					return
 				}
 				if err := o.runtime.ObserveGoalAccountingChange(o.ctx, o.principal, goal); err != nil && o.ctx.Err() == nil {
-					o.log.Warn("goal accounting scope settlement failed", "module", "goals", "goal_id", goal, "cause_type", "completion_accounting_observation_failed")
+					o.log.Warn("goal accounting scope settlement failed", "module", "goals", "goal_id", goal, "cause_type", "completion_accounting_observation_failed", "cause", err.Error(), "effect", "goal_usage_not_settled_until_next_change")
 				}
 			}
 		}
@@ -123,12 +123,12 @@ func (o *goalUsageObserver) run() {
 // left pending their result; see goalruntime.SettleStaleCancellations.
 func (o *goalUsageObserver) settleStaleCancellations() {
 	if err := o.runtime.SettleStaleCancellations(o.ctx, o.principal, o.started, o.log); err != nil && o.ctx.Err() == nil {
-		o.log.Warn("goal stop cancellation settlement failed", "module", "goals", "cause_type", "cancellation_settlement_failed")
+		o.log.Warn("goal stop cancellation settlement failed", "module", "goals", "cause_type", "cancellation_settlement_failed", "cause", err.Error(), "effect", "stopped_goal_cancellation_left_pending")
 	}
 }
 
 func (o *goalUsageObserver) reconcileChildAttribution() {
 	if err := o.runtime.ReconcileUsageAttribution(o.ctx, 25); err != nil && o.ctx.Err() == nil {
-		o.log.Warn("goal child usage attribution recovery failed", "module", "goals", "cause_type", "usage_attribution_recovery_failed")
+		o.log.Warn("goal child usage attribution recovery failed", "module", "goals", "cause_type", "usage_attribution_recovery_failed", "cause", err.Error(), "effect", "child_usage_not_attributed_until_next_recovery")
 	}
 }

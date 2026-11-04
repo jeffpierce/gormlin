@@ -45,7 +45,7 @@ func (b *browserWiring) routeContextMenuEvent(ev cef.Event) {
 		return
 	}
 	if ev.ContextKind == 2 {
-		b.log.Warn("cef.context_menu.clipboard_dispatch", "module", string(seam.ModuleBrowser),
+		b.log.Info("cef.context_menu.clipboard_dispatch", "module", string(seam.ModuleBrowser),
 			"receipt", true, "operation_id", requestID, "handle", ev.Handle,
 			"context_kind", ev.ContextKind, "action", action,
 			"decision", "rejected", "cause", "shell_event_routed_elsewhere")

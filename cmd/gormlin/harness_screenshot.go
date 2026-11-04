@@ -59,7 +59,7 @@ func registerHarnessScreenshot(registry *tools.Registry, host *cef.Host, shellHa
 		}
 		if cause := secure.refusal(); cause != "" {
 			execution := tools.ExecutionContextFrom(ctx)
-			log.WarnContext(ctx, "browser.secure.refused", "module", "shell", "receipt", true,
+			log.InfoContext(ctx, "browser.secure.refused", "module", "shell", "receipt", true,
 				"feature", "harness_screenshot", "cause", cause,
 				"operation_id", execution.OperationID, "tool_call_id", call.ID)
 			result := tools.TextResult(cause + ": harness_screenshot can't capture Gormlin's window while a secure tab is open")

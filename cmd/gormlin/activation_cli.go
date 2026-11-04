@@ -11,11 +11,13 @@ package main
 //     that makes the click possible in the first place.
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"os"
+	"runtime"
 	"sync"
 	"time"
 
@@ -85,8 +87,14 @@ func openActivationRoute(relay *activationRelay, holder *singleinstance.Holder, 
 		log.Warn("activation protocol not registered", "module", "alerts", "receipt", true,
 			"stage", "activation-protocol", "error_type", fmt.Sprintf("%T", execErr), "error", execErr.Error())
 	} else if registration, regErr := alerts.RegisterActivationProtocol(executable, launchRoot, log); regErr != nil {
-		log.Warn("activation protocol not registered", "module", "alerts", "receipt", true,
-			"stage", "activation-protocol", "key", registration.Key,
+		// A host with no protocol handler to register (Linux) is a designed state;
+		// on Windows or macOS the same error means notification clicks cannot activate Gormlin.
+		level := slog.LevelWarn
+		if runtime.GOOS != "windows" && runtime.GOOS != "darwin" {
+			level = slog.LevelInfo
+		}
+		log.Log(context.Background(), level, "activation protocol not registered", "module", "alerts", "receipt", true,
+			"stage", "activation-protocol", "key", registration.Key, "effect", "notification_clicks_do_not_activate_gormlin",
 			"error_type", fmt.Sprintf("%T", regErr), "error", regErr.Error())
 	} else {
 		log.Info("boot receipt", "module", "cli", "receipt", true, "stage", "activation-protocol",
