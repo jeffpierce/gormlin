@@ -30,7 +30,11 @@ const (
 	// StateTopicWorkspacePicker says a native folder picker closed. Its scope is the picker's command id.
 	StateTopicWorkspacePicker StateTopic = "workspace_picker"
 	// StateTopicPalaceIndex says an index run of one Palace database moved. Its scope is the database name.
-	StateTopicPalaceIndex     StateTopic = "palace.index"
+	StateTopicPalaceIndex  StateTopic = "palace.index"
+	StateTopicCodexInstall StateTopic = "codex.install"
+	// StateTopicLocalModels says a local model operation (a pull, an Ollama install or embedding setup) moved. Its
+	// scope is the operation id.
+	StateTopicLocalModels     StateTopic = "onboarding.local"
 	StateTopicDiagnostics     StateTopic = "diagnostics"
 	StateTopicCaptureRefusals StateTopic = "child_capture_refusals"
 	StateTopicConfig          StateTopic = "config"

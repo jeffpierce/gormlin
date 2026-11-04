@@ -19,13 +19,12 @@ function reply(attempts = 0, pending = 0, tokens = null) {
 }
 function harness() {
   let now = Date.parse('2026-10-18T10:39:40.326Z');
-  const timers = new Set(); const requests = []; const readings = [];
-  const timing = { now: () => new Date(now).toISOString(), after(delay, callback) {
-    const timer = { at: now + delay, callback }; timers.add(timer); return () => timers.delete(timer);
-  } };
+  const listeners = new Set(); const requests = []; const readings = [];
+  const timing = { now: () => new Date(now).toISOString(), changed(callback) { listeners.add(callback); return () => listeners.delete(callback); } };
   const reader = createJobsUsageReader({ usageSummary(query) { return new Promise((resolve, reject) => requests.push({ query, resolve, reject })); } }, (reading) => readings.push(reading), timing);
-  return { reader, requests, readings, timers, latest: () => readings.at(-1),
-    async advance(ms) { now += ms; for (const timer of [...timers]) if (timer.at <= now) { timers.delete(timer); timer.callback(); } await flush(); } };
+  // advance() moves the clock and delivers one host "usage moved" push to the reader.
+  return { reader, requests, readings, listeners, latest: () => readings.at(-1),
+    async advance(ms) { now += ms; for (const listener of [...listeners]) listener(); await flush(); } };
 }
 
 test('selected running Jobs attempt refreshes to settled usage without a task reselect and without overlapping reads', async () => {
@@ -46,24 +45,22 @@ test('selected running Jobs attempt refreshes to settled usage without a task re
   assert.equal(h.latest().reply, settled, 'canonical counters and source identities are retained verbatim');
   assert.equal(h.latest().reply.totals.counters.total_tokens, 13912);
   assert.equal(jobsUsageCoverageState(h.latest()), 'applied');
-  assert.equal(h.timers.size, 0, 'unknown money does not prolong terminal polling');
+  await h.advance(5000); assert.equal(h.requests.length, 3, 'a settled attempt reads nothing more when usage moves');
   h.reader.dispose();
 });
 
-test('terminal follow-through catches late usage, then stops even if a final observation never arrives', async () => {
+test('terminal follow-through catches late usage when the host reports it, then stops reading', async () => {
   const h = harness(); h.reader.update({ ...scope, active: false, lifecycle: 'completed' });
-  for (let index = 0; index < 4; index++) {
-    h.requests[index].resolve(reply()); await flush();
-    if (index < 3) await h.advance(5000);
-  }
-  assert.equal(h.requests.length, 4); assert.equal(h.timers.size, 0);
+  h.requests[0].resolve(reply()); await flush();
+  assert.equal(h.requests.length, 1, 'nothing is read on a timer while no usage moves');
   assert.equal(jobsUsageCoverageState(h.latest()), 'no-data');
+  await h.advance(5000); assert.equal(h.requests.length, 2, 'usage moving reads an unsettled finished attempt again');
   h.reader.dispose();
   const late = harness(); late.reader.update({ ...scope, active: false, lifecycle: 'completed' });
   late.requests[0].resolve(reply(1, 1)); await flush(); await late.advance(5000);
   late.requests[1].resolve(reply(1, 0, 0)); await flush();
   assert.equal(jobsUsageCoverageState(late.latest()), 'applied', 'an actual complete zero-token attempt remains complete');
-  assert.equal(late.timers.size, 0); late.reader.dispose();
+  await late.advance(5000); assert.equal(late.requests.length, 2); late.reader.dispose();
 });
 
 test('attempt switches drop superseded replies, keep requests serial, and disposal cancels queued work', async () => {
@@ -76,7 +73,7 @@ test('attempt switches drop superseded replies, keep requests serial, and dispos
   h.reader.update({ ...next, lifecycle: 'new-attempt:completed', active: false });
   h.reader.dispose(); const count = h.readings.length;
   h.requests[1].resolve(reply(1, 0, 0)); await flush(); await h.advance(30000);
-  assert.equal(h.requests.length, 2); assert.equal(h.readings.length, count); assert.equal(h.timers.size, 0);
+  assert.equal(h.requests.length, 2); assert.equal(h.readings.length, count); assert.equal(h.listeners.size, 0);
 });
 
 test('a refresh failure retains the last canonical observation with stale coverage', async () => {
@@ -86,5 +83,5 @@ test('a refresh failure retains the last canonical observation with stale covera
   assert.equal(h.latest().reply, known); assert.equal(h.latest().reply.as_of, known.as_of);
   assert.equal(h.latest().error, 'Usage query unavailable'); assert.equal(jobsUsageCoverageState(h.latest()), 'stale');
   await h.advance(5000); assert.equal(jobsUsageCoverageState(h.latest()), 'stale', 'last-good data stays stale until a successful refresh');
-  h.reader.dispose(); assert.equal(h.timers.size, 0);
+  h.reader.dispose(); assert.equal(h.listeners.size, 0);
 });

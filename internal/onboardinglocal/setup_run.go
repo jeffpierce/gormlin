@@ -191,6 +191,7 @@ func (m *Manager) setStage(op *operation, stage string, revision uint64, endpoin
 	m.mu.Lock()
 	op.stage, op.revision, op.endpoint, op.model, op.pullModel = stage, revision, endpoint, model, model
 	op.view.Stage, op.view.ConfigRevision, op.view.Endpoint, op.view.Model, op.view.ObservedAt = stage, revision, endpoint, model, now()
+	m.changed(op.id)
 	m.mu.Unlock()
 }
 
@@ -198,6 +199,7 @@ func (m *Manager) updateTarget(op *operation, revision uint64, endpoint, model s
 	m.mu.Lock()
 	op.revision, op.endpoint, op.model, op.pullModel = revision, endpoint, model, model
 	op.view.ConfigRevision, op.view.Endpoint, op.view.Model, op.view.ObservedAt = revision, endpoint, model, now()
+	m.changed(op.id)
 	m.mu.Unlock()
 }
 
@@ -210,6 +212,7 @@ func (m *Manager) finishSetup(op *operation, status, cause, digest string) {
 		}
 	}
 	op.view.Status, op.view.Cause, op.view.Digest, op.view.ObservedAt = seam.LocalModelOperationStatus(status), cause, digest, now()
+	m.changed(op.id)
 	m.mu.Unlock()
 	m.log.Info("Ollama embedding setup completed", "operation_id", op.id, "status", status, "cause", cause, "config_revision", op.revision)
 }

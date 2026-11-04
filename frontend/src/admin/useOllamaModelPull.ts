@@ -2,14 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { LocalModelOperation } from '../bridge/generated/onboardingLocal.gen';
 import { adminErrorText } from './adminErrorText';
+import { subscribePushedRead } from '../bridge/stateTopic';
 
-const POLL_MS = 1000;
 export const pullFinished = (operation: LocalModelOperation | null): boolean => operation !== null && !['queued', 'running'].includes(operation.status);
 
 /**
  * One in-app Ollama model pull (the host's onboarding.local-models pull
  * command). The host owns the download; this only starts it, reads its state
- * once a second until it ends, and asks the host to cancel. A failed read stops
+ * whenever the host reports a change until it ends, and asks the host to cancel. A failed read stops
  * the loop and says so; it is never retried silently, and the pull keeps running
  * on the host.
  */
@@ -25,14 +25,26 @@ export function useOllamaModelPull(client: HostClient, onSucceeded: () => void) 
     const mine = ++loop.current;
     let current = first;
     setOperation(current);
-    while (alive.current && loop.current === mine && !pullFinished(current)) {
-      await new Promise((resolve) => setTimeout(resolve, POLL_MS));
-      if (!alive.current || loop.current !== mine) return;
-      try {
-        const reply = await client.readOnboardingLocalModels(current.operation_id);
-        if (!reply.operation) { setError('The host no longer reports this pull. Check the model list.'); return; }
-        current = reply.operation; setOperation(current);
-      } catch (cause) { setError(`The pull's progress could not be read: ${adminErrorText(cause, 'The host reply was unavailable.')} The pull keeps running on the host; refresh the model list to see the result.`); return; }
+    if (!pullFinished(current)) {
+      await new Promise<void>((resolve) => {
+        let stop: (() => void) | undefined; let done = false;
+        const finish = () => { done = true; stop?.(); resolve(); };
+        // The host reports each change of this pull as one event scoped to its operation id; nothing is polled.
+        stop = subscribePushedRead(client, 'onboarding.local', async () => {
+          if (done) return;
+          if (!alive.current || loop.current !== mine) { finish(); return; }
+          try {
+            const reply = await client.readOnboardingLocalModels(current.operation_id);
+            if (!reply.operation) { setError('The host no longer reports this pull. Check the model list.'); finish(); return; }
+            current = reply.operation; setOperation(current);
+            if (pullFinished(current)) finish();
+          } catch (cause) {
+            setError(`The pull's progress could not be read: ${adminErrorText(cause, 'The host reply was unavailable.')} The pull keeps running on the host; refresh the model list to see the result.`);
+            finish();
+          }
+        }, { scope: first.operation_id, minGapMs: 500 });
+        if (done) stop();
+      });
     }
     if (alive.current && loop.current === mine && current.status === 'succeeded') onSucceeded();
   }, [client, onSucceeded]);

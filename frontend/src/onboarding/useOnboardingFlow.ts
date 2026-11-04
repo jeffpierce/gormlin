@@ -1,3 +1,4 @@
+import { subscribePushedRead } from '../bridge/stateTopic';
 import { useEffect, useRef, useState } from 'react';
 import type { HostClient, HostReady } from '../bridge/client';
 import type { ProviderTopology } from '../bridge/generated/providers.gen';
@@ -88,7 +89,7 @@ export function useOnboardingFlow(client: HostClient, topology: ProviderTopology
   };
   useEffect(() => {
     if (!connected || step !== 'provider' && models.inventory?.config_revision === view?.config_revision) return;
-    let active = true; let timer: ReturnType<typeof setTimeout> | undefined;
+    let active = true;
     const observe = async () => {
       try {
         const observed = await topology.refresh(); if (!active) return;
@@ -96,12 +97,15 @@ export function useOnboardingFlow(client: HostClient, topology: ProviderTopology
         if (!exact) throw { code: 'enrolled_route_not_observed' };
         setOwnTopology((old) => old && old.config_revision > observed.config_revision ? old : observed);
         if (step === 'provider' && !reuse) { setReuse(true); setMode(exact.execution_modes[0] ?? 'ordinary'); setStep('model'); setError(''); }
-      } catch (cause) { if (active) { failure(cause); timer = setTimeout(() => void observe(), 1000); } }
+      } catch (cause) { if (active) failure(cause); }
     };
     // A connection that committed but whose topology read failed is observed,
     // never enrolled again. A catalog revision change refreshes its exact route.
-    if (!reuse || step === 'model' && models.inventory && models.inventory.config_revision !== view?.config_revision) void observe();
-    return () => { active = false; if (timer !== undefined) clearTimeout(timer); };
+    // A failed read is observed again when the host applies a new configuration revision (the topology changes with it),
+    // not on a timer.
+    const stop = !reuse || step === 'model' && models.inventory && models.inventory.config_revision !== view?.config_revision
+      ? subscribePushedRead(client, 'config', observe) : undefined;
+    return () => { active = false; stop?.(); };
   }, [connected?.accountId, connected?.routeInstanceId, models.inventory?.config_revision, reuse, step, topology.refresh, view?.config_revision]);
   const chosenAccount = connected && reuse ? view?.accounts.find((row) => row.account_id === connected.accountId)?.label : undefined;
   return { step, busy, error, connected, route, models, modelId, setModelId, mode, setMode, chosenAccount,

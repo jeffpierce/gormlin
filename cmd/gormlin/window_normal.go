@@ -290,7 +290,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 	if browser.webmcp != nil {
 		normal.deps.StateSources = append(normal.deps.StateSources, browser.webmcp)
 	}
-	normal.deps.StateSources = append(normal.deps.StateSources, pools, heartbeatStore, palaceIndex)
+	normal.deps.StateSources = append(normal.deps.StateSources, pools, heartbeatStore, palaceIndex, localModels)
 	if identity != nil {
 		normal.deps.StateSources = append(normal.deps.StateSources, identity)
 	}
@@ -305,6 +305,9 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 	}
 	palaceSide.applyDeps(&normal.deps, palace, normal.palaceIndex) // every Palace member of Deps, in one place (window_normal_palace.go)
 	w.wireNormalProviderAdmin(d, normal)
+	if installer, ok := normal.codexInstall.(bridge.StateSource); ok {
+		normal.deps.StateSources = append(normal.deps.StateSources, installer)
+	}
 	logPalaceCrosslinkReceipt(palaceSide.surfaces, w.log)
 	normal.ready, err = buildHostReady(d, usageMetadata, w.registry.Definitions(), globalWork)
 	if err != nil {

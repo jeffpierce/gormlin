@@ -22,6 +22,7 @@ func (s *Service) setExit(op *operation, code int64) {
 	op.observation.ExitCode = &code
 	op.observation.ObservedAt = nowText()
 	s.last = cloneObservation(op.observation)
+	s.changed()
 }
 
 func (s *Service) recordTerminationFailure(op *operation, err error) {
@@ -43,6 +44,7 @@ func (s *Service) recordCause(op *operation, cause seam.CodexInstallCause, detai
 	}
 	op.observation.ObservedAt = nowText()
 	s.last = cloneObservation(op.observation)
+	s.changed()
 }
 
 func (s *Service) recordWaitFailure(op *operation, err error) {
@@ -56,6 +58,7 @@ func (s *Service) recordWaitFailure(op *operation, err error) {
 	}
 	op.observation.ObservedAt = nowText()
 	s.last = cloneObservation(op.observation)
+	s.changed()
 }
 
 func (s *Service) recordStartFailure(op *operation, err error) {
@@ -67,6 +70,7 @@ func (s *Service) recordStartFailure(op *operation, err error) {
 	op.observation.CauseType = seam.CodexInstallCauseLaunchFailed
 	op.observation.ObservedAt = nowText()
 	s.last = cloneObservation(op.observation)
+	s.changed()
 }
 
 func (s *Service) snapshot(op *operation) seam.CodexInstallObservation {

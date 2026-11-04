@@ -238,6 +238,9 @@ export function useReview(client: HostClient, enabled: boolean, runId: string, o
         if (SETTLING.includes(next.state)) timer = setTimeout(() => void observe(), 1500);
       } catch (cause) { if (cause !== SUPERSEDED && current()) patch(view, selected, (previous) => ({ ...previous, stale: true, readError: messageOf(cause, 'Landing outcome could not be read. Refresh to reconcile.') })); }
     };
+    // DECLARED EXCEPTION (with the list poll above): while a change is landing, its state is read on a timer. The review
+    // store does land proposals, but it reports no state change to anyone, and the git outcome behind it is not
+    // observed either; a push needs the landing owner to call a change hook at each state it writes.
     timer = setTimeout(() => void observe(), 1000);
     return () => { alive = false; clearTimeout(timer); };
   }, [isCurrent, patch, qualified, readProposal, selected, settlingId, view]);
