@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"net/url"
 
 	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
@@ -60,8 +59,9 @@ func (b *browserWiring) observeFavicon(ev cef.Event) {
 		tab.FaviconURL = ""
 	}
 	b.mu.Unlock()
-	if secure {
-		b.logSecureRefused(context.Background(), "favicon", causeSecureStoreRefused, secureURL)
+	if secure { // the host's own skip, on every secure page load: nobody's request was refused, so not a WARN
+		b.log.Debug("browser.secure.favicon_skipped", "module", string(seam.ModuleBrowser),
+			"origin", secureOrigin(secureURL), "cause", causeSecureStoreRefused)
 	}
 	if icon != "" {
 		go b.loadFavicon(ev.Handle, icon, func(dataURL string) { b.applyFetchedFavicon(ev.Handle, icon, dataURL) })

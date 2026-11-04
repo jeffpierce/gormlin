@@ -136,9 +136,11 @@ func runWindow(ctx context.Context, d windowDeps, exitAfterSeconds int) (reason 
 	log.Info("window receipt", "module", "cli", "receipt", true, "stage", "shell-start",
 		"renderer", "cef", "shell_handle", shellHandle, "content_folder", folder,
 		"initial_url", shell.RedactNavigationURL(initialURL))
-	registerHarnessScreenshot(registry, host, shellHandle, objects, log)
+	harnessSecure := &harnessSecureProbe{}
+	registerHarnessScreenshot(registry, host, shellHandle, objects, harnessSecure, log)
 	w := &windowStartup{publishedCh: make(chan struct{}), ctx: ctx, cancel: cancel, d: d, startup: startup, computer: computer,
-		jobs: commandJobs, jobFiles: jobFiles, registry: registry, store: store,
+		harnessSecure: harnessSecure,
+		jobs:          commandJobs, jobFiles: jobFiles, registry: registry, store: store,
 		surface: surface, objects: objects, lanes: lanes, sh: sh, log: log}
 	go w.watchShellChannelRetirement(host)
 	defer timedTeardown(log, "provider-host", func() { err = errors.Join(err, closeHostProviders(w.providers, log)) },

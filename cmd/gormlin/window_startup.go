@@ -19,6 +19,7 @@ import (
 
 type windowStartup struct {
 	computer         *computeruse.Service
+	harnessSecure    *harnessSecureProbe // harness_screenshot's secure-tab refusal (harness_screenshot.go)
 	ctx              context.Context
 	cancel           context.CancelCauseFunc
 	d                windowDeps
