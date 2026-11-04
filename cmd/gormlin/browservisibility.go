@@ -27,6 +27,7 @@ const (
 	causeClosedSuccessor    = "tab_closed_successor"
 	causeFinalTabRestore    = "final_tab_restore" // the last tab closed natively; Home replaces it
 	causePagePopupTab       = "page_popup_tab"    // a page's tab-disposition popup, adopted as a tab
+	causeContextMenuLink    = "context_menu_link" // the page menu's "Open link in new tab"
 )
 
 // stageVisibilityCause classifies one stage.rect report. The shell posts
