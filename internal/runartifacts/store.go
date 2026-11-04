@@ -3,8 +3,8 @@ package runartifacts
 import (
 	"context"
 	"log/slog"
-	"sync"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/joboutput"
 	"github.com/jeffpierce/gormlin/internal/jobs"
@@ -36,7 +36,7 @@ type Store struct {
 	editor            EditorReader
 	jobs              CommandJobs
 	log               *slog.Logger
-	noted             sync.Map // repeat_log.go: key to last warned cause
+	noted             diag.Transition // repeat_log.go: one episode per degraded-evidence key
 }
 
 // CommandJobs reads the command jobs of a run: their job files and the output

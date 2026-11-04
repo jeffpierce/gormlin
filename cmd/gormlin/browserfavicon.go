@@ -1,17 +1,16 @@
 package main
 
 import (
-	"context"
 	"log/slog"
 	"net/url"
-	"sync/atomic"
 
 	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // faviconListWarned makes the unreadable-icon-list WARN fire once per process.
-var faviconListWarned atomic.Bool
+var faviconListWarned diag.Transition
 
 // maxFaviconURLBytes bounds an icon address the host will fetch.
 const maxFaviconURLBytes = 2048
@@ -41,12 +40,8 @@ func (b *browserWiring) observeFavicon(ev cef.Event) {
 	icon, refusal := ev.FaviconURL, ""
 	if ev.FaviconUnreadable {
 		// A Gormlin defect (missing libcef export or failed read), not page input: warn once per process.
-		level := slog.LevelDebug
-		if faviconListWarned.CompareAndSwap(false, true) {
-			level = slog.LevelWarn
-		}
-		b.log.Log(context.Background(), level, "browser favicon list unreadable", "module", string(seam.ModuleBrowser), "tab_handle", ev.Handle,
-			"cause", "favicon_list_unreadable", "effect", "tab_icons_not_shown")
+		faviconListWarned.Fail(b.log, slog.LevelWarn, "list", "favicon_list_unreadable", "browser favicon list unreadable", "module", string(seam.ModuleBrowser), "tab_handle", ev.Handle,
+			"effect", "tab_icons_not_shown")
 	} else if icon != "" {
 		if refusal = validFaviconURL(icon); refusal != "" {
 			b.log.Debug("browser favicon refused", "module", string(seam.ModuleBrowser), "tab_handle", ev.Handle, "reason", refusal)

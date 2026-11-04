@@ -29,11 +29,11 @@ func (e *Executor) reconcileJobResults(ctx context.Context, revision uint64) err
 		}
 		_, recordErr := e.jobResults.RecordJobResultDelivery(ctx, row.ResultID, row.Revision, delivery)
 		if recordErr != nil {
-			e.notes.note(e.log, slog.LevelError, "retain:"+string(row.ResultID), "job result delivery retention incomplete",
-				boundedError(recordErr), "receipt", true, "result_id", row.ResultID, "job_id", row.Result.Source.JobID, "effect", "delivery state not saved; retried each pass")
+			e.notes.Fail(e.log, slog.LevelError, "retain:"+string(row.ResultID), boundedError(recordErr), "job result delivery retention incomplete",
+				"receipt", true, "result_id", row.ResultID, "job_id", row.Result.Source.JobID, "effect", "delivery state not saved; retried each pass", "cause", boundedError(recordErr))
 			continue
 		}
-		e.notes.recovered(e.log, "retain:"+string(row.ResultID), "job result delivery retention recovered", "result_id", row.ResultID)
+		e.notes.Recover(e.log, "retain:"+string(row.ResultID), "job result delivery retention recovered", "result_id", row.ResultID)
 		if row.State != delivery.State || row.ReasonCode != delivery.ReasonCode {
 			fields := []any{"receipt", true, "delivery_kind", "conversation_inbox", "result_id", row.ResultID,
 				"job_id", row.Result.Source.JobID, "job_attempt_id", row.Result.Source.JobAttemptID,

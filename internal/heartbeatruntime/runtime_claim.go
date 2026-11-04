@@ -2,6 +2,7 @@ package heartbeatruntime
 
 import (
 	"context"
+	"log/slog"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/heartbeat"
@@ -22,10 +23,10 @@ func (s *Service) tickSchedule(schedule seam.HeartbeatSchedule, now time.Time) {
 	snapshot, err := s.Configuration.Read(ctx)
 	if err != nil {
 		cancel()
-		s.notes.note(s.Logger, "master:"+string(schedule.ScheduleID), "heartbeat.master_read_failed", err.Error(), "module", "heartbeat", "schedule_id", schedule.ScheduleID, "effect", "due occurrence not claimed; retried each tick")
+		s.notes.Fail(s.Logger, slog.LevelWarn, "master:"+string(schedule.ScheduleID), err.Error(), "heartbeat.master_read_failed", "module", "heartbeat", "schedule_id", schedule.ScheduleID, "effect", "due occurrence not claimed; retried each tick", "cause", err.Error())
 		return
 	}
-	s.notes.recovered(s.Logger, "master:"+string(schedule.ScheduleID), "heartbeat.master_read_recovered", "module", "heartbeat", "schedule_id", schedule.ScheduleID)
+	s.notes.Recover(s.Logger, "master:"+string(schedule.ScheduleID), "heartbeat.master_read_recovered", "module", "heartbeat", "schedule_id", schedule.ScheduleID)
 	prepared, prepareErr := s.Configuration.PrepareStandingAgent(ctx, snapshot.Revision, schedule.StandingAgentID)
 	cancel()
 	// A slow Palace read must not consume the claim's whole budget. Even when
@@ -39,7 +40,7 @@ func (s *Service) tickSchedule(schedule seam.HeartbeatSchedule, now time.Time) {
 		s.logHold(schedule, "claim_failed", err)
 		return
 	}
-	s.notes.recovered(s.Logger, "hold:"+string(schedule.ScheduleID), "heartbeat.runtime_hold_recovered", "module", "heartbeat", "schedule_id", schedule.ScheduleID)
+	s.notes.Recover(s.Logger, "hold:"+string(schedule.ScheduleID), "heartbeat.runtime_hold_recovered", "module", "heartbeat", "schedule_id", schedule.ScheduleID)
 	if !result.Claimed || result.Occurrence == nil || result.Occurrence.State == seam.HeartbeatOccurrenceHeld {
 		return
 	}
@@ -67,7 +68,7 @@ func (s *Service) logHold(schedule seam.HeartbeatSchedule, cause string, err err
 	if s.Logger == nil {
 		return
 	}
-	s.notes.note(s.Logger, "hold:"+string(schedule.ScheduleID), "heartbeat.runtime_hold", cause, "module", "heartbeat", "schedule_id", schedule.ScheduleID, "error", err.Error(), "effect", "due occurrence not claimed; retried each tick")
+	s.notes.Fail(s.Logger, slog.LevelWarn, "hold:"+string(schedule.ScheduleID), cause, "heartbeat.runtime_hold", "module", "heartbeat", "schedule_id", schedule.ScheduleID, "error", err.Error(), "effect", "due occurrence not claimed; retried each tick", "cause", cause)
 }
 
 func (s *Service) holdClaim(ctx context.Context, occurrence seam.HeartbeatOccurrence, cause string, causeErr error) {

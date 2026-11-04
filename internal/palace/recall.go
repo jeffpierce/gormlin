@@ -44,9 +44,9 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"sync/atomic"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -136,7 +136,7 @@ type RecallService struct {
 	intent    AuthorityIntent
 	log       *slog.Logger
 
-	embedFailing atomic.Bool // true from the first failed query embedding until one succeeds
+	embedFailing diag.Transition // the failing episode from the first failed query embedding until one succeeds
 }
 
 var _ seam.PalaceRecallService = (*RecallService)(nil)
@@ -262,19 +262,13 @@ func (s *RecallService) embedQuery(ctx context.Context, op, database string, nor
 	vector, profile, err := s.embed.EmbedRecallQuery(ctx, normalized.Query)
 	if err != nil {
 		// Warn once on the transition to failing; repeats are per-request detail.
-		level := slog.LevelDebug
-		if s.embedFailing.CompareAndSwap(false, true) {
-			level = slog.LevelWarn
-		}
-		s.log.Log(ctx, level, "recall_degraded", "module", string(seam.ModulePalaceRecall), "op", op, "db", database,
+		s.embedFailing.Fail(s.log, slog.LevelWarn, "embed", "", "recall_degraded", "module", string(seam.ModulePalaceRecall), "op", op, "db", database,
 			"mode", RetrievalModeDegradedNoEmbedding, "arms", []string{RetrievalArmBM25F, RetrievalArmExactAnchor},
 			"effect", "recall is keyword-only until embeddings return", "cause", "embedding_unavailable", "error_type", fmt.Sprintf("%T", err))
 		return nil, profile
 	}
-	if s.embedFailing.CompareAndSwap(true, false) {
-		s.log.Info("recall_recovered", "module", string(seam.ModulePalaceRecall), "op", op, "db", database,
-			"mode", "hybrid", "receipt", true, "cause", "embedding_available")
-	}
+	s.embedFailing.Recover(s.log, "embed", "recall_recovered", "module", string(seam.ModulePalaceRecall), "op", op, "db", database,
+		"mode", "hybrid", "receipt", true, "cause", "embedding_available")
 	s.log.Debug("recall_admit", "module", string(seam.ModulePalaceRecall), "op", op, "db", database,
 		"profile_revision", profile.ConfigRevision)
 	return vector, profile

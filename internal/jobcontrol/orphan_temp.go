@@ -1,6 +1,7 @@
 package jobcontrol
 
 import (
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,7 +13,7 @@ const sandboxTempPrefix = "gormlin-sbx-"
 
 func (a *Authority) logTempHeld(job seam.JobRecord, cause string) {
 	if job.LaunchTemp != "" {
-		a.warnOnTransition("temp:"+string(job.JobAttemptID), cause, "orphan job temp folder held", "job_id", job.JobID, "job_attempt_id", job.JobAttemptID, "cause", cause, "effect", "temp folder kept on disk until the owner is resolved")
+		a.repeats.Fail(a.Logger, slog.LevelWarn, "temp:"+string(job.JobAttemptID), cause, "orphan job temp folder held", "job_id", job.JobID, "job_attempt_id", job.JobAttemptID, "cause", cause, "effect", "temp folder kept on disk until the owner is resolved")
 	}
 }
 
