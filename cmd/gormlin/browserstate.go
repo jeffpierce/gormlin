@@ -233,6 +233,9 @@ func (b *browserWiring) recordHistoryAddressLocked(tab *browserTabState, address
 	if address == "" || address == "about:blank" {
 		return "", "", requestID
 	}
+	if tab.Secure && b.secureIncognito() { // an incognito session keeps no history (jeff:185)
+		return "secure_incognito_not_recorded", "", requestID
+	}
 	if !hasNativeNavigation && tab.lastHistoryAddress == address {
 		// An address callback without a fresh before-browse identity is a
 		// duplicate notification. This fallback never suppresses a genuine

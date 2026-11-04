@@ -166,6 +166,7 @@ func (b *browserWiring) readyAdoptedTab(ctx context.Context, host *cef.Host, han
 // and restores the previous tab. Caller holds presentationMu.
 func (b *browserWiring) dropAdoptedTab(ctx context.Context, host *cef.Host, handle, old cef.Handle, oldID string, hidOld, visible bool) {
 	b.mu.Lock()
+	secure := b.tabs[handle] != nil && b.tabs[handle].Secure
 	delete(b.tabs, handle)
 	for i, candidate := range b.tabOrder {
 		if candidate == handle {
@@ -174,6 +175,9 @@ func (b *browserWiring) dropAdoptedTab(ctx context.Context, host *cef.Host, hand
 		}
 	}
 	b.mu.Unlock()
+	if secure {
+		b.secureTabRemoved("secure_popup_tab_dropped")
+	}
 	closeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	if err := host.Close(closeCtx, handle); err != nil {

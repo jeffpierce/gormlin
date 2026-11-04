@@ -31,6 +31,9 @@ func (b *browserWiring) reconcileClosedTabLocked(handle cef.Handle, source strin
 		b.closedTabs = append([]browserTabState{closed}, b.closedTabs...)
 	}
 	delete(b.tabs, handle)
+	if closed.Secure {
+		b.secureTabRemoved("secure_tab_closed") // ends the session when it was the last
+	}
 	removedIndex := -1
 	for i, candidate := range b.tabOrder {
 		if candidate == handle {

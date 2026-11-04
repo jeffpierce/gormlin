@@ -11,8 +11,10 @@ type BrowserSecureStatus struct {
 	ReachCause string `json:"reach_cause,omitempty"`
 	// ReachLabel is the operator text, e.g. "Reach: unrestricted (SSO not configured)".
 	ReachLabel string `json:"reach_label"`
-	// Cookies is "sealed" (kept in the encrypted jar), "memory_only" (lost at
-	// close) or "pending" (the jar is still loading).
+	// Cookies is "sealed" (persistent ones kept in the encrypted jar),
+	// "memory_only" (no jar: they end with the secure session), "incognito"
+	// (SSO not configured: nothing is kept) or "pending" (no secure session
+	// yet, or its jar is still loading).
 	Cookies string `json:"cookies"`
 	// CookiesLabel is operator text, present only when cookies are not sealed.
 	CookiesLabel string `json:"cookies_label,omitempty"`

@@ -143,7 +143,7 @@ func (b *browserWiring) Start(ctx context.Context, reg *tools.Registry, dataRoot
 	fanoutCtx, cancel := context.WithCancel(ctx)
 	b.stopFanout = cancel
 	go b.fanout(fanoutCtx, host)
-	b.startSecureBrowsing(ctx, host, dataRoot) // reach gate, sealed cookies (browsersecure_tab.go)
+	b.startSecureBrowsing(host, dataRoot) // reach gate; sessions load the sealed jar (browsersecure_session.go)
 	var remainingTabs []seam.BrowserTab
 	if len(saved.Tabs) > 0 {
 		remainingTabs = saved.Tabs[1:]

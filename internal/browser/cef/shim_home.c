@@ -182,6 +182,32 @@ void CEF_CALLBACK shim_home_on_register_custom_schemes(
 
 int shim_home_scheme_registration_failed(void) { return g_home_scheme_failed; }
 
+/* Secure tabs show the same local Home (and the secure block page). Called at
+ * startup and again for each new secure context (shim_secure_context_renew). */
+int shim_home_secure_register(void) {
+  cef_string_t scheme, home_domain;
+  cef_request_context_t* secure = shim_context_for_kind(SHIM_CONTEXT_SECURE);
+  if (g_home_factory == NULL || secure == NULL || g_secure_home_registered) return 0;
+  set_utf16(&scheme, SHIM_UTF16_LITERAL("gormlin"));
+  set_utf16(&home_domain, SHIM_UTF16_LITERAL("home"));
+  g_home_factory->base.add_ref(&g_home_factory->base); /* consumed by the call */
+  if (!secure->register_scheme_handler_factory(secure, &scheme, &home_domain, g_home_factory))
+    return 0;
+  g_secure_home_registered = 1;
+  return 1;
+}
+
+void shim_home_secure_unregister(void) {
+  cef_string_t scheme, home_domain;
+  cef_request_context_t* secure = shim_context_for_kind(SHIM_CONTEXT_SECURE);
+  if (g_secure_home_registered && secure != NULL) {
+    set_utf16(&scheme, SHIM_UTF16_LITERAL("gormlin"));
+    set_utf16(&home_domain, SHIM_UTF16_LITERAL("home"));
+    secure->register_scheme_handler_factory(secure, &scheme, &home_domain, NULL);
+  }
+  g_secure_home_registered = 0;
+}
+
 int shim_home_register(void) {
   cef_string_t scheme, home_domain, shell_domain;
   cef_request_context_t* content = shim_context_for_kind(SHIM_CONTEXT_CONTENT);
@@ -201,13 +227,7 @@ int shim_home_register(void) {
     goto fail;
   }
   g_home_registered = 1;
-  /* Secure tabs show the same local Home (and the secure block page). */
-  g_home_factory->base.add_ref(&g_home_factory->base);
-  if (!secure->register_scheme_handler_factory(secure, &scheme,
-                                               &home_domain, g_home_factory)) {
-    goto fail;
-  }
-  g_secure_home_registered = 1;
+  if (!shim_home_secure_register()) goto fail;
   g_shell_factory->base.add_ref(&g_shell_factory->base);
   if (!shell->register_scheme_handler_factory(shell, &scheme,
                                                &shell_domain, g_shell_factory)) {
@@ -233,14 +253,11 @@ void shim_home_unregister(void) {
   cef_string_t scheme, home_domain, shell_domain;
   cef_request_context_t* content = shim_context_for_kind(SHIM_CONTEXT_CONTENT);
   cef_request_context_t* shell = shim_context_for_kind(SHIM_CONTEXT_SHELL);
-  cef_request_context_t* secure = shim_context_for_kind(SHIM_CONTEXT_SECURE);
   shim_external_unregister(shell);
   set_utf16(&scheme, SHIM_UTF16_LITERAL("gormlin"));
   set_utf16(&home_domain, SHIM_UTF16_LITERAL("home"));
   set_utf16(&shell_domain, SHIM_UTF16_LITERAL("shell"));
-  if (g_secure_home_registered && secure != NULL)
-    secure->register_scheme_handler_factory(secure, &scheme, &home_domain, NULL);
-  g_secure_home_registered = 0;
+  shim_home_secure_unregister();
   if (g_home_registered && content != NULL) {
     content->register_scheme_handler_factory(content, &scheme,
                                               &home_domain, NULL);

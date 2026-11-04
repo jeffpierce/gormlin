@@ -24,9 +24,18 @@ func (b *browserWiring) createTab(ctx context.Context, url string, pinned bool) 
 // it. CreateBrowser can deliver URL/load callbacks synchronously; issuing the
 // requested URL in CreateBrowser therefore races tab registration and loses
 // the entire observation sequence.
-func (b *browserWiring) createTabWith(ctx context.Context, url string, pinned bool, opts tabCreateOptions) (string, error) {
+func (b *browserWiring) createTabWith(ctx context.Context, url string, pinned bool, opts tabCreateOptions) (createdID string, createErr error) {
 	if opts.secure {
-		b.waitSecureJar(ctx) // its first request carries the sealed cookies
+		// The tab joins the live secure session or starts one, whose sealed
+		// cookies are in the profile before its first request.
+		b.secure.sessionMu.Lock()
+		defer b.secure.sessionMu.Unlock()
+		b.beginSecureSessionLocked(ctx)
+		defer func() { // runs before the unlock; the session end waits for it
+			if createErr != nil {
+				b.secureTabRemoved("secure_tab_create_failed")
+			}
+		}()
 	}
 	b.presentationMu.Lock()
 	b.mu.Lock()

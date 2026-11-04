@@ -5,7 +5,8 @@
  * Content (1) is the persistent page profile, shell (2) the Gormlin UI. The
  * windowless web_fetch (3) and agent (4) browsers each get a throwaway
  * in-memory context (shim_fetch_browser.c). Secure (5) is the in-memory
- * secure-tab profile, created at host start with an empty cache_path.
+ * secure-tab profile, created at host start with an empty cache_path and
+ * replaced by a new one when a secure session ends (shim_secure_context_renew).
  *
  * Sites decide by the two predicates below, never by a digit:
  *  - page browser: an operator tab showing web content (close, presentation,
@@ -36,6 +37,7 @@ int shim_contexts_start(const unsigned short* content_dir, int content_len,
 void shim_contexts_stop(void);
 cef_request_context_t* shim_context_for_kind(int kind);
 void shim_context_readiness_reset(void);
+void shim_context_readiness_clear(int kind);
 unsigned int shim_context_readiness_state(void);
 cef_request_context_t* shim_context_create_ready(
     const cef_request_context_settings_t* settings, int kind);
@@ -44,6 +46,7 @@ cef_request_context_t* shim_context_create_ready(
 int shim_secure_context_start(void); /* after content and shell; 1 when distinct */
 void shim_secure_context_stop(void);
 cef_request_context_t* shim_secure_context(void);
+int shim_secure_context_renew(void); /* a new profile for the next secure session */
 /* 1 when actual is, or shares storage with, any Gormlin context but kind's. */
 int shim_context_shares_other(cef_request_context_t* actual, int kind);
 /* shim_secure_nav.c: the secure tab handle that owns browser (itself, or the

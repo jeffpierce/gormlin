@@ -38,6 +38,12 @@ void shim_context_readiness_reset(void) {
   __atomic_store_n(&g_context_readiness, 0u, __ATOMIC_RELEASE);
 }
 
+/* Forgets one context's ready and failed bits before it is replaced. */
+void shim_context_readiness_clear(int kind) {
+  unsigned int bit = ready_bit(kind);
+  __atomic_fetch_and(&g_context_readiness, ~(bit | bit << 3), __ATOMIC_RELEASE);
+}
+
 unsigned int shim_context_readiness_state(void) {
   return __atomic_load_n(&g_context_readiness, __ATOMIC_ACQUIRE);
 }
