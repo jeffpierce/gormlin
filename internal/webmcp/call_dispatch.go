@@ -101,7 +101,13 @@ func (s *Service) post(ctx context.Context, c *call, target seam.BrowserReadCont
 		s.log.Error("webmcp.post.failed", "call_id", c.id, "cause", "port returned a non-post error: "+err.Error())
 		return fail(seam.CodeWebMCPUnavailable, seam.WebMCPCausePostFailed+seam.WebMCPPostUnavailable, "")
 	}
-	s.log.Warn("webmcp.post.failed", "call_id", c.id, "handle", c.handle, "context_id", target.ContextID, "cause", pe.Code)
+	postLog := s.log.Warn
+	if pe.Code == seam.WebMCPPostRendererGone || pe.Code == seam.WebMCPPostClosed {
+		// The tab or renderer went away under the call: normal lifecycle, reported to the caller.
+		postLog = s.log.Info
+	}
+	postLog("webmcp.post.failed", "receipt", pe.Code == seam.WebMCPPostRendererGone || pe.Code == seam.WebMCPPostClosed,
+		"call_id", c.id, "handle", c.handle, "context_id", target.ContextID, "cause", pe.Code, "effect", "call_failed")
 	switch pe.Code {
 	case seam.WebMCPPostRendererGone:
 		return fail(seam.CodeWebMCPContextGone, seam.WebMCPCauseRendererGone, "")
@@ -120,6 +126,6 @@ func (s *Service) cancelPage(c *call, cause string) {
 	ctx, cancel := context.WithTimeout(context.Background(), cancelPostTimeout)
 	defer cancel()
 	if werr := s.post(ctx, c, target, seam.WebMCPHostCancel{Type: seam.WebMCPMsgCancel, CallID: c.id, Cause: cause}); werr != nil {
-		s.log.Warn("webmcp.call.cancel_unsent", "call_id", c.id, "cause", werr.Cause)
+		s.log.Warn("webmcp.call.cancel_unsent", "effect", "page_may_keep_running_the_call", "call_id", c.id, "cause", werr.Cause)
 	}
 }

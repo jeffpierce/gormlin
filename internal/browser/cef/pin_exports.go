@@ -67,7 +67,7 @@ func goCefExtMismatch(handle C.int, where C.int) {
 // extUnbind clears the native control binding (and any armed folder).
 func (h *Host) extUnbind(handle Handle) {
 	if err := h.Do(func() error { C.shim_ext_unbind(C.int(handle)); return nil }); err != nil {
-		h.log.Warn("cef.extensions.control.unbind_failed", "module", moduleBrowser,
+		h.log.Warn("cef.extensions.control.unbind_failed", "effect", "native_binding_left_set", "module", moduleBrowser,
 			"handle", int(handle), "error", err)
 	}
 }
@@ -82,14 +82,14 @@ func (h *Host) extDrop(handle Handle, cause string) {
 	}
 	delete(x.loaded, handle)
 	x.mu.Unlock()
-	h.log.Warn("cef.extensions.control.dropped", "module", moduleBrowser,
+	h.log.Warn("cef.extensions.control.dropped", "effect", "extension_control_page_closed", "module", moduleBrowser,
 		"handle", handle, "cause", cause)
 	go func() {
 		h.extUnbind(handle)
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		if err := h.Close(ctx, handle); err != nil {
-			h.log.Warn("cef.extensions.control.close_failed", "module", moduleBrowser,
+			h.log.Warn("cef.extensions.control.close_failed", "effect", "control_page_left_open", "module", moduleBrowser,
 				"handle", handle, "error", err)
 		}
 	}()

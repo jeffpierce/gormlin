@@ -35,7 +35,7 @@ func goCefFindResult(handle C.int, identifier C.int, count C.int, active C.int, 
 	}
 	h := getActiveHost()
 	if h == nil {
-		slog.Warn("cef.find.no_active_host", "module", moduleBrowser)
+		slog.Warn("cef.find.no_active_host", "cause", "no_active_host", "effect", "native_event_dropped_after_host_shutdown", "module", moduleBrowser)
 		return
 	}
 	h.dispatchEvent(Event{Handle: Handle(handle), Kind: EventFindResult,

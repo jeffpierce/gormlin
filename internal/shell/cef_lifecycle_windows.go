@@ -32,7 +32,7 @@ func (s *Shell) Stop(ctx context.Context) error {
 	attachMu.Unlock()
 	if a != nil && a.shell == s {
 		if err := a.host.WindowAction("close"); err != nil {
-			slog.Warn("shell.cef.views.close_request_failed", seam.LogKeyModule,
+			slog.Warn("shell.cef.views.close_request_failed", "effect", "window_close_not_requested", seam.LogKeyModule,
 				string(seam.ModuleShell), "error", err)
 		}
 	}

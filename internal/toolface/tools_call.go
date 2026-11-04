@@ -157,7 +157,7 @@ func (s *Server) handleToolsCall(ctx context.Context, id json.RawMessage, rawPar
 		s.checkGateAsked(log, definition.Name, action, gate, execErr != nil || result.IsError)
 	}
 	if execErr != nil {
-		log.Warn("tools/call failed", "decision", "allowed", "outcome", "error",
+		log.Warn("tools/call failed", "effect", "error_returned_to_caller", "decision", "allowed", "outcome", "error",
 			"duration_ms", duration.Milliseconds(), "cause", execErr.Error())
 		return resultResponse(id, ToolsCallResult{
 			IsError: true,
@@ -196,7 +196,7 @@ func (s *Server) checkGateAsked(log *slog.Logger, family, _ string, gate *callGa
 		return
 	}
 	if failed {
-		log.Warn("access-aware family ended in an error without asking the face gate", "receipt", true,
+		log.Info("access-aware family ended in an error without asking the face gate", "receipt", true,
 			"decision", "none", "note", "expected for a decode or validation failure; a gap if an effect happened")
 		return
 	}
@@ -237,7 +237,7 @@ func (s *Server) definition(name string) (tools.ToolDefinition, bool) {
 func (s *Server) executeSafely(ctx context.Context, name string, arguments json.RawMessage, operationID string) (result tools.ToolResult, err error) {
 	defer func() {
 		if r := recover(); r != nil {
-			s.log().Error("tool panicked under the face", "tool", name, "panic", fmt.Sprint(r))
+			s.log().Error("tool panicked under the face", "effect", "call_failed", "tool", name, "panic", fmt.Sprint(r))
 			result, err = tools.ToolResult{}, fmt.Errorf("tool %q panicked: %v", name, r)
 		}
 	}()

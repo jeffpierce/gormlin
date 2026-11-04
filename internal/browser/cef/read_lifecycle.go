@@ -10,7 +10,7 @@ import "C"
 //export goCefReadRejected
 func goCefReadRejected(browserID C.int, request *C.ushort, requestLen C.int) {
 	if h := getActiveHost(); h != nil {
-		h.log.Warn("cef.read.reply.rejected", "module", moduleBrowser, "receipt", true,
+		h.log.Info("cef.read.reply.rejected", "module", moduleBrowser, "receipt", true,
 			"browser_id", int(browserID), "request_id", decodeUTF16(request, requestLen),
 			"reason", "native_origin_mismatch_or_expired")
 	}

@@ -29,7 +29,7 @@ func cleanupRecipe(req Request) (Request, error) {
 func (s *Service) prepareCleanup(state State, req Request) error {
 	recipe, err := cleanupRecipe(req)
 	if err != nil || state.SessionID == "" {
-		s.log.Warn("computer use cleanup intent unavailable", "module", "computer", "session_id", state.SessionID, "action", req.Action, "cause", err)
+		s.log.Warn("computer use cleanup intent unavailable", "effect", "action_refused", "module", "computer", "session_id", state.SessionID, "action", req.Action, "cause", err)
 		return errors.New("cleanup_intent_unavailable")
 	}
 	s.mu.Lock()

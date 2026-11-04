@@ -193,7 +193,7 @@ func (h *HookHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if roots == nil {
 			var rootsErr error
 			if roots, rootsErr = DefaultTranscriptRoots(); rootsErr != nil {
-				slog.WarnContext(ctx, "hook: transcript roots unavailable", "module", "palace.toolface.hook", "err", rootsErr)
+				slog.WarnContext(ctx, "hook: transcript roots unavailable", "effect", "hook_request_failed", "module", "palace.toolface.hook", "err", rootsErr)
 				http.Error(w, rootsErr.Error(), http.StatusInternalServerError)
 				return
 			}
@@ -203,7 +203,7 @@ func (h *HookHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(pathErr, os.ErrNotExist):
 			// No transcript yet: the keyframe renders without one.
 		case pathErr != nil:
-			slog.WarnContext(ctx, "hook: transcript_path refused", "module", "palace.toolface.hook",
+			slog.WarnContext(ctx, "hook: transcript_path refused", "effect", "hook_request_refused", "module", "palace.toolface.hook",
 				"session", payload.SessionID, "cause", pathErr.Error())
 			http.Error(w, pathErr.Error(), http.StatusBadRequest)
 			return

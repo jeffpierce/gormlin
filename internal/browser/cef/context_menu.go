@@ -48,7 +48,7 @@ func goCefContextMenu(handle C.int, contextKind C.int, decision C.int,
 	surfaceAgeMS C.int, surfaceCause *C.char) {
 	h := getActiveHost()
 	if h == nil {
-		slog.Warn("cef.context_menu.no_active_host", "module", moduleBrowser,
+		slog.Warn("cef.context_menu.no_active_host", "cause", "no_active_host", "effect", "native_event_dropped_after_host_shutdown", "module", moduleBrowser,
 			"handle", int(handle))
 		return
 	}

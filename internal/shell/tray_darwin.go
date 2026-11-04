@@ -83,7 +83,7 @@ func (t *macTray) publish(text string) {
 //export goShellMacTrayAdded
 func goShellMacTrayAdded(ok C.int) {
 	if ok == 0 {
-		slog.Warn("shell.tray.add_failed", seam.LogKeyModule, string(seam.ModuleShell),
+		slog.Warn("shell.tray.add_failed", "effect", "no_tray_icon", seam.LogKeyModule, string(seam.ModuleShell),
 			"cause", "application icon unavailable on the main thread")
 		return
 	}
@@ -99,7 +99,7 @@ func goShellMacTrayQuit() {
 	slog.Info("shell.tray.quit", seam.LogKeyModule, string(seam.ModuleShell), "receipt", true)
 	go func() {
 		if err := t.shell.Close(); err != nil {
-			slog.Warn("shell.tray.quit_failed", seam.LogKeyModule, string(seam.ModuleShell), "cause", err)
+			slog.Warn("shell.tray.quit_failed", "effect", "quit_from_tray_did_not_complete", seam.LogKeyModule, string(seam.ModuleShell), "cause", err)
 		}
 	}()
 }

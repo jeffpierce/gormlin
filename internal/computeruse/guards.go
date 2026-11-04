@@ -58,7 +58,7 @@ func (s *Service) ownWindowRefusal(action, windowID string) Response {
 	probe := s.secure
 	s.mu.Unlock()
 	if probe != nil && probe() {
-		s.log.Warn("browser.secure.refused", "module", "computeruse", "receipt", true, "feature", "computer_use",
+		s.log.Info("browser.secure.refused", "module", "computeruse", "receipt", true, "feature", "computer_use",
 			"cause", "secure_tab_capture_refused", "action", action, "window_id", windowID)
 		return Response{Cause: "secure_tab_capture_refused", Message: "computer_use can't act on Gormlin's windows while a secure tab is open"}
 	}

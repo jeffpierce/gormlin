@@ -50,6 +50,7 @@ type pump struct {
 	completedWork uint64 // owner-thread monotonic total; cadence stats never reset it
 	active        bool   // owner thread only; nested native callbacks must not reenter CEF
 	modal         modalPumpState
+	starve        starvationTracker // owner thread only
 }
 
 // fallbackCadence is the pump interval used when no schedule callback has
@@ -120,13 +121,17 @@ func (p *pump) fire() {
 		}
 		return
 	}
+	late := false
 	if due != 0 {
 		lag := now.Sub(time.Unix(0, due))
 		if lag > starvationThreshold {
-			p.log.Warn("cef.pump.starvation", "module", moduleBrowser,
-				"lag_ms", lag.Milliseconds())
+			late = true
+			p.starve.lag(p.log, lag, false, []any{"module", moduleBrowser, "lag_ms", lag.Milliseconds()})
 		}
 		p.dueAt.Store(0)
+	}
+	if !late {
+		p.starve.ok(p.log)
 	}
 	p.active = true
 	C.shim_do_work()
@@ -246,7 +251,7 @@ func (h *Host) Shutdown(ctx context.Context) error {
 
 	for _, hd := range live {
 		if err := h.Close(ctx, hd); err != nil {
-			h.log.Warn("cef.shutdown.close_failed", "module", moduleBrowser, "handle", hd, "error", err)
+			h.log.Warn("cef.shutdown.close_failed", "effect", "page_not_closed_before_shutdown", "module", moduleBrowser, "handle", hd, "error", err)
 		}
 	}
 
@@ -254,7 +259,7 @@ func (h *Host) Shutdown(ctx context.Context) error {
 		C.shim_shutdown()
 		return nil
 	}); err != nil && !errors.Is(err, ErrHostClosed) {
-		h.log.Warn("cef.shutdown.shim_shutdown_failed", "module", moduleBrowser, "error", err)
+		h.log.Error("cef.shutdown.shim_shutdown_failed", "module", moduleBrowser, "error", err, "effect", "native_cef_shutdown_incomplete")
 	}
 
 	h.stopOnce.Do(func() { close(h.stopCh) })
@@ -270,7 +275,8 @@ func (h *Host) Shutdown(ctx context.Context) error {
 	if err != nil {
 		h.log.Warn("cef.shutdown.process_check_failed", "module", moduleBrowser, "receipt", true, "orphan_children", "failed", "observed_children", count, "error", err)
 	} else if count != 0 {
-		h.log.Warn("cef.shutdown.process_check", "module", moduleBrowser, "receipt", true, "orphan_children", count)
+		h.log.Warn("cef.shutdown.process_check", "module", moduleBrowser, "receipt", true, "orphan_children", count,
+			"cause", "cef_helper_still_alive_after_shutdown", "effect", "helper_process_may_linger")
 	} else {
 		h.log.Info("cef.shutdown.process_check", "module", moduleBrowser, "receipt", true, "orphan_children", count)
 	}

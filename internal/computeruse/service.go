@@ -185,7 +185,7 @@ func (s *Service) begin(owner Owner, done <-chan struct{}) error {
 		return err
 	}
 	if err := s.indicator.Show(state, func(reason string) { go s.stopFromIndicator(reason) }); err != nil {
-		s.log.Warn("computer use indicator could not be shown", "module", "computeruse", "operation_id", owner.OperationID, "cause", err)
+		s.log.Warn("computer use indicator could not be shown", "effect", "session_not_started", "module", "computeruse", "operation_id", owner.OperationID, "cause", err)
 		s.failStart("indicator_unavailable")
 		return errors.New("indicator_unavailable")
 	}

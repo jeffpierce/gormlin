@@ -13,7 +13,7 @@ import "log/slog"
 func goCefPopupWindowPlaced(openerHandle, popupID, x, y, outerW, outerH, clientW, clientH, dpi, features C.int) {
 	h := getActiveHost()
 	if h == nil {
-		slog.Warn("cef.popup.window.no_active_host", "module", moduleBrowser, "opener_handle", int(openerHandle))
+		slog.Warn("cef.popup.window.no_active_host", "cause", "no_active_host", "effect", "native_event_dropped_after_host_shutdown", "module", moduleBrowser, "opener_handle", int(openerHandle))
 		return
 	}
 	h.log.Info("cef.popup.window.placed", "module", moduleBrowser, "receipt", true,
@@ -27,7 +27,7 @@ func goCefPopupWindowPlaced(openerHandle, popupID, x, y, outerW, outerH, clientW
 func goCefPopupWindowAdopted(openerHandle, browserID, matchedBy C.int) {
 	h := getActiveHost()
 	if h == nil {
-		slog.Warn("cef.popup.window.no_active_host", "module", moduleBrowser, "opener_handle", int(openerHandle))
+		slog.Warn("cef.popup.window.no_active_host", "cause", "no_active_host", "effect", "native_event_dropped_after_host_shutdown", "module", moduleBrowser, "opener_handle", int(openerHandle))
 		return
 	}
 	how := map[int]string{1: "root_window", 2: "opener_pending_order"}[int(matchedBy)]
@@ -45,7 +45,7 @@ func goCefPopupWindowAdopted(openerHandle, browserID, matchedBy C.int) {
 func goCefPopupWindowClose(openerHandle, browserID, outcome C.int) {
 	h := getActiveHost()
 	if h == nil {
-		slog.Warn("cef.popup.window.no_active_host", "module", moduleBrowser, "opener_handle", int(openerHandle))
+		slog.Warn("cef.popup.window.no_active_host", "cause", "no_active_host", "effect", "native_event_dropped_after_host_shutdown", "module", moduleBrowser, "opener_handle", int(openerHandle))
 		return
 	}
 	what := map[int]string{1: "close_requested", 2: "teardown_in_progress", 3: "no_popup_window_destroyed",

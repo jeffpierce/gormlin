@@ -109,15 +109,23 @@ func observeWindowLayoutEvents(bounds <-chan cef.WindowBounds, closed <-chan str
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
+		failing := false // a save that keeps failing logs ERROR once, repeats at DEBUG, recovery at INFO
 		for {
 			select {
 			case current := <-bounds:
 				if err := observe(current); err != nil {
-					log.Warn("shell window layout save failed", "module", "shell", "cause", err)
+					if failing {
+						log.Debug("shell window layout save failed", "module", "shell", "cause", err, "repeat", true)
+					} else {
+						failing = true
+						log.Error("shell window layout save failed", "module", "shell", "cause", err,
+							"effect", "window_position_and_size_not_remembered_for_next_launch")
+					}
 				} else {
-					log.Info("shell window layout saved", "module", "shell", "receipt", true,
+					log.Info("shell window layout saved", "module", "shell", "receipt", true, "recovered", failing,
 						"x", current.X, "y", current.Y, "width", current.W, "height", current.H,
 						"maximized", current.Maximized, "minimized", current.Minimized)
+					failing = false
 				}
 			case <-closed:
 				persistPendingWindowBounds(bounds, observe, log)
@@ -139,7 +147,8 @@ func persistPendingWindowBounds(bounds <-chan cef.WindowBounds, observe func(cef
 		select {
 		case current := <-bounds:
 			if err := observe(current); err != nil {
-				log.Warn("shell window layout final save failed", "module", "shell", "cause", err)
+				log.Error("shell window layout final save failed", "module", "shell", "cause", err,
+					"effect", "window_position_and_size_not_remembered_for_next_launch")
 			}
 		default:
 			return

@@ -96,7 +96,7 @@ func (s *Shell) AttachCEFShell(ctx context.Context, log *slog.Logger, shellURL s
 	bounds := s.opts.bounds()
 	layout, restored, layoutErr := restoreWindowLayout(s.opts.WindowStatePath, bounds)
 	if layoutErr != nil {
-		log.Warn("shell window layout restore unavailable", "module", "shell", "cause", layoutErr)
+		log.Warn("shell window layout restore unavailable", "effect", "default_window_size_used", "module", "shell", "cause", layoutErr)
 	}
 	if restored {
 		bounds = Bounds{X: layout.X, Y: layout.Y, Width: layout.Width, Height: layout.Height}
@@ -120,9 +120,9 @@ func (s *Shell) AttachCEFShell(ctx context.Context, log *slog.Logger, shellURL s
 	layoutDone := observeWindowLayout(host, layoutWriter, log)
 	if restored && layout.Maximized {
 		if err := host.WindowAction("maximize"); err != nil {
-			log.Warn("shell window maximize restore failed", "module", "shell", "cause", err)
+			log.Warn("shell window maximize restore failed", "effect", "window_not_maximized", "module", "shell", "cause", err)
 		} else if err := layoutWriter.observe(cef.WindowBounds{Maximized: true}); err != nil {
-			log.Warn("shell window maximize state save failed", "module", "shell", "cause", err)
+			log.Warn("shell window maximize state save failed", "effect", "maximize_state_not_remembered", "module", "shell", "cause", err)
 		}
 	}
 	s.mu.Lock()
@@ -134,7 +134,7 @@ func (s *Shell) AttachCEFShell(ctx context.Context, log *slog.Logger, shellURL s
 		"pending_shell_url", RedactNavigationURL(shellURL))
 	go s.watchCEFWindow(host)
 	if err := s.startTray(); err != nil {
-		log.Warn("shell menu-bar item unavailable", "module", "shell", "cause", err)
+		log.Warn("shell menu-bar item unavailable", "effect", "no_menu_bar_item", "module", "shell", "cause", err)
 	}
 	return host, shellHandle, nil
 }

@@ -20,7 +20,7 @@ var (
 func goCefPopupTabAdopted(handle, openerHandle, browserID, popupID, disposition, matchedBy C.int, url *C.ushort, urlLen C.int) {
 	h := getActiveHost()
 	if h == nil {
-		slog.Warn("cef.popup.tab.no_active_host", "module", moduleBrowser, "handle", int(handle))
+		slog.Warn("cef.popup.tab.no_active_host", "cause", "no_active_host", "effect", "native_event_dropped_after_host_shutdown", "module", moduleBrowser, "handle", int(handle))
 		return
 	}
 	how := tabMatches[int(matchedBy)]
@@ -41,7 +41,7 @@ func goCefPopupTabAdopted(handle, openerHandle, browserID, popupID, disposition,
 func goCefPopupTabFailed(handle, openerHandle, popupID, cause C.int, detail *C.char) {
 	h := getActiveHost()
 	if h == nil {
-		slog.Warn("cef.popup.tab.no_active_host", "module", moduleBrowser, "opener_handle", int(openerHandle))
+		slog.Warn("cef.popup.tab.no_active_host", "cause", "no_active_host", "effect", "native_event_dropped_after_host_shutdown", "module", moduleBrowser, "opener_handle", int(openerHandle))
 		return
 	}
 	args := []any{"module", moduleBrowser, "receipt", true, "handle", int(handle),

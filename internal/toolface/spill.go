@@ -37,7 +37,7 @@ func (s *Server) spill(toolName, text string) string {
 		return ""
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		s.log().Warn("tool face spill dir unavailable", "dir", dir, "err", err)
+		s.log().Warn("tool face spill dir unavailable", "effect", "output_returned_inline_not_spilled", "dir", dir, "err", err)
 		return ""
 	}
 
@@ -54,7 +54,7 @@ func (s *Server) spill(toolName, text string) string {
 	name := fmt.Sprintf("%s-%s.txt", toolName, time.Now().Format("20060102-150405.000000000"))
 	path := filepath.Join(dir, name)
 	if err := os.WriteFile(path, content, 0o600); err != nil {
-		s.log().Warn("tool face spill write failed", "path", path, "err", err)
+		s.log().Warn("tool face spill write failed", "effect", "output_returned_inline_not_spilled", "path", path, "err", err)
 		return ""
 	}
 

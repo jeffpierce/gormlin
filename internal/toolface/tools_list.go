@@ -73,7 +73,7 @@ func (s *Server) handleToolsList(ctx context.Context, id json.RawMessage) *rpcRe
 			// every tool to the client. Unlike a silent `continue`, drop it
 			// LOUDLY: log at ERROR naming the tool, and count it so a test
 			// can assert this fired instead of eyeballing log text.
-			s.log().Error("tool dropped from tools/list: InputSchema is not valid JSON",
+			s.log().Error("tool dropped from tools/list: InputSchema is not valid JSON", "effect", "tool_not_offered",
 				"tool", def.Name, "schema_bytes", len(def.InputSchema))
 			s.drops.Add(1)
 			continue

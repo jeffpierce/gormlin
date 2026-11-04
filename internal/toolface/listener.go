@@ -48,7 +48,7 @@ func (s *Server) HTTPHandler() http.Handler {
 			// the ACTIVE table, so an access-only edit that adds a none database
 			// closes the hook at once, with no rebind.
 			if snap := s.access.Load(); snap.access.HasNone() {
-				s.log().Error("tool face refused /hook: a database on this face has access none", "receipt", true,
+				s.log().Info("tool face refused /hook: a database on this face has access none", "receipt", true,
 					"face_id", s.opts.FaceID, "decision", "refused", "access_revision", snap.revision,
 					"access", accessSummary(snap.access))
 				http.Error(w, "this tool face does not serve the hook endpoint while any database access is none", http.StatusForbidden)
@@ -87,7 +87,7 @@ func (s *Server) handlePost(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "request body too large: read more than the "+
 				strconv.FormatInt(s.opts.MaxBodyBytes, 10)+
 				"-byte bound this face admits on a tools path", http.StatusRequestEntityTooLarge)
-			s.log().Warn("tool face refused an over-bound body",
+			s.log().Info("tool face refused an over-bound body", "receipt", true,
 				"decision", "refused", "bound_bytes", s.opts.MaxBodyBytes, "status", http.StatusRequestEntityTooLarge)
 			return
 		}

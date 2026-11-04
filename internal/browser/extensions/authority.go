@@ -93,7 +93,7 @@ func (a *Authority) SubscribeExtensions(notify func([]seam.BrowserExtension)) fu
 	a.subMu.Lock()
 	defer a.subMu.Unlock()
 	if len(a.subs) >= maxSubscribers {
-		a.log.Warn("extensions subscription refused", "module", string(seam.ModuleBrowser),
+		a.log.Warn("extensions subscription refused", "effect", "subscriber_gets_no_updates", "module", string(seam.ModuleBrowser),
 			"cause", "too many subscribers", "limit", maxSubscribers)
 		return func() {}
 	}
@@ -123,7 +123,7 @@ func (a *Authority) forwardChanges(ctx context.Context) {
 		list, err := a.ListExtensions(listCtx)
 		cancel()
 		if err != nil {
-			a.log.Warn("extensions change could not be listed", "module", string(seam.ModuleBrowser),
+			a.log.Warn("extensions change could not be listed", "effect", "subscribers_not_notified_of_this_change", "module", string(seam.ModuleBrowser),
 				"error", err)
 			continue
 		}

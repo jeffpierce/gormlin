@@ -65,10 +65,10 @@ func (h *Host) waitRequestContexts(parent context.Context) error {
 				"wait_ms", time.Since(started).Milliseconds()}, secure...)...)
 			if !secureOff {
 				h.log.Warn("cef.secure_prefs.not_all_off", append([]any{"module", moduleBrowser,
-					"receipt", true}, secure...)...)
+					"receipt", true, "cause", "secure_pref_not_off", "effect", "secure_tab_prefs_not_fully_locked_down"}, secure...)...)
 			}
 			if bubble != "auto_open_off" {
-				h.log.Warn("cef.download_bubble.not_suppressed", "module", moduleBrowser,
+				h.log.Warn("cef.download_bubble.not_suppressed", "effect", "chromium_download_bubble_may_show", "module", moduleBrowser,
 					"state", bubble, "cause", bubbleCause)
 			}
 			h.settleChromiumAtStart()
@@ -76,7 +76,7 @@ func (h *Host) waitRequestContexts(parent context.Context) error {
 		}
 		select {
 		case <-ctx.Done():
-			h.log.Error("cef.request_contexts.wait_failed", "module", moduleBrowser,
+			h.log.Error("cef.request_contexts.wait_failed", "effect", "browser_cannot_start", "module", moduleBrowser,
 				"receipt", true, "ready_mask", state,
 				"wait_ms", time.Since(started).Milliseconds(), "cause", ctx.Err())
 			return fmt.Errorf("cef: request-context initialization timed out or was canceled: ready_mask=0x%02x: %w", state, ctx.Err())

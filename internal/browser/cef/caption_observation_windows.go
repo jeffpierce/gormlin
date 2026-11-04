@@ -38,7 +38,7 @@ type captionObservationState struct {
 //export goCefCaptionRegionsRejected
 func goCefCaptionRegionsRejected(handle, browserID C.int, count C.ulonglong) {
 	if h := getActiveHost(); h != nil {
-		h.log.Warn("cef.caption.regions.rejected", "module", moduleBrowser, "receipt", true,
+		h.log.Warn("cef.caption.regions.rejected", "effect", "caption_regions_not_forwarded", "module", moduleBrowser, "receipt", true,
 			"thread_id", h.threadID, "handle", int(handle), "browser_id", int(browserID),
 			"region_count", uint64(count), "reason", "existing_region_count_bound_exceeded", "forwarded_to_cef", false)
 	}

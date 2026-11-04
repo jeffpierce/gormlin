@@ -122,7 +122,7 @@ func (h *Host) doContext(ctx context.Context, fn func() error, duringShutdown, c
 		h.log.Debug("cef.dispatch.queued", "module", dispatchModule(r.ctx), "dispatch_id", r.id, "depth", len(h.cmdCh), "capacity", cap(h.cmdCh))
 	default:
 		h.dispatchMu.Unlock()
-		h.log.Warn("cef.host.queue_full", "module", moduleBrowser, "dispatch_id", r.id, "depth", len(h.cmdCh), "cap", cap(h.cmdCh))
+		h.log.Warn("cef.host.queue_full", "effect", "request_rejected_host_busy", "module", moduleBrowser, "dispatch_id", r.id, "depth", len(h.cmdCh), "cap", cap(h.cmdCh))
 		return &DispatchError{Code: "queue_full", Cause: ErrHostBusy}
 	}
 	select {
@@ -172,7 +172,7 @@ func (h *Host) interruptRequest(r *doRequest, cause error) error {
 		return <-r.reply
 	}
 	err := &DispatchError{Code: "effect_interrupted", EffectStarted: true, Cause: cause}
-	h.log.Warn("cef.dispatch.cancelled", "module", moduleBrowser, "dispatch_id", r.id, "outcome", err.Code, "effect_started", true, "elapsed_ms", time.Since(r.queuedAt).Milliseconds(), "depth", len(h.cmdCh))
+	h.log.Info("cef.dispatch.cancelled", "module", moduleBrowser, "receipt", true, "cause", cause.Error(), "dispatch_id", r.id, "outcome", err.Code, "effect_started", true, "elapsed_ms", time.Since(r.queuedAt).Milliseconds(), "depth", len(h.cmdCh))
 	return err
 }
 

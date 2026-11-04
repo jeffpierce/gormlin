@@ -166,7 +166,7 @@ func (h *Host) extCreate(ctx context.Context) (Handle, error) {
 		defer cancel()
 		h.extUnbind(handle)
 		if err := h.Close(closeCtx, handle); err != nil {
-			h.log.Warn("cef.extensions.control.close_failed", "module", moduleBrowser,
+			h.log.Warn("cef.extensions.control.close_failed", "effect", "control_page_left_open", "module", moduleBrowser,
 				"handle", handle, "error", err)
 		}
 		return 0, cause
@@ -200,7 +200,7 @@ func (h *Host) extCreate(ctx context.Context) (Handle, error) {
 		case <-ctx.Done():
 			return fail(ctx.Err())
 		case <-timeout.C:
-			h.log.Warn("cef.extensions.control.load_backstop", "module", moduleBrowser,
+			h.log.Warn("cef.extensions.control.load_backstop", "effect", "extension_load_abandoned", "module", moduleBrowser,
 				"handle", handle, "timeout", extLoadTimeout.String(),
 				"cause", "no load end or load error was reported")
 			return fail(fmt.Errorf("chrome://extensions reported neither a load nor an error within %s", extLoadTimeout))

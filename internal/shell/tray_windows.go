@@ -82,12 +82,12 @@ func (s *Shell) stopTray() {
 	}
 	close(t.stop)
 	if err := postMessage(t.hwnd, wmTrayStop); err != nil {
-		slog.Warn("shell.tray.stop_post_failed", seam.LogKeyModule, string(seam.ModuleShell), "cause", err)
+		slog.Warn("shell.tray.stop_post_failed", "effect", "tray_thread_not_asked_to_stop", seam.LogKeyModule, string(seam.ModuleShell), "cause", err)
 	}
 	select {
 	case <-t.done:
 	case <-time.After(trayStopTimeout):
-		slog.Warn("shell.tray.stop_timeout", seam.LogKeyModule, string(seam.ModuleShell), "waited", trayStopTimeout.String())
+		slog.Warn("shell.tray.stop_timeout", "effect", "tray_thread_left_running", seam.LogKeyModule, string(seam.ModuleShell), "waited", trayStopTimeout.String())
 	}
 	activeTray.Store(nil)
 }
@@ -95,7 +95,7 @@ func (s *Shell) stopTray() {
 func (t *tray) publish(text string) {
 	t.tip.Store(&text)
 	if err := postMessage(t.hwnd, wmTrayRefresh); err != nil {
-		slog.Warn("shell.tray.refresh_post_failed", seam.LogKeyModule, string(seam.ModuleShell), "cause", err)
+		slog.Warn("shell.tray.refresh_post_failed", "effect", "tray_tooltip_stale", seam.LogKeyModule, string(seam.ModuleShell), "cause", err)
 	}
 }
 

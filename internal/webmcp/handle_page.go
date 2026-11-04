@@ -32,7 +32,7 @@ func (s *Service) onHello(msg seam.WebMCPPageMessage) error {
 	defer s.mu.Unlock()
 	old := s.entries[msg.Handle]
 	if old == nil && len(s.entries) >= maxTabs {
-		s.log.Warn("webmcp.registry.rejected", "handle", msg.Handle, "context_id", msg.Context.ContextID, "cause", seam.WebMCPCauseRegistryFull)
+		s.log.Warn("webmcp.registry.rejected", "effect", "page_tools_not_registered", "handle", msg.Handle, "context_id", msg.Context.ContextID, "cause", seam.WebMCPCauseRegistryFull)
 		return errRegistryFull
 	}
 	s.entries[msg.Handle] = e
@@ -127,7 +127,7 @@ func (s *Service) onRejected(msg seam.WebMCPPageMessage) error {
 	if !live {
 		return errNotLive
 	}
-	s.log.Warn("webmcp.registry.rejected", "handle", msg.Handle, "context_id", msg.Context.ContextID,
+	s.log.Warn("webmcp.registry.rejected", "effect", "page_tools_not_registered", "handle", msg.Handle, "context_id", msg.Context.ContextID,
 		"kind", string(body.Kind), "cause", body.Cause, "name_len", units(body.Name))
 	return nil
 }

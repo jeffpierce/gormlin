@@ -28,8 +28,8 @@ func (s *Shell) OnPageMessage(handler func(kind string, raw json.RawMessage)) {
 func (s *Shell) deliverPageMessage(raw string) {
 	envelope, err := parsePageEnvelope(raw)
 	if err != nil {
-		slog.Error("shell.page.message_invalid", seam.LogKeyModule,
-			string(seam.ModuleShell), "error", err)
+		slog.Warn("shell.page.message_invalid", seam.LogKeyModule,
+			string(seam.ModuleShell), "error", err, "effect", "page_message_rejected")
 		return
 	}
 	if handler := s.pageHandler.Load(); handler != nil {

@@ -86,7 +86,7 @@ func (p *FacePermissions) operatorConversation(ctx context.Context, log *slog.Lo
 		if err != nil {
 			cause = err.Error()
 		}
-		log.Warn("tool face role has no main conversation for an Ask card", "receipt", true, "role", role, "cause", cause)
+		log.Warn("tool face role has no main conversation for an Ask card", "effect", "ask_cards_unavailable", "receipt", true, "role", role, "cause", cause)
 		return exec
 	}
 	exec.AcceptedOrigin = &seam.AcceptedOrigin{AttachmentCoordinate: seam.AttachmentCoordinate{ConversationID: id}}

@@ -110,7 +110,7 @@ func goCefNavigation(handle C.int, phase C.int, browserID C.int,
 	urlLen C.int, truncated C.int) {
 	h := getActiveHost()
 	if h == nil {
-		slog.Warn("cef.native_navigation.no_active_host", "module", moduleBrowser,
+		slog.Warn("cef.native_navigation.no_active_host", "cause", "no_active_host", "effect", "native_event_dropped_after_host_shutdown", "module", moduleBrowser,
 			"phase", nativePhase(phase), "browser_id", int(browserID))
 		return
 	}

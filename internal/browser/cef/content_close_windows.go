@@ -15,7 +15,7 @@ var contentDetachOutcomes = map[int]string{1: "detached", 2: "no_window", -1: "s
 func goCefContentCloseDetached(handle C.int, outcome C.int, win32Error C.uint) {
 	h := getActiveHost()
 	if h == nil {
-		slog.Warn("cef.content.close_detach.no_active_host", "module", moduleBrowser, "handle", int(handle))
+		slog.Warn("cef.content.close_detach.no_active_host", "cause", "no_active_host", "effect", "native_event_dropped_after_host_shutdown", "module", moduleBrowser, "handle", int(handle))
 		return
 	}
 	name := contentDetachOutcomes[int(outcome)]
@@ -41,7 +41,7 @@ var (
 func goCefContentCloseExpectation(event, target, handle C.int, seq C.uint, origin C.int, win32Error C.uint) {
 	h := getActiveHost()
 	if h == nil {
-		slog.Warn("cef.content.close_expectation.no_active_host", "module", moduleBrowser, "handle", int(handle))
+		slog.Warn("cef.content.close_expectation.no_active_host", "cause", "no_active_host", "effect", "native_event_dropped_after_host_shutdown", "module", moduleBrowser, "handle", int(handle))
 		return
 	}
 	if event == 8 { // the sink only ever hosts detached pages

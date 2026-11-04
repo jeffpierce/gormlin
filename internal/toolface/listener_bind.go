@@ -72,7 +72,7 @@ func (s *Server) StartOn(ln net.Listener) Listening {
 	log := s.log().With("address", address)
 	go func() {
 		if serveErr := srv.Serve(ln); serveErr != nil && serveErr != http.ErrServerClosed {
-			log.Error("tool face serve loop ended", "err", serveErr)
+			log.Error("tool face serve loop ended", "effect", "face_stopped_serving", "err", serveErr)
 		}
 	}()
 	log.Info("tool face listening", "receipt", true, "families", s.opts.Families, "hook", s.opts.Hook != nil,
@@ -83,7 +83,7 @@ func (s *Server) StartOn(ln net.Listener) Listening {
 		ctx, cancel := context.WithTimeout(context.Background(), bindShutdownTimeout)
 		defer cancel()
 		if shutdownErr := srv.Shutdown(ctx); shutdownErr != nil {
-			log.Warn("tool face shutdown incomplete", "err", shutdownErr)
+			log.Warn("tool face shutdown incomplete", "effect", "connections_may_linger", "err", shutdownErr)
 		}
 		if !once {
 			once = true

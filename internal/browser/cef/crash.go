@@ -155,7 +155,7 @@ func (h *Host) refuseRendererGone(handle Handle, operation string) error {
 	if !fenced {
 		return nil
 	}
-	h.log.Warn("cef.renderer.refused", "module", moduleBrowser,
+	h.log.Info("cef.renderer.refused", "module", moduleBrowser, "receipt", true,
 		"handle", int32(handle), "operation", operation, "outcome", RendererGoneCode,
 		"effect_started", false, "status", info.StatusName(), "error_code", info.Code)
 	return &DispatchError{Code: RendererGoneCode, Cause: ErrRendererGone}
@@ -183,7 +183,7 @@ func (h *Host) failReadsForHandle(handle Handle) {
 	}
 	state.mu.Unlock()
 	for _, op := range failed {
-		h.log.Warn("cef.read.renderer_gone", "module", moduleBrowser, "receipt", true,
+		h.log.Info("cef.read.renderer_gone", "module", moduleBrowser, "receipt", true,
 			"request_id", op, "handle", int32(handle), "outcome", RendererGoneCode)
 	}
 }

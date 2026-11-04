@@ -113,13 +113,13 @@ func (h *Host) deliverFetchEvent(ev Event) {
 	}
 	fetchRegistry.mu.Unlock()
 	if s == nil {
-		h.log.Warn("cef.fetch.event.unowned", "module", moduleBrowser, "handle", ev.Handle, "kind", ev.Kind)
+		h.log.Warn("cef.fetch.event.unowned", "effect", "event_dropped", "module", moduleBrowser, "handle", ev.Handle, "kind", ev.Kind)
 		return
 	}
 	select {
 	case s.events <- ev:
 	default:
-		h.log.Warn("cef.fetch.event.dropped", "module", moduleBrowser, "handle", ev.Handle,
+		h.log.Warn("cef.fetch.event.dropped", "effect", "event_dropped_fetch_may_stall", "module", moduleBrowser, "handle", ev.Handle,
 			"kind", ev.Kind, "cause", "session event buffer full")
 	}
 }
