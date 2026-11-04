@@ -13,7 +13,7 @@ const blankPool = (): RoutePool => ({ pool_id: '', name: '', members: [] });
 const blankMember = (): RoutePoolMember => ({ route_model: poolRouteChoice(''), effort: 'auto' });
 
 export function RoutePoolsSettings({ client, topology }: { readonly client: HostClient; readonly topology: ProviderTopologyObservation }) {
-  const picker = useComposerModelOptions(client, topology, topology.refresh, null, () => undefined, null, null, false);
+  const picker = useComposerModelOptions(client, topology, topology.refresh, null, async () => null, null, null, false);
   const [pools, setPools] = useState<readonly RoutePool[]>([]);
   const [draft, setDraft] = useState<RoutePool | null>(null);
   const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null); const [status, setStatus] = useState<string | null>(null);
