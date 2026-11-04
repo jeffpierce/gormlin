@@ -70,7 +70,7 @@ int shim_linux_owner_set(int handle, const unsigned short* label, int len) {
   shim_linux_native_t* state = shim_linux_native(handle);
   Display* dpy = display();
   owner_stage = "none";
-  if (!slot || slot->retiring || slot->context_kind != 1 || !state ||
+  if (!slot || slot->retiring || !shim_kind_is_page(slot->context_kind) || !state ||
       !state->browser || !dpy || len < 0 || (len && !label)) {
     owner_stage = "linux_native_content_unavailable";
     return 1;

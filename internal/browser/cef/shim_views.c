@@ -159,13 +159,13 @@ static int create_view(int kind, int x, int y, int w, int h,
   }
   slot->view = view;
   /* Shell controls need Views focus as well as renderer focus. */
-  if (kind == 2) {
+  if (kind == SHIM_CONTEXT_SHELL) {
     view->base.set_focusable(&view->base, 1);
     slot = shim_slot_get(handle);
     if (!slot || slot->retiring || slot->view != view)
       return shim_creation_fail("browser_view_retired_during_focus_setup");
   }
-  if (kind == 2) {
+  if (kind == SHIM_CONTEXT_SHELL) {
     view->base.base.add_ref(&view->base.base);
     g_window->base.add_child_view(&g_window->base, &view->base);
     slot = shim_slot_get(handle);
@@ -275,7 +275,7 @@ int shim_create_shell_window(int x, int y, int width, int height,
     return shim_creation_fail("shell_taskbar_watch_failed");
   }
 #endif
-  handle = create_view(2, 0, 0, width, height, url, url_len);
+  handle = create_view(SHIM_CONTEXT_SHELL, 0, 0, width, height, url, url_len);
   if (handle == 0) {
     g_window->close(g_window);
     const char* cause = shim_creation_error();
@@ -293,8 +293,8 @@ int shim_create_shell_window(int x, int y, int width, int height,
 int shim_create_content_view(int x, int y, int w, int h,
                               const unsigned short* url, int url_len) {
 #if defined(__APPLE__)
-  return shim_mac_content_create(x, y, w, h, url, url_len);
+  return shim_mac_content_create(x, y, w, h, url, url_len, SHIM_CONTEXT_CONTENT);
 #else
-  return create_view(1, x, y, w, h, url, url_len);
+  return create_view(SHIM_CONTEXT_CONTENT, x, y, w, h, url, url_len);
 #endif
 }

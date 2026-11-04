@@ -63,7 +63,7 @@ static int wmb_origin(cef_browser_t* browser, cef_frame_t* frame, cef_list_value
   out->browser_id = browser->get_identifier != NULL ? browser->get_identifier(browser) : -1;
   out->handle = out->browser_id > 0 ? shim_table_find_by_browser_id(out->browser_id) : 0;
   slot = out->handle > 0 ? shim_slot_get(out->handle) : NULL;
-  if (slot == NULL || slot->context_kind != 1) return WEBMCP_DROP_NOT_PAGE_BROWSER;
+  if (slot == NULL || !shim_kind_is_host_readable(slot->context_kind)) return WEBMCP_DROP_NOT_PAGE_BROWSER;
   if (frame == NULL || frame->is_main == NULL || !frame->is_main(frame))
     return WEBMCP_DROP_NOT_MAIN_FRAME;
   out->frame_len = frame->get_identifier != NULL
@@ -200,7 +200,7 @@ int shim_webmcp_post(int handle, int expected_browser_id, const unsigned short* 
       context_len > WEBMCP_TOKEN_CAP || call_len <= 0 || call_len > WEBMCP_CALL_CAP ||
       body_len <= 0 || body_len > WEBMCP_CAP_HOST_BODY) return 3;
   slot = shim_slot_get(handle);
-  if (browser == NULL || slot == NULL || slot->context_kind != 1) return 1;
+  if (browser == NULL || slot == NULL || !shim_kind_is_host_readable(slot->context_kind)) return 1;
   if (browser->get_identifier == NULL || browser->get_identifier(browser) != expected_browser_id)
     return 2;
   frame = browser->get_main_frame != NULL ? browser->get_main_frame(browser) : NULL;

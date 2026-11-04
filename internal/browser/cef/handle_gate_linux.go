@@ -13,7 +13,7 @@ func (h *Host) refuseNativeCloseContent(handle Handle) error {
 	if h == nil || !h.nativeClosePending() {
 		return nil
 	}
-	if int(C.shim_browser_context_kind(C.int(handle))) != 1 {
+	if kind := int(C.shim_browser_context_kind(C.int(handle))); kind != 1 && kind != 5 { // page browsers
 		return nil
 	}
 	return &DispatchError{Code: "shutting_down",

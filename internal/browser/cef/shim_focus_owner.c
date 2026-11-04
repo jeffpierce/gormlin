@@ -19,7 +19,7 @@ static int CEF_CALLBACK focus_set(cef_focus_handler_t* self,
    * navigation's own focus request is not. */
   if (handle > 0 && source == FOCUS_SOURCE_SYSTEM) {
     shim_slot_t* slot = shim_slot_get(handle);
-    if (slot && !slot->retiring && slot->context_kind == 1)
+    if (slot && !slot->retiring && shim_kind_is_page(slot->context_kind))
       shim_emit_event(handle, SHIM_EV_PAGE_ACTIVATED, NULL,
                       SHIM_PAGE_ACTIVATED_FOCUS);
   }

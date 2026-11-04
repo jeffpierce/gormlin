@@ -31,12 +31,12 @@ static int shell_edit_command(int id, const shim_context_menu_policy_t* policy) 
 
 static int cef_content_command(int id, int context_kind,
                                const shim_context_menu_policy_t* policy) {
-  if (context_kind == 1) {
+  if (shim_kind_is_page(context_kind)) {
     if (edit_command(id)) return 1;
     return id == MENU_ID_BACK || id == MENU_ID_FORWARD ||
            id == MENU_ID_RELOAD || id == MENU_ID_STOPLOAD;
   }
-  return context_kind == 2 && shell_edit_command(id, policy);
+  return context_kind == SHIM_CONTEXT_SHELL && shell_edit_command(id, policy);
 }
 
 static void append_id(char* output, size_t capacity, int id) {
@@ -180,7 +180,7 @@ void shim_context_menu_add_gormlin_items(cef_context_menu_params_t* params,
                                          shim_context_menu_policy_t* policy) {
   cef_string_userfree_t source, link;
   int has_image, has_link;
-  if ((context_kind != 1 && context_kind != 2) || model == NULL ||
+  if ((!shim_kind_is_page(context_kind) && context_kind != SHIM_CONTEXT_SHELL) || model == NULL ||
       model->add_item == NULL || policy == NULL) return;
   source = get_source(params);
   link = get_link(params);
@@ -189,20 +189,21 @@ void shim_context_menu_add_gormlin_items(cef_context_menu_params_t* params,
   if (model->get_count != NULL && model->get_count(model) > 0 &&
       model->add_separator != NULL)
     model->add_separator(model);
-  if (context_kind == 1)
+  if (shim_kind_is_page(context_kind))
     add_recorded_item(model, GORM_MENU_HOME,
                       SHIM_UTF16_LITERAL("Gormlin Home"), policy);
   if (has_image) {
     add_recorded_item(model, GORM_MENU_COPY_IMAGE,
                       SHIM_UTF16_LITERAL("Copy image"), policy);
-    add_recorded_item(model, GORM_MENU_SAVE_IMAGE,
-                      SHIM_UTF16_LITERAL("Save image as\u2026"), policy);
-    if (context_kind == 1)
+    if (context_kind != SHIM_CONTEXT_SECURE) /* downloads are off in secure tabs */
+      add_recorded_item(model, GORM_MENU_SAVE_IMAGE,
+                        SHIM_UTF16_LITERAL("Save image as\u2026"), policy);
+    if (shim_kind_is_page(context_kind))
       add_recorded_item(model, GORM_MENU_COPY_IMAGE_ADDRESS,
                         SHIM_UTF16_LITERAL("Copy image address"), policy);
   }
   if (has_link) {
-    if (context_kind == 1)
+    if (shim_kind_is_page(context_kind))
       add_recorded_item(model, GORM_MENU_OPEN_LINK_TAB,
           SHIM_UTF16_LITERAL("Open link in new tab"), policy);
     add_recorded_item(model, GORM_MENU_COPY_LINK_ADDRESS,

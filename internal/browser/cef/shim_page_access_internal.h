@@ -12,6 +12,8 @@ void shim_popup_address(cef_browser_t* browser, const cef_string_t* url);
 void shim_popup_title(cef_browser_t* browser, const cef_string_t* title);
 int shim_popup_tracked(int browser_id);
 int shim_popup_opener_handle(int browser_id);
+/* The page kind a tab popup of this opener tab runs in: its opener's profile. */
+int shim_popup_opener_kind(int opener_handle);
 void shim_popup_close_all(void);
 
 /* shim_popup_request.c: an allowed popup's target origin and path until it opens. */

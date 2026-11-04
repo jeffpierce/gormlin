@@ -6,9 +6,24 @@
  * downloads UI: Chrome's bubble is kept closed by the content-profile
  * preference in shim_profile_prefs.c. Callbacks run on the CEF thread,
  * and shim_download_cancel is only called through Host.Do, which runs there
- * too, so the cancel table needs no lock. */
+ * too, so the cancel table needs no lock.
+ *
+ * Downloads are off in secure tabs (and their popups): can_download refuses
+ * before any request is made, and the later hooks refuse or cancel anything
+ * that arrives another way, so no byte of it reaches disk or the view. */
 #include "shim_internal.h"
 #include "shim_download.h"
+#include "shim_secure.h"
+
+static void secure_refused(int handle, int stage, cef_download_item_t* item,
+                           const cef_string_t* url) {
+  cef_string_userfree_t own = NULL;
+  if (url == NULL && item != NULL && item->get_url != NULL) url = own = item->get_url(item);
+  goCefSecureDownloadRefused(handle, stage, url != NULL ? (unsigned short*)url->str : NULL,
+                             url != NULL ? (int)url->length : 0);
+  if (own != NULL && p_cef_string_userfree_utf16_free != NULL)
+    p_cef_string_userfree_utf16_free((void*)own);
+}
 
 enum {
   SHIM_DOWNLOAD_AWAITING_SAVE = 0,
@@ -102,11 +117,14 @@ static int CEF_CALLBACK can_download(cef_download_handler_t* self,
                                      cef_browser_t* browser,
                                      const cef_string_t* url,
                                      const cef_string_t* method) {
+  int secure = shim_secure_browser(browser);
   (void)self;
-  (void)browser;
-  (void)url;
   (void)method;
   /* CEF invokes this hook for a user-initiated download action. */
+  if (secure != 0) {
+    secure_refused(secure, 1, NULL, url);
+    return 0;
+  }
   return 1;
 }
 
@@ -114,8 +132,13 @@ static int CEF_CALLBACK on_before_download(
     cef_download_handler_t* self, cef_browser_t* browser,
     cef_download_item_t* item, const cef_string_t* suggested_name,
     cef_before_download_callback_t* callback) {
+  int secure = shim_secure_browser(browser);
   (void)self;
   (void)suggested_name;
+  if (secure != 0) { /* never continued: CEF cancels the target it cannot name */
+    secure_refused(secure, 2, item, NULL);
+    return 1;
+  }
   if (callback == NULL || callback->cont == NULL) return 0;
   report_download(browser, item, SHIM_DOWNLOAD_AWAITING_SAVE, 0);
   cef_string_t empty_path = {0};
@@ -129,6 +152,13 @@ static void CEF_CALLBACK on_download_updated(
     cef_download_item_t* item, cef_download_item_callback_t* callback) {
   (void)self;
   if (item == NULL || item->is_valid == NULL || !item->is_valid(item)) return;
+  int secure = shim_secure_browser(browser);
+  if (secure != 0) {
+    if (item->is_canceled != NULL && item->is_canceled(item)) return;
+    if (callback != NULL && callback->cancel != NULL) callback->cancel(callback);
+    secure_refused(secure, 3, item, NULL);
+    return;
+  }
   unsigned int id = item->get_id != NULL ? item->get_id(item) : 0;
   int state = SHIM_DOWNLOAD_IN_PROGRESS;
   if (item->is_complete != NULL && item->is_complete(item))

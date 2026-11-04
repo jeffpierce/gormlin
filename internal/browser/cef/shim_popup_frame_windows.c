@@ -1,6 +1,7 @@
 //go:build windows
 
 #include "shim_internal.h"
+#include "shim_secure.h"
 
 /* A page popup's plain window: the popup is a Chrome child of this frame (as tabs
  * are of the shell), sized from window.open features, instead of Chrome's UI window. */
@@ -157,6 +158,12 @@ int shim_popup_frame_prepare(int opener_handle, int opener_id, int popup_id,
   if (frame == NULL) {
     *win32_error = GetLastError();
     return 0;
+  }
+  shim_slot_t* owner_slot = shim_slot_get(opener_handle);
+  if (owner_slot != NULL && owner_slot->context_kind == SHIM_CONTEXT_SECURE) {
+    /* A secure tab's popup frame is its own top-level window: never captured. */
+    BOOL applied = SetWindowDisplayAffinity(frame, 0x11 /* WDA_EXCLUDEFROMCAPTURE */);
+    goCefSecurePopupCapture(opener_handle, popup_id, applied ? 1 : 0, applied ? 0 : GetLastError());
   }
   GetClientRect(frame, &client);
   slot->frame = frame;

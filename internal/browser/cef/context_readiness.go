@@ -16,8 +16,10 @@ import (
 )
 
 const (
-	requestContextReadyMask  = 0x03
-	requestContextFailedMask = 0x0c
+	// Bits 0-2 content, shell, secure ready; bits 3-5 the same reported nil
+	// (context_readiness.c).
+	requestContextReadyMask  = 0x07
+	requestContextFailedMask = 0x38
 	requestContextWaitLimit  = 5 * time.Second
 	requestContextPollPeriod = 33 * time.Millisecond
 )
@@ -55,11 +57,16 @@ func (h *Host) waitRequestContexts(parent context.Context) error {
 		if state&requestContextReadyMask == requestContextReadyMask {
 			reauth, reauthCause := profileReauth()
 			bubble, bubbleCause := profileDownloadBubble()
-			h.log.Info("cef.request_contexts.ready", "module", moduleBrowser,
-				"receipt", true, "content_ready", true, "shell_ready", true,
+			secure, secureOff := securePrefFields()
+			h.log.Info("cef.request_contexts.ready", append([]any{"module", moduleBrowser,
+				"receipt", true, "content_ready", true, "shell_ready", true, "secure_ready", true,
 				"password_reauth", reauth, "password_reauth_cause", reauthCause,
 				"chrome_download_bubble", bubble, "chrome_download_bubble_cause", bubbleCause,
-				"wait_ms", time.Since(started).Milliseconds())
+				"wait_ms", time.Since(started).Milliseconds()}, secure...)...)
+			if !secureOff {
+				h.log.Warn("cef.secure_prefs.not_all_off", append([]any{"module", moduleBrowser,
+					"receipt", true}, secure...)...)
+			}
 			if bubble != "auto_open_off" {
 				h.log.Warn("cef.download_bubble.not_suppressed", "module", moduleBrowser,
 					"state", bubble, "cause", bubbleCause)

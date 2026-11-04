@@ -71,6 +71,27 @@ func Lookup(rawURL string) (body []byte, mime string, status int) {
 		key := strings.TrimSuffix(strings.TrimPrefix(parsed.Path, "/fonts/"), ".ttf")
 		return append([]byte(nil), fonts[key]...), "font/ttf", 200
 	default:
+		if cause, ok := strings.CutPrefix(parsed.Path, "/secure-blocked/"); ok {
+			return secureBlocked(cause)
+		}
 		return localNotFound()
 	}
+}
+
+// secureBlocked is the page a secure tab shows instead of an origin outside
+// its reach. cause is a stable snake_case code; anything else is not echoed.
+func secureBlocked(cause string) ([]byte, string, int) {
+	valid := cause != "" && len(cause) <= 64
+	for _, r := range cause {
+		if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '_' {
+			valid = false
+		}
+	}
+	if !valid {
+		cause = "unknown"
+	}
+	return statusDocument("Blocked in secure tab",
+		"This site is outside what this secure tab may reach. Cause: "+cause+
+			".<br>Use Back to return, or open the site in a normal tab if it holds no protected data."),
+		"text/html; charset=utf-8", 403
 }

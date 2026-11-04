@@ -42,7 +42,7 @@ static int CEF_CALLBACK on_pre_key_event(cef_keyboard_handler_t* self,
   /* Chrome-on-Windows shortcuts without Ctrl: Alt+Left/Right history, F5
    * reload, and Esc (observed only, the page still receives it). Browser
    * contexts only, so the shell and its chat composer never lose a key. */
-  if (trace_handle != 0 && shim_slot_get(trace_handle)->context_kind == 1) {
+  if (trace_handle != 0 && shim_kind_is_page(shim_slot_get(trace_handle)->context_kind)) {
     int k = event->windows_key_code & 0xffff;
     int mods = event->modifiers & (EVENTFLAG_SHIFT_DOWN | EVENTFLAG_CONTROL_DOWN |
                                    EVENTFLAG_ALT_DOWN | EVENTFLAG_COMMAND_DOWN |
@@ -65,7 +65,7 @@ static int CEF_CALLBACK on_pre_key_event(cef_keyboard_handler_t* self,
   if (event->windows_key_code == 0x75 &&
       !(event->modifiers & (EVENTFLAG_COMMAND_DOWN | EVENTFLAG_CONTROL_DOWN | EVENTFLAG_ALT_DOWN))) {
     int h = shim_table_find_by_browser_id(browser->get_identifier(browser));
-    if (!h || shim_slot_get(h)->context_kind != 1) return 0;
+    if (!h || !shim_kind_is_page(shim_slot_get(h)->context_kind)) return 0;
     if (is_keyboard_shortcut) *is_keyboard_shortcut = 1;
     goCefEvent(h, SHIM_EV_KEYBOARD, NULL, 0, 0x75 | ((event->modifiers & 0xffff) << 16));
     return 1;
@@ -86,17 +86,18 @@ static int CEF_CALLBACK on_pre_key_event(cef_keyboard_handler_t* self,
   int h = trace_handle;
   if (h == 0) return 0;
   int zoom_key = key == 0xbb || key == 0x6b || key == 0xbd || key == 0x6d || key == 0x30 || key == 0x60;
-  if (zoom_key && shim_slot_get(h)->context_kind == 1) {
+  if (zoom_key && shim_kind_is_page(shim_slot_get(h)->context_kind)) {
     if (is_keyboard_shortcut != NULL) *is_keyboard_shortcut = 1;
     int packed = key | ((event->modifiers & 0xffff) << 16);
     goCefEvent(h, SHIM_EV_KEYBOARD, NULL, 0, packed);
     return 1;
   }
   /* Tab, PageUp/PageDown, R: Ctrl and Ctrl+Shift. 1-9, F, D, H, J: Ctrl only.
-   * O: Ctrl+Shift only (the bookmarks list). */
-  if (shim_slot_get(h)->context_kind == 1 &&
+   * O (the bookmarks list) and N (a new secure tab, never Chrome's incognito
+   * window): Ctrl+Shift only. */
+  if (shim_kind_is_page(shim_slot_get(h)->context_kind) &&
       (key == 0x09 || key == 0x21 || key == 0x22 || key == 0x52 ||
-       (shift && key == 0x4f) ||
+       (shift && (key == 0x4f || key == 0x4e)) ||
        (!shift && ((key >= 0x31 && key <= 0x39) || key == 0x46 || key == 0x44 ||
                    key == 0x48 || key == 0x4a)))) {
     if (is_keyboard_shortcut != NULL) *is_keyboard_shortcut = 1;
@@ -124,7 +125,7 @@ static int CEF_CALLBACK on_key_event(cef_keyboard_handler_t* self,
   if (event->type != KEYEVENT_RAWKEYDOWN ||
       event->windows_key_code != 0x1b ||
       (event->modifiers & (EVENTFLAG_COMMAND_DOWN | EVENTFLAG_CONTROL_DOWN | EVENTFLAG_ALT_DOWN))) return 0;
-  if (!h || shim_slot_get(h)->context_kind != 1) return 0;
+  if (!h || !shim_kind_is_page(shim_slot_get(h)->context_kind)) return 0;
   goCefEvent(h, SHIM_EV_KEYBOARD, NULL, 0, 0x1b);
   return 1;
 #endif

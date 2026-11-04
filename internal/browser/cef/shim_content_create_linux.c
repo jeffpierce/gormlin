@@ -16,10 +16,11 @@ static int parent_is_shell(Display* display, Window parent) {
 }
 
 int shim_linux_create_content(int x, int y, int w, int h,
-                              const unsigned short* url, int url_len) {
+                              const unsigned short* url, int url_len, int kind) {
   Display* display = p_cef_get_xdisplay ? p_cef_get_xdisplay() : NULL;
   Window parent = (Window)(uintptr_t)shim_views_window_handle();
-  cef_request_context_t* context = shim_context_for_kind(1);
+  cef_request_context_t* context =
+      shim_kind_is_page(kind) ? shim_context_for_kind(kind) : NULL;
   cef_window_info_t window_info;
   cef_browser_settings_t browser_settings;
   cef_string_t target;
@@ -42,7 +43,7 @@ int shim_linux_create_content(int x, int y, int w, int h,
   handle = shim_table_alloc();
   if (handle == 0) return 0;
   slot = shim_slot_get(handle);
-  slot->context_kind = 1;
+  slot->context_kind = kind;
   slot->owner_state = calloc(1, sizeof(shim_linux_native_t));
   if (!slot->owner_state) {
     shim_table_free(handle);
@@ -53,8 +54,9 @@ int shim_linux_create_content(int x, int y, int w, int h,
   state->x = x; state->y = y; state->width = w; state->height = h;
   state->visible = 0; state->geometry_revision = 1;
   shim_client_init();
-  extra = shim_webmcp_extra_or_fail(1, handle);
-  if (extra == NULL) return 0;
+  /* A secure page gets no WebMCP polyfill: nothing in it reaches Gormlin. */
+  extra = shim_kind_is_host_readable(kind) ? shim_webmcp_extra_or_fail(WEBMCP_KIND_PAGE, handle) : NULL;
+  if (extra == NULL && kind != SHIM_CONTEXT_SECURE) return 0;
   memset(&window_info, 0, sizeof(window_info));
   window_info.size = sizeof(window_info);
   window_info.parent_window = (cef_window_handle_t)parent;

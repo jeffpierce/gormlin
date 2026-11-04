@@ -15,6 +15,6 @@ int CEF_CALLBACK shim_on_do_close(cef_life_span_handler_t* self,
   /* A popup window is closed by CEF; only tab browsers are closed by the shim. */
   if (handle == 0 && shim_popup_tracked(browser->get_identifier(browser))) return 0;
   if (handle > 0 && shim_views_is_handle(handle) &&
-      shim_slot_get(handle)->context_kind == 2) return 0;
+      shim_slot_get(handle)->context_kind == SHIM_CONTEXT_SHELL) return 0;
   return 1;
 }

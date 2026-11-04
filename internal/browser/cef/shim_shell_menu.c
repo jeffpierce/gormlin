@@ -106,7 +106,7 @@ void shim_shell_menu_add(int handle, cef_menu_model_t* model, int context_kind,
   if (policy == NULL) return;
   policy->surface_age_ms = -1;
   policy->surface_cause[0] = 0;
-  if (context_kind != 2) return;
+  if (context_kind != SHIM_CONTEXT_SHELL) return;
   slot = shim_slot_get(handle);
   shim_shell_menu_close(handle);
   if (slot == NULL || !slot->shell_menu_surface_valid) {

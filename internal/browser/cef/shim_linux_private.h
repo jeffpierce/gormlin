@@ -28,7 +28,7 @@ typedef struct shim_linux_native_t {
 
 shim_linux_native_t* shim_linux_native(int handle);
 int shim_linux_create_content(int x, int y, int w, int h,
-                              const unsigned short* url, int len);
+                              const unsigned short* url, int len, int kind);
 int shim_linux_set_bounds(int handle, int x, int y, int w, int h);
 int shim_linux_show(int handle, int show);
 int shim_linux_set_occlusions(int handle, const shim_occlusion_rect_t* rects,

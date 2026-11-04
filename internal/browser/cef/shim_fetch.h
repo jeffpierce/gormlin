@@ -12,9 +12,10 @@ enum {
   SHIM_EV_FETCH_CLOSED = 35      /* browser destroyed; handle invalid */
 };
 
-/* slot->context_kind of the windowless browsers: web_fetch pages never keep
- * pixels, agent (headless) pages keep their latest frame for screenshots. */
-enum { SHIM_CONTEXT_FETCH = 3, SHIM_CONTEXT_AGENT = 4 };
+/* slot->context_kind of the windowless browsers (shim_context_kind.h):
+ * web_fetch pages (SHIM_CONTEXT_FETCH) never keep pixels, agent (headless)
+ * pages (SHIM_CONTEXT_AGENT) keep their latest frame for screenshots. */
+#include "shim_context_kind.h"
 
 struct _cef_browser_t;
 int shim_fetch_context_isolated(struct _cef_browser_t* browser);

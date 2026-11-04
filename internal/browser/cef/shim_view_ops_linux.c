@@ -8,7 +8,15 @@ int shim_create_browser(void* parent, int x, int y, int w, int h,
     shim_creation_begin();
     return shim_creation_fail("content_child_parent_not_cef_shell");
   }
-  return shim_linux_create_content(x, y, w, h, url, len);
+  return shim_linux_create_content(x, y, w, h, url, len, SHIM_CONTEXT_CONTENT);
+}
+int shim_create_secure_browser(void* parent, int x, int y, int w, int h,
+                               const unsigned short* url, int len) {
+  if ((Window)(uintptr_t)parent != (Window)(uintptr_t)shim_views_window_handle()) {
+    shim_creation_begin();
+    return shim_creation_fail("content_child_parent_not_cef_shell");
+  }
+  return shim_linux_create_content(x, y, w, h, url, len, SHIM_CONTEXT_SECURE);
 }
 int shim_create_shell_browser(void* parent, int x, int y, int w, int h,
                               const unsigned short* url, int len) {

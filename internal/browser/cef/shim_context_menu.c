@@ -103,7 +103,7 @@ static int CEF_CALLBACK context_menu_command(
   int cause = 0;
   (void)self;
   (void)event_flags;
-  if (context_kind == 2 && command_id >= GORM_MENU_SHELL_BASE &&
+  if (context_kind == SHIM_CONTEXT_SHELL && command_id >= GORM_MENU_SHELL_BASE &&
       command_id < GORM_MENU_SHELL_BASE + SHIM_SHELL_MENU_MAX_ITEMS) {
     int token = 0, index = command_id - GORM_MENU_SHELL_BASE, label_len = 0;
     const unsigned short* label = NULL;
@@ -118,7 +118,7 @@ static int CEF_CALLBACK context_menu_command(
     shim_shell_menu_close(handle);
     cause = performed ? 4 : 1;
   }
-  if (context_kind == 1) {
+  if (shim_kind_is_page(context_kind)) {
     switch (command_id) {
       case GORM_MENU_HOME:
         handled = 1;
@@ -152,7 +152,7 @@ static int CEF_CALLBACK context_menu_command(
         break;
     }
   }
-  if (!handled && (context_kind == 1 || context_kind == 2)) {
+  if (!handled && (shim_kind_is_page(context_kind) || context_kind == SHIM_CONTEXT_SHELL)) {
     int event_kind = 0;
     cef_string_userfree_t target = NULL;
     static const unsigned short empty[] = {0};
@@ -179,7 +179,7 @@ static int CEF_CALLBACK context_menu_command(
         break;
     }
     if (event_kind != 0) {
-      if (context_kind == 2 && event_kind != SHIM_EV_CONTEXT_SAVE_IMAGE)
+      if (context_kind == SHIM_CONTEXT_SHELL && event_kind != SHIM_EV_CONTEXT_SAVE_IMAGE)
         shim_shell_clipboard_arm(handle); /* shell Copy image / address */
       handled = 1;
       cause = 2;

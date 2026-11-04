@@ -133,7 +133,7 @@ int shim_focus_trace_arm(int handle, const unsigned short* id, int length) {
 #if defined(_WIN32)
   shim_slot_t* slot = shim_slot_get(handle);
   int i;
-  if (!slot || slot->retiring || slot->context_kind != 2 || !id ||
+  if (!slot || slot->retiring || slot->context_kind != SHIM_CONTEXT_SHELL || !id ||
       length <= 0 || length > 64) return -2;
   for (i = 0; i < length; i++) {
     unsigned short c = id[i];
@@ -161,7 +161,7 @@ void shim_focus_trace_disarm(void) {
 
 void shim_focus_trace_view_state(int handle, int focused) {
   shim_slot_t* slot = shim_slot_get(handle);
-  if (!slot || slot->context_kind != 2) return;
+  if (!slot || slot->context_kind != SHIM_CONTEXT_SHELL) return;
   shell_view_focus = focused ? 1 : 0;
   trace_emit(handle, focused ? TRACE_VIEW_FOCUS : TRACE_VIEW_BLUR,
              shell_view_focus, 0);

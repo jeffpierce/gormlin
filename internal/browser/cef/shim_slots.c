@@ -81,7 +81,7 @@ void shim_table_free(int handle) {
 #endif
 #if defined(_WIN32)
   /* A page browser's teardown may still post WM_CLOSE to the shell. */
-  if (slot->context_kind == 1 && slot->view == NULL && slot->browser != NULL)
+  if (shim_kind_is_page(slot->context_kind) && slot->view == NULL && slot->browser != NULL)
     shim_content_close_teardown(handle);
 #endif
   shim_views_before_close(handle);

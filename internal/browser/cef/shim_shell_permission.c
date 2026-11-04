@@ -53,7 +53,7 @@ static int CEF_CALLBACK show_permission_prompt(
   (void)self;
   /* Web pages (tabs and their popups) are answered by Go, from the stored
    * per-origin decision or Jeff's prompt; the callback is kept until then. */
-  if ((context_kind == 1 || popup) && callback != NULL && browser != NULL) {
+  if ((shim_kind_is_page(context_kind) || popup) && callback != NULL && browser != NULL) {
     int owner = popup ? shim_popup_opener_handle(browser->get_identifier(browser)) : handle;
     if (shim_page_permission_request(browser, owner, popup, 0, prompt_id,
             requesting_origin, requested_permissions, callback)) {
@@ -71,7 +71,7 @@ static int CEF_CALLBACK show_permission_prompt(
     browser->base.release(&browser->base);
     return 1;
   }
-  if (context_kind == 2 && requested_permissions == CEF_PERMISSION_TYPE_CLIPBOARD &&
+  if (context_kind == SHIM_CONTEXT_SHELL && requested_permissions == CEF_PERMISSION_TYPE_CLIPBOARD &&
       callback != NULL && callback->cont != NULL) {
     int armed = g_armed_handle == handle && GetTickCount64() <= g_armed_until;
     g_armed_handle = 0;
@@ -81,7 +81,7 @@ static int CEF_CALLBACK show_permission_prompt(
     handled = 1;
     decision = armed ? 1 : 2;
     cause = armed ? 1 : 2;
-  } else if (context_kind == 2) {
+  } else if (context_kind == SHIM_CONTEXT_SHELL) {
     cause = 3;
   }
   goCefPermissionPrompt(handle, context_kind, (unsigned int)requested_permissions,
@@ -104,7 +104,7 @@ static int CEF_CALLBACK request_media_access(
               shim_popup_tracked(browser->get_identifier(browser));
   int handled = 0;
   (void)self;
-  if ((context_kind == 1 || popup) && callback != NULL && browser != NULL) {
+  if ((shim_kind_is_page(context_kind) || popup) && callback != NULL && browser != NULL) {
     int owner = popup ? shim_popup_opener_handle(browser->get_identifier(browser)) : handle;
     handled = 1;
     if (!shim_page_permission_request(browser, owner, popup, 1, 0,

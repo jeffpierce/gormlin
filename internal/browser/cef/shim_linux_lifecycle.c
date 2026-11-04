@@ -13,7 +13,7 @@ static int content_count(void) {
   int count = 0;
   for (int handle = shim_table_next(0); handle; handle = shim_table_next(handle)) {
     shim_slot_t* slot = shim_slot_get(handle);
-    if (slot && slot->context_kind == 1 && slot->browser &&
+    if (slot && shim_kind_is_page(slot->context_kind) && slot->browser &&
         shim_linux_native(handle)) ++count;
   }
   return count;
@@ -22,7 +22,7 @@ static int content_count(void) {
 static void close_contents(void) {
   for (int handle = shim_table_next(0); handle; handle = shim_table_next(handle)) {
     shim_slot_t* slot = shim_slot_get(handle);
-    if (slot && slot->context_kind == 1 && slot->browser &&
+    if (slot && shim_kind_is_page(slot->context_kind) && slot->browser &&
         shim_linux_native(handle)) shim_close(handle);
   }
 }

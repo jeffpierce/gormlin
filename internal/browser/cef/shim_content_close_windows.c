@@ -165,7 +165,7 @@ int shim_close_checked(int handle, unsigned int* win32_error) {
     return 0;
   }
   slot = shim_slot_get(handle);
-  page = slot != NULL && slot->context_kind == 1;
+  page = slot != NULL && shim_kind_is_page(slot->context_kind);
   host = br->get_host(br);
   if (host == NULL) {
     shim_owner_forget(handle);
@@ -223,7 +223,7 @@ static int content_tearing_down(HWND shell) {
     shim_slot_t* slot = shim_slot_get(handle);
     cef_browser_host_t* host;
     HWND hwnd;
-    if (slot == NULL || slot->context_kind != 1 || slot->view != NULL || slot->browser == NULL ||
+    if (slot == NULL || !shim_kind_is_page(slot->context_kind) || slot->view != NULL || slot->browser == NULL ||
         slot->close_detached || expect_for_handle(handle) != NULL)
       continue;
     host = slot->browser->get_host(slot->browser);

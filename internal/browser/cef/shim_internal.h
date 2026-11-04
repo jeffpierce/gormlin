@@ -71,6 +71,7 @@ typedef cef_v8_exception_t cef_v8exception_t;
 
 #include "shim.h"
 #include "shim_slot_state.h"
+#include "shim_context_kind.h"
 #include "shim_context_menu_internal.h"
 
 /* Implemented in Go (internal/browser/cef/host.go, cef-host task) and linked
@@ -213,21 +214,15 @@ int shim_views_input_enabled(int handle);
 void shim_views_request_close(int handle);
 void shim_views_install_drag_handler(cef_client_t* client);
 
-/* Context objects are owned until shim_shutdown. CEF may retain browser refs. */
-int shim_contexts_start(const unsigned short* content_dir, int content_len,
-                        const unsigned short* shell_dir, int shell_len);
-void shim_contexts_stop(void);
-cef_request_context_t* shim_context_for_kind(int kind);
-void shim_context_readiness_reset(void);
-unsigned int shim_context_readiness_state(void);
-cef_request_context_t* shim_context_create_ready(
-    const cef_request_context_settings_t* settings, int kind);
-
-/* shim_profile_prefs.c: content-profile password and download-bubble preferences. */
+/* shim_profile_prefs.c: content-profile password and download-bubble
+ * preferences, and the secure profile's no-retention preferences. */
 extern cef_value_t* (*p_cef_value_create)(void);
 void shim_profile_prefs_apply(cef_request_context_t* context);
+void shim_secure_prefs_apply(cef_request_context_t* context);
 int shim_profile_reauth_status(char* cause, int cause_len); /* 0 none, 1 set, 2 rejected */
 int shim_profile_download_bubble_status(char* cause, int cause_len); /* same codes */
+#define SHIM_SECURE_PREF_COUNT 5
+int shim_secure_pref_status(int index, char* cause, int cause_len); /* same codes */
 
 extern cef_app_t* g_app;
 

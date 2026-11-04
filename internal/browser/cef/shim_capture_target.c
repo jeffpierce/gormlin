@@ -9,7 +9,7 @@ int shim_capture_target(int handle, shim_capture_target_t* out) {
   if (!out) return 0;
   memset(out, 0, sizeof(*out));
   shim_slot_t* slot = shim_slot_get(handle);
-  if (!slot || slot->retiring || !slot->browser || slot->context_kind != 1)
+  if (!slot || slot->retiring || !slot->browser || !shim_kind_is_host_readable(slot->context_kind))
     return 0;
   cef_browser_t* browser = slot->browser;
   int browser_id = slot->browser_id;

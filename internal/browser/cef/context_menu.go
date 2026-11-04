@@ -58,6 +58,8 @@ func goCefContextMenu(handle C.int, contextKind C.int, decision C.int,
 		kindName = "browser"
 	case 2:
 		kindName = "shell"
+	case 5: // SHIM_CONTEXT_SECURE
+		kindName = "secure"
 	}
 	policy := "chromium_native_items_filtered"
 	decisionName := "show"

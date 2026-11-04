@@ -56,6 +56,14 @@ void shim_mac_page_window_bind(shim_mac_page_window_t* pw, cef_window_t* window)
       NSWindowCollectionBehaviorFullScreenAuxiliary |
       NSWindowCollectionBehaviorIgnoresCycle];
   [[nw contentView] setWantsLayer:YES];
+  /* A secure page's own window is never shared with screen capture. */
+  shim_slot_t* page_slot = shim_slot_get(pw->handle);
+  if (page_slot && page_slot->context_kind == SHIM_CONTEXT_SECURE) {
+    [nw setSharingType:NSWindowSharingNone];
+    shim_mac_page_receipt("secure_capture_excluded", pw->handle, 0, (long)[nw windowNumber],
+                          0, 0, 0, 0, [nw sharingType] == NSWindowSharingNone
+                                          ? "sharing_none" : "sharing_type_not_applied");
+  }
   pw->ns_window = nw;
   pw->window_id = (long)[nw windowNumber];
   shim_mac_content_t* r = shim_mac_content_get(pw->handle);

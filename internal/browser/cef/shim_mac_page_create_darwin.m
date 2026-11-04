@@ -118,14 +118,15 @@ int shim_mac_page_window_for_popup(int handle, cef_browser_view_t* popup_view) {
 }
 
 int shim_mac_content_create(int x, int y, int w, int h,
-    const unsigned short* url, int len) {
+    const unsigned short* url, int len, int kind) {
   shim_creation_begin();
   if (![NSThread isMainThread])
     return shim_creation_fail("mac_content_create_requires_main_thread");
   if (!g_window) return shim_creation_fail("shell_window_unavailable");
   if (!p_cef_browser_view_create || !p_cef_window_create_top_level)
     return shim_creation_fail("cef_views_api_unavailable");
-  cef_request_context_t* context = shim_context_for_kind(1);
+  cef_request_context_t* context =
+      shim_kind_is_page(kind) ? shim_context_for_kind(kind) : NULL;
   NSView* shell = (NSView*)g_window->get_window_handle(g_window);
   if (!context) return shim_creation_fail("browser_context_unavailable");
   if (!shell || ![shell window])
@@ -138,11 +139,13 @@ int shim_mac_content_create(int x, int y, int w, int h,
     return shim_creation_fail("shell_native_construction_bounds_unavailable");
   int handle = shim_table_alloc();
   if (!handle) return 0;
-  shim_slot_get(handle)->context_kind = 1;
+  shim_slot_get(handle)->context_kind = kind;
   shim_ext_adopt_pending(handle);
   shim_client_init();
-  cef_dictionary_value_t* extra = shim_webmcp_extra_or_fail(WEBMCP_KIND_PAGE, handle);
-  if (!extra) return 0;
+  /* A secure page gets no WebMCP polyfill: nothing in it reaches Gormlin. */
+  cef_dictionary_value_t* extra = shim_kind_is_host_readable(kind)
+      ? shim_webmcp_extra_or_fail(WEBMCP_KIND_PAGE, handle) : NULL;
+  if (!extra && kind != SHIM_CONTEXT_SECURE) return 0;
   shim_mac_content_t* r = shim_mac_content_reserve(handle);
   if (!r) { shim_table_free(handle); return 0; }
   r->x = x; r->y = y; r->width = w; r->height = h;

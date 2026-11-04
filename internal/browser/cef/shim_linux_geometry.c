@@ -228,7 +228,7 @@ int shim_linux_capture_target(int handle, shim_capture_target_t* out) {
   shim_slot_t* slot = shim_slot_get(handle);
   if (!out || !state || !slot || slot->retiring || !slot->browser ||
       !state->browser || state->width <= 0 || state->height <= 0 ||
-      slot->context_kind != 1) return 0;
+      !shim_kind_is_page(slot->context_kind)) return 0;
   Display* dpy = display();
   XWindowAttributes attributes;
   Window root = 0, parent = 0, *children = NULL;

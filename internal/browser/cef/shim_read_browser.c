@@ -119,6 +119,9 @@ int shim_read_context_eval(int handle, const unsigned short* operation_id,
   (void)expected_renderer_len;
   (void)expected_context;
   (void)expected_context_len;
+  shim_slot_t* slot = shim_slot_get(handle);
+  /* A secure page is never read into Gormlin (shim_context_kind.h). */
+  if (slot != NULL && slot->context_kind == SHIM_CONTEXT_SECURE) return 1;
   if (browser == NULL || operation_id == NULL || operation_len <= 0 ||
       operation_len > READ_TOKEN_CAP || expression == NULL || expression_len <= 0 ||
       expression_len > (bundled_script ? READ_BUNDLED_SCRIPT_CAP : READ_EXPRESSION_CAP) ||

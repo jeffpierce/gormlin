@@ -19,7 +19,11 @@
  * it, it appeared as a separate "Recent download history" window. CEF's
  * download handler has no per-download UI choice; this is Chrome's own "Show
  * downloads when they're done" setting, and with it off the partial view has
- * no items and Chrome does not open the bubble. */
+ * no items and Chrome does not open the bubble.
+ *
+ * The secure profile (in memory) additionally turns off password saving and
+ * auto sign-in, address and card autofill, and the download bubble, so no
+ * Chrome feature offers to keep what the operator types or downloads there. */
 
 cef_value_t* (*p_cef_value_create)(void);
 
@@ -29,6 +33,13 @@ typedef struct {
 } pref_result_t;
 
 static pref_result_t g_reauth, g_download_bubble;
+
+/* Secure-profile preferences, in the order shim_secure_pref_status reports. */
+static const char* const g_secure_names[SHIM_SECURE_PREF_COUNT] = {
+    "credentials_enable_service", "credentials_enable_autosignin",
+    "autofill.profile_enabled", "autofill.credit_card_enabled",
+    "download_bubble.partial_view_enabled"};
+static pref_result_t g_secure[SHIM_SECURE_PREF_COUNT];
 
 static void record(pref_result_t* r, int status, const char* cause) {
   size_t i = 0;
@@ -82,6 +93,11 @@ void shim_profile_prefs_apply(cef_request_context_t* context) {
   set_bool_pref(context, "download_bubble.partial_view_enabled", 0, &g_download_bubble);
 }
 
+void shim_secure_prefs_apply(cef_request_context_t* context) {
+  for (int i = 0; i < SHIM_SECURE_PREF_COUNT; i++)
+    set_bool_pref(context, g_secure_names[i], 0, &g_secure[i]);
+}
+
 static int read_result(pref_result_t* r, char* cause, int cause_len) {
   int status = __atomic_load_n(&r->status, __ATOMIC_ACQUIRE);
   int i = 0;
@@ -98,4 +114,9 @@ int shim_profile_reauth_status(char* cause, int cause_len) {
 
 int shim_profile_download_bubble_status(char* cause, int cause_len) {
   return read_result(&g_download_bubble, cause, cause_len);
+}
+
+int shim_secure_pref_status(int index, char* cause, int cause_len) {
+  if (index < 0 || index >= SHIM_SECURE_PREF_COUNT) return 0;
+  return read_result(&g_secure[index], cause, cause_len);
 }

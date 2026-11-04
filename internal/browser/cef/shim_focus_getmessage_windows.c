@@ -17,7 +17,7 @@ static DWORD focus_getmessage_thread;
 static int content_target(int handle, HWND target) {
   shim_slot_t* slot = shim_slot_get(handle);
   HWND content;
-  if (!slot || slot->retiring || slot->context_kind != 1 || !slot->browser)
+  if (!slot || slot->retiring || !shim_kind_is_page(slot->context_kind) || !slot->browser)
     return 0;
   content = (HWND)(ULONG_PTR)shim_get_hwnd(handle);
   return content != NULL && target != NULL &&
@@ -54,7 +54,7 @@ static LRESULT CALLBACK focus_getmessage_proc(int code, WPARAM wparam,
         shim_focus_trace_mouse_entry(g_shell_handle, 9);
         shim_slot_t* shell_slot = shim_slot_get(g_shell_handle);
         if (shell_slot && !shell_slot->retiring &&
-            shell_slot->context_kind == 2 && shell_slot->view &&
+            shell_slot->context_kind == SHIM_CONTEXT_SHELL && shell_slot->view &&
             shell_slot->browser && g_window != NULL &&
             !g_window->is_closed(g_window) &&
             GetForegroundWindow() == shell &&

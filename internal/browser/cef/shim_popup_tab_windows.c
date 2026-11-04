@@ -60,21 +60,24 @@ int shim_popup_tab_prepare(int opener_handle, int opener_id, int popup_id, int d
   cef_dictionary_value_t* extra;
   RECT r;
   UINT dpi;
-  int handle;
+  int handle, kind = shim_popup_opener_kind(opener_handle);
   for (int i = 0; i < TAB_PENDING_MAX && p == NULL; i++)
     if (g_tabs[i].handle == 0) p = &g_tabs[i];
   if (shell == NULL) return refuse(opener_handle, popup_id, TAB_SHELL_GONE, "");
   if (p == NULL) return refuse(opener_handle, popup_id, TAB_TABLE_FULL, "");
-  extra = extra_info != NULL ? shim_webmcp_extra_info(WEBMCP_KIND_PAGE) : NULL; /* as every tab */
-  if (extra == NULL) return refuse(opener_handle, popup_id, TAB_EXTRA_UNAVAILABLE, "");
+  /* As every tab of its kind: a secure popup gets no WebMCP polyfill. */
+  extra = extra_info != NULL && shim_kind_is_host_readable(kind)
+              ? shim_webmcp_extra_info(WEBMCP_KIND_PAGE) : NULL;
+  if (extra == NULL && (extra_info == NULL || kind != SHIM_CONTEXT_SECURE))
+    return refuse(opener_handle, popup_id, TAB_EXTRA_UNAVAILABLE, "");
   handle = shim_table_alloc();
   if (handle == 0) {
-    extra->base.release(&extra->base);
+    if (extra != NULL) extra->base.release(&extra->base);
     return refuse(opener_handle, popup_id, TAB_SLOT_FAILED, shim_creation_error());
   }
-  shim_slot_get(handle)->context_kind = 1;
+  shim_slot_get(handle)->context_kind = kind;
   if (*extra_info != NULL) (*extra_info)->base.release(&(*extra_info)->base);
-  *extra_info = extra; /* CEF takes this reference */
+  *extra_info = extra; /* CEF takes this reference; NULL for a secure popup */
   SetRectEmpty(&r);
   if (opener != NULL && GetWindowRect(opener, &r)) MapWindowPoints(NULL, shell, (POINT*)&r, 2);
   memset(p, 0, sizeof(*p));
@@ -132,7 +135,7 @@ int shim_popup_tab_adopt(cef_browser_t* browser, int opener_id) {
     t.opener_handle = shim_table_find_by_browser_id(opener_id);
     if (t.opener_handle == 0) t.opener_handle = shim_popup_opener_handle(opener_id);
     t.popup_id = -1;
-    if (t.handle != 0) shim_slot_get(t.handle)->context_kind = 1;
+    if (t.handle != 0) shim_slot_get(t.handle)->context_kind = shim_popup_opener_kind(t.opener_handle);
   }
   slot = shim_slot_get(t.handle);
   if (slot == NULL || slot->retiring || slot->browser != NULL) {

@@ -36,7 +36,7 @@ int shim_contexts_start(const unsigned short* content_dir, int content_len,
   same = g_content->is_same(g_content, g_shell);
   g_shell->base.base.add_ref(&g_shell->base.base);
   shares = g_content->is_sharing_with(g_content, g_shell);
-  if (same || shares) {
+  if (same || shares || !shim_secure_context_start()) {
     shim_contexts_stop();
     return 0;
   }
@@ -50,29 +50,30 @@ int shim_browser_context_kind(int handle) {
 }
 
 void shim_contexts_stop(void) {
+  shim_secure_context_stop();
   release_context(&g_shell);
   release_context(&g_content);
   shim_context_readiness_reset();
 }
 
 cef_request_context_t* shim_context_for_kind(int kind) {
-  if (kind == 1) return g_content;
-  if (kind == 2) return g_shell;
+  if (kind == SHIM_CONTEXT_CONTENT) return g_content;
+  if (kind == SHIM_CONTEXT_SHELL) return g_shell;
+  if (kind == SHIM_CONTEXT_SECURE) return shim_secure_context();
   return NULL;
 }
 
 int shim_context_readback(int handle, shim_context_readback_t* out) {
   cef_browser_t* browser = shim_table_get(handle);
   cef_browser_host_t* host;
-  cef_request_context_t *actual, *expected, *other;
+  cef_request_context_t *actual, *expected;
   cef_string_userfree_t path;
   int kind;
   if (out == NULL || browser == NULL) return 0;
   memset(out, 0, sizeof(*out));
   kind = shim_slot_get(handle)->context_kind;
   expected = shim_context_for_kind(kind);
-  other = shim_context_for_kind(kind == 1 ? 2 : 1);
-  if (expected == NULL || other == NULL) return 0;
+  if (expected == NULL) return 0;
   host = browser->get_host(browser);
   if (host == NULL) return 0;
   actual = host->get_request_context(host);
@@ -83,8 +84,7 @@ int shim_context_readback(int handle, shim_context_readback_t* out) {
   out->kind = kind;
   expected->base.base.add_ref(&expected->base.base);
   out->same_expected = actual->is_same(actual, expected);
-  other->base.base.add_ref(&other->base.base);
-  out->shares_other_storage = actual->is_sharing_with(actual, other);
+  out->shares_other_storage = shim_context_shares_other(actual, kind);
   path = actual->get_cache_path(actual);
   if (path != NULL && path->str != NULL && path->length < 1024) {
     out->cache_len = (int)path->length;

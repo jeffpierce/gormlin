@@ -2,6 +2,7 @@
 
 #include "shim_internal.h"
 #include "shim_attachment_download.h"
+#include "shim_secure.h"
 #include <stdint.h>
 
 #define NAV_TEXT_CAP 512
@@ -96,6 +97,8 @@ static int CEF_CALLBACK on_before_browse(cef_request_handler_t* self,
     goCefNavigationRefused(handle, 2, url, url_len);
     return 1;
   }
+  if (shim_secure_navigation_refused(handle, bid, url, url_len, trunc_url))
+    return 1; /* outside the secure tab's reach: Go shows the block page */
   shim_shell_navigation(handle); /* retire the prior renderer generation */
   shim_page_permission_navigation(bid); /* the next document gets no Allow-once grant */
   if (request->get_identifier != NULL) request_id = request->get_identifier(request);

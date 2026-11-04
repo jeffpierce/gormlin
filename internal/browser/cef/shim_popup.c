@@ -45,6 +45,15 @@ int shim_popup_opener_handle(int browser_id) {
   return p != NULL ? p->opener_handle : 0;
 }
 
+/* CEF creates a popup in its opener's request context; a secure tab's popups
+ * are therefore secure. Unknown openers read as content, and the Go adoption
+ * readback refuses any tab whose actual context differs. */
+int shim_popup_opener_kind(int opener_handle) {
+  shim_slot_t* slot = opener_handle != 0 ? shim_slot_get(opener_handle) : NULL;
+  return slot != NULL && shim_kind_is_page(slot->context_kind) ? slot->context_kind
+                                                                : SHIM_CONTEXT_CONTENT;
+}
+
 static int opener_tab_handle(int opener_browser_id) {
   int h = shim_table_find_by_browser_id(opener_browser_id);
   return h != 0 ? h : shim_popup_opener_handle(opener_browser_id);
@@ -56,7 +65,7 @@ static int frames_popups(int opener_browser_id) {
   int h = shim_table_find_by_browser_id(opener_browser_id);
   shim_slot_t* slot = h != 0 ? shim_slot_get(h) : NULL;
   popup_t* p;
-  if (slot != NULL) return slot->context_kind == 1 && slot->view == NULL;
+  if (slot != NULL) return shim_kind_is_page(slot->context_kind) && slot->view == NULL;
   p = popup_find(opener_browser_id);
   return p != NULL && p->frame != NULL;
 }
@@ -69,13 +78,13 @@ static void close_popup(popup_t* p, int force) {
   host->base.release(&host->base);
 }
 
-/* A tab disposition from a content tab, or from a popup a content tab owns. */
+/* A tab disposition from a page tab, or from a popup a page tab owns. */
 static int popup_as_tab(int handle, cef_window_open_disposition_t disposition) {
   shim_slot_t* slot = handle != 0 ? shim_slot_get(handle) : NULL;
   if (!SHIM_POPUP_TABS || (disposition != CEF_WOD_NEW_FOREGROUND_TAB &&
                            disposition != CEF_WOD_NEW_BACKGROUND_TAB))
     return 0;
-  return slot != NULL && slot->context_kind == 1 && !shim_ext_is_control(handle);
+  return slot != NULL && shim_kind_is_page(slot->context_kind) && !shim_ext_is_control(handle);
 }
 
 static int CEF_CALLBACK on_before_popup(

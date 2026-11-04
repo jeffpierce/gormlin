@@ -12,6 +12,10 @@ static int create_content_hwnd(unsigned long long parent, int x, int y,
                                int w, int h, const unsigned short* url, int n) {
   return shim_create_browser((void*)(uintptr_t)parent, x, y, w, h, url, n);
 }
+static int create_secure_hwnd(unsigned long long parent, int x, int y,
+                              int w, int h, const unsigned short* url, int n) {
+  return shim_create_secure_browser((void*)(uintptr_t)parent, x, y, w, h, url, n);
+}
 static int create_shell_hwnd(unsigned long long parent, int x, int y,
                              int w, int h, const unsigned short* url, int n) {
   return shim_create_shell_browser((void*)(uintptr_t)parent, x, y, w, h, url, n);
@@ -26,12 +30,15 @@ import (
 	"strings"
 )
 
-// BrowserContext names the two CEF request contexts owned by one Host.
+// BrowserContext names the CEF request contexts owned by one Host.
 type BrowserContext string
 
 const (
 	ContentContext BrowserContext = "content"
 	ShellContext   BrowserContext = "shell"
+	// SecureContext is the in-memory secure-tab profile: an empty cache path,
+	// so CEF keeps it off the record; its readback CachePath is "".
+	SecureContext BrowserContext = "secure"
 )
 
 // ContextReadback describes the actual context returned by CEF for a live
@@ -56,6 +63,13 @@ func (h *Host) createControlBrowser(url string, r Rect) (Handle, error) {
 	return h.createBrowser(url, r, ContentContext, true)
 }
 
+// CreateSecureBrowser creates a page browser in the secure profile. It is a
+// content child in every respect (Chrome style, presentation, close) except
+// its profile, and it carries no WebMCP polyfill.
+func (h *Host) CreateSecureBrowser(url string, r Rect) (Handle, error) {
+	return h.createBrowser(url, r, SecureContext, false)
+}
+
 // CreateShellBrowser creates a distinct shell context browser. It does not
 // grant an application bridge; that authority belongs to the shell channel.
 func (h *Host) CreateShellBrowser(url string, r Rect) (Handle, error) {
@@ -67,9 +81,10 @@ func (h *Host) createBrowser(url string, r Rect, context BrowserContext, control
 	// CEF 126's BrowserView overlay path crashes on Windows. Keep the CEF
 	// shell Window and put a windowed CEF content browser inside its HWND.
 	// Mac embeds a native content NSView beneath the existing shell Views.
-	viewsContent := h.views && context == ContentContext && runtime.GOOS == "darwin"
+	page := context == ContentContext || context == SecureContext
+	viewsContent := h.views && page && runtime.GOOS == "darwin"
 	dispatch := h.Do
-	if context == ContentContext {
+	if page {
 		dispatch = h.DoContent
 	}
 	err := dispatch(func() error {
@@ -78,7 +93,15 @@ func (h *Host) createBrowser(url string, r Rect, context BrowserContext, control
 		if control {
 			C.shim_ext_creation_begin()
 		}
-		if viewsContent {
+		if context == SecureContext {
+			// Darwin and Linux route this to the same owned content embedding.
+			parent := C.ulonglong(h.opts.ParentHWND)
+			if h.views {
+				parent = C.ulonglong(C.shim_views_window_handle())
+			}
+			nativeHandle = C.create_secure_hwnd(parent,
+				C.int(r.X), C.int(r.Y), C.int(r.W), C.int(r.H), u16ptr(u), C.int(len(u)))
+		} else if viewsContent {
 			nativeHandle = C.shim_create_content_view(
 				C.int(r.X), C.int(r.Y), C.int(r.W), C.int(r.H),
 				u16ptr(u), C.int(len(u)))
@@ -153,6 +176,8 @@ func (h *Host) contextReadbackOnHost(handle Handle) (ContextReadback, error) {
 		context = ContentContext
 	case 2:
 		context = ShellContext
+	case 5: // SHIM_CONTEXT_SECURE (shim_context_kind.h)
+		context = SecureContext
 	default:
 		return ContextReadback{}, fmt.Errorf("cef: unknown context kind=%d handle=%d", native.kind, handle)
 	}
@@ -165,6 +190,9 @@ func (h *Host) contextReadbackOnHost(handle Handle) (ContextReadback, error) {
 }
 
 func (h *Host) contextPathMatches(readback ContextReadback) bool {
+	if readback.Context == SecureContext {
+		return readback.CachePath == "" // in memory: CEF reports no cache path
+	}
 	expected := h.opts.CachePath
 	if readback.Context == ShellContext {
 		expected = h.opts.ShellCachePath

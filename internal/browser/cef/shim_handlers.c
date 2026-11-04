@@ -95,8 +95,9 @@ static int CEF_CALLBACK on_console_message(cef_display_handler_t* self,
                                            const cef_string_t* message,
                                            const cef_string_t* source,
                                            int line) {
-  (void)self;
-  (void)level;
+  (void)self; (void)level;
+  /* A secure page's console stays in the page: never Go, never cef.log. */
+  if (shim_secure_browser(browser)) return 1;
   int h = shim_table_find_by_browser_id(browser->get_identifier(browser));
   if (h == 0) return 0;
   /* aux=line, str="source|message". JOIN FIX (w5b): the original 2048-unit
@@ -107,8 +108,7 @@ static int CEF_CALLBACK on_console_message(cef_display_handler_t* self,
    * size on the heap; goCefEvent only needs it live for this call. */
   size_t sl = (source != NULL) ? source->length : 0;
   size_t ml = (message != NULL) ? message->length : 0;
-  unsigned short* buf =
-      (unsigned short*)malloc((sl + 1 + ml) * sizeof(unsigned short));
+  unsigned short* buf = (unsigned short*)malloc((sl + 1 + ml) * sizeof(unsigned short));
   if (buf == NULL) return 0;
   size_t n = 0;
   if (sl > 0) {

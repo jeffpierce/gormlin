@@ -60,7 +60,7 @@ shim_mac_content_t* shim_mac_content_get(int handle);
 shim_mac_content_t* shim_mac_content_reserve(int handle);
 void shim_mac_content_forget(int handle);
 int shim_mac_content_create(int x, int y, int w, int h,
-    const unsigned short* url, int len);
+    const unsigned short* url, int len, int kind); /* content or secure */
 int shim_mac_content_set_bounds(int handle, int x, int y, int w, int h);
 int shim_mac_content_set_holes(int handle, const shim_occlusion_rect_t*, int);
 int shim_mac_content_apply(int handle, int x, int y, int w, int h,

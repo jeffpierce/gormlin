@@ -45,24 +45,27 @@ int shim_popup_tab_prepare(int opener_handle, int opener_id, int popup_id, int d
   shim_mac_content_t* opener = shim_mac_content_get(opener_handle);
   if (!g_window || !opener) return refuse(opener_handle, popup_id, TAB_SHELL_GONE, "opener_record_missing");
   if (p == NULL) return refuse(opener_handle, popup_id, TAB_TABLE_FULL, "");
-  cef_dictionary_value_t* extra =
-      extra_info != NULL ? shim_webmcp_extra_info(WEBMCP_KIND_PAGE) : NULL; /* as every tab */
-  if (extra == NULL) return refuse(opener_handle, popup_id, TAB_EXTRA_UNAVAILABLE, "");
+  /* As every tab of its kind: a secure popup gets no WebMCP polyfill. */
+  int kind = shim_popup_opener_kind(opener_handle);
+  cef_dictionary_value_t* extra = extra_info != NULL && shim_kind_is_host_readable(kind)
+      ? shim_webmcp_extra_info(WEBMCP_KIND_PAGE) : NULL;
+  if (extra == NULL && (extra_info == NULL || kind != SHIM_CONTEXT_SECURE))
+    return refuse(opener_handle, popup_id, TAB_EXTRA_UNAVAILABLE, "");
   int handle = shim_table_alloc();
   if (handle == 0) {
-    extra->base.release(&extra->base);
+    if (extra) extra->base.release(&extra->base);
     return refuse(opener_handle, popup_id, TAB_SLOT_FAILED, shim_creation_error());
   }
-  shim_slot_get(handle)->context_kind = 1;
+  shim_slot_get(handle)->context_kind = kind;
   shim_mac_content_t* r = shim_mac_content_reserve(handle);
   if (!r) {
-    extra->base.release(&extra->base);
+    if (extra) extra->base.release(&extra->base);
     shim_table_free(handle);
     return refuse(opener_handle, popup_id, TAB_SLOT_FAILED, "mac_content_state_unavailable");
   }
   r->x = opener->x; r->y = opener->y; r->width = opener->width; r->height = opener->height;
   if (*extra_info != NULL) (*extra_info)->base.release(&(*extra_info)->base);
-  *extra_info = extra; /* CEF takes this reference */
+  *extra_info = extra; /* CEF takes this reference; NULL for a secure popup */
   memset(p, 0, sizeof(*p));
   p->handle = handle;
   p->opener_id = opener_id;

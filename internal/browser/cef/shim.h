@@ -29,13 +29,12 @@
  * -1 when this is the browser process (continue), <=-1000 on load failure. */
 int shim_bootstrap(const unsigned short* cef_release_dir, int dir_len);
 
-/* Win32 GetLastError captured at the most recent shim failure point. */
-unsigned int shim_last_error(void);
+unsigned int shim_last_error(void); /* Win32 GetLastError at the last failure */
 const char* shim_creation_error(void);
 
-/* cef_initialize and two request contexts; no window/browser. content_dir
- * preserves the existing Browser-tab profile. root_dir is their common
- * parent, and shell_dir is a disjoint sibling profile. 0 on success. */
+/* cef_initialize and the content, shell and in-memory secure request contexts;
+ * no window/browser. content_dir is the Browser-tab profile, root_dir its
+ * parent, shell_dir a disjoint sibling profile. 0 on success. */
 int shim_start(const unsigned short* content_dir, int content_len,
                const unsigned short* root_dir, int root_len,
                const unsigned short* shell_dir, int shell_len,
@@ -50,7 +49,9 @@ void shim_do_work(void);
  * Darwin uses the owned shell container, hidden until stamped stage apply. */
 int shim_create_browser(void* parent_hwnd, int x, int y, int w, int h,
                          const unsigned short* url, int url_len);
-/* Explicit shell browser; existing shim_create_browser remains content. */
+/* The same content child in the secure profile; then the explicit shell. */
+int shim_create_secure_browser(void* parent_hwnd, int x, int y, int w, int h,
+                               const unsigned short* url, int url_len);
 int shim_create_shell_browser(void* parent_hwnd, int x, int y, int w, int h,
                               const unsigned short* url, int url_len);
 
@@ -74,7 +75,7 @@ int shim_views_window_state(void);
 int shim_views_window_bounds(int* x, int* y, int* width, int* height);
 
 typedef struct shim_context_readback_t {
-  int kind; /* 1=content, 2=shell */
+  int kind; /* shim_context_kind.h: content, shell or secure */
   int same_expected;
   int shares_other_storage;
   int cache_len;
@@ -287,12 +288,7 @@ enum {
 
 /* Key event types mirror CEF's cef_key_event_type_t 1:1 so Go does not need
  * to depend on CEF headers to construct a shim_key_event call. */
-enum {
-  SHIM_KEY_RAWKEYDOWN = 0,
-  SHIM_KEY_KEYDOWN = 1,
-  SHIM_KEY_KEYUP = 2,
-  SHIM_KEY_CHAR = 3
-};
+enum { SHIM_KEY_RAWKEYDOWN = 0, SHIM_KEY_KEYDOWN = 1, SHIM_KEY_KEYUP = 2, SHIM_KEY_CHAR = 3 };
 
 /* Mouse buttons mirror cef_mouse_button_type_t 1:1. */
 enum { SHIM_MOUSE_LEFT = 0, SHIM_MOUSE_MIDDLE = 1, SHIM_MOUSE_RIGHT = 2 };

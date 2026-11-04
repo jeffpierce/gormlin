@@ -168,6 +168,8 @@ func contextKindName(kind int32) string {
 		return "content"
 	case 2:
 		return "shell"
+	case 5: // SHIM_CONTEXT_SECURE
+		return "secure"
 	default:
 		return rawCode("context_kind", int(kind))
 	}

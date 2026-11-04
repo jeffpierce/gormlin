@@ -2,9 +2,10 @@
 
 #include "shim_internal.h"
 
-/* Two explicit contexts. Different cache paths mean cookies and other
- * profile storage are separate. Pinned CEF 154 guarantees different request
- * contexts never share a renderer process (cef_request_context_capi.h). */
+/* Three explicit contexts: content and shell on different cache paths, and the
+ * in-memory secure profile (shim_contexts_secure.c). Profile storage is
+ * separate; CEF guarantees different request contexts never share a renderer
+ * process (cef_request_context_capi.h). */
 static cef_request_context_t* g_content = NULL;
 static cef_request_context_t* g_shell = NULL;
 
@@ -41,7 +42,7 @@ int shim_contexts_start(const unsigned short* content_dir, int content_len,
   same = g_content->is_same(g_content, g_shell);
   g_shell->base.base.add_ref(&g_shell->base.base);
   shares = g_content->is_sharing_with(g_content, g_shell);
-  if (same || shares) {
+  if (same || shares || !shim_secure_context_start()) {
     shim_contexts_stop();
     return 0;
   }
@@ -49,14 +50,16 @@ int shim_contexts_start(const unsigned short* content_dir, int content_len,
 }
 
 void shim_contexts_stop(void) {
+  shim_secure_context_stop();
   release_context(&g_shell);
   release_context(&g_content);
   shim_context_readiness_reset();
 }
 
 cef_request_context_t* shim_context_for_kind(int kind) {
-  if (kind == 1) return g_content;
-  if (kind == 2) return g_shell;
+  if (kind == SHIM_CONTEXT_CONTENT) return g_content;
+  if (kind == SHIM_CONTEXT_SHELL) return g_shell;
+  if (kind == SHIM_CONTEXT_SECURE) return shim_secure_context();
   return NULL;
 }
 
@@ -77,14 +80,16 @@ static int create_browser(void* parent_hwnd, int x, int y, int w, int h,
   handle = shim_table_alloc();
   if (handle == 0) return 0;
   shim_slot_get(handle)->context_kind = kind;
-  extra = shim_webmcp_extra_or_fail(kind, handle);
-  if (extra == NULL) return 0;
+  /* A secure page gets no WebMCP polyfill: nothing in it reaches Gormlin. */
+  extra = shim_kind_is_host_readable(kind) || kind == SHIM_CONTEXT_SHELL
+              ? shim_webmcp_extra_or_fail(kind, handle) : NULL;
+  if (extra == NULL && kind != SHIM_CONTEXT_SECURE) return 0;
   shim_client_init();
   memset(&wi, 0, sizeof(wi));
   wi.size = sizeof(wi);
   /* Page browsers run in Chrome style, which is what lets extensions run; the
    * shell stays Alloy. */
-  wi.runtime_style = kind == 1 ? CEF_RUNTIME_STYLE_CHROME : CEF_RUNTIME_STYLE_ALLOY;
+  wi.runtime_style = shim_kind_is_page(kind) ? CEF_RUNTIME_STYLE_CHROME : CEF_RUNTIME_STYLE_ALLOY;
   wi.style = WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | WS_CLIPSIBLINGS | WS_TABSTOP;
   wi.parent_window = (cef_window_handle_t)parent_hwnd;
   wi.bounds.x = x;
@@ -95,7 +100,7 @@ static int create_browser(void* parent_hwnd, int x, int y, int w, int h,
   bs.size = sizeof(bs);
   /* Web content gets the web default white canvas; the dark profile scheme
    * painted pages without a CSS background dark gray (fh50-17). */
-  if (kind == 1) bs.background_color = 0xFFFFFFFF;
+  if (shim_kind_is_page(kind)) bs.background_color = 0xFFFFFFFF;
   shim_set_str(&u, url, url_len);
   /* CEF consumes one call ref; keep our permanent references alive. */
   client = shim_client();
@@ -126,12 +131,17 @@ static int create_browser(void* parent_hwnd, int x, int y, int w, int h,
 
 int shim_create_browser(void* parent_hwnd, int x, int y, int w, int h,
                         const unsigned short* url, int url_len) {
-  return create_browser(parent_hwnd, x, y, w, h, url, url_len, 1);
+  return create_browser(parent_hwnd, x, y, w, h, url, url_len, SHIM_CONTEXT_CONTENT);
+}
+
+int shim_create_secure_browser(void* parent_hwnd, int x, int y, int w, int h,
+                               const unsigned short* url, int url_len) {
+  return create_browser(parent_hwnd, x, y, w, h, url, url_len, SHIM_CONTEXT_SECURE);
 }
 
 int shim_create_shell_browser(void* parent_hwnd, int x, int y, int w, int h,
                               const unsigned short* url, int url_len) {
-  return create_browser(parent_hwnd, x, y, w, h, url, url_len, 2);
+  return create_browser(parent_hwnd, x, y, w, h, url, url_len, SHIM_CONTEXT_SHELL);
 }
 
 int shim_context_readback(int handle, shim_context_readback_t* out) {
@@ -139,15 +149,13 @@ int shim_context_readback(int handle, shim_context_readback_t* out) {
   cef_browser_host_t* host;
   cef_request_context_t* actual;
   cef_request_context_t* expected;
-  cef_request_context_t* other;
   cef_string_userfree_t path;
   int kind;
   if (out == NULL || browser == NULL) return 0;
   memset(out, 0, sizeof(*out));
   kind = shim_slot_get(handle)->context_kind;
   expected = shim_context_for_kind(kind);
-  other = shim_context_for_kind(kind == 1 ? 2 : 1);
-  if (expected == NULL || other == NULL) return 0;
+  if (expected == NULL) return 0;
   host = browser->get_host(browser);
   if (host == NULL) return 0;
   actual = host->get_request_context(host);
@@ -158,8 +166,7 @@ int shim_context_readback(int handle, shim_context_readback_t* out) {
   out->kind = kind;
   expected->base.base.add_ref(&expected->base.base);
   out->same_expected = actual->is_same(actual, expected);
-  other->base.base.add_ref(&other->base.base);
-  out->shares_other_storage = actual->is_sharing_with(actual, other);
+  out->shares_other_storage = shim_context_shares_other(actual, kind);
   path = actual->get_cache_path(actual);
   if (path != NULL && path->str != NULL && path->length < 1024) {
     out->cache_len = (int)path->length;

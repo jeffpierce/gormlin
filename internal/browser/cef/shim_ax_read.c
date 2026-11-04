@@ -83,7 +83,7 @@ static int observed_read(int handle, int message_id, int capture) {
   shim_slot_t* slot = shim_slot_get(handle);
   if (!slot || slot->retiring) return 1;
   cef_browser_t* browser = shim_table_get(handle);
-  if (browser == NULL || slot->context_kind != 1) return 1;
+  if (browser == NULL || !shim_kind_is_host_readable(slot->context_kind)) return 1;
   int browser_id = slot->browser_id;
   cef_browser_host_t* host = browser->get_host(browser);
   if (host == NULL) return 1;

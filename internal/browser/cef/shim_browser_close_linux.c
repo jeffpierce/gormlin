@@ -15,11 +15,11 @@ int CEF_CALLBACK shim_on_do_close(cef_life_span_handler_t* self,
   handle = shim_table_find_by_browser_id(browser->get_identifier(browser));
   if (handle == 0 && shim_popup_tracked(browser->get_identifier(browser))) return 0;
   if (handle > 0 && shim_views_is_handle(handle) &&
-      shim_slot_get(handle)->context_kind == 2) return 0;
+      shim_slot_get(handle)->context_kind == SHIM_CONTEXT_SHELL) return 0;
   /* Let CEF close its native content child. Returning true here would skip
    * CloseHostWindow; destroying the XID ourselves does not retire CEF's
    * browser object or deliver BeforeClose. */
-  if (handle > 0 && shim_slot_get(handle)->context_kind == 1 &&
+  if (handle > 0 && shim_kind_is_page(shim_slot_get(handle)->context_kind) &&
       shim_linux_native(handle)) return 0;
   return 1;
 }

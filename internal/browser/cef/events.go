@@ -124,6 +124,8 @@ func (k EventKind) String() string {
 		return "page_permission_withdrawn"
 	case EventPageActivated:
 		return "page_activated"
+	case EventSecureRefusal:
+		return "secure_refusal"
 	default:
 		if isPopupKind(k) {
 			return popupKindName(k)
@@ -163,6 +165,7 @@ type Event struct {
 	Popup             PopupInfo
 	PagePermission    PagePermissionRequest
 	PageActivation    string // EventPageActivated: pointer_down or focus
+	SecureRefusal     SecureRefusal
 }
 
 // consoleSep matches shim_handlers.c's packing of source+message into

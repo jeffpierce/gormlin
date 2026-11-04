@@ -154,7 +154,8 @@ int shim_context_menu_start_download(int handle, const unsigned short* url,
   cef_browser_host_t* host;
   cef_string_t target = {0};
   if (browser == NULL || slot == NULL || slot->retiring ||
-      (slot->context_kind != 1 && slot->context_kind != 2) ||
+      /* Downloads are off in secure tabs: Save image never starts one there. */
+      (slot->context_kind != SHIM_CONTEXT_CONTENT && slot->context_kind != SHIM_CONTEXT_SHELL) ||
       url == NULL || url_len <= 0 || url_len > EFFECT_TEXT_CAP ||
       browser->get_host == NULL) goto failed;
   host = browser->get_host(browser);
