@@ -109,6 +109,7 @@ export interface GoalChildOriginReference {
   readonly work_origin_id: string;
   readonly parent_operation_id?: string;
   readonly state: string;
+  readonly cause?: string;
 }
 
 export interface GoalCommand {
