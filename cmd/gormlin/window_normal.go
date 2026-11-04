@@ -186,6 +186,9 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 	*normal = windowNormal{pricing: prices, billing: newWindowBillingHost(w.ctx, d.homes, d.configAuthority, w.log), goalUsage: goalUsage, authority: authority, teams: teamsHost, alerts: toastDelivery, palace: palace, palaceIndex: palaceIndex, localModels: localModels, imports: imports, browser: browser, goals: goalHost}
 	selectGoalRoute := goalContinuationSelection(d.configAuthority, goalInventory, w.store, w.surface.Endpoint)
 	normal.recoverGoals = composeGoalChildJobs(w.ctx, w.jobs, w.store, goalHost, selectGoalRoute, w.surface.Endpoint.PrincipalID, d.standing.StandingAgentID, w.log)
+	if w.jobs != nil {
+		goalHost.SetChildJobCanceller(goalChildJobCanceller(w.jobs, w.surface.Endpoint))
+	}
 	normal.mcpClients = newExternalMCPClients(w.ctx, d.configAuthority, w.log)
 	mapper := mcpresult.Mapper{Objects: *w.objects}
 	toolsmcpgateway.Register(w.registry, toolsmcpgateway.Deps{Gateway: normal.mcpClients.manager, MapResult: mapper.Map, ReadResult: mapper.Read})
@@ -228,6 +231,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 	if err != nil {
 		return nil, err
 	}
+	goalHost.SetDAGRunStopper(goalDAGRunStopper(normal.dag, w.surface.Endpoint))
 	w.registerJobsSystemTools(d, normal, dagStore)
 	jobResults, jobPublisher, err := commandJobResults(ctx, w.jobs, w.store)
 	if err != nil {

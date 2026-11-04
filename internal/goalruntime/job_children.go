@@ -112,9 +112,11 @@ func (r *Runtime) wakeForChildJob(ctx, lifetime context.Context, store commandBo
 	return r.ObserveCommandBoundary(ctx, lifetime, store, receipt, caller, seam.WorkBindingIntent{}, &route, revision)
 }
 
-// conversationChildRefs keeps the delegated conversation children a goal stop
-// cancels. A command job child keeps running under its own lifetime and Jobs
-// controls; its end is still recorded on the stopped goal.
+// conversationChildRefs keeps the delegated conversation children for the child
+// stopper; command job children are cancelled through job control by
+// endOutstandingWork, so they are taken out of this list. A goal that ends
+// (stopped, superseded, completed) cancels every outstanding child; a held goal
+// never reaches here.
 func (r *Runtime) conversationChildRefs(ctx context.Context, goal seam.OpaqueID, refs []seam.GoalChildOriginReference) []seam.GoalChildOriginReference {
 	out := append([]seam.GoalChildOriginReference(nil), refs...)
 	jobs, err := r.store.ChildJobOrigins(ctx, goal)
@@ -126,8 +128,6 @@ func (r *Runtime) conversationChildRefs(ctx context.Context, goal seam.OpaqueID,
 	for _, ref := range out {
 		if !jobs[ref.WorkOriginID] {
 			kept = append(kept, ref)
-		} else if ref.State == "outstanding" {
-			slog.Default().Info("goal stop leaves child command job running", "module", "goals", "goal_id", goal, "job_id", ref.WorkOriginID)
 		}
 	}
 	return kept

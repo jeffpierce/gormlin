@@ -190,6 +190,7 @@ type GoalChildOriginReference struct {
 	WorkOriginID      OpaqueID `json:"work_origin_id"`
 	ParentOperationID OpaqueID `json:"parent_operation_id,omitempty"`
 	State             string   `json:"state"`
+	Cause             string   `json:"cause,omitempty"`
 }
 
 type GoalReadProjection string
