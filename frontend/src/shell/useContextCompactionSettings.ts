@@ -1,10 +1,9 @@
 import { useEffect, useState } from 'react';
-import { IdleBackoff, observeReply } from '../bridge/idleBackoff';
+import { subscribePushedRead } from '../bridge/stateTopic';
+import type { HostClient } from '../bridge/client';
 import type { ContextCompactionSettings, RequestPolicyClient } from '../bridge/configClient';
 
-const REFRESH_MS = 30_000;
-
-export function useContextCompactionSettings(client?: Pick<RequestPolicyClient, 'readConfig'>) {
+export function useContextCompactionSettings(client?: Pick<RequestPolicyClient, 'readConfig'> & Pick<HostClient, 'subscribeEvents' | 'uiEvent'>) {
   const [settings, setSettings] = useState<ContextCompactionSettings>();
   const [available, setAvailable] = useState(false);
 
@@ -16,11 +15,10 @@ export function useContextCompactionSettings(client?: Pick<RequestPolicyClient, 
     }
 
     let active = true;
-    let timer: number | undefined; const idle = new IdleBackoff(REFRESH_MS, 120_000);
-    const refresh = async (): Promise<void> => {
+    // The settings are read once and again whenever the host applies a new configuration revision.
+    const stop = subscribePushedRead(client, 'config', async (): Promise<void> => {
       try {
         const config = await client.readConfig();
-        observeReply(idle, config.general.context_compaction);
         if (active) {
           setSettings(config.general.context_compaction);
           setAvailable(true);
@@ -30,15 +28,11 @@ export function useContextCompactionSettings(client?: Pick<RequestPolicyClient, 
           setSettings(undefined);
           setAvailable(false);
         }
-      } finally {
-        if (active) timer = window.setTimeout(() => void refresh(), idle.delayMs());
       }
-    };
-
-    void refresh();
+    });
     return () => {
       active = false;
-      if (timer !== undefined) window.clearTimeout(timer);
+      stop();
     };
   }, [client]);
 

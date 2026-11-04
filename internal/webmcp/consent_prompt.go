@@ -44,6 +44,7 @@ func (s *Service) openConsent(c *call, changed []string, alwaysOffered bool) (*p
 	}
 	s.consents[pc.view.ConsentID] = pc
 	s.mu.Unlock()
+	s.changed()
 	s.log.Info("webmcp.consent.prompted", "receipt", true, "operation_id", c.caller.OperationID, "call_id", c.id,
 		"consent_id", pc.view.ConsentID, "origin", p.origin, "tool_digest", p.tool.digest, "changed_fields", changed, "always_offered", alwaysOffered)
 	return pc, nil
@@ -105,6 +106,7 @@ func (s *Service) AnswerConsent(_ context.Context, a seam.WebMCPConsentAnswer) (
 	delete(s.consents, a.ConsentID)
 	s.recordLocked(a.CommandID, answerConsent, string(a.ConsentID), reply)
 	s.mu.Unlock()
+	s.changed()
 	s.log.Info("webmcp.consent.decided", "receipt", true, "operation_id", pc.view.OperationID, "consent_id", a.ConsentID,
 		"command_id", a.CommandID, "decision", string(a.Decision), "grant_written", written, "wait_ms", time.Since(pc.view.CreatedAt).Milliseconds())
 	return reply, nil

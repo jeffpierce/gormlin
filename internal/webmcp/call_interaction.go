@@ -44,6 +44,7 @@ func (s *Service) handleInteraction(ctx context.Context, c *call, w *waitState, 
 	c.open = oi
 	s.opens[oi.view.InteractionID] = oi
 	s.mu.Unlock()
+	s.changed()
 	w.open, w.openedAt = oi, now
 	w.asked++
 	w.stats.Count++
@@ -87,6 +88,7 @@ func (s *Service) closeOpenInteraction(c *call, w *waitState) {
 	delete(s.opens, w.open.view.InteractionID)
 	c.open = nil
 	s.mu.Unlock()
+	s.changed()
 	w.open = nil
 	if w.inter != nil {
 		w.inter.Stop()

@@ -1,9 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { IdleBackoff, observeReply, scheduleIdle } from '../bridge/idleBackoff';
+import { subscribePushedRead } from '../bridge/stateTopic';
+import type { HostClient } from '../bridge/client';
 import { webmcpFailure, type WebMCPClient } from '../bridge/webmcpClient';
 import type { WebMCPState } from '../bridge/generated/webmcp.gen';
 
-const POLL_MS = 2000;
 const HOST_ABSENT = 'ERR-ROUTE-UNAVAILABLE';
 
 export interface WebMCPView {
@@ -13,18 +13,17 @@ export interface WebMCPView {
   readonly refresh: () => Promise<void>;
 }
 
-/** The one poller. Layout mounts it and provides the result; consumers read it with useWebMCP(). */
-export function useWebMCPState(client: WebMCPClient, enabled: boolean): WebMCPView {
+/** The one reader. Layout mounts it and provides the result; consumers read it with useWebMCP(). */
+export function useWebMCPState(client: WebMCPClient & Pick<HostClient, 'subscribeEvents' | 'uiEvent'>, enabled: boolean): WebMCPView {
   const [state, setState] = useState<WebMCPState | null>(null);
   const reading = useRef<Promise<void> | null>(null);
   // Set once the host says the service is absent (route_unavailable): it cannot appear later in this
   // process, so the poller stops instead of producing a bridge warning every interval.
   const hostAbsent = useRef(false);
-  const idle = useRef(new IdleBackoff(POLL_MS, 15_000));
   const refresh = useCallback((): Promise<void> => {
     if (reading.current) return reading.current;
     const read = client.webmcpState().then(
-      (next) => { observeReply(idle.current, next); setState(next); },
+      (next) => { setState(next); },
       (cause: unknown) => {
         const failure = webmcpFailure(cause);
         // A failed poll keeps the last state and renders nothing; the bridge already logged the cause.
@@ -37,9 +36,10 @@ export function useWebMCPState(client: WebMCPClient, enabled: boolean): WebMCPVi
   useEffect(() => {
     if (!enabled) { setState(null); return; }
     hostAbsent.current = false;
-    void refresh();
-    idle.current.reset();
-    return scheduleIdle(idle.current, () => { if (!hostAbsent.current) void refresh(); });
+    // The operator view moves with the service (webmcp topic) and with the active tab, which the browser state event carries.
+    const stopTopic = subscribePushedRead(client, 'webmcp', async () => { if (!hostAbsent.current) await refresh(); });
+    const stopTab = client.subscribeEvents((event) => { if (event.schema_version === 'gormlin.browser.state.v1' && !hostAbsent.current) void refresh(); });
+    return () => { stopTopic(); stopTab(); };
   }, [enabled, refresh]);
   return { client, state, refresh };
 }

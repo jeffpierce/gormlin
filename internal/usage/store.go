@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/homes"
@@ -27,6 +28,7 @@ type Store struct {
 	requirePolicy    bool
 	dispatchGuard    func(context.Context, seam.OpaqueID) error
 	attemptObserver  seam.UsageAttemptChangeObserver
+	usageSink        atomic.Pointer[usageSinkBox]
 	timeActivity     seam.UsageAttemptActivity
 	policyParkWriter func(context.Context, seam.UsageAttemptView, seam.PolicyParkPreparation) error
 	policyAdmission  *PolicyAdmissionAuthority

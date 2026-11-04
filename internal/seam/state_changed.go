@@ -19,6 +19,13 @@ const (
 	StateTopicAlerts                  StateTopic = "alerts"
 	StateTopicJobs                    StateTopic = "jobs"
 	StateTopicDAG                     StateTopic = "dag"
+	StateTopicWebMCP                  StateTopic = "webmcp"
+	StateTopicGlobalWork              StateTopic = "global_work"
+	StateTopicContextStatus           StateTopic = "context_status"
+	StateTopicDiagnostics             StateTopic = "diagnostics"
+	StateTopicCaptureRefusals         StateTopic = "child_capture_refusals"
+	StateTopicConfig                  StateTopic = "config"
+	StateTopicUsage                   StateTopic = "usage"
 )
 
 // StateScopeGlobal is the scope of a topic that has one state for the whole host.

@@ -16,6 +16,7 @@ func (s *Store) SetAttemptChangeObserver(observer seam.UsageAttemptChangeObserve
 }
 
 func (s *Store) notifyAttemptChange(ctx context.Context, attempt seam.OpaqueID) {
+	s.changed()
 	if s.attemptObserver == nil {
 		return
 	}

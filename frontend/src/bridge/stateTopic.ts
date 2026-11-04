@@ -33,19 +33,36 @@ export function subscribeStateTopic(client: TopicClient, topic: StateTopic,
   });
 }
 
+export interface PushedReadOptions {
+  /** Only pushes for this scope count (a conversation id, say); other scopes of the topic are ignored. */
+  readonly scope?: string;
+  /** Pushes that arrive within this many ms of the previous read start coalesce into one read when the gap ends. */
+  readonly minGapMs?: number;
+}
+
 /**
- * Keeps a page view current from a pushed topic: one read when subscribed, then one read per push. A push that
- * lands while a read is in flight is not lost; exactly one more read runs after it settles. There is no timer.
+ * Keeps a page view current from one or more pushed topics: one read when subscribed, then one read per push. A push
+ * that lands while a read is in flight, or inside minGapMs of the last read, is not lost: exactly one more read runs
+ * when the read settles or the gap ends. The gap bounds how often a busy topic (frame pushes while a turn streams) can
+ * re-read a heavy view; it only ever delays a read that a push asked for, so it is not a poll.
  */
-export function subscribePushedRead(client: TopicClient, topic: StateTopic, read: () => Promise<unknown>): () => void {
-  let alive = true, running = false, again = false;
+export function subscribePushedRead(client: TopicClient, topics: StateTopic | readonly StateTopic[], read: () => Promise<unknown>,
+  options: PushedReadOptions = {}): () => void {
+  let alive = true, running = false, again = false, lastStart = 0, wake: ReturnType<typeof setTimeout> | undefined;
+  const gap = options.minGapMs ?? 0;
   const run = async (): Promise<void> => {
     if (running) { again = true; return; }
-    running = true;
+    const wait = lastStart + gap - Date.now();
+    if (gap > 0 && lastStart > 0 && wait > 0) {
+      if (wake === undefined) wake = setTimeout(() => { wake = undefined; if (alive) void run(); }, wait);
+      return;
+    }
+    running = true; lastStart = Date.now();
     try { await read(); } catch { /* the reader reports its own failure; the next push reads again */ }
     finally { running = false; if (again && alive) { again = false; void run(); } }
   };
   void run();
-  const stop = subscribeStateTopic(client, topic, () => { void run(); });
-  return () => { alive = false; stop(); };
+  const stops = (Array.isArray(topics) ? topics : [topics as StateTopic]).map((topic) =>
+    subscribeStateTopic(client, topic, (scope) => { if (options.scope === undefined || scope === options.scope) void run(); }));
+  return () => { alive = false; if (wake !== undefined) clearTimeout(wake); for (const stop of stops) stop(); };
 }

@@ -46,6 +46,7 @@ type Ring struct {
 	nextSeq      int64
 	rolledOff    uint64
 	previousLost uint64
+	sink         stateSinkRef
 }
 
 func NewRing() *Ring { return &Ring{current: make([]Entry, 0, CurrentRingCapacity)} }
@@ -62,6 +63,7 @@ func (r *Ring) Add(entry Entry) {
 		r.rolledOff++
 	}
 	r.current = append(r.current, entry)
+	r.changed()
 }
 
 // Snapshot returns newest-first bounded rows and an exact current-session

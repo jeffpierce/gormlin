@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { IdleBackoff, observeReply, scheduleIdle } from '../bridge/idleBackoff';
+import { subscribePushedRead } from '../bridge/stateTopic';
 import type { HostClient } from '../bridge/client';
 import type { ChildResultCaptureRefusal } from '../bridge/generated/childResult.gen';
 import { stateFor } from '../state-vocab';
@@ -12,7 +12,6 @@ export function ChildResultCaptureRefusalRows({ client, parentConversationId }: 
 }) {
   const [refusals, setRefusals] = useState<readonly ChildResultCaptureRefusal[]>([]);
   const inFlight = useRef(false);
-  const idle = useRef(new IdleBackoff(10_000, 30_000));
   const refresh = useCallback(async () => {
     if (!parentConversationId) { setRefusals([]); return; }
     if (inFlight.current) return;
@@ -27,7 +26,7 @@ export function ChildResultCaptureRefusalRows({ client, parentConversationId }: 
         if (page.through_sequence <= after) throw new Error('The child capture status cursor did not advance.');
         after = page.through_sequence;
       }
-      observeReply(idle.current, found); setRefusals(found);
+      setRefusals(found);
     } catch {
       // A failed background read keeps the last observed refusals; the bridge already logged the cause.
     } finally {
@@ -35,9 +34,7 @@ export function ChildResultCaptureRefusalRows({ client, parentConversationId }: 
     }
   }, [client, parentConversationId]);
   useEffect(() => {
-    void refresh();
-    idle.current.reset();
-    return scheduleIdle(idle.current, () => { void refresh(); });
+    return subscribePushedRead(client, 'child_capture_refusals', refresh, { scope: parentConversationId });
   }, [refresh]);
   return <>
     {refusals.map((refusal) => <CaptureRefusalRow key={refusal.refusal_id} refusal={refusal} />)}

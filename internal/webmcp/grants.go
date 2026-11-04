@@ -59,6 +59,7 @@ func grantState(set grantSet, origin, name, digest string) seam.WebMCPGrant {
 // writeGrant stores one grant in settings.json, leaving every other origin as
 // it was. It never copies a gormlin.json value into settings.json.
 func (s *Service) writeGrant(origin, tool string, rec grantRec) *seam.WebMCPError {
+	defer s.changed()
 	s.grantsMu.Lock()
 	defer s.grantsMu.Unlock()
 	// Name any outside change before this write rebases the baseline over it.
@@ -93,6 +94,7 @@ func (s *Service) writeGrant(origin, tool string, rec grantRec) *seam.WebMCPErro
 // removeGrant deletes one stored grant from settings.json and says whether the
 // file held it.
 func (s *Service) removeGrant(origin, tool string) (removed bool, werr *seam.WebMCPError) {
+	defer s.changed()
 	s.grantsMu.Lock()
 	defer s.grantsMu.Unlock()
 	if _, werr := s.readGrants(); werr != nil {

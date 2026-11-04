@@ -79,6 +79,7 @@ func (s *Store) settleChildResultCaptureRefusal(ctx context.Context, producer *W
 		Child: evidence.Receipt.Child, Parent: evidence.Receipt.Destination, Source: command.Source, Decision: "refused_terminal", Code: code,
 		CauseType: causeType, Cause: message, CreatedAt: time.Now().UTC()}
 	st.refusals = append(st.refusals, out)
+	notifyState(seam.StateTopicCaptureRefusals, string(out.ParentConversationID), out.Sequence)
 	if s.log != nil {
 		s.log.Info("conversation.child.result_capture_settled", "module", "conversation", "operation_id", safeLogID(command.Source.OperationID),
 			"child_origin_id", safeLogID(command.ChildWorkOriginID), "command_id", safeLogID(command.CommandID), "decision", "refused_terminal", "cause", message, "cause_type", causeType)
