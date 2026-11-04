@@ -35,7 +35,9 @@ type SecureNavigationGate func(origin string) (allowed bool, cause string)
 
 var secureGate atomic.Pointer[SecureNavigationGate]
 
-// SetSecureNavigationGate installs the reach gate; nil restores unrestricted
+// SetSecureNavigationGate installs the reach gate. Until a gate is installed,
+// or after nil, every secure navigation to a non-local origin is refused with
+// secure_reach_unwired: a missing gate is a wiring defect, never unrestricted
 // reach. Local documents (about:, gormlin://home) are never gated.
 func (h *Host) SetSecureNavigationGate(gate SecureNavigationGate) {
 	if gate == nil {
@@ -54,10 +56,10 @@ func secureLocalOrigin(o string) bool {
 //export goCefSecureNavigationAllowed
 func goCefSecureNavigationAllowed(handle C.int, popup C.int, raw *C.ushort, rawLen C.int, truncated C.int) C.int {
 	h := getActiveHost()
-	gate := secureGate.Load()
-	if h == nil || gate == nil {
-		return 1
+	if h == nil {
+		return 0 // no host to decide or receipt it: refuse (fail closed)
 	}
+	gate := secureGate.Load()
 	url := decodeUTF16(raw, rawLen)
 	o := origin.Of(url)
 	if truncated != 0 {
@@ -68,9 +70,14 @@ func goCefSecureNavigationAllowed(handle C.int, popup C.int, raw *C.ushort, rawL
 	}
 	started := time.Now()
 	allowed, cause := true, ""
-	if o == origin.Unreadable {
+	switch {
+	case gate == nil:
+		allowed, cause = false, "secure_reach_unwired"
+		h.log.Error("browser.secure.reach_unwired", "module", moduleBrowser, "receipt", true,
+			"handle", int(handle), "origin", o, "effect", "navigation_refused")
+	case o == origin.Unreadable:
 		allowed, cause = false, "origin_unreadable"
-	} else {
+	default:
 		allowed, cause = (*gate)(o)
 	}
 	elapsed := time.Since(started).Microseconds()

@@ -91,7 +91,7 @@ func secureBlocked(cause string) ([]byte, string, int) {
 		cause = "unknown"
 	}
 	return statusDocument("Blocked in secure tab",
-		"This site is outside what this secure tab may reach. Cause: "+cause+
-			".<br>Use Back to return, or open the site in a normal tab if it holds no protected data."),
+			"This site is outside what this secure tab may reach. Cause: "+cause+
+				".<br>Use Back to return, or open the site in a normal tab if it holds no protected data."),
 		"text/html; charset=utf-8", 403
 }

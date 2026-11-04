@@ -1,12 +1,12 @@
 package main
 
 import (
-	"net/url"
 	"strings"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/bridge"
 	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
+	"github.com/jeffpierce/gormlin/internal/browser/origin"
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/shell"
@@ -40,13 +40,14 @@ type pageAccessState struct {
 	subscribe func(name string, fn func(config.Snapshot) error) func()
 }
 
-// canonicalPageOrigin reduces CEF's requesting origin to scheme://host[:port].
+// canonicalPageOrigin reduces CEF's requesting origin to scheme://host[:port]
+// through origin.Of, the one definition; host-less and unreadable origins are refused.
 func canonicalPageOrigin(raw string) (string, bool) {
-	u, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil || u.Scheme == "" || u.Host == "" {
+	o := origin.Of(raw)
+	if !strings.Contains(o, "://") {
 		return "", false
 	}
-	return strings.ToLower(u.Scheme) + "://" + strings.ToLower(u.Host), true
+	return o, true
 }
 
 // routePageAccessEvent consumes permission and popup events.

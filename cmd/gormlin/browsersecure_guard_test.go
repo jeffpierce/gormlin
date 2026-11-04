@@ -21,8 +21,8 @@ func secureProbe(t *testing.T) (*browserWiring, *bytes.Buffer) {
 	normal := &browserTabState{ID: "normal", Handle: cef.Handle(1), URL: "https://open.test/a", Title: "Open"}
 	secure := &browserTabState{ID: "sec", Handle: cef.Handle(2), URL: "https://Portal.Secure.test:8443/p?q=ZZPSEUDO7731-q#f", Title: "ZZPSEUDO7731-title", Secure: true}
 	b := &browserWiring{
-		log:  slog.New(slog.NewTextHandler(&logs, nil)),
-		tabs: map[cef.Handle]*browserTabState{normal.Handle: normal, secure.Handle: secure},
+		log:      slog.New(slog.NewTextHandler(&logs, nil)),
+		tabs:     map[cef.Handle]*browserTabState{normal.Handle: normal, secure.Handle: secure},
 		tabOrder: []cef.Handle{normal.Handle, secure.Handle}, activeHandle: secure.Handle, activeTabID: secure.ID,
 		attached: true,
 	}

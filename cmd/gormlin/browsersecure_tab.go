@@ -15,6 +15,7 @@ const (
 	secureBlockPageURL      = "gormlin://home/secure-blocked/"
 	secureDownloadsOffText  = "Downloads are off in secure tabs"
 	secureReachUnrestricted = "Reach: unrestricted (SSO not configured)"
+	secureReachUnwired      = "secure_reach_unwired"
 )
 
 // secureState is what the browser keeps about its secure tabs beyond each tab's
@@ -74,7 +75,7 @@ func (b *browserWiring) tabSecureByID(tabID string) bool {
 
 func (b *browserWiring) secureReachLine() (reach, cause, label string) {
 	if b.secureReach == nil {
-		return "unrestricted", "sso_not_configured", secureReachUnrestricted
+		return "none", secureReachUnwired, "Reach: none (secure browsing is not wired to its reach gate: a Gormlin defect)"
 	}
 	if r, ok := b.secureReach.(secureReachStateReporter); ok {
 		return r.SecureReachState()
@@ -119,8 +120,10 @@ func (b *browserWiring) postSecureNotice(code, message string, handle cef.Handle
 // leaf wired later is honored) and loads the sealed cookie jar.
 func (b *browserWiring) startSecureBrowsing(ctx context.Context, host *cef.Host, dataRoot string) {
 	host.SetSecureNavigationGate(func(o string) (bool, string) {
-		if b.secureReach == nil {
-			return true, ""
+		if b.secureReach == nil { // a wiring defect, never unrestricted reach (CONTRACT: fail closed)
+			b.log.Error("browser.secure.reach_unwired", "module", string(seam.ModuleBrowser), "receipt", true,
+				"origin", o, "cause", secureReachUnwired, "effect", "navigation_refused")
+			return false, secureReachUnwired
 		}
 		return b.secureReach.AllowSecureNavigation(o)
 	})
