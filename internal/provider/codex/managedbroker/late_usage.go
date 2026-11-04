@@ -151,7 +151,7 @@ func (b *broker) lateRecord(saved *lateOwner, state, cause string) {
 		attrs = append(attrs, "participant_id", saved.participant, "operation_id", saved.operation, "trace_id", saved.trace, "thread_id", saved.key.thread, "turn_id", saved.key.turn)
 	}
 	if state == "late_usage_unsettled" {
-		b.owner.log.Warn("managed Codex late usage", attrs...)
+		b.owner.log.Warn("managed Codex late usage", append(attrs, "effect", "usage for a settled turn not recorded")...)
 	} else {
 		b.owner.log.Info("managed Codex late usage", attrs...)
 	}

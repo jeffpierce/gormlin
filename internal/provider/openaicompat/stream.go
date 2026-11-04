@@ -81,7 +81,7 @@ func (r *run) stream(ctx context.Context, body io.Reader, out seam.DispatchOutco
 		}
 		var chunk wireReply
 		if json.Unmarshal([]byte(raw), &chunk) != nil {
-			r.l.WarnContext(ctx, "openaicompat invalid stream event", "chunks_seen", chunks, "event_bytes", len(raw))
+			r.l.WarnContext(ctx, "openaicompat invalid stream event", "chunks_seen", chunks, "event_bytes", len(raw), "effect", "turn failed")
 			return out, errors.New("openaicompat: invalid stream event")
 		}
 		chunks++
@@ -127,7 +127,7 @@ func (r *run) stream(ctx context.Context, body io.Reader, out seam.DispatchOutco
 	}
 	r.flushRepairs(ctx, rep)
 	if !finished {
-		r.l.WarnContext(ctx, "openaicompat stream ended without a terminal", "chunks_seen", chunks)
+		r.l.WarnContext(ctx, "openaicompat stream ended without a terminal", "chunks_seen", chunks, "effect", "turn failed")
 		return out, errors.New("openaicompat: stream terminal lost")
 	}
 	return r.finishReply(ctx, rep, out)

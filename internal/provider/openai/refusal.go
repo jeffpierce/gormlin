@@ -42,9 +42,9 @@ func (b *requestBuilder) requireAllCallsAnswered() error {
 func (a *Adapter) logPreflightRefusal(err error) {
 	var refusal *provider.RequestRefusal
 	if errors.As(err, &refusal) {
-		a.log.Warn("openai request preflight refused", "reason", refusal.Reason,
+		a.log.Info("openai request preflight refused", "receipt", true, "reason", refusal.Reason,
 			"detail", refusal.Detail, "provider_effect", false)
 		return
 	}
-	a.log.Warn("openai request preflight refused", "reason", "unnamed", "error", err.Error(), "provider_effect", false)
+	a.log.Error("openai request preflight refused", "reason", "unnamed", "error", err.Error(), "provider_effect", false, "effect", "request not sent; encoder defect")
 }

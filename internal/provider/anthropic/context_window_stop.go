@@ -23,7 +23,7 @@ func markContextWindowStop(log *slog.Logger, req seam.DispatchRequest, out seam.
 		return out
 	}
 	out.Evidence[0].ProviderErrorCode = seam.ReplyStoppedAtContextWindow
-	log.Warn("anthropic: reply stopped at context window", "request_id", out.Evidence[0].ProviderRequestID,
+	log.Info("anthropic: reply stopped at context window", "receipt", true, "request_id", out.Evidence[0].ProviderRequestID,
 		"model", req.Binding.VendorModelID, "stop_reason", wire, "output_tokens", usageFact(out.Usage, "output_tokens"),
 		"input_tokens", usageFact(out.Usage, "input_tokens"), "tool_calls", len(out.ToolCalls))
 	return out

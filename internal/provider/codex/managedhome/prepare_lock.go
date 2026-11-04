@@ -30,7 +30,7 @@ func (m *Manager) lockPreparation(ctx context.Context, affinity seam.NativeHomeA
 			return nil, resourceRetry("home_prepare_lock_unavailable", err)
 		}
 		if !warned && time.Since(started) >= 500*time.Millisecond {
-			m.log.Warn("managed home metadata ownership waiting", "account_id", affinity.AccountID, "home_id", current.HomeID, "cause", "home_prepare_lock_busy")
+			m.log.Info("managed home metadata ownership waiting", "account_id", affinity.AccountID, "home_id", current.HomeID, "cause", "home_prepare_lock_busy", "receipt", true)
 			warned = true
 		}
 		select {

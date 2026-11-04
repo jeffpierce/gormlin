@@ -109,7 +109,7 @@ func (o *dispatchObs) received(ctx context.Context, resp *http.Response, request
 func (o *dispatchObs) warn(err error) error {
 	if o != nil && err != nil {
 		o.log.Warn("openai dispatch error", "cause", err.Error(), "events_seen", o.totalEvents(),
-			"elapsed_ms", o.elapsedMS())
+			"elapsed_ms", o.elapsedMS(), "effect", "turn failed")
 	}
 	return err
 }

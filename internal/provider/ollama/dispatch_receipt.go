@@ -97,7 +97,7 @@ func warnBudgetAboveRuntime(log *slog.Logger, req seam.DispatchRequest, window c
 	if budget == nil || window.effective <= 0 || budget.WindowTokens <= window.effective {
 		return
 	}
-	log.Warn("ollama budget above runtime context", "budgeted_context_window", budget.WindowTokens,
+	log.Info("ollama budget above runtime context", "receipt", true, "budgeted_context_window", budget.WindowTokens,
 		"budget_window_source", budget.WindowSource, "effective_context_window", window.effective,
 		"context_window_source", window.source, "num_ctx_sent", window.numCtx > 0,
 		"consequence", "Ollama rejects a request longer than its window (truncate false); the turn then compacts to that window "+

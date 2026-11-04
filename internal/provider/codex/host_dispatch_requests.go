@@ -54,7 +54,7 @@ func (h *hostDispatch) requestMCP(a *Adapter, request hostMCPCall, sink seam.Str
 	}
 	if request.ctx != nil && request.ctx.Err() != nil {
 		request.reply(nil, request.ctx.Err())
-		h.log.Warn("codex: host MCP call cancelled before admission", "receipt", true, "call_id", request.callID, "cause_type", "mcp_request_cancelled_before_admission")
+		h.log.Info("codex: host MCP call cancelled before admission", "receipt", true, "call_id", request.callID, "cause_type", "mcp_request_cancelled_before_admission")
 		return nil
 	}
 	priorIntent := h.mcpIntents.claimedIntentID(request.callID)
@@ -62,7 +62,7 @@ func (h *hostDispatch) requestMCP(a *Adapter, request hostMCPCall, sink seam.Str
 	if err != nil {
 		request.reply(nil, err)
 		h.log.Warn("codex: host MCP request could not join a current native intent", "receipt", true,
-			"call_id", request.callID, "tool", request.tool, "cause_type", "native_intent_unavailable")
+			"call_id", request.callID, "tool", request.tool, "cause_type", "native_intent_unavailable", "effect", "tool call answered with an error")
 		return nil
 	}
 	if !ready {
@@ -114,7 +114,7 @@ func (h *hostDispatch) interruptTurn(a *Adapter) error {
 		"thread_id", h.session.ProviderSessionID, "turn_id", h.session.ProviderTurnID)
 	err := a.requestInterrupt(h.log, h.session)
 	if err != nil {
-		h.log.Warn("codex: turn/interrupt failed", "err", err)
+		h.log.Warn("codex: turn/interrupt failed", "err", err, "effect", "Codex may keep running the interrupted turn")
 	}
 	return err
 }

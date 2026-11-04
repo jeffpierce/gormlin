@@ -142,7 +142,7 @@ func (a *Adapter) dispatch(ctx context.Context, req seam.DispatchRequest, sink s
 			if managed {
 				causeType = "managed_cleanup_or_output_unconfirmed"
 			}
-			log.Warn("codex: transport close failed", "cause_type", causeType)
+			log.Warn("codex: transport close failed", "cause_type", causeType, "effect", "app-server child or connection may be left running")
 			if managed {
 				err = e
 				if started {
@@ -208,7 +208,7 @@ func (a *Adapter) dispatch(ctx context.Context, req seam.DispatchRequest, sink s
 	}
 	if err != nil {
 		log.Warn("codex: request context could not be prepared", "continuation_mode", decision.Mode,
-			"continuation_reason", decision.Reason, "request_bytes", report.RequestBytes, "cause", err.Error())
+			"continuation_reason", decision.Reason, "request_bytes", report.RequestBytes, "cause", err.Error(), "effect", "turn failed before dispatch")
 		return a.protocolFailure(nil, sink, nil, req.Command.MessageID, "context_unrepresentable", err)
 	}
 	announcement := importAnnouncement{mode: decision.Mode, reason: decision.Reason, report: report}
@@ -247,7 +247,7 @@ func (a *Adapter) dispatch(ctx context.Context, req seam.DispatchRequest, sink s
 		// error may still hide a paid turn, and the message says so.
 		if failure, ok := turnStartRejected(err); ok {
 			if !managed {
-				log.Warn("codex: turn/start rejected", "reason", failure.UnderlyingCause.Reason,
+				log.Info("codex: turn/start rejected", "receipt", true, "reason", failure.UnderlyingCause.Reason,
 					"provider_status", failure.UnderlyingCause.ProviderStatus, "no_effect", failure.Phase == seam.PhaseValidation)
 			}
 			out.Failure = &failure

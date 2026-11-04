@@ -61,8 +61,8 @@ func (a *Adapter) sendWithRecovery(ctx context.Context, log *slog.Logger, req se
 	for attempt := 1; ; attempt++ {
 		wire, beta, applied := applySendPlan(body, plan)
 		if applied.maxTokens > 0 && attempt == 1 {
-			log.Warn("anthropic: max_tokens lowered to the model's output limit learned from Anthropic",
-				"decision", "max_tokens_clamped", "model_id", model, "max_tokens_sent", applied.maxTokens)
+			log.Info("anthropic: max_tokens lowered to the model's output limit learned from Anthropic",
+				"receipt", true, "decision", "max_tokens_clamped", "model_id", model, "max_tokens_sent", applied.maxTokens)
 		}
 		trace := &sendTrace{}
 		effect := beforeEffect
@@ -96,8 +96,8 @@ func (a *Adapter) sendWithRecovery(ctx context.Context, log *slog.Logger, req se
 			return sendResult{ev: ev, perr: perr, wire: wire, trace: trace, applied: applied}
 		}
 		replays[kind]++
-		log.Warn("anthropic: request rejected; replaying with the documented recovery",
-			"decision", decision, "attempt", attempt, "status", resp.StatusCode,
+		log.Info("anthropic: request rejected; replaying with the documented recovery",
+			"receipt", true, "decision", decision, "attempt", attempt, "status", resp.StatusCode,
 			"rejected_request_id", ev.ProviderRequestID, "account_id", account, "model_id", model)
 		plan = next
 	}

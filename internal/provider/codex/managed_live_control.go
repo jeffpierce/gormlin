@@ -102,7 +102,7 @@ func (t *managedLiveTransport) publish(state seam.ProviderLiveState) error {
 		t.err = err
 		t.participant.RevokeLiveControl()
 		t.log.Warn("managed live control publication failed", "module", "provider.codex.managed", "receipt", true,
-			"pid", t.participant.PID(), "participant_id", state.ParticipantID, "revision", state.Revision, "cause_type", "live_publication_failed")
+			"pid", t.participant.PID(), "participant_id", state.ParticipantID, "revision", state.Revision, "cause_type", "live_publication_failed", "effect", "live control for this turn revoked")
 		return err
 	}
 	return nil

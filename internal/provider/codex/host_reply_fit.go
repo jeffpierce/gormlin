@@ -86,7 +86,7 @@ func fitReplyImages(ctx context.Context, log *slog.Logger, kind, callID, tool st
 	attrs := []any{"receipt", true, "reply_kind", kind, "call_id", callID, "tool", tool, "images", len(images),
 		"images_reencoded", reencoded, "reply_bytes_before", before, "reply_bytes_after", after, "max_reply_bytes", maxDynamicReplyBytes}
 	if err != nil {
-		log.Warn("codex: host tool images could not be shrunk to the native reply limit", append(attrs, "cause", err.Error())...)
+		log.Warn("codex: host tool images could not be shrunk to the native reply limit", append(attrs, "cause", err.Error(), "effect", "images omitted from the tool reply")...)
 		return nil, false
 	}
 	log.Info("codex: host tool images shrunk to fit the native reply limit", attrs...)

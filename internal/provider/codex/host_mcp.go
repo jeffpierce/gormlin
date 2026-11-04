@@ -69,7 +69,7 @@ func startHostMCPServer(control *seam.HostToolControl, host *hostDispatch, log *
 	endpoint.server = &http.Server{Handler: endpoint, ReadHeaderTimeout: 3 * time.Second, MaxHeaderBytes: 16 << 10}
 	go func() {
 		if serveErr := endpoint.server.Serve(listener); serveErr != nil && serveErr != http.ErrServerClosed {
-			log.Warn("codex: thread MCP endpoint stopped", "cause_type", "serve_failed")
+			log.Error("codex: thread MCP endpoint stopped", "cause_type", "serve_failed", "effect", "host tools unavailable to this Codex thread")
 		}
 	}()
 	log.Info("codex: thread MCP endpoint started", "server", hostMCPServerName, "address", "loopback", "tools", len(endpoint.definitions))
@@ -106,7 +106,7 @@ func (s *hostMCPServer) Close() error {
 		}
 		if err := s.server.Shutdown(ctx); err != nil {
 			s.closeErr = s.server.Close()
-			log.Warn("codex: thread MCP endpoint cleanup required forced close", "cause_type", "shutdown_failed")
+			log.Warn("codex: thread MCP endpoint cleanup required forced close", "cause_type", "shutdown_failed", "effect", "listener closed forcibly; in-flight requests dropped")
 		}
 		log.Info("codex: thread MCP endpoint stopped", "server", hostMCPServerName)
 	})

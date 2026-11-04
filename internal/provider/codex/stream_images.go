@@ -39,7 +39,7 @@ func (e turnEmitter) recordImageGeneration(raw json.RawMessage, itemID string) e
 	var item codexImageItem
 	if err := json.Unmarshal(raw, &item); err != nil {
 		e.log.Warn("codex: image generation item unreadable", e.coordinates("item_id", itemID,
-			"decision_point", "generated_image", "codex_version", e.codexVersion, "cause", err.Error())...)
+			"decision_point", "generated_image", "codex_version", e.codexVersion, "cause", err.Error(), "effect", "generated image not shown")...)
 		return nil
 	}
 	media := seam.GeneratedMedia{Tool: seam.GeneratedToolCodexImageGeneration, RouteTypeID: e.binding.RouteTypeID,
@@ -87,7 +87,7 @@ func (e turnEmitter) recordImageGeneration(raw json.RawMessage, itemID string) e
 		"status", item.Status, "image_variant", variant, "file_id", boundedFileID(item.FileID),
 		"saved_path", item.SavedPath, "outcome", outcome, "object_uri", block.URI, "bytes", block.Size)
 	if readCause != "" {
-		e.log.Warn("codex: image generation file unreadable", append(attrs, "read_cause", readCause)...)
+		e.log.Warn("codex: image generation file unreadable", append(attrs, "read_cause", readCause, "effect", "image shown as a failed block")...)
 	} else {
 		e.log.Info("codex: image generation item recorded", attrs...)
 	}

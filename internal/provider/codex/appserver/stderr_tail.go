@@ -87,7 +87,7 @@ func (c *Conn) drainStderr(r io.Reader) {
 			if !errors.Is(err, io.EOF) {
 				var errno syscall.Errno
 				_ = errors.As(err, &errno)
-				slog.Warn("codex app-server stderr read failed", "module", "provider.codex", "cause_type", "stderr_read_failed", "errno", int(errno))
+				slog.Warn("codex app-server stderr read failed", "module", "provider.codex", "cause_type", "stderr_read_failed", "errno", int(errno), "effect", "startup diagnostics may lack the child stderr tail")
 			}
 			return
 		}
@@ -105,7 +105,7 @@ func (c *Conn) logStartupFailure(phase string, err error) {
 	_ = errors.As(err, &errno)
 	var rpc rpcError
 	_ = errors.As(err, &rpc)
-	slog.Warn("codex app-server startup failed", "module", "provider.codex.process_tree", "pid", c.PID(),
+	slog.Error("codex app-server startup failed", "module", "provider.codex.process_tree", "pid", c.PID(),
 		"phase", phase, "cause_type", processTreeCause(err), "errno", int(errno), "rpc_code", rpc.Code,
 		"stderr_tail_lines", len(lines), "stderr_tail_bytes", bytes)
 }

@@ -18,7 +18,7 @@ func (a *Adapter) httpFailure(ctx context.Context, log *slog.Logger, req seam.Di
 	requestID := out.Evidence[0].ProviderRequestID
 	providerErr := chatHTTPError(resp.StatusCode, resp.Body, a.binding.VendorModelID)
 	providerErr.ProviderErrorCode = imageRejectionCode(providerErr.ProviderErrorCode, req)
-	log.Warn("ollama request rejected", "status", resp.StatusCode, "error_code", providerErr.ProviderErrorCode,
+	log.Log(ctx, rejectionLevel(resp.StatusCode), "ollama request rejected", "receipt", rejectionLevel(resp.StatusCode) == slog.LevelInfo, "status", resp.StatusCode, "error_code", providerErr.ProviderErrorCode,
 		"provider_message", providerErr.ProviderMessage, "request_id", requestID, "input_modalities", imageInputFactName(req))
 	if providerErr.ProviderErrorCode != "" {
 		out.Evidence[0].ProviderErrorCode = providerErr.ProviderErrorCode
@@ -52,7 +52,7 @@ func (a *Adapter) sendFailure(log *slog.Logger, out seam.DispatchOutcome, sendEr
 	if kind != "" {
 		written = "no"
 	}
-	log.Warn("ollama request send failed", "transport_kind", kind, "request_written", written)
+	log.Warn("ollama request send failed", "transport_kind", kind, "request_written", written, "effect", "turn failed")
 	if kind == "" {
 		if retryStatus != "" {
 			out.Evidence = []seam.Evidence{{Source: "ollama.transport", ProviderStatus: retryStatus, RedactionStatus: "body_excluded"}}

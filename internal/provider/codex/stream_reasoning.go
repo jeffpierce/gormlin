@@ -56,7 +56,7 @@ func (e turnEmitter) observeReasoningDelta(method string, params json.RawMessage
 		Delta  string `json:"delta"`
 	}
 	if json.Unmarshal(params, &wire) != nil || wire.ItemID == "" {
-		e.log.Warn("codex: reasoning delta unqualified", e.coordinates("method", method)...)
+		e.log.Warn("codex: reasoning delta unqualified", e.coordinates("method", method, "effect", "reasoning delta dropped")...)
 		e.record("reasoning_delta_unqualified")
 		return nil
 	}
@@ -77,7 +77,7 @@ func (e turnEmitter) completeReasoning(raw json.RawMessage) error {
 		Content []string `json:"content"`
 	}
 	if json.Unmarshal(raw, &item) != nil || item.ID == "" {
-		e.log.Warn("codex: reasoning item unqualified", e.coordinates()...)
+		e.log.Warn("codex: reasoning item unqualified", e.coordinates("effect", "reasoning item dropped")...)
 		e.record("reasoning_item_unqualified")
 		return nil
 	}

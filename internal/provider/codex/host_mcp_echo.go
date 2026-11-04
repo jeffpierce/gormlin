@@ -48,7 +48,7 @@ func (h *hostDispatch) observeOwnMCP(msg InboundMessage) ([]hostMCPCall, bool) {
 	matched, ready, err := h.mcpIntents.start(item.ID, item.Tool, item.Arguments)
 	if err != nil {
 		h.log.Warn("codex: operation-local MCP intent was not joinable", "receipt", true,
-			"item_id", item.ID, "tool", item.Tool, "method", msg.Method, "cause_type", "native_intent_invalid")
+			"item_id", item.ID, "tool", item.Tool, "method", msg.Method, "cause_type", "native_intent_invalid", "effect", "tool call will not be matched to its native item")
 	} else {
 		state := "awaiting_http_request"
 		if ready {

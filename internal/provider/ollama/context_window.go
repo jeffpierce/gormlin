@@ -3,6 +3,7 @@ package ollama
 import (
 	"context"
 	"log/slog"
+	"strconv"
 
 	"github.com/jeffpierce/gormlin/internal/contextbudget"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -79,10 +80,10 @@ func (a *Adapter) planContextWindow(ctx context.Context, log *slog.Logger, req s
 		// never degrade silently, not "refuse"). Leave num_ctx to Ollama, say
 		// so by name, and let /api/ps report the window that actually ran.
 		plan.decisionSource, plan.decisionCause = ollamaDefaultWindowSource, estimate.cause
-		log.Warn("ollama context window left to Ollama", "cause", estimate.cause,
+		warnOnce(log, "left_to_ollama|"+string(a.binding.ModelBindingID)+"|"+estimate.cause, "ollama context window left to Ollama", "cause", estimate.cause,
 			"model_trained_context", plan.trained, "physical_memory_bytes", estimate.physicalBytes,
 			"model_size_bytes", estimate.modelSizeBytes,
-			"consequence", "num_ctx is not sent; Ollama's own default applies and /api/ps reports the window that ran; set a Context window in Admin to choose one")
+			"effect", "num_ctx is not sent; Ollama's own default applies and /api/ps reports the window that ran; set a Context window in Admin to choose one")
 	}
 	if plan.configured > 0 && plan.trained > 0 {
 		// The operator wins over the memory estimate, but Ollama cannot run
@@ -111,7 +112,7 @@ func (a *Adapter) planContextWindow(ctx context.Context, log *slog.Logger, req s
 		if plan.configured > 0 && plan.trained > 0 && plan.configured > plan.trained {
 			plan.decisionSource, plan.decisionCause = "trained_context_operator_ceiling", "configured_window_exceeds_model_trained_context"
 			plan.memoryCapped = false
-			log.Warn("ollama configured context window above model maximum", "configured_context_window", plan.configured,
+			warnOnce(log, "configured_above_max|"+string(a.binding.ModelBindingID)+"|"+strconv.FormatInt(plan.configured, 10), "ollama configured context window above model maximum", "configured_context_window", plan.configured,
 				"model_trained_context", plan.trained, "num_ctx", plan.numCtx,
 				"consequence", "num_ctx is capped at the model's maximum and Gormlin budgets against that window")
 		}
@@ -131,7 +132,7 @@ func (a *Adapter) planContextWindow(ctx context.Context, log *slog.Logger, req s
 		plan.effective, plan.source, plan.loadProbe = loaded, "loaded_runner", "loaded"
 		if loaded != plan.numCtx && plan.numCtx > 0 {
 			plan.memoryCapped = false
-			log.Warn("ollama loaded context differs from requested window", "requested_num_ctx", plan.numCtx,
+			warnOnce(log, "loaded_differs|"+string(a.binding.ModelBindingID)+"|"+strconv.FormatInt(loaded, 10), "ollama loaded context differs from requested window", "requested_num_ctx", plan.numCtx,
 				"loaded_runner_context", loaded, "cause", "api_ps_reported_different_context",
 				"consequence", "the reported runtime window is used for this request and the context meter")
 		}
@@ -149,7 +150,7 @@ func (a *Adapter) planContextWindow(ctx context.Context, log *slog.Logger, req s
 		if plan.effective == 0 {
 			consequence = "this request's window is unknown; the meter keeps the model list's limit until a request reports one"
 		}
-		log.Warn("ollama runtime context not observed", "load_probe", plan.loadProbe,
+		warnOnce(log, "not_observed|"+string(a.binding.ModelBindingID)+"|"+plan.loadProbe, "ollama runtime context not observed", "load_probe", plan.loadProbe,
 			"model_trained_context", plan.trained, "fallback_window", plan.effective, "fallback_source", plan.source,
 			"modelfile_num_ctx_ignored", facts.parameters.RuntimeContext(plan.trained),
 			"consequence", consequence)

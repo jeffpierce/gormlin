@@ -143,7 +143,7 @@ func (r *deferredToolReply) reply(result any, err error) {
 		case queue <- item:
 		default:
 			c.releaseDeferred()
-			slog.Warn("codex app-server: deferred tool reply queue full", "module", "provider.codex", "cause_type", "tool_reply_overflow")
+			slog.Warn("codex app-server: deferred tool reply queue full", "module", "provider.codex", "cause_type", "tool_reply_overflow", "effect", "tool reply dropped")
 			if c.opts.SharedParticipants {
 				c.setReadErr(errors.New("appserver: tool reply capacity unavailable"))
 			}
@@ -235,7 +235,7 @@ func (c *Conn) deferredReplyLoop() {
 				item.reply.conn.releaseDeferred()
 			}
 			if writeErr != nil {
-				slog.Warn("codex app-server: deferred tool reply write failed", "module", "provider.codex", "cause_type", "tool_reply_write_failed")
+				slog.Warn("codex app-server: deferred tool reply write failed", "module", "provider.codex", "cause_type", "tool_reply_write_failed", "effect", "connection closed; turn fails")
 				_ = c.Close()
 			}
 		}

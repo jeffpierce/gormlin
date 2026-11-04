@@ -9,5 +9,5 @@ func (p *Participant) logRequestShapeFailure(method, cause string, size int) {
 	attrs := []any{"module", "provider.codex.broker", "method", method, "cause_type", cause,
 		"request_bytes", size, "max_request_bytes", appserver.MaxRequestParamsBytes}
 	attrs = append(attrs, "operation_id", p.spec.OperationID, "trace_id", p.spec.TraceID)
-	p.broker.owner.log.Warn("managed Codex request rejected before dispatch", attrs...)
+	p.broker.owner.log.Info("managed Codex request rejected before dispatch", append(attrs, "receipt", true)...)
 }

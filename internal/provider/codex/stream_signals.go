@@ -92,7 +92,7 @@ func (e turnEmitter) observeError(params json.RawMessage) error {
 		observed, ok = decodeTurnError(wire.Error)
 	}
 	if !ok {
-		e.log.Warn("codex: provider error notification unqualified", e.coordinates("decision", "kept_turn_open")...)
+		e.log.Warn("codex: provider error notification unqualified", e.coordinates("decision", "kept_turn_open", "effect", "provider error notification ignored")...)
 		e.record("turn_error_unqualified")
 		return nil
 	}
@@ -186,7 +186,7 @@ func (e turnEmitter) observePlan(params json.RawMessage) error {
 	if observer := planObserver; observer != nil && e.conversationID != "" {
 		var err error
 		if applied, err = observer(e.ctx, e.conversationID, steps); err != nil {
-			e.log.Warn("codex: plan update not applied to the goal", e.coordinates("steps", len(steps), "cause", err.Error())...)
+			e.log.Warn("codex: plan update not applied to the goal", e.coordinates("steps", len(steps), "cause", err.Error(), "effect", "goal plan not updated")...)
 			return nil
 		}
 	}

@@ -73,7 +73,7 @@ func logNativeObservation(log *slog.Logger, session *seam.ProviderSession, metho
 		log.Debug("codex: native tool observation", attrs...)
 		return
 	}
-	log.Warn("codex: native tool observation requires attention", attrs...)
+	log.Warn("codex: native tool observation requires attention", append(attrs, "effect", "native tool item not shown as a complete tool call")...)
 }
 
 func logNativeOutputDecision(log *slog.Logger, session *seam.ProviderSession, method, status, itemID string,

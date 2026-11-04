@@ -37,5 +37,5 @@ func (m *Manager) logLockFailure(h *Home, err error) {
 	var errno syscall.Errno
 	_ = errors.As(err, &errno)
 	m.log.Warn("managed native home lock unavailable", "receipt", true,
-		"home_id", h.affinity.HomeID, "cause_type", cause, "errno", int(errno), "os_cause", errno.Error())
+		"home_id", h.affinity.HomeID, "cause_type", cause, "errno", int(errno), "os_cause", errno.Error(), "effect", "turn on this home fails until the lock is available")
 }

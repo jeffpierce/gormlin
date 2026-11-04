@@ -28,7 +28,7 @@ func (a *Adapter) awaitTurn(ctx context.Context, log *slog.Logger, sink seam.Str
 			log.Warn("codex: native tool lifecycle incomplete",
 				"thread_id", session.ProviderSessionID, "turn_id", session.ProviderTurnID,
 				"item_id", itemID, "kind", kind, "sequence", seq,
-				"lifecycle", "pending_at_terminal", "projection", "incomplete")
+				"lifecycle", "pending_at_terminal", "projection", "incomplete", "effect", "tool item not shown as complete")
 			evidence = append(evidence, seam.Evidence{
 				Source: "codex.app-server", ProviderStatus: "native_tool_incomplete:" + kind,
 				RedactionStatus: "redacted",
@@ -64,7 +64,7 @@ func (a *Adapter) awaitTurn(ctx context.Context, log *slog.Logger, sink seam.Str
 				return a.protocolFailure(session, sink, &seq, messageID, "host_tool_completion_failed", err)
 			}
 		case <-terminalWait:
-			log.Warn("codex: interrupt terminal wait expired", "receipt", true, "thread_id", session.ProviderSessionID, "turn_id", session.ProviderTurnID, "terminal_proven", false, "result", "terminal_wait_expired")
+			log.Warn("codex: interrupt terminal wait expired", "receipt", true, "thread_id", session.ProviderSessionID, "turn_id", session.ProviderTurnID, "terminal_proven", false, "result", "terminal_wait_expired", "effect", "turn ends as an error; Codex may still be running it")
 			return seam.DispatchOutcome{ProviderSession: session, Usage: signals.usage, Evidence: evidence}, fmt.Errorf("codex: interrupt terminal was not observed")
 		case <-cancelCh:
 			cancelCh = nil
@@ -108,7 +108,7 @@ func (a *Adapter) awaitTurn(ctx context.Context, log *slog.Logger, sink seam.Str
 					log.Warn("codex: native observation coordinates did not match active turn",
 						"method", msg.Method, "observed_thread_id", nativeThreadID(msg),
 						"observed_turn_id", nativeTurnID(msg), "item_id", itemID, "kind", kind,
-						"lifecycle", "mismatched_coordinates", "projection", "rejected")
+						"lifecycle", "mismatched_coordinates", "projection", "rejected", "effect", "observation ignored")
 					evidence = append(evidence, seam.Evidence{
 						Source: "codex.app-server", ProviderStatus: "native_tool_mismatched_coordinates",
 						RedactionStatus: "redacted",

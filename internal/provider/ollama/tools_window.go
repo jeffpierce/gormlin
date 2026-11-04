@@ -52,7 +52,7 @@ func (a *Adapter) decideToolWindow(log *slog.Logger, req seam.DispatchRequest, p
 		return nil
 	}
 	tools.withheld, tools.requiredWindow = true, requiredToolWindow(tools.catalogTokens)
-	log.Warn("ollama host tools withheld", "tool_definition_count", len(definitions),
+	warnOnce(log, "tools_withheld|"+string(a.binding.ModelBindingID)+"|"+a.toolsRemedyCode(plan), "ollama host tools withheld", "tool_definition_count", len(definitions),
 		"tool_overhead_tokens", tools.catalogTokens, "effective_context_window", plan.window.effective,
 		"tools_window_tokens", tools.windowTokens, "tools_window_source", tools.windowSource,
 		"required_context_window", tools.requiredWindow, "num_ctx_sent", plan.window.numCtx > 0,

@@ -141,7 +141,7 @@ func (c *Conn) readLoop(r io.Reader) {
 			first = false
 			if strings.HasPrefix(strings.ToLower(string(line)), "content-length:") {
 				c.setReadErr(errors.New("appserver: server is using Content-Length framing, not JSON Lines"))
-				slog.Error("codex app-server: unexpected framing", "module", "provider.codex", "cause_type", "content_length_framing", "frame_bytes", len(line))
+				slog.Error("codex app-server: unexpected framing", "module", "provider.codex", "cause_type", "content_length_framing", "frame_bytes", len(line), "effect", "connection unusable; codex binary incompatible")
 				return
 			}
 		}
@@ -151,7 +151,7 @@ func (c *Conn) readLoop(r io.Reader) {
 				c.setReadErr(errors.New("appserver: malformed shared JSON frame"))
 				return
 			}
-			slog.Warn("codex app-server: undecodable frame", "module", "provider.codex", "cause_type", "invalid_json", "frame_bytes", len(line))
+			slog.Warn("codex app-server: undecodable frame", "module", "provider.codex", "cause_type", "invalid_json", "frame_bytes", len(line), "effect", "frame skipped")
 			continue
 		}
 		switch {
@@ -168,7 +168,7 @@ func (c *Conn) readLoop(r io.Reader) {
 				c.setReadErr(errors.New("appserver: malformed shared envelope"))
 				return
 			}
-			slog.Warn("codex app-server: frame matched no envelope shape", "module", "provider.codex", "cause_type", "invalid_envelope", "frame_bytes", len(line))
+			slog.Warn("codex app-server: frame matched no envelope shape", "module", "provider.codex", "cause_type", "invalid_envelope", "frame_bytes", len(line), "effect", "frame skipped")
 		}
 	}
 	if err := sc.Err(); err != nil {

@@ -212,7 +212,7 @@ func (a *Adapter) prepareSession(ctx context.Context, req seam.DispatchRequest, 
 				"definition_revision", req.AgentDefinition.Revision, "agent_def_entry", req.AgentDefinition.AgentDefEntry)
 		}
 		if err != nil {
-			logAttrs = append(logAttrs, "status", "failed", "cause_type", "settings_update_failed")
+			logAttrs = append(logAttrs, "status", "failed", "cause_type", "settings_update_failed", "effect", "standing-agent instructions not applied to this thread")
 			a.log.With(seam.LogKeyModule, string(seam.ModuleProviderCodex),
 				seam.LogKeyOperationID, string(req.Command.OperationID), seam.LogKeyTraceID, string(req.Command.TraceID)).Warn(
 				"codex: standing-agent instructions update failed", logAttrs...)

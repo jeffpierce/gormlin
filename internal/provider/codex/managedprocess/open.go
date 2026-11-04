@@ -103,7 +103,7 @@ func (l *Launcher) open(ctx context.Context, home *managedhome.Home, admission A
 		p.enqueueRequest(method, params, true, true, "refused_unsupported_or_unqueued", nil)
 		p.log.Warn("Codex app-server request refused", "module", "provider.codex.managed",
 			"method", method, "deferred_method", appserver.IsDeferredServerRequest(method),
-			"cause_type", "server_request_unsupported_or_unqueued")
+			"cause_type", "server_request_unsupported_or_unqueued", "effect", "request answered with an error")
 		return nil, failure("server_request_unsupported")
 	}, OnDeferredServerRequest: func(method string, params json.RawMessage, reply func(any, error)) bool {
 		return appserver.IsDeferredServerRequest(method) &&

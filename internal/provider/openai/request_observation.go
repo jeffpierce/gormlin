@@ -105,7 +105,7 @@ func (o *dispatchObs) temperatureDecision(ctx context.Context, temperature *floa
 		o.log.DebugContext(ctx, "openai temperature omitted", attrs...)
 		return
 	}
-	o.log.WarnContext(ctx, "openai configured temperature not sent", attrs...)
+	warnOnce(o.log, "temperature|"+effort+"|"+strconv.FormatFloat(*temperature, 'g', -1, 64), "openai configured temperature not sent", append(attrs, "effect", "configured temperature ignored for this request")...)
 }
 
 // countImages counts image content parts and their decoded bytes across both

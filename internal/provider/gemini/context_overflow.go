@@ -90,7 +90,7 @@ func (a *Adapter) overflowOutcome(req seam.DispatchRequest, out seam.DispatchOut
 	if overflow.RequestedTokens != nil {
 		requested = *overflow.RequestedTokens
 	}
-	a.log.Warn("gemini: context overflow classified", "operation_id", req.Command.OperationID,
+	a.log.Info("gemini: context overflow classified", "receipt", true, "operation_id", req.Command.OperationID,
 		"model", req.Binding.VendorModelID, "provider_code", overflow.ProviderCode, "limit_kind", overflow.LimitKind,
 		"limit_tokens", limit, "requested_tokens", requested)
 	return out, errors.Join(typed, rejectErr)

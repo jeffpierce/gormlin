@@ -40,7 +40,7 @@ func (a *Authority) logProviderFailure(phase string, command ProviderCommand, at
 	a.log.Log(context.Background(), level, "provider command failed", "module", "config", "component", "provider-activation",
 		"phase", phase, "command_id", boundedDiagnosticID(string(cmd.CommandID)),
 		"attempt_id", attempt, "expected_revision", cmd.ExpectedRevision,
-		"error_code", code, "cause_type", cause, "errno", diagnosticErrno(err), "failure_id", holdID, "recovery_action", holdAction, "repeat", command.QuietRepeat)
+		"error_code", code, "cause_type", cause, "effect", "provider command not applied", "errno", diagnosticErrno(err), "failure_id", holdID, "recovery_action", holdAction, "repeat", command.QuietRepeat)
 }
 
 func boundedDiagnosticID(value string) string {

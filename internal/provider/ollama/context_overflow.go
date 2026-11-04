@@ -61,7 +61,7 @@ func (a *Adapter) overflowOutcome(ctx context.Context, log *slog.Logger, req sea
 	if overflow.LimitTokens != nil {
 		limit = *overflow.LimitTokens
 	}
-	log.Warn("ollama context overflow classified", "limit_tokens", limit, "limit_source", overflow.LimitSource)
+	log.Info("ollama context overflow classified", "receipt", true, "limit_tokens", limit, "limit_source", overflow.LimitSource)
 	return out, errors.Join(typed, rejectErr)
 }
 
@@ -91,7 +91,7 @@ func markContextWindowStop(log *slog.Logger, req seam.DispatchRequest, out seam.
 		return out
 	}
 	out.Evidence[0].ProviderErrorCode = seam.ReplyStoppedAtContextWindow
-	log.Warn("ollama reply stopped at context window", "done_reason", "length", "eval_count", eval,
+	log.Info("ollama reply stopped at context window", "receipt", true, "done_reason", "length", "eval_count", eval,
 		"prompt_eval_count", facts["prompt_eval_count"], "num_predict", req.MaxTokens)
 	return out
 }

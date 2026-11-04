@@ -18,7 +18,7 @@ func (r *run) single(ctx context.Context, body io.Reader, out seam.DispatchOutco
 	var resp wireReply
 	if err := openai.DecodeBounded(body, &resp); err != nil {
 		_ = r.sink.Emit(openai.NewStreamEvent(r.req, r.nextSeq(), seam.StreamMessageFailed, nil, true))
-		r.l.WarnContext(ctx, "openaicompat invalid completion response", "cause", err.Error())
+		r.l.WarnContext(ctx, "openaicompat invalid completion response", "cause", err.Error(), "effect", "turn failed")
 		return out, errors.New("openaicompat: invalid completion response")
 	}
 	if resp.Model != "" {
@@ -112,7 +112,7 @@ func (r *run) stop(ctx context.Context, rep *reply, reason string, out seam.Disp
 		Presentation:    seam.PresentationUserAction,
 		Message:         outcome.ProviderStopMessage(r.a.name(), reason, rep.text.Len() > 0, rep.tools.count()),
 		UnderlyingCause: cause}
-	r.l.WarnContext(ctx, "openaicompat reply stopped by host", "stop_reason", reason, "visible_text_bytes", rep.text.Len(),
+	r.l.InfoContext(ctx, "openaicompat reply stopped by host", "receipt", true, "stop_reason", reason, "visible_text_bytes", rep.text.Len(),
 		"tool_calls_not_run", rep.tools.count())
 	out.ToolCalls, out.AssistantContent = nil, nil
 	out.StopReason = seam.StopReasonError

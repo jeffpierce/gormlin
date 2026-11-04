@@ -83,7 +83,12 @@ func (a *Adapter) Dispatch(ctx context.Context, req seam.DispatchRequest, sink s
 	opts := requestOptions(ctx, l, a.settings.Dialect)
 	body, err := openai.EncodeChatRequest(req, a.definitions, opts)
 	if err != nil {
-		l.WarnContext(ctx, "openaicompat request refused before sending", "cause", err.Error())
+		var refusal *provider.RequestRefusal
+		if errors.As(err, &refusal) {
+			l.InfoContext(ctx, "openaicompat request refused before sending", "receipt", true, "cause", err.Error())
+		} else {
+			l.ErrorContext(ctx, "openaicompat request refused before sending", "cause", err.Error(), "effect", "request not sent; encoder defect")
+		}
 		return out, err
 	}
 	if err = checkTools(ctx, l, a, body); err != nil {
@@ -115,7 +120,11 @@ func (a *Adapter) Dispatch(ctx context.Context, req seam.DispatchRequest, sink s
 	l.DebugContext(ctx, "openaicompat request sent", "stream", req.Command.Stream, "body_bytes", len(body))
 	resp, err := a.client.Do(httpReq)
 	if err != nil {
-		l.WarnContext(ctx, "openaicompat transport error", "cause", err.Error(), "elapsed_ms", time.Since(began).Milliseconds())
+		if errors.Is(err, context.Canceled) {
+			l.InfoContext(ctx, "openaicompat transport cancelled", "receipt", true, "cause", "context_canceled", "elapsed_ms", time.Since(began).Milliseconds())
+		} else {
+			l.WarnContext(ctx, "openaicompat transport error", "cause", err.Error(), "elapsed_ms", time.Since(began).Milliseconds(), "effect", "turn failed; request may have reached the host")
+		}
 		if status := provider.TransportFailureStatus(err); status != "" {
 			out.Evidence = []seam.Evidence{{Source: "openaicompat.transport", ProviderStatus: status, RedactionStatus: "body_excluded"}}
 		}

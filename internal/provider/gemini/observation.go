@@ -46,7 +46,7 @@ func (o *dispatchObs) preflightRefused(ctx context.Context, err error) {
 	}
 	var refusal *provider.RequestRefusal
 	if errors.As(err, &refusal) {
-		o.log.WarnContext(ctx, "gemini request preflight refused", "reason", refusal.Reason, "detail", refusal.Detail, "provider_effect", false)
+		o.log.InfoContext(ctx, "gemini request preflight refused", "receipt", true, "reason", refusal.Reason, "detail", refusal.Detail, "provider_effect", false)
 		if refusal.Reason == "context_summary_thinking_control_unavailable" {
 			o.log.InfoContext(ctx, "gemini context summary dispatch refused", "module", "provider.gemini",
 				"receipt", true, "decision", "fail_context_summary_dispatch", "cause", refusal.Reason,
@@ -54,7 +54,7 @@ func (o *dispatchObs) preflightRefused(ctx context.Context, err error) {
 		}
 		return
 	}
-	o.log.WarnContext(ctx, "gemini request preflight refused", "reason", "unnamed", "error", err.Error(), "provider_effect", false)
+	o.log.ErrorContext(ctx, "gemini request preflight refused", "reason", "unnamed", "error", err.Error(), "provider_effect", false, "effect", "request not sent; encoder defect")
 }
 
 // planned reports the encoding decisions. Degradations (withheld media,
@@ -96,17 +96,17 @@ func (o *dispatchObs) planned(ctx context.Context, req seam.DispatchRequest, pla
 	}
 	for _, w := range plan.media.withheld {
 		o.log.WarnContext(ctx, "gemini media withheld", "where", w.where, "kind", w.kind, "media_type", w.mediaType,
-			"size", w.size, "reason", w.reason, "model_told", true)
+			"size", w.size, "reason", w.reason, "model_told", true, "effect", "media not sent to Gemini")
 	}
 	if plan.media.gifConverted > 0 {
-		o.log.WarnContext(ctx, "gemini image converted", "reason", "gif_not_accepted_by_gemini",
+		o.log.InfoContext(ctx, "gemini image converted", "receipt", true, "reason", "gif_not_accepted_by_gemini",
 			"converted", plan.media.gifConverted, "sent_as", "image/png first frame")
 	}
 	if plan.toolsOmitted != "" {
-		o.log.WarnContext(ctx, "gemini tools omitted", "reason", "model_has_no_function_calling", "note", plan.toolsOmitted)
+		o.log.WarnContext(ctx, "gemini tools omitted", "reason", "model_has_no_function_calling", "note", plan.toolsOmitted, "effect", "agent cannot call tools on this model")
 	}
 	if plan.systemFolded {
-		o.log.WarnContext(ctx, "gemini system instruction folded", "reason", "model_has_no_system_instruction",
+		o.log.InfoContext(ctx, "gemini system instruction folded", "receipt", true, "reason", "model_has_no_system_instruction",
 			"parts", len(plan.systemParts))
 	}
 	if o.debug {
@@ -142,14 +142,19 @@ func (o *dispatchObs) rejected(ctx context.Context, e *HTTPError, requestID stri
 	if e.RetryDelayMS != nil {
 		attrs = append(attrs, "retry_delay_ms", *e.RetryDelayMS)
 	}
-	o.log.WarnContext(ctx, "gemini request rejected", attrs...)
+	attrs = append(attrs, "receipt", rejectionLevel(e.Code) == slog.LevelInfo)
+	o.log.Log(ctx, rejectionLevel(e.Code), "gemini request rejected", attrs...)
 }
 
 func (o *dispatchObs) transportFailed(ctx context.Context, err error) {
 	if o == nil {
 		return
 	}
-	o.log.WarnContext(ctx, "gemini transport failed", "cause", err.Error(), "elapsed_ms", o.elapsedMS(), "provider_effect", "possible")
+	if errors.Is(err, context.Canceled) {
+		o.log.InfoContext(ctx, "gemini transport cancelled", "receipt", true, "cause", "context_canceled", "elapsed_ms", o.elapsedMS(), "provider_effect", "possible")
+		return
+	}
+	o.log.WarnContext(ctx, "gemini transport failed", "cause", err.Error(), "elapsed_ms", o.elapsedMS(), "provider_effect", "possible", "effect", "turn failed; request may have reached Gemini")
 }
 
 func (o *dispatchObs) partRefused(ctx context.Context, refusal *protocolError) {
@@ -198,8 +203,10 @@ func (o *dispatchObs) ended(ctx context.Context, out seam.DispatchOutcome, tally
 		}
 	}
 	level := slog.LevelInfo
-	if err != nil {
+	// A cancel or an HTTP rejection already has its own line at its own level.
+	if err != nil && ctx.Err() == nil && o.httpStatus == 0 {
 		level = slog.LevelWarn
+		attrs = append(attrs, "effect", "turn failed")
 	}
 	o.log.Log(ctx, level, "gemini dispatch ended", attrs...)
 }

@@ -25,7 +25,7 @@ func (h *hostDispatch) settle(a *Adapter, sink seam.StreamSink, seq *int64, mess
 				return err
 			}
 		case <-timer.C:
-			h.log.Warn("codex: cancelled host tool settlement expired", "receipt", true, "thread_id", h.session.ProviderSessionID, "turn_id", h.session.ProviderTurnID, "remaining", h.inFlight, "result", "incomplete")
+			h.log.Warn("codex: cancelled host tool settlement expired", "receipt", true, "thread_id", h.session.ProviderSessionID, "turn_id", h.session.ProviderTurnID, "remaining", h.inFlight, "result", "incomplete", "effect", "in-flight tool calls abandoned")
 			return nil
 		}
 	}

@@ -167,7 +167,7 @@ func answerElicitation(ctx context.Context, log *slog.Logger, req seam.DispatchR
 	_ = json.Unmarshal(msg.Params, &p)
 	host := req.HostTools
 	if host == nil || host.Execute == nil || host.WaitForOperator == nil || !host.WaitForOperator("ask_user") || !hasAskUser(host.Definitions) {
-		log.Warn("codex: MCP elicitation cannot reach the operator", "module", "provider.codex", "cause_type", "ask_user_unavailable")
+		log.Warn("codex: MCP elicitation cannot reach the operator", "module", "provider.codex", "cause_type", "ask_user_unavailable", "effect", "elicitation auto-cancelled")
 		msg.Reply(map[string]any{"action": "cancel"}, nil)
 		return "elicitation_cancelled: no operator control is available to answer it"
 	}
@@ -184,7 +184,7 @@ func answerElicitation(ctx context.Context, log *slog.Logger, req seam.DispatchR
 	result, err := host.Execute(ctx, seam.ToolCall{ID: seam.NewOpaqueID(), Name: "ask_user", Arguments: args})
 	var answer askUserResult
 	if err != nil || result.IsError || !decodeAskUserResult(result.Content, &answer) {
-		log.Warn("codex: MCP elicitation operator answer unavailable", "module", "provider.codex", "cause_type", "ask_user_failed")
+		log.Warn("codex: MCP elicitation operator answer unavailable", "module", "provider.codex", "cause_type", "ask_user_failed", "effect", "elicitation auto-cancelled")
 		msg.Reply(map[string]any{"action": "cancel"}, nil)
 		return "elicitation_cancelled: the operator answer was unavailable"
 	}
