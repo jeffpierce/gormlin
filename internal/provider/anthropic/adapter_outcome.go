@@ -23,12 +23,12 @@ func preflightRefused(log *slog.Logger, err error) (seam.DispatchOutcome, error)
 		// Keep the encoder's position prefix ("turn 3 block 1: ") with the leaf's detail.
 		detail := strings.TrimSuffix(err.Error(), refusal.Error()) + refusal.Detail
 		named := &provider.RequestRefusal{Provider: "anthropic", Reason: refusal.Reason, Detail: detail}
-		log.Warn("anthropic request preflight refused", "cause_type", "request_refused", "reason", refusal.Reason,
+		log.Info("anthropic request preflight refused", "receipt", true, "cause_type", "request_refused", "reason", refusal.Reason,
 			"detail", detail, "provider_effect", false)
 		return seam.DispatchOutcome{Started: &started}, named
 	}
-	log.Warn("anthropic request preflight refused", "cause_type", "request_encoding_failed", "reason", "unnamed",
-		"provider_effect", false, "error", err)
+	log.Error("anthropic request preflight refused", "cause_type", "request_encoding_failed", "reason", "unnamed",
+		"provider_effect", false, "effect", "request not sent; encoder defect", "error", err)
 	return seam.DispatchOutcome{Started: &started}, &provider.RequestRefusal{Provider: "anthropic",
 		Reason: "request_encoding_failed", Detail: "encode request body: " + err.Error()}
 }
@@ -41,7 +41,7 @@ func (a *Adapter) sendFailed(ctx context.Context, log *slog.Logger, sent sendRes
 	if kind, ok := transportNoSend(ctx, sent.err, sent.trace); ok {
 		failure := noSendFailure(kind, a.transport.baseURL)
 		started := false
-		log.Warn("anthropic: request not sent; Anthropic unreachable", "decision", "transport_failed_before_send",
+		log.Warn("anthropic: request not sent; Anthropic unreachable", "effect", "turn failed; nothing reached Anthropic", "decision", "transport_failed_before_send",
 			"cause_reason", kind, "effect_boundary_reached", effectBoundaryReached,
 			"connection_obtained", sent.trace.gotConn.Load(), "err", sent.err)
 		return seam.DispatchOutcome{Started: &started, Failure: &failure, TerminalEventType: seam.StreamMessageFailed,
@@ -53,7 +53,7 @@ func (a *Adapter) sendFailed(ctx context.Context, log *slog.Logger, sent sendRes
 		log.Info("anthropic: request cancelled before a response", "receipt", true,
 			"effect_boundary_reached", effectBoundaryReached, "cause", "context_canceled")
 	} else {
-		log.Error("anthropic: request send failed", "effect_boundary_reached", effectBoundaryReached, "err", sent.err)
+		log.Warn("anthropic: request send failed", "effect_boundary_reached", effectBoundaryReached, "effect", "turn failed; request may have reached Anthropic", "err", sent.err)
 	}
 	if !effectBoundaryReached {
 		started := false
@@ -80,9 +80,16 @@ func httpFailed(ctx context.Context, log *slog.Logger, req seam.DispatchRequest,
 	if failure := namedHTTPFailure(status, perr, sent.wire, req.Binding.VendorModelID, sent.applied); failure != nil {
 		out.Failure, causeReason = failure, failure.UnderlyingCause.Reason
 	}
-	log.Error("anthropic: error response", "status", status, "request_id", ev.ProviderRequestID,
+	level := httpResponseLevel(status)
+	if pe, ok := perr.(*providerError); ok {
+		if _, overflow := pe.contextOverflow(); overflow {
+			level = slog.LevelInfo // classified below as a context overflow (INFO)
+		}
+	}
+	log.Log(context.Background(), level, "anthropic: error response", "status", status, "request_id", ev.ProviderRequestID,
 		"error_type", errorType, "request_fields", fields, "tool_path", toolPath,
-		"tool_name", toolName, "tool_schema_cause", toolSchemaCause, "cause_reason", causeReason)
+		"tool_name", toolName, "tool_schema_cause", toolSchemaCause, "cause_reason", causeReason,
+		"receipt", level == slog.LevelInfo, "cause", "provider_rejected_request", "effect", "reply_not_produced")
 	if req.UsageObserver != nil {
 		obsErr := req.UsageObserver.Observe(context.WithoutCancel(ctx), usageObservation(nil, nil, ev.ProviderRequestID, "http_error", time.Now()))
 		perr = errors.Join(perr, obsErr)
@@ -109,7 +116,7 @@ func decodeFailed(log *slog.Logger, decodeCtx context.Context, out *seam.Dispatc
 			}
 		}
 		if errors.As(err, &stop) && observeErr == nil {
-			log.Warn("anthropic: reply ended early", "decision", "reply_ended_early_failed",
+			log.Info("anthropic: reply ended early", "receipt", true, "decision", "reply_ended_early_failed",
 				"cause_reason", failure.UnderlyingCause.Reason, "stop_reason", stop.Reason,
 				"stop_category", stop.Category, "request_id", requestID, "purpose", purpose,
 				"max_tokens_sent", wireInt(wire, "max_tokens"), "partial_reply_discarded", stop.Reason == "refusal")
@@ -118,4 +125,15 @@ func decodeFailed(log *slog.Logger, decodeCtx context.Context, out *seam.Dispatc
 	}
 	logStreamDecodeFailure(log, decodeCtx, err, observeErr)
 	return errors.Join(fmt.Errorf("anthropic: decode stream: %w", err), observeErr)
+}
+
+// httpResponseLevel: only a 413 (oversized input shown in chat) is an INFO receipt.
+// A 400, 409 or 422 usually means our request was malformed, a defect the
+// operator must see; auth, billing, rate limit, 5xx and the rest are WARN too.
+func httpResponseLevel(status int) slog.Level {
+	switch status {
+	case 413:
+		return slog.LevelInfo
+	}
+	return slog.LevelWarn
 }

@@ -114,7 +114,7 @@ func rejectedOutcome(log *slog.Logger, req seam.DispatchRequest, ev seam.Evidenc
 	typed.UnderlyingCause.ProviderStatus, typed.UnderlyingCause.ProviderRequestID = ev.ProviderStatus, ev.ProviderRequestID
 	out.Evidence[0].ProviderErrorCode = overflow.ProviderCode
 	out.Failure = &typed
-	log.Warn("anthropic: context overflow classified", "request_id", ev.ProviderRequestID,
+	log.Info("anthropic: context overflow classified", "receipt", true, "request_id", ev.ProviderRequestID,
 		"model", req.Binding.VendorModelID, "provider_code", overflow.ProviderCode, "limit_kind", overflow.LimitKind,
 		"limit_tokens", countValue(overflow.LimitTokens), "requested_tokens", countValue(overflow.RequestedTokens))
 	return out, errors.Join(typed, err)

@@ -146,7 +146,7 @@ func (t *managedTransport) Close() error {
 func (t *managedTransport) rpcFailure(method string, err error) error {
 	if method == appserver.MethodTurnStart {
 		if rejection, ok := turnStartRejection(err); ok {
-			t.log.Warn("managed Codex turn/start rejected", "module", "provider.codex.managed", "pid", t.process.PID(),
+			t.log.Info("managed Codex turn/start rejected", "module", "provider.codex.managed", "receipt", true, "pid", t.process.PID(),
 				"home_id", t.process.Affinity().HomeID, "reason", rejection.UnderlyingCause.Reason,
 				"provider_status", rejection.UnderlyingCause.ProviderStatus, "no_effect", rejection.Phase == seam.PhaseValidation)
 			return rejection
@@ -157,7 +157,7 @@ func (t *managedTransport) rpcFailure(method string, err error) error {
 	if typed, ok := managedTypedFailure(bounded); ok {
 		cause, status = typed.UnderlyingCause.Type, typed.UnderlyingCause.ProviderStatus
 	}
-	t.log.Warn("managed Codex request failed", "module", "provider.codex.managed", "method", method, "pid", t.process.PID(), "home_id", t.process.Affinity().HomeID, "cause_type", cause, "provider_status", status)
+	t.log.Warn("managed Codex request failed", "module", "provider.codex.managed", "method", method, "pid", t.process.PID(), "home_id", t.process.Affinity().HomeID, "cause_type", cause, "provider_status", status, "effect", "request failed; the turn ends with an error")
 	return bounded
 }
 

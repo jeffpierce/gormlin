@@ -126,5 +126,5 @@ func (a *Adapter) logReasoningOmissions(ctx context.Context, req seam.DispatchRe
 		attrs = append(attrs, "foreign_fields", slog.GroupValue(attrsToSlog(sortedAttrs(r.foreignFields, nil))...),
 			"foreign_source_models", slog.GroupValue(attrsToSlog(sortedAttrs(r.foreignModels, nil))...))
 	}
-	a.log.WarnContext(ctx, "openai history omitted non-replayable reasoning parts", attrs...)
+	a.log.InfoContext(ctx, "openai history omitted non-replayable reasoning parts", append(attrs, "receipt", true)...)
 }

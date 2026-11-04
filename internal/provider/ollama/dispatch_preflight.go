@@ -113,7 +113,7 @@ func (a *Adapter) logModelAdvice(log *slog.Logger, source, observation string, e
 		fields = append(fields, "cause", boundedError(err))
 	}
 	if observation == "unavailable" {
-		log.Warn("ollama model dispatch observation", append(fields,
+		warnOnce(log, "dispatch_obs|"+string(a.binding.ModelBindingID)+"|"+source+"|"+observation, "ollama model dispatch observation", append(fields,
 			"consequence", "dispatch continues with this model's "+source+" facts unknown")...)
 		return
 	}

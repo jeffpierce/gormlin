@@ -69,7 +69,7 @@ func (f foreignReasoning) logOmitted(log *slog.Logger) {
 	if f.omitted == 0 {
 		return
 	}
-	log.Warn("ollama history omitted foreign reasoning blocks",
+	log.Info("ollama history omitted foreign reasoning blocks", "receipt", true,
 		"decision", "omitted_from_request", "reason", "foreign_reasoning_not_representable",
 		"omitted_count", f.omitted, "openai_encrypted_reasoning_count", f.openAIEncrypted,
 		"anthropic_redacted_thinking_count", f.redactedThinking,

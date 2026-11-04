@@ -70,9 +70,9 @@ func logContextImport(log *slog.Logger, announcement importAnnouncement) {
 		"images_reencoded", r.ImagesReencoded, "request_bytes", r.RequestBytes}
 	switch {
 	case announcement.mode == seam.ContinuationImport:
-		log.Warn("codex: native thread not resumed; importing saved history", attrs...)
+		log.Warn("codex: native thread not resumed; importing saved history", append(attrs, "effect", "the Codex thread and its compaction are lost; saved history is replayed")...)
 	case r.ImagesReencoded > 0:
-		log.Warn("codex: images shrunk to fit the Codex transport frame", attrs...)
+		log.Warn("codex: images shrunk to fit the Codex transport frame", append(attrs, "effect", "image quality reduced")...)
 	default:
 		log.Debug("codex: request context prepared", attrs...)
 	}

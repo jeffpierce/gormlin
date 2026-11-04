@@ -80,5 +80,5 @@ func (s *streamState) logInputTransformations(entries []inputTransformation) {
 	sort.Strings(keys)
 	s.log.WarnContext(s.ctx, "anthropic: provider transformed replayed thinking",
 		"decision", "thinking_blocks_dropped_by_provider", "entries", len(entries), "dropped", s.thinkingDropped,
-		"types_and_reasons", strings.Join(keys, ","), "first_path", first)
+		"types_and_reasons", strings.Join(keys, ","), "first_path", first, "effect", "provider removed thinking blocks from the replayed history")
 }

@@ -74,7 +74,7 @@ func logProcessTreeFailure(pid int, phase string, err error) {
 	var rpc rpcError
 	_ = errors.As(err, &rpc)
 	slog.Warn("codex app-server process tree", "module", "provider.codex.process_tree", "pid", pid,
-		"phase", phase, "state", "failed", "cause_type", processTreeCause(err), "errno", int(errno), "rpc_code", rpc.Code)
+		"phase", phase, "state", "failed", "effect", "child process cleanup may be incomplete", "cause_type", processTreeCause(err), "errno", int(errno), "rpc_code", rpc.Code)
 }
 
 func newCleanupUncertainError(pid int, phase, cause string) error {

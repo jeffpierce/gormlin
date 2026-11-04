@@ -122,7 +122,7 @@ func (c SSECodec) Decode(ctx context.Context, body io.Reader, streamID seam.Opaq
 	}
 
 	err := &StreamTerminalError{}
-	state.log.ErrorContext(ctx, "anthropic.sse.terminal_lost", "error_type", fmt.Sprintf("%T", err))
+	state.log.WarnContext(ctx, "anthropic.sse.terminal_lost", "error_type", fmt.Sprintf("%T", err), "effect", "turn failed; the reply stream ended without a terminal event")
 	return state.result(), err
 }
 

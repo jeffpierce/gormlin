@@ -33,8 +33,13 @@ func (a *Adapter) preflightFailure(ctx context.Context, log *slog.Logger, cause 
 		}
 		out.Evidence = []seam.Evidence{{Source: "ollama.preflight", ProviderStatus: status, RedactionStatus: "body_excluded"}}
 	}
-	log.Warn("ollama request refused before sending", "reason", reason, "transport_kind", kind,
-		"request_sent", false, "endpoint_host", a.host())
+	if isTransportFailure(cause) {
+		log.Warn("ollama request refused before sending", "reason", reason, "transport_kind", kind,
+			"request_sent", false, "endpoint_host", a.host(), "effect", "turn failed; Ollama unreachable")
+	} else {
+		log.Info("ollama request refused before sending", "receipt", true, "reason", reason, "transport_kind", kind,
+			"request_sent", false, "endpoint_host", a.host())
+	}
 	return out, cause
 }
 

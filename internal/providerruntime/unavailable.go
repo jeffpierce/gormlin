@@ -40,7 +40,7 @@ func (c *Candidate) MarkUnavailable(row RouteUnavailable) error {
 		row.ObservedAt = r.clock()
 	}
 	c.unavailable[row.RouteInstanceID] = row
-	r.log.Warn("provider route unavailable recorded", "module", "config", "component", "route-runtime",
+	r.log.Debug("provider route unavailable recorded", "module", "config", "component", "route-runtime", "effect", "route excluded from this candidate; the activation layer reports the transition",
 		"revision", c.revision, "route_instance_id", row.RouteInstanceID, "account_id", row.AccountID,
 		"route_type_id", row.RouteTypeID, "generation", row.Generation, "stage", row.Stage,
 		"cause", row.Cause, "validation_rule", row.ValidationRule, "command_id", row.CommandID)

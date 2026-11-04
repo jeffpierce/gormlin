@@ -102,7 +102,7 @@ func logAllowance(log *slog.Logger, a *seam.Allowance, model string) {
 	attrs := []any{"model", model, "representative_claim", a.RepresentativeClaim, "five_hour_reported", a.FiveHour != nil,
 		"seven_day_reported", a.SevenDay != nil, "overage_billed", a.OverageBilled, "suspected_overage", a.SuspectedOverage}
 	if a.OverageBilled {
-		log.Warn("anthropic: turn billed as paid extra usage (overage), not the included subscription allowance", attrs...)
+		log.Warn("anthropic: turn billed as paid extra usage (overage), not the included subscription allowance", append(attrs, "effect", "turn billed as cash extra usage")...)
 		return
 	}
 	log.Debug("anthropic: subscription allowance read", attrs...)

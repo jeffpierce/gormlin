@@ -19,7 +19,7 @@ func (t *managedTransport) retainUndeliveredUsage(message InboundMessage) {
 	defer cancel()
 	t.bridgeUsageErr = t.lateUsage(ctx, managedprocess.Event{Method: message.Method, Params: message.Params})
 	if t.bridgeUsageErr != nil {
-		t.log.Warn("managed Codex buffered usage failed", "module", "provider.codex.managed", "receipt", true, "cause_type", "buffered_usage_persistence_failed")
+		t.log.Error("managed Codex buffered usage failed", "module", "provider.codex.managed", "receipt", true, "cause_type", "buffered_usage_persistence_failed", "effect", "usage for this turn not recorded")
 	}
 }
 
@@ -44,7 +44,7 @@ func (t *managedTransport) drainAdapterUsage() error {
 		err := t.lateUsage(ctx, managedprocess.Event{Method: message.Method, Params: message.Params})
 		message.releasePayload()
 		if err != nil {
-			t.log.Warn("managed Codex buffered usage failed", "module", "provider.codex.managed", "receipt", true, "cause_type", "buffered_usage_persistence_failed")
+			t.log.Error("managed Codex buffered usage failed", "module", "provider.codex.managed", "receipt", true, "cause_type", "buffered_usage_persistence_failed", "effect", "usage for this turn not recorded")
 			result = errors.Join(result, err)
 		}
 	}

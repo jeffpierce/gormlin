@@ -93,7 +93,7 @@ func attachModelWindows(log *slog.Logger, home, operationID string, rows []seam.
 	if attached == 0 && len(rows) > 0 {
 		// The meter stays "ctx unknown" after a switch into Codex until a turn
 		// reports its window: a degradation, so it warns with the cause.
-		log.Warn("codex: model context windows unavailable", attrs...)
+		log.Warn("codex: model context windows unavailable", append(attrs, "effect", "context meter shows unknown until a turn reports its window")...)
 		return
 	}
 	log.Info("codex: model context windows observed", attrs...)

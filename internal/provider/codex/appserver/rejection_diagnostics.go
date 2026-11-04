@@ -28,7 +28,7 @@ func logRequestRejection(pid int, method string, err error) {
 	} else if method == MethodThreadCompactStart {
 		reason = "context_compaction_rejected"
 	}
-	slog.Warn("codex request rejection detail", "module", "provider.codex.protocol", "receipt", true,
+	slog.Info("codex request rejection detail", "module", "provider.codex.protocol", "receipt", true,
 		"pid", pid, "method", method, "provider_status", rpcStatus(rpc.Code),
 		"rpc_code", rpc.Code, "rejection_reason", reason, "message_bytes", len(rpc.Message), "data_present", len(rpc.Data) > 0)
 }

@@ -75,7 +75,7 @@ func checkTools(ctx context.Context, l *slog.Logger, a *Adapter, body []byte) er
 	}
 	d := a.settings.Dialect
 	if d.ToolCalling.Is(compatdialect.Unsupported) {
-		l.WarnContext(ctx, "openaicompat tools refused before sending", "tool_count", len(probe.Tools),
+		l.InfoContext(ctx, "openaicompat tools refused before sending", "receipt", true, "tool_count", len(probe.Tools),
 			"field", compatdialect.FieldToolCalling, "state", d.ToolCalling.State, "request_sent", false)
 		refusal := provider.Refuse("openaicompat", "tool_calling_unsupported_by_host").(*provider.RequestRefusal)
 		refusal.Detail = a.name() + " is recorded as unable to call tools; the request carries " + strconv.Itoa(len(probe.Tools)) + " tool(s)"

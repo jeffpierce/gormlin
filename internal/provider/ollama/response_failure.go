@@ -69,5 +69,5 @@ func logResponseFailure(log *slog.Logger, err error) {
 	if response.ProviderMessage != "" {
 		attrs = append(attrs, "provider_message", response.ProviderMessage)
 	}
-	log.Warn("ollama response failed", attrs...)
+	log.Warn("ollama response failed", append(attrs, "effect", "turn failed; Ollama answered but the reply was not usable")...)
 }

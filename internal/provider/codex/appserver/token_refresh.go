@@ -91,7 +91,7 @@ func logTokenRefreshFailure(err error) {
 			status, chain = typed.UnderlyingCause.ProviderStatus, typed.UnderlyingCause.CauseChain
 		}
 	}
-	slog.Warn("codex token refresh did not complete", "module", "provider.codex.auth",
+	slog.Warn("codex token refresh did not complete", "module", "provider.codex.auth", "effect", "sign-in may expire and not survive the session",
 		"cause_type", cause, "provider_status", status, "cause_chain", chain, "result", "request_rejected")
 }
 

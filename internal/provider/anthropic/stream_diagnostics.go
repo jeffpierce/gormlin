@@ -12,10 +12,10 @@ func logStreamDecodeFailure(log *slog.Logger, ctx context.Context, decodeErr, ob
 		return
 	}
 	if observeErr != nil {
-		log.Error("anthropic: stream decode failed", "err", decodeErr, "usage_observation_error", observeErr)
+		log.Error("anthropic: stream decode failed", "err", decodeErr, "usage_observation_error", observeErr, "effect", "usage for this turn may be missing from the log")
 		return
 	}
-	log.Error("anthropic: stream decode failed", "err", decodeErr)
+	log.Warn("anthropic: stream decode failed", "err", decodeErr, "effect", "turn failed; partial reply discarded")
 }
 
 func isExpectedStreamCancellation(ctx context.Context, err error) bool {

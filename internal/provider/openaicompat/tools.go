@@ -74,7 +74,7 @@ func (t *toolAssembler) finish(ctx context.Context, r *run) ([]seam.ToolCall, er
 	for position, index := range indices {
 		part := t.calls[index]
 		if part.name == "" {
-			r.l.WarnContext(ctx, "openaicompat invalid tool call", "index", index, "cause", "missing function name")
+			r.l.WarnContext(ctx, "openaicompat invalid tool call", "index", index, "cause", "missing function name", "effect", "turn failed")
 			return nil, errors.New("openaicompat: invalid streamed tool call")
 		}
 		if part.id == "" {
@@ -85,7 +85,7 @@ func (t *toolAssembler) finish(ctx context.Context, r *run) ([]seam.ToolCall, er
 			t.repairs["tool_call_empty_arguments"]++
 		}
 		if !openai.JSONObject([]byte(part.arguments)) {
-			r.l.WarnContext(ctx, "openaicompat invalid tool call", "index", index, "cause", "arguments are not a JSON object", "argument_bytes", len(part.arguments))
+			r.l.WarnContext(ctx, "openaicompat invalid tool call", "index", index, "cause", "arguments are not a JSON object", "argument_bytes", len(part.arguments), "effect", "turn failed")
 			return nil, errors.New("openaicompat: invalid streamed tool call")
 		}
 		id, idSource := seam.ToolCallIdentity(part.id)

@@ -126,7 +126,7 @@ func stopTurn(ctx context.Context, req seam.DispatchRequest, sink seam.StreamSin
 		// Dispatch reads this to record the turn's usage as whole: the stream
 		// reached OpenAI's real terminal, so its reported usage is complete.
 		obs.providerStopped = stop.reason
-		obs.log.WarnContext(ctx, "openai reply stopped by provider", "decision_point", "terminal",
+		obs.log.InfoContext(ctx, "openai reply stopped by provider", "receipt", true, "decision_point", "terminal",
 			"stop_reason", stop.reason, "source", stop.source, "request_id", cause.ProviderRequestID,
 			"visible_text_bytes", stop.visibleBytes, "final_text_matches_stream", stop.textMatched,
 			"tool_calls_not_run", stop.droppedToolCalls, "outcome", "failed", "error_code", typed.Code,

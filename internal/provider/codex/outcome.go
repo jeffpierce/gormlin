@@ -76,7 +76,7 @@ func (a *Adapter) protocolFailure(session *seam.ProviderSession, sink seam.Strea
 	if seq != nil {
 		uc := &seam.UnderlyingCause{Source: "internal/provider/codex", Type: "protocol_unqualified", Message: cause.Error()}
 		if emitErr := a.emit(sink, seq, messageID, seam.StreamMessageFailed, nil, nil, true, uc); emitErr != nil {
-			a.log.Warn("codex: failed to emit protocol-failure terminal event", "err", emitErr)
+			a.log.Error("codex: failed to emit protocol-failure terminal event", "err", emitErr, "effect", "stream may end without terminal framing")
 		} else {
 			terminal = seam.StreamMessageFailed
 		}

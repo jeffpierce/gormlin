@@ -114,7 +114,7 @@ func DiscoverModelsWithHTTP(ctx context.Context, client *http.Client, base strin
 			resp.Body.Close()
 			slog.Default().With("module", string(seam.ModuleProviderGemini)).WarnContext(ctx, "gemini model inventory rejected",
 				"status", httpErr.Code, "google_status", httpErr.GoogleStatus, "reason", httpErr.Reason,
-				"request_id", requestID, "message", httpErr.Message)
+				"request_id", requestID, "message", httpErr.Message, "effect", "model list not refreshed")
 			return seam.ProviderModelList{}, httpErr
 		}
 		raw, readErr := io.ReadAll(io.LimitReader(resp.Body, maxRecordBytes+1))

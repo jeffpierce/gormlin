@@ -61,8 +61,8 @@ func New(options Options) (*Launcher, error) {
 		"kept_names", filtered.keptNames, "dropped_names", filtered.droppedNames,
 		"path_entries", pathEntryCount(childEnv), "os", runtime.GOOS)
 	if len(filtered.synthesizedNames) != 0 {
-		log.Warn("managed Codex child environment synthesized values", "module", "provider.codex.managed",
-			"synthesized_names", filtered.synthesizedNames, "os", runtime.GOOS)
+		log.Info("managed Codex child environment synthesized values", "module", "provider.codex.managed",
+			"receipt", true, "synthesized_names", filtered.synthesizedNames, "os", runtime.GOOS)
 	}
 	info, err := os.Stat(options.Binary)
 	if err != nil {

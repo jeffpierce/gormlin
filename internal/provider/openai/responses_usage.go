@@ -196,17 +196,17 @@ func (o *dispatchObs) failedTurnUsage(ctx context.Context, u seam.UsageObservati
 		"response_status", o.status, "incomplete_reason", o.incompleteReason,
 		"service_tier", u.ObservedServiceTier, "elapsed_ms", o.elapsedMS()}
 	if o.invalidUsage {
-		o.log.WarnContext(ctx, "openai failed turn carried invalid provider usage; tokens unknown", attrs...)
+		o.log.WarnContext(ctx, "openai failed turn carried invalid provider usage; tokens unknown", append(attrs, "effect", "usage log records unknown tokens for this turn")...)
 		return
 	}
 	if !hasTokenCounter(u.Counters) {
-		o.log.WarnContext(ctx, "openai failed turn carried no provider usage; tokens unknown", attrs...)
+		o.log.WarnContext(ctx, "openai failed turn carried no provider usage; tokens unknown", append(attrs, "effect", "usage log records unknown tokens for this turn")...)
 		return
 	}
 	attrs = append(attrs, "usage_complete", u.Complete, counterAttr("input_tokens", u.Counters.InputTokens),
 		counterAttr("output_tokens", u.Counters.OutputTokens), counterAttr("total_tokens", u.Counters.TotalTokens),
 		counterAttr("reasoning_tokens", u.Counters.ReasoningTokens), counterAttr("cached_tokens", u.Counters.CacheReadTokens))
-	o.log.WarnContext(ctx, "openai usage retained for failed turn", attrs...)
+	o.log.InfoContext(ctx, "openai usage retained for failed turn", attrs...)
 }
 
 func counterAttr(name string, value *int64) slog.Attr {

@@ -67,7 +67,7 @@ func (a *Authority) applyProvidersHeld(ctx context.Context, input ProviderComman
 			"component", "provider-activation", "command_id", cmd.Config.CommandID,
 			"expected_runtime_revision", expectedRuntime, "active_runtime_revision", live.ActiveRevision,
 			"runtime_closed", live.Closed, "runtime_held", live.Held,
-			"cause", "provider_runtime_not_ready")
+			"cause", "provider_runtime_not_ready", "effect", "provider command refused")
 		return config.ProviderCommandReceipt{}, failure("provider_runtime_not_ready")
 	}
 	p, err := a.prepareProvider(ctx, cmd, bootstrap, automatic)

@@ -185,7 +185,7 @@ func (m *Manager) logAdoption(current seam.NativeHomeAffinity, old, event, cause
 		_ = errors.As(failures[0], &errno)
 	}
 	if event == "adopt_deferred" {
-		m.log.Warn("managed native home adoption", "receipt", true, "account_id", current.AccountID, "from_home_id", old, "to_home_id", current.HomeID, "event", event, "cause", cause, "errno", int(errno))
+		m.log.Warn("managed native home adoption", "receipt", true, "account_id", current.AccountID, "from_home_id", old, "to_home_id", current.HomeID, "event", event, "cause", cause, "errno", int(errno), "effect", "native home adoption postponed; the old home stays in use")
 	} else {
 		m.log.Info("managed native home adoption", "receipt", true, "account_id", current.AccountID, "from_home_id", old, "to_home_id", current.HomeID, "event", event, "cause", cause, "errno", int(errno))
 	}

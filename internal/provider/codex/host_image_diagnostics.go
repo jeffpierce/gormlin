@@ -27,7 +27,7 @@ func logHostImageReply(log *slog.Logger, callID, tool string, canonicalCount int
 		"transient_payload_count", preparedPayloads, "native_image_item_count", nativeItems,
 		"hydration_hook_available", hydrationAvailable, "image_reply_disposition", disposition}
 	if disposition == "unavailable" || disposition == "partial" || disposition == "size_limited" {
-		log.Warn("codex: host tool image reply prepared", fields...)
+		log.Warn("codex: host tool image reply prepared", append(fields, "effect", "agent receives fewer or no images than the tool returned")...)
 		return
 	}
 	log.Info("codex: host tool image reply prepared", fields...)

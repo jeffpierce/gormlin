@@ -128,7 +128,7 @@ func (a *Adapter) Dispatch(ctx context.Context, req seam.DispatchRequest, sink s
 		if reportedField(category) != "" {
 			out.Evidence[0].ProviderErrorCode = category
 		}
-		a.log.Warn("openai request rejected", "status", resp.StatusCode, "request_id", requestID,
+		a.log.Log(ctx, rejectionLevel(resp.StatusCode), "openai request rejected", "receipt", rejectionLevel(resp.StatusCode) == slog.LevelInfo, "cause", "provider_rejected_request", "effect", "reply_not_produced", "status", resp.StatusCode, "request_id", requestID,
 			"model", req.Binding.VendorModelID, "route_instance_id", req.Binding.RouteInstanceID,
 			"category", category, "parameter", parameter)
 		cause := failure.typedFor(req).UnderlyingCause

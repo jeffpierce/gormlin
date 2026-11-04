@@ -137,7 +137,7 @@ const (
 func (c *Conn) deliver(env envelope) {
 	var id int64
 	if err := json.Unmarshal(env.ID, &id); err != nil {
-		slog.Warn("codex app-server: reply id unavailable", "module", "provider.codex", "cause_type", "invalid_reply_id", "id_bytes", len(env.ID))
+		slog.Warn("codex app-server: reply id unavailable", "module", "provider.codex", "cause_type", "invalid_reply_id", "id_bytes", len(env.ID), "effect", "reply dropped")
 		return
 	}
 	c.pmu.Lock()
@@ -155,7 +155,7 @@ func (c *Conn) deliver(env envelope) {
 func (c *Conn) answer(env envelope) {
 	defer func() {
 		if r := recover(); r != nil {
-			slog.Error("codex app-server: request handler panicked", "module", "provider.codex", "cause_type", "handler_panic")
+			slog.Error("codex app-server: request handler panicked", "module", "provider.codex", "cause_type", "handler_panic", "effect", "request answered with an internal error")
 			_ = c.write(errorResponse{ID: env.ID, Error: rpcError{Code: codeInternalError, Message: "request handler failed"}})
 		}
 	}()

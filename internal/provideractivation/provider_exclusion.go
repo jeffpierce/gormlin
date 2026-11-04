@@ -141,7 +141,7 @@ func (a *Authority) excludeProviderRoute(p *providerPreparation, route providerc
 	a.log.Log(context.Background(), level, message, "module", "config", "component", "provider-activation",
 		"command_id", row.CommandID, "attempt_id", p.attempt, "route_instance_id", row.RouteInstanceID,
 		"account_id", row.AccountID, "route_type_id", row.RouteTypeID, "stage", stage, "cause", row.Cause,
-		"errno", diagnosticErrno(err), "error_type", fmt.Sprintf("%T", err), "target", target, "repeat", repeat)
+		"errno", diagnosticErrno(err), "error_type", fmt.Sprintf("%T", err), "target", target, "repeat", repeat, "effect", "route unavailable until its cause is fixed")
 	if target {
 		return routeFailure(row, err)
 	}

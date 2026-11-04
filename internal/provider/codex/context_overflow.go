@@ -110,7 +110,7 @@ func nativeTurnOverflow(log *slog.Logger, req seam.DispatchRequest, out seam.Dis
 			" context window. Codex compacts the thread itself before its next turn; send your message again to continue, or use /compact if it repeats.")
 	typed.UnderlyingCause.ProviderStatus = "turn/completed:failed"
 	out.Failure = &typed
-	log.Warn("codex: context overflow classified", "model", req.Binding.VendorModelID,
+	log.Info("codex: context overflow classified", "receipt", true, "model", req.Binding.VendorModelID,
 		"provider_code", codexContextWindowExceeded, "recovery", "provider_native_compaction_next_turn")
 	if err == nil {
 		return out, typed

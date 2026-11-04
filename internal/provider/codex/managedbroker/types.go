@@ -129,7 +129,11 @@ func (b *broker) record(p *Participant, state, cause string, extra ...any) {
 	}
 	attrs = append(attrs, extra...)
 	if cause == "ownership_unconfirmed" || state == "failed" || state == "broker_failed" || state == "startup_failed" || state == "semantic_event_rejected" || state == "process_warning" || (cause != "none" && settleState(state)) {
-		b.owner.log.Warn("managed Codex broker state", attrs...)
+		lvl := slog.LevelWarn
+		if state == "startup_failed" || state == "broker_failed" {
+			lvl = slog.LevelError
+		}
+		b.owner.log.Log(context.Background(), lvl, "managed Codex broker state", append(attrs, "effect", "managed Codex turns on this home may fail or be interrupted")...)
 	} else {
 		b.owner.log.Info("managed Codex broker state", attrs...)
 	}

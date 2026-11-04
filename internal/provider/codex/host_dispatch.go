@@ -76,7 +76,7 @@ func (h *hostDispatch) close() {
 pendingDrained:
 	for id, c := range h.calls {
 		if c.response == nil {
-			h.log.Warn("codex: host tool unfinished at turn exit", "receipt", true, "call_id", id, "tool", c.call.Name, "result", "incomplete")
+			h.log.Warn("codex: host tool unfinished at turn exit", "receipt", true, "call_id", id, "tool", c.call.Name, "result", "incomplete", "effect", "tool call abandoned; waiting callers released with an error")
 			for _, reply := range c.replies {
 				reply(nil, fmt.Errorf("host turn closed"))
 			}
@@ -207,14 +207,14 @@ func (h *hostDispatch) complete(a *Adapter, done hostCallDone, sink seam.StreamS
 				"call_id", done.id, "tool", c.call.Name, "cause_type", hostHydrationCancelCause(h.ctx))
 		} else {
 			completion.providerError = hydrateErr
-			cause := "attachment_object_unavailable"
+			cause, level := "attachment_object_unavailable", slog.LevelWarn
 			if errors.Is(hydrateErr, context.Canceled) {
-				cause = "cancelled"
+				cause, level = "cancelled", slog.LevelInfo
 			} else if errors.Is(hydrateErr, context.DeadlineExceeded) {
 				cause = "deadline"
 			}
-			h.log.Warn("codex: host tool attachment hydration failed", "receipt", true,
-				"call_id", done.id, "tool", c.call.Name, "cause_type", cause)
+			h.log.Log(context.Background(), level, "codex: host tool attachment hydration failed", "receipt", true,
+				"call_id", done.id, "tool", c.call.Name, "cause_type", cause, "effect", "image reply replaced by a failure notice")
 		}
 	}
 	reply := hostToolResponse(completion.provider)
@@ -252,7 +252,7 @@ func (h *hostDispatch) complete(a *Adapter, done hostCallDone, sink seam.StreamS
 		h.log.Info("codex: host tool ended the turn, interrupting", "receipt", true, "thread_id", h.session.ProviderSessionID,
 			"turn_id", h.session.ProviderTurnID, "call_id", done.id, "tool", c.call.Name)
 		if err := a.requestInterrupt(h.log, h.session); err != nil {
-			h.log.Warn("codex: turn/interrupt after turn-ending tool failed", "call_id", done.id, "tool", c.call.Name, "err", err)
+			h.log.Warn("codex: turn/interrupt after turn-ending tool failed", "call_id", done.id, "tool", c.call.Name, "err", err, "effect", "Codex may keep running the interrupted turn")
 		}
 	}
 	return nil
@@ -275,7 +275,7 @@ func (h *hostDispatch) observe(msg InboundMessage) bool {
 		return false
 	}
 	if p.Item.ID == "" || len(p.Item.ID) > 256 || !oneOf(p.Item.Status, "inProgress", "completed", "failed") {
-		h.log.Warn("codex: dynamic tool lifecycle unqualified", "cause_type", "invalid_identity_or_status")
+		h.log.Warn("codex: dynamic tool lifecycle unqualified", "cause_type", "invalid_identity_or_status", "effect", "lifecycle event ignored")
 		return true
 	}
 	h.log.Info("codex: host tool provider lifecycle", "receipt", true, "thread_id", h.session.ProviderSessionID, "turn_id", h.session.ProviderTurnID, "call_id", p.Item.ID, "method", msg.Method, "status", p.Item.Status, "host_call_known", h.calls[p.Item.ID] != nil)

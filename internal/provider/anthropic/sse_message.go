@@ -107,7 +107,7 @@ func (s *streamState) failEarlyStop() error {
 		return err
 	}
 	s.terminal, s.terminalType, s.terminalErr = true, seam.StreamMessageFailed, stop
-	s.log.WarnContext(s.ctx, "anthropic.sse.receipt", "receipt", true,
+	s.log.InfoContext(s.ctx, "anthropic.sse.receipt", "receipt", true,
 		"terminal_event_type", string(s.terminalType), "stop_reason", s.stopReason,
 		"stop_category", s.stopCategory, "decision", "reply_ended_early_failed",
 		"usage", len(s.usageFacts) > 0)
@@ -137,8 +137,8 @@ func (s *streamState) handleError(data []byte) error {
 	}
 	s.terminal, s.terminalType = true, seam.StreamMessageFailed
 	s.terminalErr = &SSEError{Event: "error", Cause: providerErr}
-	s.log.ErrorContext(s.ctx, "anthropic.sse.receipt", "receipt", true,
+	s.log.WarnContext(s.ctx, "anthropic.sse.receipt", "receipt", true,
 		"terminal_event_type", string(s.terminalType), "error_type", providerErr.Type,
-		"provider_message_bytes", len(p.Error.Message))
+		"provider_message_bytes", len(p.Error.Message), "effect", "turn failed with a provider error")
 	return nil
 }

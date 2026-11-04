@@ -64,7 +64,7 @@ func (r *Registry) Activate(ctx context.Context, expectedRevision uint64, candid
 		retire := r.publishLocked(candidate)
 		r.mu.Unlock()
 		r.enqueueRetire(retire)
-		r.log.Info("provider runtime activation committed", "module", "config", "component", "route-runtime", "revision", candidate.revision, "receipt_id", proposal.ReceiptID)
+		r.log.Info("provider runtime activation committed", "module", "config", "component", "route-runtime", "revision", candidate.revision, "receipt_id", proposal.ReceiptID, "effect", "candidate aborted; the prior configuration stays active")
 		return state, commitErr
 	case NotCommitted:
 		retire := r.abortLocked(candidate)
@@ -73,7 +73,7 @@ func (r *Registry) Activate(ctx context.Context, expectedRevision uint64, candid
 		if commitErr == nil {
 			commitErr = runtimeError("ERR-RUNTIME-COMMIT-REJECTED", "activation was not committed")
 		}
-		r.log.Warn("provider runtime activation not committed", "module", "config", "component", "route-runtime", "revision", candidate.revision, "receipt_id", proposal.ReceiptID)
+		r.log.Warn("provider runtime activation not committed", "module", "config", "component", "route-runtime", "revision", candidate.revision, "receipt_id", proposal.ReceiptID, "effect", "candidate aborted; the prior configuration stays active")
 		return state, commitErr
 	default:
 		candidate.state = candidatePending
@@ -82,7 +82,7 @@ func (r *Registry) Activate(ctx context.Context, expectedRevision uint64, candid
 		if commitErr == nil {
 			commitErr = runtimeError("ERR-RUNTIME-COMMIT-PENDING", "activation commit outcome is pending reconciliation")
 		}
-		r.log.Error("provider runtime activation pending reconciliation", "module", "config", "component", "route-runtime", "revision", candidate.revision, "receipt_id", proposal.ReceiptID, "cause_type", commitCauseType(commitErr))
+		r.log.Error("provider runtime activation pending reconciliation", "module", "config", "component", "route-runtime", "revision", candidate.revision, "receipt_id", proposal.ReceiptID, "cause_type", commitCauseType(commitErr), "effect", "provider publication blocked until the commit outcome is reconciled")
 		return CommitPending, commitErr
 	}
 }

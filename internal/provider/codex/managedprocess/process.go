@@ -253,7 +253,7 @@ func (p *Process) overflow(reason, method string, payloadBytes int) {
 		if method != "" && len(method) <= 256 {
 			attrs = append(attrs, "method", method)
 		}
-		p.log.Warn("managed Codex notification queue held", attrs...)
+		p.log.Warn("managed Codex notification queue held", append(attrs, "effect", "managed Codex process failed; turn ends with an error")...)
 		close(p.failed)
 	})
 }

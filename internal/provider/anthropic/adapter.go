@@ -120,7 +120,7 @@ func (a *Adapter) dispatch(ctx context.Context, req seam.DispatchRequest, sink s
 	cred, ok := req.Credential.(seam.HTTPCredentialHandle)
 	if !ok {
 		started := false
-		log.Warn("anthropic request preflight refused", "cause_type", "http_credential_required", "provider_effect", false)
+		log.Error("anthropic request preflight refused", "cause_type", "http_credential_required", "provider_effect", false, "effect", "request not sent; wiring defect")
 		return seam.DispatchOutcome{Started: &started}, fmt.Errorf(
 			"anthropic: credential handle does not support HTTP application (auth_class=%s)", req.Credential.AuthClass())
 	}
@@ -219,7 +219,7 @@ func (a *Adapter) dispatch(ctx context.Context, req seam.DispatchRequest, sink s
 	}
 	if result.StopReason != "" && stopReasonFromWire(result.StopReason) == seam.StopReasonEndTurn &&
 		result.StopReason != "end_turn" && result.StopReason != "stop_sequence" {
-		log.Warn("anthropic: unrecognized stop_reason treated as end_turn", "decision", "unrecognized_stop_reason_end_turn",
+		log.Warn("anthropic: unrecognized stop_reason treated as end_turn", "effect", "reply treated as a normal end of turn", "decision", "unrecognized_stop_reason_end_turn",
 			"stop_reason", boundedToken(result.StopReason))
 	}
 

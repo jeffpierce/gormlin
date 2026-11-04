@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/config"
@@ -77,9 +78,13 @@ func (a *Authority) prepareProviderRoute(ctx context.Context, p *providerPrepara
 		Generation: p.next.Config.Providers.RouteGenerations[route.ID], Bindings: append([]seam.BindingCoordinate(nil), coordinates...), NativeHome: nativeHome, Credential: view})
 	owner = a.ownPreparedRoute(route.ID, p.next.Config.Providers.RouteGenerations[route.ID], owned)
 	if err != nil {
-		a.log.Warn("provider route preparation failed", "module", "config", "component", "provider-activation",
+		level := slog.LevelWarn
+		if p.command.QuietRepeat {
+			level = slog.LevelDebug // a recovery retry of an already-reported failure
+		}
+		a.log.Log(ctx, level, "provider route preparation failed", "module", "config", "component", "provider-activation",
 			"command_id", p.command.Config.CommandID, "attempt_id", p.attempt, "route_instance_id", route.ID,
-			"elapsed_ms", time.Since(started).Milliseconds(), "cause", routeFailureCause(err))
+			"elapsed_ms", time.Since(started).Milliseconds(), "cause", routeFailureCause(err), "effect", "route excluded from publication", "repeat", p.command.QuietRepeat)
 		return empty, nil, owner, stageFailure(routeFailureStage(err), err)
 	}
 	a.log.Info("provider route preparation returned", "module", "config", "component", "provider-activation",
