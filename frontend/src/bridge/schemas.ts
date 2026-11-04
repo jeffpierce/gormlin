@@ -7,6 +7,7 @@
  */
 import type { CorrelationId } from './wireIds';
 import { SchemaStateChanged } from './generated/stateChanged.gen';
+import { SchemaBrowserExtensions } from './generated/browserExtensions.gen';
 export type { OperationId, TraceId, CommandId, ConversationId, HeadId, ModelBindingId, CorrelationId } from './wireIds';
 import { Schema } from './schemaNames';
 import type { HostDiagnosticsReply } from './generated/hostDiagnostics.gen';
@@ -93,7 +94,7 @@ export interface BridgeParseError {
   readonly received: unknown;
 }
 const INBOUND_SCHEMA_VALUES: ReadonlySet<string> = new Set([
-  SchemaStateChanged,
+  SchemaStateChanged, SchemaBrowserExtensions,
   SchemaAskUserPending, SchemaAskUserAnswer, SchemaPermissionGrants, SchemaPermissionRevoke, SchemaPlanState, SchemaPlanDecide,
   SchemaWebMCPState, SchemaWebMCPConsentAnswer, SchemaWebMCPInteractionAnswer, SchemaWebMCPGrantForget,
   Schema.ReviewQuery,
