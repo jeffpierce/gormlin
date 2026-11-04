@@ -68,9 +68,9 @@ export function OnboardingWizard({ client, topology, ready, accessibility, model
     </aside>
     <main className="onboarding__main">
       <div className="onboarding__content">
-        {flow.error && <OnboardingStateRow state={stateFor('failed')} line={flow.error} live="alert" />}
+        {flow.error && <OnboardingStateRow state={stateFor('failed')} line={flow.error} live="alert" retry={{ run: flow.retry }} />}
         {flow.account.connectError && <OnboardingStateRow state={flow.account.connectErrorState ?? stateFor('failed')} line={flow.account.connectError} live="alert" />}
-        {modelDefault.error && <OnboardingStateRow state={stateFor('unavailable')} line={modelDefault.error} live="alert" />}
+        {modelDefault.error && <OnboardingStateRow state={stateFor('unavailable')} line={modelDefault.error} live="alert" retry={{ run: modelDefault.read }} />}
         {modelDefault.persisting && <OnboardingStateRow state={stateFor('loading')} line="Saving the starting model automatically" />}
         {flow.step === 'provider' && <OnboardingProviderQuestion account={flow.account} compat={flow.compat} busy={flow.busy} heading={heading} selectedAccount={flow.chosenAccount} />}
         {flow.step === 'model' && <>
@@ -83,7 +83,7 @@ export function OnboardingWizard({ client, topology, ready, accessibility, model
           ? <OnboardingAccessibilityQuestion preference={accessibility} heading={heading} onAnswered={flow.answerAccessibility} />
           : <section className="setup__question"><h2 ref={heading} tabIndex={-1}>Page accessibility</h2>
             <OnboardingStateRow state={stateFor('loading')} line="Reading the current accessibility preference" />
-            {accessibility.error && <OnboardingStateRow state={stateFor('unavailable')} line={accessibility.error} live="alert" />}</section>)}
+            {accessibility.error && <OnboardingStateRow state={stateFor('unavailable')} line={accessibility.error} live="alert" retry={{ run: accessibility.read }} />}</section>)}
         {flow.step === 'done' && <section className="setup__question"><h2 ref={heading} tabIndex={-1}>Open Gormlin</h2>
           <p>Open Chat whenever you are ready. Pending preference saves continue automatically.</p></section>}
       </div>

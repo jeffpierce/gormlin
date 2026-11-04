@@ -31,11 +31,12 @@ export function OllamaSetupPanel({ setup, heading }: { readonly setup: OllamaSet
         line={operation.status === 'failed' ? 'Embedding setup failed' : 'Embedding setup cancelled'} cause={operation.cause ? setupCause({ code: operation.cause }) : undefined} />}
       {state.digest && prepared && <p>Local model digest verified.</p>}
     </>}
-    {setup.error && <OnboardingStateRow state={stateFor('unavailable')} line={setup.error} live="alert" />}
+    {setup.error && <OnboardingStateRow state={stateFor('unavailable')} line={setup.error} live="alert" retry={{ run: setup.read, label: 'Check again' }} />}
     <div className="setup__actions">
       {action && !running && <button type="button" className="setup__primary" disabled={setup.reading || Boolean(setup.error)} onClick={() => void setup.start()}>
         {action === 'install' ? 'Install Ollama and pull model' : action === 'pull' ? 'Pull embedding model' : 'Start Ollama and prepare model'}</button>}
       {running && <button type="button" disabled={setup.reading} onClick={() => void setup.cancel()}>Cancel embedding setup</button>}
+      {!running && !setup.error && <button type="button" disabled={setup.reading} onClick={() => setup.read()}>Check again</button>}
     </div>
   </section>;
 }

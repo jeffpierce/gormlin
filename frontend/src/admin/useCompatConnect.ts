@@ -31,7 +31,7 @@ export function compatBlock(v: CompatFormValues): CompatConnect {
  * hook and is cleared on success. `step` names the first-run step; when set, each attempt reports a receipt line.
  */
 export function useCompatConnect(client: HostClient, refreshTopology: () => Promise<unknown>, step?: string) {
-  const apiKeys = useOnboardingAPIKeys(client.connectOnboardingAPIKey, false, client.cancelOnboardingAPIKey);
+  const apiKeys = useOnboardingAPIKeys(client.connectOnboardingAPIKey, false, client.cancelOnboardingAPIKey, client.uiEvent);
   const { presets, failure: presetFailure, retry: retryPresets } = useCompatPresets(client);
   const [values, setValues] = useState<CompatFormValues>(() => fromPreset('openrouter', null));
   const touched = useRef(false);
@@ -40,7 +40,7 @@ export function useCompatConnect(client: HostClient, refreshTopology: () => Prom
   const [note, setNote] = useState<string | null>(null);
   const key = apiKeys.value(PROVIDER);
   const status = apiKeys.status(PROVIDER);
-  const connecting = status === 'connecting' || status === 'confirming';
+  const connecting = status === 'connecting';
   const problem = useMemo(() => compatProblem(compatBlock(values)), [values]);
   // Presets arrive after mount; until the person edits, the form takes the host's values for the kind it shows.
   useEffect(() => { if (presets && !touched.current) setValues((old) => fromPreset(old.kind, presets)); }, [presets]);

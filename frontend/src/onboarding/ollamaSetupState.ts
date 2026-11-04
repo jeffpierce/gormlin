@@ -28,6 +28,7 @@ export class OllamaSetupOwner {
   private version = 0;
   private epoch = 0;
   private stopPush?: () => void;
+  private stopWindow?: () => void;
   private listeners = new Set<(state: OllamaSetupView) => void>();
   constructor(private readonly client: Client, private readonly report: (event: UIEventInput) => void, private readonly mint = () => crypto.randomUUID()) {}
   snapshot(): OllamaSetupView { return { reply: this.reply, reading: this.busy, error: this.error, version: this.version }; }
@@ -35,8 +36,15 @@ export class OllamaSetupOwner {
     this.listeners.add(listener); listener(this.snapshot());
     // The host reports each change of a local model operation as one event; the setup is read when one arrives.
     this.stopPush ??= subscribeStateTopic(this.client, 'onboarding.local', () => this.read());
+    // Ollama or its daemon can change outside Gormlin and the host has no event for that. There is no probe loop: the
+    // setup is read when the window regains focus or becomes visible, and on the operator's Check again.
+    if (!this.stopWindow && typeof window !== 'undefined') {
+      const again = () => { if (document.visibilityState !== 'hidden') this.read(); };
+      window.addEventListener('focus', again); document.addEventListener('visibilitychange', again);
+      this.stopWindow = () => { window.removeEventListener('focus', again); document.removeEventListener('visibilitychange', again); };
+    }
     this.read();
-    return () => { this.listeners.delete(listener); if (!this.listeners.size) { this.epoch += 1; this.stopPush?.(); this.stopPush = undefined; } };
+    return () => { this.listeners.delete(listener); if (!this.listeners.size) { this.epoch += 1; this.stopPush?.(); this.stopPush = undefined; this.stopWindow?.(); this.stopWindow = undefined; } };
   }
   private publish(): void { const state = this.snapshot(); this.listeners.forEach((fn) => fn(state)); }
   read(): void { this.refresh = true; void this.observe(); }
@@ -51,7 +59,7 @@ export class OllamaSetupOwner {
     this.publish();
   }
   private failed(value: unknown): void {
-    const cause = setupCause(value); this.error = `Ollama setup could not be confirmed (${cause}). It is read again when the host reports a change.`;
+    const cause = setupCause(value); this.error = `Ollama setup could not be confirmed (${cause}). Check again to read it.`;
     this.report({ level: 'warn', event: 'ollama.setup_observation_failed', surface: 'shell', cause, operation_id: this.operationID });
     this.publish();
   }

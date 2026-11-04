@@ -41,18 +41,12 @@ export function useAddAccount(client: HostClient, active: boolean, revision: num
     const cancelWanted = useRef(false), connectionRunning = useRef(false);
     const [cancelPending, setCancelPending] = useState(false);
     const lifetime = useRef(0);
-    const sourceWaits = useRef(new Map<ReturnType<typeof setTimeout>, () => void>());
     useEffect(() => {
         lifetime.current++;
         return () => {
             lifetime.current++;
             if (connectionRunning.current && sourceIntent.current)
                 void client.cancelProviderRouteEnrollment(sourceIntent.current.command_id).catch(() => undefined);
-            for (const [timer, resolve] of sourceWaits.current) {
-                clearTimeout(timer);
-                resolve();
-            }
-            sourceWaits.current.clear();
         };
     }, [active, client]);
     const route = providerRoute(routeId);
@@ -61,7 +55,7 @@ export function useAddAccount(client: HostClient, active: boolean, revision: num
     const discovery = useRouteDiscovery(client, active);
     const setup = useClaudeCodeSetup(client);
     const codexInstall = useCodexInstall(client, active && routeId === 'openai-codex', discovery.recheck, freshSetup ? 'onboarding' : 'admin');
-    const apiKeys: OnboardingAPIKeyController = useOnboardingAPIKeys(client.connectOnboardingAPIKey, freshSetup, client.cancelOnboardingAPIKey);
+    const apiKeys: OnboardingAPIKeyController = useOnboardingAPIKeys(client.connectOnboardingAPIKey, freshSetup, client.cancelOnboardingAPIKey, client.uiEvent);
     // A path the person picked replaces whatever the host's own search found for that
     // one kind, and is otherwise an ordinary row.
     const sources = useMemo(() => {
@@ -184,42 +178,25 @@ export function useAddAccount(client: HostClient, active: boolean, revision: num
                 };
                 sourceIntent.current = request;
                 const epoch = lifetime.current;
-                let delay = 250, landed = false;
-                while (lifetime.current === epoch && !cancelWanted.current) {
-                    try {
-                        await client.enrollProviderRoute(request);
-                        landed = true;
-                        break;
-                    }
-                    catch (cause) {
-                        if (lifetime.current !== epoch)
-                            return null;
-                        const observed = await refreshTopology().catch(() => null);
-                        if (observed && observedRouteEnrollment(observed, request)) {
-                            landed = true;
-                            break;
-                        }
-                        const row = cause && typeof cause === 'object' ? cause as Record<string, unknown> : {};
-                        if (cancelWanted.current || typeof row.code === 'string' && row.code.startsWith('ERR-')
-                            && !['ERR-HOST-STARTING', 'ERR-ROUTE-UNAVAILABLE'].includes(row.code))
-                            throw cause;
-                        fail(enrollmentFailureLine(cause));
-                        await new Promise<void>(resolve => {
-                            const timer = setTimeout(() => {
-                                sourceWaits.current.delete(timer);
-                                resolve();
-                            }, delay);
-                            sourceWaits.current.set(timer, resolve);
-                        });
-                        delay = Math.min(4000, delay * 2);
-                    }
-                }
-                if (lifetime.current !== epoch)
-                    return null;
-                if (!landed)
+                // One attempt per press. A failure whose outcome is unknown is reconciled once against the observed topology;
+                // if it did not land, it is shown with its cause and the same intent is kept, so pressing Connect again resends
+                // the same command id. Nothing is retried automatically.
+                if (cancelWanted.current)
                     throw Object.assign(new Error('Cancellation requested; the same connection intent is retained for reconciliation.'), {
                         code: 'ERR-CANCELLED'
                     });
+                try {
+                    await client.enrollProviderRoute(request);
+                }
+                catch (cause) {
+                    if (lifetime.current !== epoch)
+                        return null;
+                    const observed = await refreshTopology().catch(() => null);
+                    if (!(observed && observedRouteEnrollment(observed, request)))
+                        throw cause;
+                }
+                if (lifetime.current !== epoch)
+                    return null;
                 if (cancelWanted.current) {
                     fail('This connection committed before cancellation completed and is preserved.');
                     return null;
@@ -246,6 +223,7 @@ export function useAddAccount(client: HostClient, active: boolean, revision: num
         }
         catch (e) {
             if (lifetime.current === session) {
+                void client.uiEvent({ level: 'warn', event: 'provider.route_connect_failed', surface: 'admin', cause: errorText(e).slice(0, 200) }).catch(() => undefined);
                 setConnectError(enrollmentFailureLine(e));
                 setConnectErrorState(enrollmentFailureState(e));
             }
@@ -261,11 +239,6 @@ export function useAddAccount(client: HostClient, active: boolean, revision: num
         if (cancelPending)
             return;
         cancelWanted.current = true;
-        for (const [timer, resolve] of sourceWaits.current) {
-            clearTimeout(timer);
-            resolve();
-        }
-        sourceWaits.current.clear();
         setCancelPending(true);
         const epoch = lifetime.current;
         try {

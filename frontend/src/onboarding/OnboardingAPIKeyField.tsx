@@ -22,10 +22,10 @@ export function OnboardingAPIKeyField({ provider, label, placeholder, controller
   const wording = error ?? (busy ? 'Connecting provider…'
     : value ? 'Ready to connect'
       : status === 'connected' ? 'Provider connected'
-        : status === 'confirming' ? 'Connection outcome is being observed'
+        : status === 'unconfirmed' ? 'Connection outcome is not confirmed; Connect provider resends the same request'
         : status === 'interrupted' ? 'Connection was interrupted before its outcome was observed'
           : 'Paste a key, then Connect provider');
-  const state = status === 'interrupted' ? 'interrupted' : error ? 'failed' : busy || status === 'confirming' ? 'loading'
+  const state = status === 'interrupted' ? 'interrupted' : error ? 'failed' : busy ? 'loading'
     : status === 'connected' ? 'healthy' : value ? 'pending' : 'empty';
   const guidance = providerKeyGuidance[provider];
   const fieldId = 'setup-' + provider + '-connection';

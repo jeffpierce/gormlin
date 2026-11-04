@@ -29,7 +29,11 @@ function classifiedCause(value: unknown): string {
   return typeof cause === 'string' && /^[a-zA-Z0-9_-]{1,96}$/.test(cause) ? cause : value instanceof Error ? 'config_reply_invalid' : 'config_transport_unavailable';
 }
 
-/** One mounted workspace owns retries. Completion is a preference, never admission. */
+/**
+ * One mounted workspace keeps the identity of a possibly committed write. It makes one attempt per action: a failure is
+ * shown with the host's cause and an explicit Retry (retry()), and nothing is retried automatically. Completion is a
+ * preference, never admission.
+ */
 export class OnboardingStateOwner {
   private current?: { revision: number; preference: OnboardingPreference };
   private pending?: PendingChoice;
@@ -41,8 +45,6 @@ export class OnboardingStateOwner {
   private ready = false;
   private epoch = 0;
   private working = false;
-  private delay = 250;
-  private timer?: ReturnType<typeof setTimeout>;
   private listener?: (state: OnboardingState) => void;
   private error = '';
   private readonly mint: () => string;
@@ -51,40 +53,37 @@ export class OnboardingStateOwner {
     return { phase: this.opened ? 'setup' : this.workspace ? 'workspace' : this.current ? terminal(this.current.preference) ? 'workspace' : 'setup' : 'checking',
       error: this.error, revision: this.current?.revision, preference: this.current?.preference, persisting: this.pending !== undefined };
   }
-  start(listener: (state: OnboardingState) => void): void { this.alive = true; this.epoch += 1; this.listener = listener; this.publish(); this.wake(); }
-  stop(): void { this.alive = false; this.epoch += 1; this.listener = undefined; if (this.timer !== undefined) clearTimeout(this.timer); this.timer = undefined; }
-  setReady(ready: boolean): void { this.ready = ready; if (ready) this.wake(); }
-  open(): void { this.opened = true; this.refresh = true; this.publish(); this.wake(); }
+  start(listener: (state: OnboardingState) => void): void { this.alive = true; this.epoch += 1; this.listener = listener; this.publish(); void this.run(); }
+  stop(): void { this.alive = false; this.epoch += 1; this.listener = undefined; }
+  setReady(ready: boolean): void { this.ready = ready; if (ready) void this.run(); }
+  /** The operator's Retry: read again, and resend a pending choice with its same command id (or rebase it after a stale refusal). */
+  retry(): void { this.refresh = true; void this.run(); }
+  open(): void { this.opened = true; this.refresh = true; this.publish(); void this.run(); }
   finish(choice: OnboardingChoice): void {
     this.workspace = true; this.opened = false;
     // A new explicit choice queues behind an unknown prior command. Never lose
     // the identity needed to reconcile a possibly committed write.
     if (this.pending) this.queued = choice;
     else this.pending = { choice, command: this.mint(), revision: this.current?.revision, baseline: this.current?.preference };
-    this.publish(); this.wake();
+    this.publish(); void this.run();
   }
   private publish(): void { if (this.alive) this.listener?.(this.snapshot()); }
-  private wake(): void { if (this.timer !== undefined) clearTimeout(this.timer); this.timer = undefined; void this.run(); }
-  private schedule(): void {
-    if (!this.alive || !this.ready || this.timer !== undefined || (!this.pending && this.current && !this.refresh)) return;
-    this.timer = setTimeout(() => { this.timer = undefined; void this.run(); }, this.delay);
-  }
   private report(event: string, cause?: string): void {
     this.dependencies.report({ level: cause ? 'warn' : 'info', event, surface: 'onboarding', ...(cause ? { cause } : {}),
-      operation_id: this.pending?.command, fields: { revision: this.pending?.revision ?? this.current?.revision ?? null, observed_revision: this.current?.revision ?? null, retry_ms: this.delay } });
+      operation_id: this.pending?.command, fields: { revision: this.pending?.revision ?? this.current?.revision ?? null, observed_revision: this.current?.revision ?? null } });
   }
   private failed(stage: 'read' | 'persist', value: unknown): void {
     const cause = classifiedCause(value);
-    this.error = `Setup preference could not be ${stage === 'read' ? 'read' : 'saved'} (${cause}). Retrying automatically${this.workspace ? '; Chat is open for this session' : ''}.`;
+    this.error = `Setup preference could not be ${stage === 'read' ? 'read' : 'saved'} (${cause}).${this.workspace ? ' Chat is open for this session.' : ''}`;
     this.report(`onboarding.${stage}_failed`, cause);
-    this.delay = Math.min(10_000, this.delay * 2); this.publish();
+    this.publish();
   }
   private valid(epoch: number): boolean { return this.alive && epoch === this.epoch; }
   private async observe(epoch: number): Promise<boolean> {
     const view: ConfigView = await this.dependencies.client.readConfig();
     if (!this.valid(epoch)) return false;
     this.current = { revision: view.revision, preference: view.general.onboarding };
-    this.refresh = false; this.delay = 250;
+    this.refresh = false;
     // A successful read is the only automatic path into setup.
     if (!this.pending) this.error = '';
     this.publish(); return true;
@@ -119,31 +118,19 @@ export class OnboardingStateOwner {
       if (this.valid(epoch)) {
         // A typed stale refusal is a proven noncommit. Transport failure and
         // unknown outcome retain the exact command and expected revision.
-        if (stage === 'persist' && classifiedCause(cause) === 'ERR-CONFIG-STALE' && this.pending) {
-          this.pending.rejected = true;
-          this.error = '';
-          this.delay = 250;
-          this.report('onboarding.persist_rebase');
-          this.publish();
-        } else this.failed(stage, cause);
+        if (stage === 'persist' && classifiedCause(cause) === 'ERR-CONFIG-STALE' && this.pending) this.pending.rejected = true;
+        this.failed(stage, cause);
       }
-    } finally { this.working = false; this.schedule(); }
+    } finally { this.working = false; }
   }
   private received(pending: PendingChoice, receipt: ConfigApplyReceipt): void {
     if (receipt.outcome === 'applied' && receipt.resulting_revision !== null) {
       this.current = { revision: receipt.resulting_revision, preference: pending.choice };
-      this.report('onboarding.persisted'); this.pending = undefined; this.error = ''; this.delay = 250;
+      this.report('onboarding.persisted'); this.pending = undefined; this.error = '';
       if (this.queued && this.queued !== pending.choice) this.pending = { choice: this.queued, command: this.mint(), revision: this.current.revision, baseline: pending.choice };
       this.queued = undefined; this.publish(); return;
     }
     if (receipt.outcome === 'rejected') pending.rejected = true;
-    if (receipt.outcome === 'rejected' && receipt.error_code === 'ERR-CONFIG-STALE') {
-      this.error = '';
-      this.delay = 250;
-      this.report('onboarding.persist_rebase');
-      this.publish();
-      return;
-    }
     this.failed('persist', { code: receipt.error_code ?? receipt.outcome });
   }
 }

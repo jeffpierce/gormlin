@@ -80,13 +80,13 @@ export function useWorkspacePanels({ host, usage, enabled, activeSurface, onSele
     selectedRouteModel={host.selectedRouteModel} conversationId={host.activeId ?? undefined} bindings={host.bindings}
     onOpenUsage={usage.open} onOpenSetup={setup.open} onOpenBrowser={() => onSelectSurface('browser')} onProbeBoard={onProbeBoard} onResumeConversation={onOpenConversation}
     onNewAgentConversation={async (definition) => { await host.createForAgent(definition); onOpenChat(); }} />
- {setup.error && <OnboardingStateRow state={stateFor('failed')} line={setup.error} live="alert" />}
+ {setup.error && <OnboardingStateRow state={stateFor('failed')} line={setup.error} live="alert" retry={{ run: setup.retry }} />}
  {setup.accessibility.error && <OnboardingStateRow state={stateFor('failed')} line={setup.accessibility.error} live="alert" />}
  {setup.modelDefault.error && <OnboardingStateRow state={stateFor('failed')} line={setup.modelDefault.error} live="alert" />} </>;
   const onboarding = setup.phase === 'setup' ? <><OnboardingWizard client={host.client}
     topology={host.providerTopology} ready={host.activeReady} accessibility={setup.accessibility} modelDefault={setup.modelDefault}
     onSkip={() => void leaveSetup('skipped')} onOpenGormlin={() => leaveSetup('completed')} />
-    {setup.error && <OnboardingStateRow state={stateFor('failed')} line={setup.error} live="alert" />} </> : null;
+    {setup.error && <OnboardingStateRow state={stateFor('failed')} line={setup.error} live="alert" retry={{ run: setup.retry }} />} </> : null;
   // The alert notice moved off the chat stage to the top of the Board; a hold alert would only repeat the holds inbox beneath it.
   const alertBanner = <AlertNotificationBanner notice={panels.rulingBannerState.count > 0 && alerts.notice?.event.event_kind === 'dag:task_holding' ? null : alerts.notice} onOpen={onOpenAlertEvent} onDismiss={alerts.dismiss} />;
   return { ...panels, board: <>{alertBanner}{panels.board}</>, inlineReview: panels.inlineReview?.conversationId === host.activeId ? panels.inlineReview : null,
