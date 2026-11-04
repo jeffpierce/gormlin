@@ -81,6 +81,7 @@ func (s *Store) SubmitDiscordInbox(ctx context.Context, admission seam.DiscordIn
 	}
 	f.inbox[itemID] = &inboxRecord{item: item, durable: true}
 	f.mu.Unlock()
+	notifyInbox(target.ConversationID)
 	st.mu.Lock()
 	st.sources[sourceKey] = discordSource{bot: admission.Source.BotID, operator: admission.Source.OperatorID,
 		channel: admission.Source.DMChannelID, item: itemID, conversation: target.ConversationID}

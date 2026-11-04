@@ -48,6 +48,7 @@ func storeConversationChoice(ctx context.Context, conversationID seam.OpaqueID, 
 	live.mu.Lock()
 	live.choices[conversationID] = choice
 	live.mu.Unlock()
+	notifyState(seam.StateTopicConversationModelChoice, string(conversationID), choice.revision)
 	return nil
 }
 
@@ -85,6 +86,7 @@ func (s *Store) saveModelDefault(choice seam.RouteModelIntent) error {
 	modelDefaultMu.Lock()
 	modelDefaultCached = routeModelIntentPointer(choice)
 	modelDefaultMu.Unlock()
+	notifyState(seam.StateTopicConversationModelChoice, modelChoiceEverywhere, 0)
 	return nil
 }
 

@@ -65,7 +65,6 @@ export function useConversationControllers(options: UseConversationControllersOp
   const tabs = useConversationWindowTabs({ client, readyRef, setReady, current, write, mutate, hydrate,
     refresh, announce: announceTabs });
   const { activeId, activeID, select } = tabs;
-  journal.selectedConversation.current = activeId;
   useBackgroundTabSignals(client, controllers, activeId, mutate, options.announce);
   const rename = useConversationRename(client, refresh);
   const archive = useConversationArchive(client, refresh, tabs.forgetTab, useCallback((id: string) => current.current[id] !== undefined, [current]));

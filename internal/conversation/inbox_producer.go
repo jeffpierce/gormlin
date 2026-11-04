@@ -36,6 +36,7 @@ func (s *Store) insertWakeInbox(f *flightMemory, producer seam.WorkProducerIdent
 	item := seam.InboxItem{ItemID: wake.WorkOriginID, ConversationID: coordinate.ConversationID, Origin: origin, SourceRef: source,
 		Content: cmd.Input, State: "pending", Revision: 1, ArrivalSequence: sequence, CreatedAt: wake.CreatedAt, Send: &send}
 	f.inbox[wake.WorkOriginID] = &inboxRecord{item: item, principal: producer.PrincipalID}
+	notifyInbox(item.ConversationID)
 	s.log.Info("conversation.inbox.wake_queued", "module", "conversation", "item_id", wake.WorkOriginID, "conversation_id", coordinate.ConversationID,
 		"origin", origin, "producer_kind", producer.Kind, "arrival_sequence", sequence)
 	return nil

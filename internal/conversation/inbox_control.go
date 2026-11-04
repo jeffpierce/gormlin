@@ -89,6 +89,7 @@ func (s *Store) SubmitInboxControl(ctx context.Context, req seam.LiveControlBegi
 		}
 	}
 	f.inbox[req.CommandID] = &inboxRecord{item: item, principal: principal, durable: operatorSteer}
+	notifyInbox(item.ConversationID)
 
 	// The public control receipt keeps its read/history surface, while the
 	// actual pending and delivery state lives in the common inbox.

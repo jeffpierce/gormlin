@@ -51,6 +51,7 @@ func storeJournalFrame(frame seam.ConversationFrame) (seam.ConversationFrame, er
 	slog.Debug("frame stored", "module", "conversation", "operation_id", frame.OperationID, "event_key", frame.EventKey,
 		"conversation_id", frame.ConversationID, "sequence", frame.ConversationSequence, "schema", frame.SchemaVersion)
 	recordActionFrame(frame)
+	notifyState(seam.StateTopicConversationFrames, conv, frame.ConversationSequence)
 	return frame, nil
 }
 
