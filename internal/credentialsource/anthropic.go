@@ -72,7 +72,7 @@ func (a *AnthropicObserver) Resolve(ctx context.Context, source credentialauthor
 
 func (a *AnthropicObserver) fail(source credentialauthority.SourceRecord, reason string) (credentialauthority.ObservedCredential, error) {
 	if a != nil && a.Logger != nil {
-		a.Logger.Warn("credential source observation held", "module", "credential", "receipt", true,
+		a.Logger.Info("credential source observation held", "module", "credential", "receipt", true,
 			"source_id", source.SourceID, "account_id", source.AccountID, "source_revision", source.Revision,
 			"source_kind", AnthropicVendorObserver, "cause_type", reason)
 	}

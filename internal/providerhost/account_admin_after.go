@@ -21,7 +21,7 @@ func (a *AccountAdmin) afterApplied(ctx context.Context, request seam.ProviderAc
 		if item.erasePasted && a.resources.ProtectedMaterial != nil {
 			if err := a.resources.ProtectedMaterial.DeleteAPIKey(ctx, item.sourceID); err != nil {
 				notErased++
-				a.log.Warn("removed account key material could not be erased", "module", "credential", "receipt", true, "command_id", request.CommandID,
+				a.log.Warn("removed account key material could not be erased", "effect", "the removed account's key stays in the OS credential store until deleted by hand", "module", "credential", "receipt", true, "command_id", request.CommandID,
 					"account_id", request.AccountID, "source_id", item.sourceID, "cause", "material_delete_failed")
 			} else {
 				erased++
@@ -63,7 +63,7 @@ func (a *AccountAdmin) eraseCodexSignIn(request seam.ProviderAccountUpdate, item
 		}
 		time.Sleep(time.Duration(attempt) * 200 * time.Millisecond)
 	}
-	a.log.Warn("removed account codex sign-in could not be erased", "module", "credential", "receipt", true, "command_id", request.CommandID,
+	a.log.Warn("removed account codex sign-in could not be erased", "effect", "the removed account's Codex sign-in files stay on disk until deleted by hand", "module", "credential", "receipt", true, "command_id", request.CommandID,
 		"account_id", request.AccountID, "source_id", item.sourceID, "sign_in_home", item.signInHome, "cause", "remove_failed", "error", boundedDetail(err))
 	return seam.AccountNoticeSignInNotErased
 }
@@ -90,6 +90,6 @@ func (a *AccountAdmin) retireRemovedSource(ctx context.Context, request seam.Pro
 	}
 	// The graph no longer references the source, so duplicate checks already
 	// ignore it; only the stored source stays marked enabled.
-	a.log.Warn("removed account credential source could not be retired", "module", "credential", "receipt", true, "command_id", request.CommandID,
+	a.log.Warn("removed account credential source could not be retired", "effect", "the removed account's credential source stays marked enabled in the store", "module", "credential", "receipt", true, "command_id", request.CommandID,
 		"account_id", request.AccountID, "source_id", item.sourceID, "cause", boundedCause(last))
 }

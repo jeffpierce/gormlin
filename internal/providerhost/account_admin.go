@@ -107,11 +107,11 @@ func (a *AccountAdmin) UpdateProviderAccount(ctx context.Context, request seam.P
 			return out, err
 		}
 		if code == string(seam.CodeConfigStale) && attempt < accountUpdateAttempts {
-			a.log.Warn("provider account update observed a newer configuration; rebasing", "module", "config", "command_id", request.CommandID,
+			a.log.Info("provider account update observed a newer configuration; rebasing", "module", "config", "command_id", request.CommandID,
 				"account_id", request.AccountID, "action", request.Action, "attempt", attempt, "cause", cause)
 			continue
 		}
-		a.log.Warn("provider account update activation failed", "module", "config", "receipt", true, "command_id", request.CommandID,
+		a.log.Warn("provider account update activation failed", "effect", "the account change was not applied; the operator is told and nothing was changed", "module", "config", "receipt", true, "command_id", request.CommandID,
 			"account_id", request.AccountID, "action", request.Action, "error_code", code, "cause", cause, "attempt", attempt,
 			"elapsed_ms", time.Since(started).Milliseconds())
 		return out, accountActivationError(applyErr, cause)
@@ -121,7 +121,7 @@ func (a *AccountAdmin) UpdateProviderAccount(ctx context.Context, request seam.P
 	defer cancel()
 	topology, readErr := NewAdminReader(a.config, a.resources).ReadProviderTopology(readCtx)
 	if readErr != nil {
-		a.log.Warn("provider account update applied; topology readback unavailable", "module", "config", "command_id", request.CommandID,
+		a.log.Warn("provider account update applied; topology readback unavailable", "effect", "the change is applied but the operator's view may be stale until it refreshes", "module", "config", "command_id", request.CommandID,
 			"account_id", request.AccountID, "receipt_id", out.ReceiptID)
 		return out, accountError(seam.CodeRouteUnavailable, "account_readback_unavailable")
 	}
@@ -137,7 +137,7 @@ func (a *AccountAdmin) UpdateProviderAccount(ctx context.Context, request seam.P
 
 func (a *AccountAdmin) logRefusal(request seam.ProviderAccountUpdate, err error, elapsed time.Duration) {
 	code, cause := enrollmentFailureCategory(err)
-	a.log.Warn("provider account update refused", "module", "config", "receipt", true, "command_id", request.CommandID,
+	a.log.Info("provider account update refused", "module", "config", "receipt", true, "command_id", request.CommandID,
 		"account_id", request.AccountID, "action", request.Action, "error_code", code, "cause", cause, "elapsed_ms", elapsed.Milliseconds())
 }
 

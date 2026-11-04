@@ -36,7 +36,7 @@ func (a *Authority) guardSecurityEdit(ctx context.Context, cmd seam.ConfigApplyC
 	guard := a.securityGuard
 	a.mu.RUnlock()
 	if guard == nil {
-		a.log.Warn("security edit refused", "module", "config", "receipt", true, "source", cmd.Source,
+		a.log.Info("security edit refused", "module", "config", "receipt", true, "source", cmd.Source,
 			"command_id", cmd.CommandID, "cause", "no_ask_card_available")
 		return configError(seam.CodeConfigInvalid, "security_edit_needs_ask",
 			"A security change from "+cmd.Source+" needs the operator's approval, and no approval card is available.")

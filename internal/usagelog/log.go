@@ -41,7 +41,7 @@ func (l *Log) Append(line Line) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if err := l.files.AppendJSONL(path, line); err != nil {
-		l.log.Error("usage: append failed", "module", "usage", "path", path, "kind", line.Kind, "decision", "not_written", "cause", err.Error())
+		l.log.Error("usage: append failed", "effect", "this usage line was not written to the log; it is lost from history", "module", "usage", "path", path, "kind", line.Kind, "decision", "not_written", "cause", err.Error())
 		return err
 	}
 	l.log.Debug("usage: line appended", "module", "usage", "path", path, "kind", line.Kind, "decision", "written")
@@ -53,11 +53,11 @@ func (l *Log) Append(line Line) error {
 func (l *Log) Replay(visit func(Line)) {
 	names, err := l.files.List("usage", ".jsonl")
 	if err != nil {
-		l.log.Error("usage: month files unreadable", "module", "usage", "path", "usage", "decision", "skipped", "cause", err.Error())
+		l.log.Error("usage: month files unreadable", "effect", "no usage history is loaded this run", "module", "usage", "path", "usage", "decision", "skipped", "cause", err.Error())
 		return
 	}
 	if len(names) > ReplayMonths {
-		l.log.Warn("usage: older month files not loaded", "module", "usage", "path", "usage", "decision", "skipped",
+		l.log.Warn("usage: older month files not loaded", "effect", "older months of usage are not loaded into history", "module", "usage", "path", "usage", "decision", "skipped",
 			"files", len(names), "loaded", ReplayMonths, "bound", ReplayMonths)
 		names = names[len(names)-ReplayMonths:]
 	}

@@ -48,14 +48,15 @@ type Config struct {
 // refresh, persistence, generation assignment, and handle creation for this
 // account-scoped reference.
 type Resolver struct {
-	mu         sync.Mutex
-	reference  seam.CredentialReferenceID
-	credPath   string
-	tokenURL   string
-	client     *http.Client
-	log        *slog.Logger
-	now        func() time.Time
-	generation int64
+	mu              sync.Mutex
+	reference       seam.CredentialReferenceID
+	credPath        string
+	tokenURL        string
+	client          *http.Client
+	log             *slog.Logger
+	now             func() time.Time
+	generation      int64
+	lastUnavailable string
 }
 
 var _ seam.CredentialResolver = (*Resolver)(nil)
@@ -121,49 +122,51 @@ func (r *Resolver) Resolve(ctx context.Context) (seam.CredentialHandle, error) {
 		if os.IsNotExist(err) {
 			reason = "credentials_file_missing"
 		}
-		r.log.Warn("credential unavailable", "reference", string(r.reference), "source", "file", "path", r.credPath, "reason", reason)
+		r.unavailable(reason)
 		return nil, r.resolutionError(reason, err)
 	}
 	if creds.ClaudeAiOauth == nil {
-		r.log.Warn("credential unavailable", "reference", string(r.reference), "source", "file", "path", r.credPath, "reason", "oauth_record_missing")
+		r.unavailable("oauth_record_missing")
 		return nil, r.resolutionError("oauth_record_missing", fmt.Errorf("OAuth record is absent"))
 	}
 	tok := creds.ClaudeAiOauth
 	if tok.AccessToken == "" {
-		r.log.Warn("credential unavailable", "reference", string(r.reference), "source", "file", "path", r.credPath, "reason", "access_token_missing")
+		r.unavailable("access_token_missing")
 		return nil, r.resolutionError("access_token_missing", fmt.Errorf("access token is absent"))
 	}
 	now := r.now()
 	if tok.ExpiresAt <= now.Add(oauthRefreshBuffer).UnixMilli() {
 		if tok.RefreshToken == "" {
-			r.log.Warn("credential unavailable", "reference", string(r.reference), "source", "file", "path", r.credPath, "reason", "refresh_token_missing")
+			r.unavailable("refresh_token_missing")
 			return nil, r.resolutionError("refresh_token_missing", fmt.Errorf("refresh token is absent"))
 		}
 		r.log.Info("credential refresh", "reference", string(r.reference), "source", "file", "path", r.credPath, "reason", "expires_within_buffer", "expires_in", expiresIn(now, tok.ExpiresAt))
 		refreshed, refreshErr := r.refreshToken(ctx, tok)
 		if refreshErr != nil {
-			fields := []any{"reference", string(r.reference), "source", "file", "path", r.credPath, "reason", "refresh_failed"}
+			fields := []any{}
 			var statusErr *refreshStatusError
 			if errors.As(refreshErr, &statusErr) {
 				fields = append(fields, "status", statusErr.status)
 			}
-			r.log.Warn("credential unavailable", fields...)
+			r.unavailable("refresh_failed", fields...)
 			return nil, r.resolutionError("oauth_refresh_failed", refreshErr)
 		}
 		if err := r.saveCredentials(refreshed); err != nil {
-			r.log.Warn("credential unavailable", "reference", string(r.reference), "source", "file", "path", r.credPath, "reason", "refresh_persist_failed")
+			r.unavailable("refresh_persist_failed")
 			return nil, r.resolutionError("refresh_persist_failed", err)
 		}
 		r.generation++
 		if r.generation == 0 {
 			r.generation = 1
 		}
+		r.available()
 		r.log.Info("credential resolved", "reference", string(r.reference), "source", "file", "path", r.credPath, "outcome", "refreshed", "generation", r.generation, "expires_in", expiresIn(now, refreshed.ExpiresAt))
 		return newHandle(r.reference, r.generation, refreshed), nil
 	}
 	if r.generation == 0 {
 		r.generation = 1
 	}
+	r.available()
 	r.log.Info("credential resolved", "reference", string(r.reference), "source", "file", "path", r.credPath, "outcome", "resolved", "generation", r.generation, "expires_in", expiresIn(now, tok.ExpiresAt))
 	return newHandle(r.reference, r.generation, tok), nil
 }

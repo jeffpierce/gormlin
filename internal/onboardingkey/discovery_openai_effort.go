@@ -35,7 +35,7 @@ func attachOpenAIEffort(model *seam.ProviderModel, tally *openAIEffortTally) {
 	}
 	match, err := catalog.OpenAIEffortFor(model.ID)
 	if err != nil {
-		slog.Error("provider model effort catalog unavailable", "module", string(seam.ModuleModelDiscovery),
+		slog.Error("provider model effort catalog unavailable", "effect", "OpenAI models keep their reported reasoning-effort facts; none are filled in from the catalog", "module", string(seam.ModuleModelDiscovery),
 			"provider", "openai", "model_id", model.ID, "cause", err.Error())
 		return
 	}

@@ -87,7 +87,7 @@ func (a *Authority) completeRoute(ctx context.Context, sequence int64, o RouteOb
 	persistCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), PersistenceTimeout)
 	defer cancel()
 	if err := a.finishRoute(persistCtx, sequence, o, models); err != nil {
-		a.log.Warn("route model discovery persistence failed", "module", string(seam.ModuleModelDiscovery),
+		a.log.Error("route model discovery persistence failed", "effect", "the route's discovery result was not saved; the model list is not updated", "module", string(seam.ModuleModelDiscovery),
 			"observation_id", o.ID, "cause", "persistence_failed")
 		return o, &Error{Cause: "persistence_failed"}
 	}

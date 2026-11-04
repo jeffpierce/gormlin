@@ -216,7 +216,7 @@ func (o *OllamaLocalPolicyObserver) getLogger() *slog.Logger {
 
 func logProviderHold(logger *slog.Logger, source credentialauthority.SourceRecord, kind, reason string) {
 	if logger != nil {
-		logger.Warn("credential source observation held", "module", "credential", "receipt", true,
+		logger.Info("credential source observation held", "module", "credential", "receipt", true,
 			"source_id", source.SourceID, "account_id", source.AccountID, "source_revision", source.Revision,
 			"source_kind", kind, "cause_type", reason)
 	}

@@ -44,7 +44,7 @@ func (a *Authority) reresolveOpenAIModels(routeType, routeInstance, observation 
 		model := &models[i]
 		match, err := catalog.OpenAIEffortFor(model.ID)
 		if err != nil {
-			a.logger().Error("route model effort catalog unavailable", "module", "modeldiscovery",
+			a.logger().Error("route model effort catalog unavailable", "effect", "OpenAI models keep their reported reasoning-effort facts; none are filled in from the catalog", "module", "modeldiscovery",
 				"route_instance_id", routeInstance, "observation_id", observation, "cause", err.Error())
 			return
 		}

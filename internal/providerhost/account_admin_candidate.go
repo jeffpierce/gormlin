@@ -13,7 +13,7 @@ import (
 // validation text names configuration identities and labels only.
 func (a *AccountAdmin) candidateInvalid(request seam.ProviderAccountUpdate, state config.ProviderState, err error) error {
 	rule := candidateRule(state, err)
-	a.log.Warn("provider account update candidate invalid", "module", "config", "receipt", true, "command_id", request.CommandID,
+	a.log.Info("provider account update candidate invalid", "module", "config", "receipt", true, "command_id", request.CommandID,
 		"account_id", request.AccountID, "action", request.Action, "cause", boundedCause(err), "rule", rule)
 	return accountErrorMessage(seam.CodeConfigInvalid, "account_candidate_invalid",
 		"Gormlin could not build valid provider settings with this change: "+rule+". Nothing was changed.")

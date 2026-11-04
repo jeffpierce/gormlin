@@ -55,7 +55,7 @@ func (r *credentialReadRetry) wait(ctx context.Context, cause string, warn bool)
 				if sourceID != "" {
 					args = append(args, "source_id", sourceID)
 				}
-				logger.Warn("credential read retried", args...)
+				logger.Warn("credential read retried", append(args, "effect", "the request was delayed by the retries")...)
 			}
 		}
 	}

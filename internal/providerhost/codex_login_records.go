@@ -57,7 +57,7 @@ type codexLoginRecords struct {
 
 func openCodexLoginRecords(dataRoot string, log *slog.Logger) *codexLoginRecords {
 	if dataRoot == "" || !filepath.IsAbs(dataRoot) {
-		log.Warn("codex login records unavailable: no data root; a Codex login change after a restart will not be noticed", "module", "credential", "cause", "data_root_missing")
+		log.Warn("codex login records unavailable: no data root; a Codex login change after a restart will not be noticed", "effect", "a Codex login change after a restart is not noticed", "module", "credential", "cause", "data_root_missing")
 		return nil
 	}
 	r := &codexLoginRecords{path: filepath.Join(dataRoot, codexSignInDirectory, codexLoginRecordsFile), log: log,
@@ -66,13 +66,13 @@ func openCodexLoginRecords(dataRoot string, log *slog.Logger) *codexLoginRecords
 	switch {
 	case errors.Is(err, os.ErrNotExist):
 	case err != nil:
-		log.Warn("codex login records could not be read; starting without them", "module", "credential", "path", r.path, "cause", "read_failed", "error", boundedDetail(err))
+		log.Warn("codex login records could not be read; starting without them", "effect", "starting without the login records; a login change after a restart is not noticed", "module", "credential", "path", r.path, "cause", "read_failed", "error", boundedDetail(err))
 	default:
 		var loaded codexLoginFile
 		if json.Unmarshal(raw, &loaded) != nil || loaded.Sources == nil {
 			aside := r.path + ".unreadable-" + time.Now().UTC().Format("20060102T150405Z")
 			renameErr := os.Rename(r.path, aside)
-			log.Warn("codex login records were unreadable; kept aside and starting fresh", "module", "credential", "path", r.path,
+			log.Warn("codex login records were unreadable; kept aside and starting fresh", "effect", "starting with empty login records; the unreadable file was set aside", "module", "credential", "path", r.path,
 				"kept_as", aside, "cause", "decode_failed", "kept", renameErr == nil)
 		} else {
 			r.data = loaded
@@ -127,7 +127,7 @@ func (r *codexLoginRecords) markSignInLaunched(sourceID, accountID, home string,
 	entry.AccountID, entry.SignInHome, entry.SignInLaunchedAt = accountID, home, &at
 	r.data.Sources[sourceID] = entry
 	if err := r.saveLocked(); err != nil {
-		r.log.Warn("codex sign-in launch could not be recorded", "module", "credential", "source_id", sourceID, "cause", "login_record_write_failed")
+		r.log.Warn("codex sign-in launch could not be recorded", "effect", "a Codex login change after a restart may not be noticed", "module", "credential", "source_id", sourceID, "cause", "login_record_write_failed")
 	}
 }
 
@@ -142,7 +142,7 @@ func (r *codexLoginRecords) forget(sourceID string) {
 	}
 	delete(r.data.Sources, sourceID)
 	if err := r.saveLocked(); err != nil {
-		r.log.Warn("removed account codex login record could not be dropped", "module", "credential", "source_id", sourceID, "cause", "login_record_write_failed")
+		r.log.Warn("removed account codex login record could not be dropped", "effect", "a stale login record remains for the removed account", "module", "credential", "source_id", sourceID, "cause", "login_record_write_failed")
 	}
 }
 
@@ -189,7 +189,7 @@ func (r *codexLoginRecords) saveLocked() error {
 func openHostCodexLoginRecords(ctx context.Context, authority *config.Authority, log *slog.Logger) *codexLoginRecords {
 	snapshot, err := authority.Read(ctx)
 	if err != nil {
-		log.Warn("codex login records unavailable: configuration unreadable; a Codex login change after a restart will not be noticed", "module", "credential", "cause", "configuration_unavailable")
+		log.Warn("codex login records unavailable: configuration unreadable; a Codex login change after a restart will not be noticed", "effect", "a Codex login change after a restart is not noticed", "module", "credential", "cause", "configuration_unavailable")
 		return nil
 	}
 	return openCodexLoginRecords(snapshot.Config.DataRoot, log)

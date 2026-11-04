@@ -216,7 +216,7 @@ func (h *Host) worker() {
 func (h *Host) refresh(job refreshJob) {
 	defer func() {
 		if recover() != nil {
-			h.log.Warn("billing refresh recovered panic", "module", "billing", "source_id", job.source.ID, "source_digest", job.digest, "outcome", "failure")
+			h.log.Error("billing refresh recovered panic", "effect", "the refresh of this billing source failed and is recorded as a failure", "module", "billing", "source_id", job.source.ID, "source_digest", job.digest, "outcome", "failure")
 			h.persistFailure(job, "provider_transport_unavailable")
 		}
 	}()
@@ -232,18 +232,18 @@ func (h *Host) refresh(job refreshJob) {
 	}
 	if err != nil {
 		code := safeFailureCode(err)
-		h.log.Warn("billing provider refresh failed", "module", "billing", "source_id", job.source.ID, "source_digest", job.digest, "cause", code)
+		h.log.Warn("billing provider refresh failed", "effect", "this billing source shows no fresh usage report until a refresh succeeds", "module", "billing", "source_id", job.source.ID, "source_digest", job.digest, "cause", code)
 		h.persistFailure(job, code)
 		return
 	}
 	report, err = prepareReport(report, job.source, job.digest, job.window, time.Now().UTC())
 	if err != nil {
-		h.log.Warn("billing report rejected", "module", "billing", "source_id", job.source.ID, "source_digest", job.digest, "cause", "malformed_provider_report")
+		h.log.Warn("billing report rejected", "effect", "this billing source shows no fresh usage report until a refresh succeeds", "module", "billing", "source_id", job.source.ID, "source_digest", job.digest, "cause", "malformed_provider_report")
 		h.persistFailure(job, "malformed_provider_report")
 		return
 	}
 	if err := h.book.save(report); err != nil {
-		h.log.Error("billing report persistence failed", "module", "billing", "source_id", job.source.ID, "source_digest", job.digest, "cause", err.Error())
+		h.log.Error("billing report persistence failed", "effect", "the fetched billing report was not kept", "module", "billing", "source_id", job.source.ID, "source_digest", job.digest, "cause", err.Error())
 		return
 	}
 	h.log.Info("billing report retained", "module", "billing", "receipt", true, "source_id", job.source.ID,

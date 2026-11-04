@@ -32,7 +32,7 @@ func (o *CodexObserver) Kind() string { return CodexVendorObserver }
 func (o *CodexObserver) Resolve(ctx context.Context, source credentialauthority.SourceRecord) (credentialauthority.ObservedCredential, error) {
 	fail := func(reason string) (credentialauthority.ObservedCredential, error) {
 		if o != nil && o.Logger != nil {
-			o.Logger.Warn("credential source observation held",
+			o.Logger.Info("credential source observation held",
 				"module", "credential", "receipt", true,
 				"source_id", source.SourceID, "account_id", source.AccountID,
 				"source_revision", source.Revision, "source_kind", CodexVendorObserver,

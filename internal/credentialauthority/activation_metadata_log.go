@@ -36,7 +36,8 @@ func (a *Authority) noteMetadataOutcome(target ResolveTarget, err error) {
 	}
 	a.metadataMu.Unlock()
 	args := []any{"module", "credential", "reference_id", target.ReferenceID, "route_instance_id", target.RouteInstanceID,
-		"mode", target.Mode, "cause", cause, "prior_cause", prior}
+		"mode", target.Mode, "cause", cause, "prior_cause", prior,
+		"effect", "the route that reads this credential is unavailable until the metadata read succeeds"}
 	switch {
 	case cause == "" && reported:
 		a.log.Info("activation metadata target available", args...)

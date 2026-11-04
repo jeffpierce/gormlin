@@ -69,7 +69,8 @@ func (o *ProtectedAPIKeyObserver) Resolve(ctx context.Context, source credential
 			if legacyCause != "" {
 				args = append(args, "legacy_cause", legacyCause)
 			}
-			o.Logger.Warn("protected provider API credential read failed", args...)
+			warnTransition(o.Logger, "protected-read:"+source.SourceID, cause, "protected provider API credential read failed",
+				append(args, "effect", "requests through this account fail until its saved key is readable or re-entered")...)
 		}
 		zeroBytes(key)
 		return credentialauthority.ObservedCredential{}, providerHTTPFailure(cause)

@@ -229,7 +229,7 @@ func SeedWithOptions(flags Flags, options InitialSeedOptions, log *slog.Logger) 
 			warnObsoleteCronKey(log, "gormlin.json", issue)
 			continue
 		}
-		log.Warn("bootstrap configuration key skipped", "module", "config", "field", issue, "cause", "invalid_or_unknown_file_key")
+		log.Warn("bootstrap configuration key skipped", "effect", "the skipped key is not applied", "module", "config", "field", issue, "cause", "invalid_or_unknown_file_key")
 	}
 	if present {
 		input := &seam.ConfigFileInput{Digest: file.inputDigest, Fields: cloneFileValues(file.inputFields)}
@@ -244,7 +244,7 @@ func SeedWithOptions(flags Flags, options InitialSeedOptions, log *slog.Logger) 
 		}
 		noteLegacyFaceSeed(log, file, applied)
 		for _, issue := range skipped {
-			log.Warn("bootstrap configuration key skipped", "module", "config", "field", issue.Field, "cause", issue.Cause)
+			log.Warn("bootstrap configuration key skipped", "effect", "the skipped key is not applied", "module", "config", "field", issue.Field, "cause", issue.Cause)
 		}
 	}
 	cfg.BootstrapFileDigest = file.inputDigest

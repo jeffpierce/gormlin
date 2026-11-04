@@ -144,7 +144,7 @@ func (s *Store) saveEstimate(ctx context.Context, request seam.PricingEstimateRe
 		rec.key = refreshKey
 	}
 	if dropped := s.mem.addEstimate(rec); len(dropped) > 0 {
-		s.log.Warn("pricing: older estimates dropped from memory", "module", "pricing", "dropped", len(dropped), "bound", maxEstimates)
+		s.log.Debug("pricing: older estimates dropped from memory", "module", "pricing", "dropped", len(dropped), "bound", maxEstimates)
 	}
 	s.logEstimate(result, request, snapshot)
 	return result, nil

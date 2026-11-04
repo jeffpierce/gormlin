@@ -16,7 +16,7 @@ func isObsoleteCronKey(name string) bool {
 }
 
 func warnObsoleteCronKey(log *slog.Logger, file, key string) {
-	log.Warn("obsolete configuration key ignored", "module", "config", "file", file, "field", key,
+	log.Warn("obsolete configuration key ignored", "effect", "the key has no effect; the next settings write drops it", "module", "config", "file", file, "field", key,
 		"cause", "the global cron scheduler switch was removed; this key no longer does anything. Pause a single schedule with enabled=false instead")
 }
 

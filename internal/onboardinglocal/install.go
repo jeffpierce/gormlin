@@ -120,7 +120,7 @@ func startOwnedCommandWithEnv(ctx context.Context, m *Manager, op *operation, ex
 			if exit.RootExitCode != nil {
 				exitCode = *exit.RootExitCode
 			}
-			m.log.Warn("owned Ollama serve process ended with an error", "operation_id", operationID(op), "root_exit_code", exitCode)
+			m.log.Warn("owned Ollama serve process ended with an error", "effect", "the local model server stopped; pulls and local chat fail until it is started again", "operation_id", operationID(op), "root_exit_code", exitCode)
 		}
 	}()
 	return nil

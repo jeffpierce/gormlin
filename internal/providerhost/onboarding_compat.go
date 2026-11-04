@@ -84,7 +84,7 @@ func compatConnectList(settings providerconfig.CompatSettings, secret []byte, lo
 			if typed, ok := asOnboardingError(err); ok {
 				cause = typed
 			}
-			log.Warn("openai-compat connect listing failed", "module", "providerhost", "command_id", commandID,
+			log.Warn("openai-compat connect listing failed", "effect", "the connect cannot list the endpoint's models; the operator is told the cause", "module", "providerhost", "command_id", commandID,
 				"host", host, "host_kind", settings.HostKind, "cause", cause, "ms", time.Since(started).Milliseconds())
 			return seam.APIKeyInventory{Models: []seam.ProviderModel{}, Cause: cause,
 				AuthRejected: cause == "credential_rejected" || cause == "api_key_invalid"}, nil

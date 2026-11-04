@@ -71,7 +71,7 @@ func (b *book) retain(report seam.BillingReport) {
 			if excess > 0 && !newest[id] {
 				delete(b.byID, id)
 				excess--
-				b.slog.Warn("billing: older report dropped from memory", "module", "billing", "report_id", id,
+				b.slog.Debug("billing: older report dropped from memory", "module", "billing", "report_id", id,
 					"bound", maxRetainedReports, "decision", "dropped_from_memory_kept_on_disk")
 				continue
 			}

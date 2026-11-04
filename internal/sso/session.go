@@ -154,7 +154,7 @@ func (a *Authority) refresh(gen uint64) {
 	next, err := a.redeemRefresh(a.cfg.Lifetime, current)
 	if err != nil {
 		retry := isTransient(err) && a.now().Add(refreshRetry).Before(current.claims.Expiry)
-		a.log.Warn("sso.refresh.failed", "receipt", true, "subject", current.subject, "cause", causeOf(err),
+		a.log.Log(context.Background(), refreshLevel(retry), "sso.refresh.failed", "receipt", true, "effect", refreshEffect(retry), "subject", current.subject, "cause", causeOf(err),
 			"retry", retry, "expires_at", current.claims.Expiry.UTC().Format(time.RFC3339), "duration_ms", a.now().Sub(started).Milliseconds())
 		if retry {
 			a.mu.Lock()
@@ -240,7 +240,7 @@ func (a *Authority) Start() {
 	}
 	if err != nil {
 		a.setCause("restore_failed: " + err.Error())
-		a.log.Warn("sso.refresh.failed", "receipt", true, "restore", true, "cause", "sealed_session_unreadable", "error", err.Error())
+		a.log.Log(context.Background(), refreshLevel(false), "sso.refresh.failed", "receipt", true, "effect", refreshEffect(false), "restore", true, "cause", "sealed_session_unreadable", "error", err.Error())
 		a.unseal("sealed_session_unreadable")
 		return
 	}
@@ -276,7 +276,7 @@ func (a *Authority) restore(gen uint64, sealed session, attempt int) {
 			a.restoring, a.cause = false, "restore_failed: "+err.Error()
 		}
 		a.mu.Unlock()
-		a.log.Warn("sso.refresh.failed", "receipt", true, "restore", true, "attempt", attempt, "retry", retry,
+		a.log.Log(context.Background(), refreshLevel(retry), "sso.refresh.failed", "receipt", true, "effect", refreshEffect(retry), "restore", true, "attempt", attempt, "retry", retry,
 			"cause", causeOf(err), "duration_ms", a.now().Sub(started).Milliseconds())
 		if !retry && !isTransient(err) {
 			a.unseal("restore_failed")

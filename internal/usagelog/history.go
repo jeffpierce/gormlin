@@ -108,7 +108,7 @@ func (l *Log) History(now time.Time, days int, loc *time.Location) (seam.UsageHi
 		"month_files", len(months), "requests", reply.Requests, "unpriced", reply.Unpriced, "lines_unreadable", skipped,
 		"decision", "computed_in_memory")
 	if skipped > 0 {
-		l.log.Warn("usage: history skipped unreadable lines", slog.String("module", "usage"), slog.Int("lines", skipped), slog.String("decision", "skipped"))
+		l.log.Warn("usage: history skipped unreadable lines", slog.String("effect", "unreadable lines are left out of the history totals"), slog.String("module", "usage"), slog.Int("lines", skipped), slog.String("decision", "skipped"))
 	}
 	return reply, nil
 }

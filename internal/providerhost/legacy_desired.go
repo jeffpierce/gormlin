@@ -134,7 +134,7 @@ func legacyRequestLimits(snapshot config.Snapshot) *[]seam.RequestLimitRule {
 		out = append(out, rule)
 	}
 	if removed > 0 {
-		slog.Warn("legacy binding limits retired", "module", "providerhost", "configuration_revision", snapshot.Revision, "count", removed)
+		slog.Info("legacy binding limits retired", "module", "providerhost", "configuration_revision", snapshot.Revision, "count", removed)
 	}
 	return &out
 }

@@ -32,7 +32,7 @@ func (a *ModelAdmin) RemoveModelBinding(ctx context.Context, request seam.Provid
 		"route_generation", request.TargetBinding.RouteGeneration, "expected_revision", request.ExpectedRevision)
 	receipt, err := a.resources.Activation.ApplyProviders(ctx, command)
 	if err != nil {
-		a.log.Warn("model binding removal unconfirmed", "module", "config", "receipt", true, "command_id", request.CommandID, "cause", "activation_unconfirmed", "elapsed_ms", time.Since(started).Milliseconds())
+		a.log.Warn("model binding removal unconfirmed", "effect", "the model binding removal may or may not have taken effect; the operator is told it is unconfirmed", "module", "config", "receipt", true, "command_id", request.CommandID, "cause", "activation_unconfirmed", "elapsed_ms", time.Since(started).Milliseconds())
 		return out, modelError(seam.CodeRouteUnavailable, "model_activation_unconfirmed")
 	}
 	readCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)

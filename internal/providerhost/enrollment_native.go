@@ -65,7 +65,7 @@ func (a *EnrollmentAdmin) enrollmentNativeInstallation(ctx context.Context, rout
 }
 
 func (a *EnrollmentAdmin) nativeEnrollmentRefusal(request seam.ProviderEnrollment, cause, provenance string, candidates int) error {
-	a.log.Warn("native enrollment installation refused", "module", "providerhost", "receipt", true,
+	a.log.Info("native enrollment installation refused", "module", "providerhost", "receipt", true,
 		"command_id", request.CommandID, "route_instance_id", request.RouteInstanceID,
 		"expected_revision", request.ExpectedRevision, "executable", request.NativeExecutable,
 		"provenance", provenance, "candidates", candidates, "cause_type", cause)

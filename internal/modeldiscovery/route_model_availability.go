@@ -172,7 +172,7 @@ func (a *Authority) logModelAvailability(observation RouteObservation, applied b
 		decision = "clear_model_unavailable"
 	}
 	attrs := []any{"module", string(seam.ModuleModelDiscovery), "operation_id", mark.OperationID,
-		"decision", decision, "cause", cause, "provider_cause", mark.Cause, "state", mark.State,
+		"decision", decision, "effect", "the model's availability on this route changed", "cause", cause, "provider_cause", mark.Cause, "state", mark.State,
 		"account_id", observation.Route.AccountID, "route_instance_id", observation.Route.RouteInstanceID,
 		"route_type_id", observation.Route.RouteTypeID, "route_generation", observation.Route.RouteGeneration,
 		"credential_reference_id", observation.Route.CredentialReference,

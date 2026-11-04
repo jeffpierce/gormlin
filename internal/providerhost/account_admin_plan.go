@@ -66,7 +66,7 @@ func (a *AccountAdmin) planAccountUpdate(ctx context.Context, snapshot config.Sn
 		plan.modelChangeCause = "account_enabled"
 		plan.modelsAdded, plan.modelCountComplete, plan.modelCountCause = a.resources.countAccountModels(ctx, snapshot, state.Desired, request.AccountID)
 		for _, left := range plan.routeNotices {
-			a.log.Warn("provider account enable left a route disabled", "module", "config", "command_id", request.CommandID,
+			a.log.Info("provider account enable left a route disabled", "module", "config", "command_id", request.CommandID,
 				"account_id", request.AccountID, "route_instance_id", left.RouteInstanceID, "cause", left.Cause)
 		}
 		if len(plan.routeNotices) > 0 {
@@ -117,7 +117,7 @@ func (a *AccountAdmin) refuseStandingAgentDefault(ctx context.Context, snapshot 
 	}
 	for _, definition := range agents {
 		if bindings[string(definition.DefaultModelBindingID)] {
-			a.log.Warn("provider account removal refused: standing agent default", "module", "config", "account_id", accountID,
+			a.log.Info("provider account removal refused: standing agent default", "module", "config", "account_id", accountID,
 				"standing_agent_id", definition.StandingAgentID, "model_binding_id", definition.DefaultModelBindingID)
 			return accountError(seam.CodeConfigConflict, "account_is_standing_agent_default")
 		}

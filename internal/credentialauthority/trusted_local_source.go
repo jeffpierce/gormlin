@@ -102,7 +102,7 @@ func (a *Authority) relaxTrustedLocalPlan(plan ActivationPlan, source SourceReco
 	if requalifyRequested {
 		// The operator asked for this explicitly, so the receipt is available
 		// without debug enabled.
-		a.log.Warn("credential requalification is a no-op for a trusted local credential file", args...)
+		a.log.Info("credential requalification is a no-op for a trusted local credential file", append(args, "receipt", true)...)
 		return plan
 	}
 	a.log.Debug("credential historical pin not enforced against a trusted local credential file", args...)

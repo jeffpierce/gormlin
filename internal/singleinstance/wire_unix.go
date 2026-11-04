@@ -63,12 +63,12 @@ func serveMac(holder *Holder, state *macListenerState) {
 				return
 			default:
 			}
-			holder.log.Warn("single instance accept failed", "module", "singleinstance",
-				"root_key", holder.names.Key, "socket", holder.names.Pipe,
+			holder.logAcceptFailed("socket", holder.names.Pipe,
 				"error_type", "socket_accept", "error", err.Error())
 			time.Sleep(100 * time.Millisecond)
 			continue
 		}
+		holder.logAcceptRecovered()
 		if !state.setActive(conn) {
 			_ = conn.Close()
 			return
@@ -86,7 +86,7 @@ func serveMacConnection(holder *Holder, conn net.Conn) {
 	}
 	payload, err := readMacMessage(conn)
 	if err != nil {
-		holder.log.Warn("single instance read failed", "module", "singleinstance",
+		holder.log.Warn("single instance read failed", "effect", "this forwarded launch request was lost; the instance is not brought forward", "module", "singleinstance",
 			"root_key", holder.names.Key, "error_type", "socket_read", "error", err.Error())
 		return
 	}

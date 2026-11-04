@@ -22,6 +22,7 @@ func (s *StartupSession) startLegacyAdoption() {
 		retryCtx, cancel := context.WithCancel(s.ctx)
 		defer cancel()
 		interval := time.Second
+		warned := false
 		for {
 			if retryCtx.Err() != nil || s.resources.Runtime.Diagnostics().Closed {
 				return
@@ -31,10 +32,17 @@ func (s *StartupSession) startLegacyAdoption() {
 				return
 			}
 			if complete && err == nil {
+				if warned {
+					s.log.Info("legacy adoption retry recovered", "module", "providerhost", "receipt", true)
+				}
 				return
 			}
 			if err != nil {
-				s.log.Warn("legacy adoption retry pending", "module", "providerhost", "cause", startupCause(err), "next_retry_ms", interval.Milliseconds())
+				level := slog.LevelDebug
+				if !warned {
+					level, warned = slog.LevelWarn, true
+				}
+				s.log.Log(retryCtx, level, "legacy adoption retry pending", "module", "providerhost", "cause", startupCause(err), "effect", "legacy accounts are not adopted yet; Gormlin keeps retrying", "next_retry_ms", interval.Milliseconds())
 			}
 			select {
 			case <-retryCtx.Done():

@@ -34,7 +34,7 @@ func (a *Authority) logNotChatModels(ctx context.Context, o RouteObservation, no
 		return
 	}
 	if notChat == len(o.Models) {
-		a.log.Warn("route lists no chat-capable models", "module", string(seam.ModuleModelDiscovery),
+		a.log.Warn("route lists no chat-capable models", "effect", "the model pickers offer nothing for this route", "module", string(seam.ModuleModelDiscovery),
 			"observation_id", o.ID, "account_id", o.Route.AccountID, "route_instance_id", o.Route.RouteInstanceID,
 			"provider_request_id", o.ProviderRequestID, "listed", len(o.Models), "cause", "no_chat_models")
 	}

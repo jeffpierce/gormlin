@@ -21,7 +21,7 @@ func (a *AccountAdmin) rollbackKey(ctx context.Context, request seam.ProviderAcc
 	defer cancel()
 	priorExisted, err := plan.rollback(restoreCtx)
 	if err != nil {
-		a.log.Error("replacement key rollback failed: the stored key changed but the account's activation did not", "module", "credential",
+		a.log.Error("replacement key rollback failed: the stored key changed but the account's activation did not", "effect", "the stored key and the account's applied state disagree until the key is re-entered", "module", "credential",
 			"receipt", true, "command_id", request.CommandID, "account_id", request.AccountID, "source_id", plan.keySource,
 			"activation_cause", activationCause, "cause", "material_restore_failed")
 		return accountError(seam.CodeCredentialUnavailable, "account_key_rollback_failed")
@@ -30,7 +30,7 @@ func (a *AccountAdmin) rollbackKey(ctx context.Context, request seam.ProviderAcc
 	if !priorExisted {
 		restored = "stored_key_removed"
 	}
-	a.log.Warn("replacement key rolled back", "module", "credential", "receipt", true, "command_id", request.CommandID,
+	a.log.Info("replacement key rolled back", "module", "credential", "receipt", true, "command_id", request.CommandID,
 		"account_id", request.AccountID, "source_id", plan.keySource, "activation_cause", activationCause, "outcome", restored)
 	return nil
 }

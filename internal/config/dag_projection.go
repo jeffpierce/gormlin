@@ -87,7 +87,7 @@ func (a *Authority) HydrateDAGAgents(ctx context.Context, revision uint64, agent
 func (a *Authority) dagAgentRefusal(id seam.OpaqueID, revision uint64, err error) *seam.StandingAgentRefusal {
 	refusal := standingReadRefusal(id, revision, err)
 	if a != nil && a.log != nil {
-		a.log.Warn("standing agent summary unavailable", "module", "agents", "standing_agent_id", id,
+		a.log.Warn("standing agent summary unavailable", "effect", "this standing agent is missing from the list shown", "module", "agents", "standing_agent_id", id,
 			"definition_revision", revision, "code", refusal.Code, "cause", refusal.Cause)
 	}
 	return &refusal

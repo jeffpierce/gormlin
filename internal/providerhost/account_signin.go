@@ -64,12 +64,12 @@ func (a *AccountAdmin) LaunchAccountSignIn(ctx context.Context, request seam.Pro
 	}
 	plan, err := codexsignin.NewPlan(resolved.Path, home)
 	if err != nil {
-		a.log.Warn("codex account sign-in refused", "module", "providerhost", "receipt", true, "command_id", request.CommandID,
+		a.log.Info("codex account sign-in refused", "module", "providerhost", "receipt", true, "command_id", request.CommandID,
 			"account_id", request.AccountID, "sign_in_home", home, "codex_path", resolved.Path, "cause", codexsignin.Cause(err))
 		return out, signInError("account_signin_path_not_launchable", home)
 	}
 	if err := codexsignin.Launch(ctx, plan); err != nil {
-		a.log.Warn("codex account sign-in launch failed", "module", "providerhost", "receipt", true, "command_id", request.CommandID,
+		a.log.Warn("codex account sign-in launch failed", "effect", "the Codex sign-in was not started; the operator is told the command to run by hand", "module", "providerhost", "receipt", true, "command_id", request.CommandID,
 			"account_id", request.AccountID, "sign_in_home", home, "command_line", plan.CommandLine(), "cause", codexsignin.Cause(err))
 		return out, signInError("account_signin_launch_failed", plan.CommandLine())
 	}

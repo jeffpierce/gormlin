@@ -25,7 +25,7 @@ func (a *Authority) RaisedPolicyRule(patch seam.ConfigPatch) (seam.PolicyRuleOve
 		out.MoneyRule = firstPolicyRule(live.Config.MoneyLimits, func(r seam.MoneyLimitRule) bool { return r.PolicyID == patch.MoneyLimit.PolicyID })
 	}
 	if out.CountRule == nil && out.TimeRule == nil && out.MoneyRule == nil {
-		a.log.Warn("raised policy rule not in live settings", "module", "config", "revision", live.Revision,
+		a.log.Warn("raised policy rule not in live settings", "effect", "the held turn was not resumed", "module", "config", "revision", live.Revision,
 			"count_rule", patch.RequestLimit != nil, "time_rule", patch.TimeLimit != nil, "money_rule", patch.MoneyLimit != nil)
 		return seam.PolicyRuleOverride{}, configError(seam.CodePolicyUnavailable, "policy_ruling_raised_rule_missing",
 			"The raised limit is not in the saved settings, so the held turn was not resumed.")

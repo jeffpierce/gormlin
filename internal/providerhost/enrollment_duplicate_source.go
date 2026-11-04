@@ -37,7 +37,7 @@ func (a *EnrollmentAdmin) refuseDuplicateSource(ctx context.Context, snapshot co
 	}
 	summaries, err := a.resources.Credentials.ReadSourceSummaries(ctx)
 	if err != nil {
-		a.log.Warn("provider enrollment duplicate-source check unavailable", "module", "config", "command_id", request.CommandID,
+		a.log.Error("provider enrollment duplicate-source check unavailable", "effect", "the enrollment was refused; nothing was changed", "module", "config", "command_id", request.CommandID,
 			"account_id", request.AccountID, "cause", "source_summary_unavailable")
 		return enrollmentError(seam.CodeCredentialUnavailable, "enrollment_source_lookup_unavailable")
 	}
@@ -76,7 +76,7 @@ func (a *EnrollmentAdmin) refuseEnvironmentKeyPasted(ctx context.Context, snapsh
 	defer zeroSecret(key)
 	sourceID, accountID, _, err := a.pastedKeyHolder(ctx, holders, string(keyed.provider), routeType, request.CredentialSourceID, key)
 	if err != nil {
-		a.log.Warn("environment key duplicate check unavailable; enrolling without it", "module", "config", "command_id", request.CommandID,
+		a.log.Warn("environment key duplicate check unavailable; enrolling without it", "effect", "the account is enrolled without checking that another account does not hold the same key", "module", "config", "command_id", request.CommandID,
 			"account_id", request.AccountID, "route_type_id", routeType, "environment_name", envName, "cause", "material_scan_failed")
 		return nil
 	}
@@ -88,7 +88,7 @@ func (a *EnrollmentAdmin) refuseEnvironmentKeyPasted(ctx context.Context, snapsh
 }
 
 func (a *EnrollmentAdmin) refuseHeld(snapshot config.Snapshot, request seam.ProviderRouteEnrollment, routeType, kind string, existing credentialauthority.SourceSummary, envName, cause string) error {
-	a.log.Warn("provider enrollment refused: credential already enrolled", "module", "config", "receipt", true,
+	a.log.Info("provider enrollment refused: credential already enrolled", "module", "config", "receipt", true,
 		"command_id", request.CommandID, "account_id", request.AccountID, "route_type_id", routeType,
 		"source_kind", kind, "existing_account_id", existing.AccountID, "existing_source_id", existing.SourceID,
 		"existing_source_class", existing.Class, "environment_name", envName, "cause", cause)

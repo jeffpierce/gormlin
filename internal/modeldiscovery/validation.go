@@ -45,7 +45,7 @@ func validateModels(list seam.ProviderModelList) ([]byte, error) {
 		}
 		sanitizeOptionalModelFacts(&m)
 		if cause := modelProblem(m, ids); cause != "" {
-			slog.Warn("provider model skipped", "module", "model-discovery", "model_id", m.ID, "cause", cause)
+			slog.Warn("provider model skipped", "effect", "the model is left out of the list the pickers offer", "module", "model-discovery", "model_id", m.ID, "cause", cause)
 			continue
 		}
 		ids[m.ID] = struct{}{}
@@ -134,7 +134,7 @@ func sanitizeCapabilityMap(modelID, field string, values map[string]seam.ModelCa
 }
 
 func optionalFactWarning(modelID, field string) {
-	slog.Warn("provider model optional metadata ignored", "module", "model-discovery", "model_id", modelID,
+	slog.Debug("provider model optional metadata ignored", "module", "model-discovery", "model_id", modelID,
 		"field", field, "cause", "invalid_shape")
 }
 

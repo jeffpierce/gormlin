@@ -248,7 +248,7 @@ func optionalBool(raw json.RawMessage, modelID, field string) *bool {
 }
 
 func optionalMetadataWarning(modelID, field, cause string) {
-	slog.Warn("provider model optional metadata ignored", "provider", "anthropic", "model_id", modelID, "field", field, "cause", cause)
+	slog.Debug("provider model optional metadata ignored", "provider", "anthropic", "model_id", modelID, "field", field, "cause", cause)
 }
 
 func jsonString(raw json.RawMessage) (string, bool) {

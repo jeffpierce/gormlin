@@ -125,12 +125,12 @@ func (a *AccountAdmin) planReplaceKey(ctx context.Context, snapshot config.Snaps
 		count, cause = a.verifyKey(ctx, keyed.provider, string(secret))
 	}
 	if cause == "credential_rejected" || cause == "api_key_invalid" {
-		a.log.Warn("replacement key rejected by provider; nothing saved", "module", "config", "receipt", true, "command_id", request.CommandID,
+		a.log.Info("replacement key rejected by provider; nothing saved", "module", "config", "receipt", true, "command_id", request.CommandID,
 			"account_id", request.AccountID, "provider", keyed.provider, "cause", cause)
 		return plan, accountError(seam.CodeAuthRejected, "account_key_rejected")
 	}
 	if cause != "" {
-		a.log.Warn("replacement key could not be verified; saving without proof", "module", "config", "command_id", request.CommandID,
+		a.log.Warn("replacement key could not be verified; saving without proof", "effect", "the replacement key is saved without being proven against the provider", "module", "config", "command_id", request.CommandID,
 			"account_id", request.AccountID, "provider", keyed.provider, "cause", cause)
 	}
 	enrollment := &EnrollmentAdmin{config: a.config, resources: a.resources, log: a.log}
@@ -177,13 +177,13 @@ func (a *AccountAdmin) planReplaceKey(ctx context.Context, snapshot config.Snaps
 		}
 		snapshot, err := material.CaptureAPIKey(op, ref.SourceID)
 		if err != nil {
-			a.log.Warn("replacement key not stored: the current stored key could not be captured for rollback", "module", "credential",
+			a.log.Error("replacement key not stored: the current stored key could not be captured for rollback", "effect", "the key replacement was refused; the old key is unchanged", "module", "credential",
 				"command_id", request.CommandID, "account_id", request.AccountID, "source_id", ref.SourceID, "cause", "material_capture_failed")
 			return accountError(seam.CodeCredentialUnavailable, "account_key_store_unavailable")
 		}
 		if err := material.PutAPIKey(op, ref.SourceID, request.AccountID, string(keyed.provider), route.TypeID, key); err != nil {
 			snapshot.Wipe()
-			a.log.Warn("replacement key could not be stored", "module", "credential", "command_id", request.CommandID,
+			a.log.Error("replacement key could not be stored", "effect", "the key replacement was refused; the old key is unchanged", "module", "credential", "command_id", request.CommandID,
 				"account_id", request.AccountID, "source_id", ref.SourceID, "cause", "material_store_failed")
 			return accountError(seam.CodeCredentialUnavailable, "account_key_store_unavailable")
 		}

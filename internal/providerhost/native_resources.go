@@ -173,7 +173,7 @@ func (o *nativeResourceOwner) close(ctx context.Context) error {
 	}
 	if o.log != nil {
 		if result != nil {
-			o.log.Warn("native resource close unconfirmed", "module", "providerhost", "receipt", true, "resource_count", len(bundles), "cause_type", "close_unconfirmed")
+			o.log.Warn("native resource close unconfirmed", "effect", "native resources may still be running after shutdown", "module", "providerhost", "receipt", true, "resource_count", len(bundles), "cause_type", "close_unconfirmed")
 		} else {
 			o.log.Info("native resources closed", "module", "providerhost", "receipt", true, "resource_count", len(bundles), "cause_type", "closed")
 		}
@@ -199,7 +199,7 @@ func (o *nativeResourceOwner) rememberRoute(route string, generation int, bundle
 
 func (o *nativeResourceOwner) refusal(executable, cause string) error {
 	if o != nil && o.log != nil {
-		o.log.Warn("native resources refused", "module", "providerhost", "receipt", true, "executable", executable, "cause_type", cause)
+		o.log.Info("native resources refused", "module", "providerhost", "receipt", true, "executable", executable, "cause_type", cause)
 	}
 	return nativeResourceFailure(cause)
 }

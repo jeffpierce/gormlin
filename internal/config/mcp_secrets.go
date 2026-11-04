@@ -86,7 +86,7 @@ func openMCPEnvironment(servers []seam.MCPServerConfig) (upgrade bool) {
 			if err != nil {
 				// Kept in protected form: the MCP manager refuses to start the server
 				// and Admin shows the cause, and the stored value is not lost.
-				slog.Default().Error("mcp environment secret could not be opened; the server will not start", "module", "config", "server", server.Name,
+				slog.Default().Error("mcp environment secret could not be opened; the server will not start", "effect", "this MCP server will not start; its stored value is kept", "effect", "this MCP server will not start; its stored value is kept", "module", "config", "server", server.Name,
 					"variable", name, "store", secretstore.Method(), "receipt", true, "cause", err.Error())
 				continue
 			}

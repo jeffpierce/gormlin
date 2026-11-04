@@ -83,7 +83,7 @@ func New(cfg Config) *Authority {
 	a := &Authority{cfg: cfg, log: log.With(seam.LogKeyModule, string(seam.ModuleSSO)), http: cfg.HTTP, now: cfg.Now,
 		providers: map[string]*providerEntry{}, loops: map[*loopback]struct{}{}}
 	if cfg.Vault == nil {
-		a.log.Warn("sso: refresh token cannot be sealed; sessions end when Gormlin exits", "receipt", true,
+		a.log.Warn("sso: refresh token cannot be sealed; sessions end when Gormlin exits", "effect", "the sign-in session ends when Gormlin exits and must be repeated at next start", "receipt", true,
 			"cause", errorText(cfg.VaultError))
 	}
 	return a

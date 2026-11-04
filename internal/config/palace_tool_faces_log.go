@@ -27,7 +27,7 @@ func (a *Authority) logPalaceToolFaceRefusal(cmd seam.ConfigApplyCommand, observ
 	if cmd.Patch.PalaceToolFace != nil {
 		requested = append(requested, migrateLegacyPalaceToolFace(*cmd.Patch.PalaceToolFace).ID)
 	}
-	a.log.Warn("palace tool faces edit refused", "module", "config", "receipt", true,
+	a.log.Info("palace tool faces edit refused", "module", "config", "receipt", true,
 		"command_id", cmd.CommandID, "observed_revision", observed,
 		"face_ids", requested, "cause", cause.Error())
 }

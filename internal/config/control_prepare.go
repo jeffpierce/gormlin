@@ -71,7 +71,7 @@ func (a *Authority) prepareControl(_ context.Context, cmd seam.ConfigApplyComman
 			return nil, err
 		}
 		for _, issue := range issues {
-			a.log.Warn("configuration file key skipped", "module", "config", "field", issue.Field, "cause", issue.Cause, "file_digest", cmd.FileInput.Digest)
+			a.log.Warn("configuration file key skipped", "effect", "the skipped key is not applied; the rest of the file input is", "module", "config", "field", issue.Field, "cause", issue.Cause, "file_digest", cmd.FileInput.Digest)
 		}
 	}
 	patchCommand := cmd

@@ -100,10 +100,12 @@ func (r *routeRecovery) logRecoveryFailure(id string, row providerruntime.RouteU
 	if note.repeat {
 		r.log.Debug("provider route recovery failed", append(args, "repeat", true)...)
 	} else {
-		r.log.Warn("provider route recovery failed", args...)
+		// A first failed attempt is recovery in progress, not yet a defect: the
+		// retry bound below is what raises the warning.
+		r.log.Info("provider route recovery failed", append(args, "receipt", true)...)
 	}
 	if note.bound {
-		r.log.Warn("provider route recovery retry bound reached", append(args, "retry_bound", recoveryRetryBound,
+		r.log.Warn("provider route recovery retry bound reached", append(args, "effect", "the route stays unavailable and is retried only on route change, route use, or the parked retry", "retry_bound", recoveryRetryBound,
 			"parked_retry_ms", recoveryParkedRetry.Milliseconds(), "resumes_on", "route_change,route_use,parked_retry")...)
 	}
 }
