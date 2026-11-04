@@ -18,6 +18,10 @@ func TestRunCauseSeparatesWorkerQuestionFromFailedTasks(t *testing.T) {
 	if got := runCause(asking, jobfiles.StateHeld); got != "worker_question" {
 		t.Fatalf("worker hold cause = %q", got)
 	}
+	waiting := &runDoc{Tasks: []*taskDoc{{State: "completed"}, {State: "held", Reason: "admission_refused"}}}
+	if got := runCause(waiting, jobfiles.StateHeld); got != "admission_held" {
+		t.Fatalf("admission-refused cause = %q", got)
+	}
 	if got := runCause(stuck, jobfiles.StateRunning); got != "" {
 		t.Fatalf("running run cause = %q", got)
 	}

@@ -174,6 +174,8 @@ func toastText(event seam.AlertEvent) (string, string) {
 		switch event.Reason {
 		case "blocked_by_failed_tasks":
 			return "Gormlin needs a ruling", "A run is stuck on failed tasks. Open the Board to retry or stop it."
+		case "admission_held":
+			return "Gormlin needs a ruling", "A run is waiting to start a task. Open the Board to see why."
 		case "worker_question":
 			return "Gormlin needs a ruling", "A worker is waiting for your answer. Open the Board to reply."
 		}

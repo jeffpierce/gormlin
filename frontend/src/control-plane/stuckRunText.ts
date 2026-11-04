@@ -7,7 +7,10 @@ const names = (items: readonly string[]): string => items.length < 3 ? items.joi
 /** Says why a held run with no worker question waits: which tasks failed, were cancelled or interrupted, and which unfinished tasks depend on them (directly or through other waiting tasks). */
 export function stuckRunText(tasks: readonly DAGTaskSnapshot[]): string {
   const blockers = tasks.filter((task) => task.state in BLOCKERS);
-  if (blockers.length === 0) return 'No task is running and the run has not finished.';
+  if (blockers.length === 0) {
+    const waitingToStart = tasks.find((task) => task.state === 'held' && task.reason && task.reason !== 'operator_wait');
+    return waitingToStart ? `${waitingToStart.spec.key} is waiting to start (${waitingToStart.reason}).` : 'No task is running and the run has not finished.';
+  }
   const stopped = new Set(blockers.map((task) => task.spec.key));
   const waiting: string[] = [];
   for (let grew = true; grew;) {
