@@ -5,6 +5,8 @@ export interface SlashCommand {
   readonly text: string;
   readonly description: string;
   readonly handler: 'host' | 'frontend';
+  /** The command prefixes a message typed after it: choosing it inserts the text plus a space. */
+  readonly takes_message?: boolean;
   readonly common: boolean;
   readonly run_on_enter: boolean;
 }

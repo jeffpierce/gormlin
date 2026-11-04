@@ -1,10 +1,12 @@
 {
   "schema": "slash-commands.v1",
-  "about": "The chat composer's slash commands. Go (internal/message compactionSlashMethod) and the shell's slash menu both read this file; do not copy names elsewhere. handler: host = sent as message text and recognized by the host; frontend = handled by the shell composer and never sent. common = listed before 'All commands'. run_on_enter = choosing the row with Enter runs it exactly as typing and sending would.",
+  "about": "The chat composer's slash commands. Go (internal/message compactionSlashMethod) and the shell's slash menu both read this file; do not copy names elsewhere. handler: host = sent as message text and recognized by the host; frontend = handled by the shell composer and never sent. common = listed before 'All commands'. takes_message = the command prefixes a message typed after it (choosing it inserts the text plus a space and never runs it). hint = the routing hint (internal/routing hintOf) the host derives from a message starting with the command. run_on_enter = choosing the row with Enter runs it exactly as typing and sending would.",
   "commands": [
     { "text": "/new", "description": "Start a new conversation", "handler": "frontend", "common": true, "run_on_enter": true },
     { "text": "/compact", "description": "Compact the context (controlled)", "handler": "host", "method": "controlled", "common": true, "run_on_enter": false },
     { "text": "/compact summarize", "description": "Compact the context by summarizing it", "handler": "host", "method": "summarize", "common": true, "run_on_enter": false },
-    { "text": "/compact controlled", "description": "Compact the context (same as /compact)", "handler": "host", "method": "controlled", "common": false, "run_on_enter": false }
+    { "text": "/compact controlled", "description": "Compact the context (same as /compact)", "handler": "host", "method": "controlled", "common": false, "run_on_enter": false },
+    { "text": "/deep", "description": "Ask a route pool for a deep member: /deep <message>", "handler": "host", "hint": "deep", "takes_message": true, "common": false, "run_on_enter": false },
+    { "text": "/quick", "description": "Ask a route pool for a quick member: /quick <message>", "handler": "host", "hint": "quick", "takes_message": true, "common": false, "run_on_enter": false }
   ]
 }
