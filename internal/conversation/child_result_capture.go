@@ -98,6 +98,7 @@ func (s *Store) captureChildResult(ctx context.Context, producer *WorkProducer, 
 	if err = producer.validFor(s); err != nil {
 		return empty, err
 	}
+	obs.CloseoutRolloverCommandID = closeoutRolloverFor(obs)
 	st.mu.Lock()
 	if existing, ok := st.resultForSourceLocked(command.ChildWorkOriginID, command.Source); ok {
 		st.mu.Unlock()

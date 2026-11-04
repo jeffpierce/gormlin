@@ -89,5 +89,6 @@ func (s *Store) BeginContextRollover(ctx context.Context, in seam.ContextRollove
 	hub.mu.Unlock()
 	s.log.Info("conversation.context_rollover.started", "module", "conversation", "command_id", in.CommandID,
 		"predecessor_conversation_id", predecessor.ConversationID, "head_id", predecessor.HeadID, "generation", predecessor.Generation, "trigger", in.Trigger)
+	s.markCloseoutRollover(in.SourceOperationID, in.CommandID)
 	return view, nil
 }

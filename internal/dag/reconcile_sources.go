@@ -69,6 +69,9 @@ func (s *Store) qualifiedAttemptObservations(ctx context.Context, producer *conv
 func (s *Store) qualifiesSource(ctx context.Context, id seam.WorkProducerIdentity, origin seam.OpaqueID, obs seam.ChildResultObservation) (bool, error) {
 	switch obs.Source.Kind {
 	case "provider_result", "recovered_completion", "recovery_retirement", "native_local_abandon", "ordinary_local_abandon", "operator_work_stop":
+		if s.invocationsLeftBehind(origin) {
+			return true, nil
+		}
 		_, found, err := readDAGInvocation(ctx, s.conversations, id, origin, obs.Source.OperationID)
 		return found, err
 	case "restart_interrupted":
@@ -90,6 +93,9 @@ func (s *Store) effectiveSource(ctx context.Context, id seam.WorkProducerIdentit
 		return true, nil
 	}
 	if obs.Source.Kind != "admission_decision" {
+		if s.invocationsLeftBehind(origin) {
+			return !s.leftBehindRolloverCloseout(obs), nil
+		}
 		latest, found, err := readDAGInvocation(ctx, s.conversations, id, origin, "")
 		if err != nil {
 			return false, err
@@ -121,4 +127,38 @@ func (s *Store) invocationOperation(ctx context.Context, id seam.WorkProducerIde
 		return "", err
 	}
 	return string(latest.Invocation.Accepted.OperationID), nil
+}
+
+// invocationsLeftBehind reports that this process holds no invocation of the
+// child origin at all: its invocations ran in an earlier boot and are not
+// retained across a restart. The result captured in the child's job file is
+// then the retained fact, as with restart_interrupted. An origin that has any
+// invocation in this process is still checked against it exactly.
+func (s *Store) invocationsLeftBehind(origin seam.OpaqueID) bool {
+	return !s.conversations.WorkOriginHasInvocation(origin)
+}
+
+// leftBehindRolloverCloseout applies the live rule to a result whose
+// invocation did not survive a restart: a completed closeout of a context
+// rollover is a historical handoff, not the task's result, until the
+// successor's own result exists. The rollover is read from the successor's
+// transcript fact; a rollover that never committed left no record.
+func (s *Store) leftBehindRolloverCloseout(obs seam.ChildResultObservation) bool {
+	if obs.Outcome != seam.OutcomeCompleted {
+		return false
+	}
+	// The retained result carries the rollover it closed out. Results written
+	// before that field existed carry none and keep the committed-rollover
+	// check below, which cannot see a rollover that never committed.
+	if s.closeoutOf != nil {
+		if _, marked := s.closeoutOf(obs.ResultID); marked {
+			return true
+		}
+	} else if _, marked := s.conversations.ChildResultCloseoutRollover(obs.ResultID); marked {
+		return true
+	}
+	if s.hasRollover != nil {
+		return s.hasRollover(obs.Source.OperationID)
+	}
+	return s.conversations.OperationHasRollover(obs.Source.OperationID)
 }
