@@ -3,11 +3,16 @@ import type { UIEventInput } from '../bridge/uiEventClient';
 import { setupCause } from './setupDiagnostics';
 
 type Choice = Exclude<PageAccessibilityPolicy, ''>;
-interface Pending { choice: Choice; command: string; revision?: number; baseline?: PageAccessibilityPolicy; rejected?: boolean }
+interface Pending { choice: Choice; command: string; revision?: number; baseline?: PageAccessibilityPolicy; rejected?: boolean; rebased?: boolean }
 export interface PageAccessibilityState { readonly loaded: boolean; readonly version: number; readonly preference?: PageAccessibilityPolicy; readonly revision?: number; readonly persisting: boolean; readonly error: string }
 /**
  * Shares the actual config authority. It makes one attempt per action: a failure is shown with the host's cause and an
  * explicit Retry (read()), and nothing is retried automatically.
+ *
+ * A stale revision (ERR-CONFIG-STALE) is optimistic-concurrency CAS, not a failure: Gormlin itself writes several setup
+ * settings close together. The protocol is: read the newer revision once; if the field this edit sets is unchanged there,
+ * re-apply the same intent onto it once as a fresh command (INFO config.write_rebased); if it changed, that is a real
+ * conflict, shown with Retry (INFO config.write_conflict). A second stale after a rebase is shown as a failure. It never loops.
  */
 export class PageAccessibilityOwner {
   private version = 0;
@@ -18,6 +23,8 @@ export class PageAccessibilityOwner {
   private ready = false;
   private epoch = 0;
   private working = false;
+  private rerun = false;
+  private override = false;
   private refresh = false;
   private error = '';
   private listener?: (state: PageAccessibilityState) => void;
@@ -27,7 +34,7 @@ export class PageAccessibilityOwner {
   stop(): void { this.alive = false; this.epoch += 1; this.listener = undefined; }
   setReady(ready: boolean): void { this.ready = ready; if (ready) void this.run(); }
   /** The operator's Retry: read again, and resend a pending choice with its same command id (or rebase it after a stale refusal). */
-  read(): void { this.refresh = true; void this.run(); }
+  read(): void { this.override = true; if (this.pending) this.pending.rebased = false; this.refresh = true; void this.run(); }
   choose(choice: Choice): void {
     if (this.pending) this.queued = choice;
     else this.pending = { choice, command: this.mint(), revision: this.current?.revision, baseline: this.current?.preference };
@@ -52,20 +59,34 @@ export class PageAccessibilityOwner {
       }
       let pending = this.pending; if (!pending || !this.valid(epoch)) return;
       if (pending.rejected) {
-        if (this.current!.preference !== pending.baseline) {
-          this.report({ level: 'info', event: 'onboarding.accessibility_changed', surface: 'onboarding', operation_id: pending.command });
-          this.pending = undefined; this.queued = undefined; this.error = ''; this.publish(); return;
+        // The newer revision was just read. If the field this edit sets changed there, that is a real conflict: show it,
+        // keep the choice, and let the operator's Retry apply it on top.
+        if (this.current!.preference !== pending.baseline && !this.override) {
+          this.error = `Accessibility preference was changed by another edit (now "${this.current!.preference}"). Your choice was not applied; Retry applies it on top.`;
+          this.report({ level: 'info', event: 'config.write_conflict', surface: 'onboarding', operation_id: pending.command, fields: { field: 'general.page_accessibility_policy', stale_revision: pending.revision ?? null, current_revision: this.current!.revision } });
+          this.publish(); return;
         }
-        pending = { choice: this.queued ?? pending.choice, command: this.mint(), revision: this.current!.revision, baseline: this.current!.preference };
-        this.pending = pending; this.queued = undefined;
+        const staleRevision = pending.revision ?? null;
+        pending = { choice: this.queued ?? pending.choice, command: this.mint(), revision: this.current!.revision, baseline: this.current!.preference, rebased: true };
+        this.pending = pending; this.queued = undefined; this.error = '';
+        this.report({ level: 'info', event: 'config.write_rebased', surface: 'onboarding', operation_id: pending.command, fields: { field: 'general.page_accessibility_policy', stale_revision: staleRevision, new_revision: this.current!.revision } });
       }
       if (pending.revision === undefined) { pending.revision = this.current!.revision; pending.baseline = this.current!.preference; }
       stage = 'persist';
       const receipt = await this.client.applyConfig({ command_id: pending.command, expected_revision: pending.revision, patch: { general: { page_accessibility_policy: pending.choice } } });
       if (this.valid(epoch)) this.received(pending, receipt);
     } catch (cause) {
-      if (this.valid(epoch)) { if (stage === 'persist' && setupCause(cause) === 'ERR-CONFIG-STALE' && this.pending) this.pending.rejected = true; this.failed(stage, cause); }
-    } finally { this.working = false; }
+      if (this.valid(epoch)) {
+        if (stage === 'persist' && setupCause(cause) === 'ERR-CONFIG-STALE' && this.pending) {
+          this.pending.rejected = true;
+          if (!this.pending.rebased) { this.rerun = true; return; }
+        }
+        this.failed(stage, cause);
+      }
+    } finally {
+      this.working = false; this.override = false;
+      if (this.rerun) { this.rerun = false; void this.run(); }
+    }
   }
   private received(pending: Pending, receipt: ConfigApplyReceipt): void {
     if (receipt.outcome === 'applied' && receipt.resulting_revision !== null) {
@@ -76,6 +97,7 @@ export class PageAccessibilityOwner {
       this.queued = undefined; this.publish(); return;
     }
     if (receipt.outcome === 'rejected') pending.rejected = true;
+    if (receipt.outcome === 'rejected' && receipt.error_code === 'ERR-CONFIG-STALE' && !pending.rebased) { this.rerun = true; return; }
     this.failed('persist', { code: receipt.error_code ?? receipt.outcome });
   }
 }

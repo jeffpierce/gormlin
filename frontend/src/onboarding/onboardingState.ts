@@ -15,6 +15,7 @@ interface PendingChoice {
   revision?: number;
   baseline?: OnboardingPreference;
   rejected?: boolean;
+  rebased?: boolean;
 }
 interface Dependencies {
   client: Pick<RequestPolicyClient, 'readConfig' | 'applyConfig'>;
@@ -33,6 +34,11 @@ function classifiedCause(value: unknown): string {
  * One mounted workspace keeps the identity of a possibly committed write. It makes one attempt per action: a failure is
  * shown with the host's cause and an explicit Retry (retry()), and nothing is retried automatically. Completion is a
  * preference, never admission.
+ *
+ * A stale revision (ERR-CONFIG-STALE) is optimistic-concurrency CAS, not a failure: Gormlin itself writes several setup
+ * settings close together. The protocol is: read the newer revision once; if the field this edit sets is unchanged there,
+ * re-apply the same intent onto it once as a fresh command (INFO config.write_rebased); if it changed, that is a real
+ * conflict, shown with Retry (INFO config.write_conflict). A second stale after a rebase is shown as a failure. It never loops.
  */
 export class OnboardingStateOwner {
   private current?: { revision: number; preference: OnboardingPreference };
@@ -45,6 +51,8 @@ export class OnboardingStateOwner {
   private ready = false;
   private epoch = 0;
   private working = false;
+  private rerun = false;
+  private override = false;
   private listener?: (state: OnboardingState) => void;
   private error = '';
   private readonly mint: () => string;
@@ -57,7 +65,7 @@ export class OnboardingStateOwner {
   stop(): void { this.alive = false; this.epoch += 1; this.listener = undefined; }
   setReady(ready: boolean): void { this.ready = ready; if (ready) void this.run(); }
   /** The operator's Retry: read again, and resend a pending choice with its same command id (or rebase it after a stale refusal). */
-  retry(): void { this.refresh = true; void this.run(); }
+  retry(): void { this.override = true; if (this.pending) this.pending.rebased = false; this.refresh = true; void this.run(); }
   open(): void { this.opened = true; this.refresh = true; this.publish(); void this.run(); }
   finish(choice: OnboardingChoice): void {
     this.workspace = true; this.opened = false;
@@ -68,9 +76,9 @@ export class OnboardingStateOwner {
     this.publish(); void this.run();
   }
   private publish(): void { if (this.alive) this.listener?.(this.snapshot()); }
-  private report(event: string, cause?: string): void {
+  private report(event: string, cause?: string, extra: Record<string, string | number | boolean | null> = {}): void {
     this.dependencies.report({ level: cause ? 'warn' : 'info', event, surface: 'onboarding', ...(cause ? { cause } : {}),
-      operation_id: this.pending?.command, fields: { revision: this.pending?.revision ?? this.current?.revision ?? null, observed_revision: this.current?.revision ?? null } });
+      operation_id: this.pending?.command, fields: { revision: this.pending?.revision ?? this.current?.revision ?? null, observed_revision: this.current?.revision ?? null, ...extra } });
   }
   private failed(stage: 'read' | 'persist', value: unknown): void {
     const cause = classifiedCause(value);
@@ -100,13 +108,17 @@ export class OnboardingStateOwner {
       pending = this.pending;
       if (!pending) return;
       if (pending.rejected) {
-        // A rejected receipt proves no commit. Re-read before creating a new
-        // command; preserve a later writer's changed preference, including '' .
-        if (this.current!.preference !== pending.baseline) {
-          this.report('onboarding.preference_changed'); this.pending = undefined; this.queued = undefined; this.error = ''; this.publish(); return;
+        // A rejected receipt proves no commit. The newer revision was just read. If the field this edit sets changed there,
+        // that is a real conflict: show it, keep the choice, and let the operator's Retry apply it on top.
+        if (this.current!.preference !== pending.baseline && !this.override) {
+          this.error = `Setup preference was changed by another edit (now "${this.current!.preference}"). Your choice was not applied; Retry applies it on top.`;
+          this.report('config.write_conflict', undefined, { field: 'general.onboarding', stale_revision: pending.revision ?? null, current_revision: this.current!.revision });
+          this.publish(); return;
         }
-        pending = { choice: this.queued ?? pending.choice, command: this.mint(), revision: this.current!.revision, baseline: this.current!.preference };
-        this.pending = pending; this.queued = undefined;
+        const staleRevision = pending.revision ?? null;
+        pending = { choice: this.queued ?? pending.choice, command: this.mint(), revision: this.current!.revision, baseline: this.current!.preference, rebased: true };
+        this.pending = pending; this.queued = undefined; this.error = '';
+        this.report('config.write_rebased', undefined, { field: 'general.onboarding', stale_revision: staleRevision, new_revision: this.current!.revision });
       }
       if (pending.revision === undefined) { pending.revision = this.current!.revision; pending.baseline = this.current!.preference; }
       stage = 'persist';
@@ -116,12 +128,18 @@ export class OnboardingStateOwner {
       this.received(pending, receipt);
     } catch (cause) {
       if (this.valid(epoch)) {
-        // A typed stale refusal is a proven noncommit. Transport failure and
+        // A typed stale refusal is a proven noncommit: rebase once (see the class comment). Transport failure and
         // unknown outcome retain the exact command and expected revision.
-        if (stage === 'persist' && classifiedCause(cause) === 'ERR-CONFIG-STALE' && this.pending) this.pending.rejected = true;
+        if (stage === 'persist' && classifiedCause(cause) === 'ERR-CONFIG-STALE' && this.pending) {
+          this.pending.rejected = true;
+          if (!this.pending.rebased) { this.rerun = true; return; }
+        }
         this.failed(stage, cause);
       }
-    } finally { this.working = false; }
+    } finally {
+      this.working = false; this.override = false;
+      if (this.rerun) { this.rerun = false; void this.run(); }
+    }
   }
   private received(pending: PendingChoice, receipt: ConfigApplyReceipt): void {
     if (receipt.outcome === 'applied' && receipt.resulting_revision !== null) {
@@ -131,6 +149,7 @@ export class OnboardingStateOwner {
       this.queued = undefined; this.publish(); return;
     }
     if (receipt.outcome === 'rejected') pending.rejected = true;
+    if (receipt.outcome === 'rejected' && receipt.error_code === 'ERR-CONFIG-STALE' && !pending.rebased) { this.rerun = true; return; }
     this.failed('persist', { code: receipt.error_code ?? receipt.outcome });
   }
 }
