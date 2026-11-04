@@ -53,7 +53,11 @@ type ProviderCommand struct {
 	SubjectIntents      []credentialauthority.SubjectPinIntent
 	TargetRoutes        []string
 	Excluded            map[string]providerruntime.RouteUnavailable
-	control             *config.PreparedControlChange
+	// QuietRepeat marks a background route-recovery retry of a failure its
+	// owner already reported at WARN (providerhost/route_recovery_state.go).
+	// This command's own failure logs drop to DEBUG; no decision changes.
+	QuietRepeat bool
+	control     *config.PreparedControlChange
 }
 
 type providerPreparation struct {

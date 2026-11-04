@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"sort"
 	"strings"
@@ -127,14 +128,20 @@ func (a *Authority) excludeProviderRoute(p *providerPreparation, route providerc
 	}
 	row := UnavailableRoute(route, stage, err, p.command.Config.CommandID, generation)
 	target := providerRouteTarget(p.command, route.ID)
-	message := "provider route excluded from publication"
+	// An exclusion the runtime already records, or a recovery retry of its own
+	// reported failure, is an unchanged state: DEBUG, not a WARN per command.
+	repeat := a.alreadyUnavailable(row) || target && p.command.QuietRepeat
+	message, level := "provider route excluded from publication", slog.LevelWarn
 	if target {
 		message = "provider command failed on target route"
 	}
-	a.log.Warn(message, "module", "config", "component", "provider-activation",
+	if repeat {
+		level = slog.LevelDebug
+	}
+	a.log.Log(context.Background(), level, message, "module", "config", "component", "provider-activation",
 		"command_id", row.CommandID, "attempt_id", p.attempt, "route_instance_id", row.RouteInstanceID,
 		"account_id", row.AccountID, "route_type_id", row.RouteTypeID, "stage", stage, "cause", row.Cause,
-		"errno", diagnosticErrno(err), "error_type", fmt.Sprintf("%T", err), "target", target)
+		"errno", diagnosticErrno(err), "error_type", fmt.Sprintf("%T", err), "target", target, "repeat", repeat)
 	if target {
 		return routeFailure(row, err)
 	}
@@ -151,6 +158,20 @@ func (a *Authority) excludeProviderRoute(p *providerPreparation, route providerc
 		}
 	}
 	return nil
+}
+
+// alreadyUnavailable reports whether the active runtime already records this
+// route unavailable at the same stage for the same cause.
+func (a *Authority) alreadyUnavailable(row providerruntime.RouteUnavailable) bool {
+	if a.runtime == nil {
+		return false
+	}
+	for _, live := range a.runtime.Diagnostics().Unavailable {
+		if live.RouteInstanceID == row.RouteInstanceID && live.Stage == row.Stage && live.Cause == row.Cause {
+			return true
+		}
+	}
+	return false
 }
 
 func (a *Authority) adoptProviderExclusions(p *providerPreparation) error {

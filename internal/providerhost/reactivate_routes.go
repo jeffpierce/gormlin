@@ -26,7 +26,8 @@ func (r *Resources) ReactivateRoutes(ctx context.Context, authority *config.Auth
 	return nil
 }
 
-func (r *Resources) reactivateRoutes(ctx context.Context, authority *config.Authority, routeIDs []string) error {
+// quiet marks a background retry of a failure route recovery already reported.
+func (r *Resources) reactivateRoutes(ctx context.Context, authority *config.Authority, routeIDs []string, quiet bool) error {
 	ctx, finish, err := r.beginPreparation(ctx)
 	if err != nil {
 		return err
@@ -45,6 +46,7 @@ func (r *Resources) reactivateRoutes(ctx context.Context, authority *config.Auth
 			return err
 		}
 		cmd.TargetRoutes = append([]string(nil), routeIDs...)
+		cmd.QuietRepeat = quiet
 		_, err = r.Activation.ApplyProviders(ctx, cmd)
 		if err == nil {
 			return nil
