@@ -74,39 +74,6 @@ func (a *Authority) stopTimerLocked() {
 	}
 }
 
-// seal writes the refresh token unless the session changed meanwhile. vaultMu
-// orders it with removal, so a sign-out never races a late write.
-func (a *Authority) seal(s *session, gen uint64) {
-	if a.cfg.Vault == nil || s.refreshToken == "" {
-		return
-	}
-	a.vaultMu.Lock()
-	defer a.vaultMu.Unlock()
-	a.mu.Lock()
-	current := a.gen == gen
-	a.mu.Unlock()
-	if !current {
-		return
-	}
-	plain, _ := json.Marshal(sealedSession{Version: 1, Issuer: s.issuer, ClientID: s.clientID, Sub: s.sub, Nonce: s.nonce, RefreshToken: s.refreshToken})
-	a.notePersist(s.subject, a.cfg.Vault.Write(plain))
-}
-
-// unseal removes the sealed session. A failure is a receipt and the returned
-// error; the next sign-out retries it.
-func (a *Authority) unseal(reason string) error {
-	if a.cfg.Vault == nil {
-		return nil
-	}
-	a.vaultMu.Lock()
-	defer a.vaultMu.Unlock()
-	if err := a.cfg.Vault.Remove(); err != nil && !errors.Is(err, os.ErrNotExist) {
-		a.log.Warn("sso: sealed session not removed", "receipt", true, "reason", reason, "error", err.Error())
-		return err
-	}
-	return nil
-}
-
 // redeemRefresh trades the refresh token for new tokens and verifies the new
 // ID token against the same issuer, client and subject.
 func (a *Authority) redeemRefresh(ctx context.Context, s session) (*session, error) {

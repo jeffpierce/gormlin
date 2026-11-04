@@ -1,6 +1,8 @@
 package sso
 
 import (
+	"encoding/json"
+	"errors"
 	"os"
 
 	"github.com/jeffpierce/gormlin/internal/sealedfile"
@@ -70,4 +72,38 @@ func (a *Authority) notePersist(subject string, err error) {
 		a.log.Warn("sso: refresh token not sealed; the session ends when Gormlin exits", "effect", "the sign-in session ends when Gormlin exits and must be repeated at next start", "receipt", true,
 			"subject", subject, "error", err.Error())
 	}
+}
+
+// seal writes the refresh token unless the session changed meanwhile. vaultMu
+// orders it with removal, so a sign-out never races a late write.
+func (a *Authority) seal(s *session, gen uint64) {
+	if a.cfg.Vault == nil || s.refreshToken == "" {
+		return
+	}
+	a.vaultMu.Lock()
+	defer a.vaultMu.Unlock()
+	a.mu.Lock()
+	current := a.gen == gen
+	a.mu.Unlock()
+	if !current {
+		return
+	}
+	plain, _ := json.Marshal(sealedSession{Version: 1, Issuer: s.issuer, ClientID: s.clientID, Sub: s.sub, Nonce: s.nonce, RefreshToken: s.refreshToken})
+	a.notePersist(s.subject, a.cfg.Vault.Write(plain))
+}
+
+// unseal removes the sealed session. A failure is a receipt and the returned
+// error; the next sign-out retries it.
+func (a *Authority) unseal(reason string) error {
+	if a.cfg.Vault == nil {
+		return nil
+	}
+	a.vaultMu.Lock()
+	defer a.vaultMu.Unlock()
+	if err := a.cfg.Vault.Remove(); err != nil && !errors.Is(err, os.ErrNotExist) {
+		a.log.Warn("sso: sealed session not removed", "receipt", true, "reason", reason, "error", err.Error(),
+			"effect", "the sealed sign-in may restore at next start until a sign-out removes it")
+		return err
+	}
+	return nil
 }
