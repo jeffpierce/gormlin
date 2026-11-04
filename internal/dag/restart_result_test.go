@@ -45,3 +45,21 @@ func TestPriorBootRolloverCloseoutIsNotEffective(t *testing.T) {
 		t.Fatalf("ordinary result effective = %v, %v; want true", ok, err)
 	}
 }
+
+// A closeout whose rollover never committed leaves no rollover record; the
+// marker on the retained result is what refuses it after the restart.
+func TestPriorBootUncommittedRolloverCloseoutIsNotEffective(t *testing.T) {
+	s := &Store{conversations: &conversation.Store{}, log: slog.Default(),
+		closeoutOf: func(r seam.OpaqueID) (seam.OpaqueID, bool) { return "cmd-1", r == "r-closeout" }}
+	id := seam.WorkProducerIdentity{Kind: producerKind, ResourceID: "run-prior-boot"}
+	source := seam.ChildResultSource{Kind: "provider_result", OperationID: "op-1", ReceiptID: "rc"}
+	closeout := seam.ChildResultObservation{ResultID: "r-closeout", Outcome: seam.OutcomeCompleted, Source: source}
+	if ok, err := s.effectiveSource(context.Background(), id, "origin-3", closeout); err != nil || ok {
+		t.Fatalf("marked closeout effective = %v, %v; want false", ok, err)
+	}
+	plain := closeout
+	plain.ResultID = "r-plain"
+	if ok, err := s.effectiveSource(context.Background(), id, "origin-3", plain); err != nil || !ok {
+		t.Fatalf("unmarked result effective = %v, %v; want true", ok, err)
+	}
+}

@@ -78,7 +78,7 @@ func resultOutcome(found seam.OpaqueID) string {
 
 func (s *Store) notEffectiveCause(kind string, origin seam.OpaqueID, obs seam.ChildResultObservation) string {
 	if s.invocationsLeftBehind(origin) && s.leftBehindRolloverCloseout(obs) {
-		return "rollover_closeout_successor_result_not_retained"
+		return "rollover_closeout_successor_result_not_retained" // marked on the retained result, or a committed rollover's source
 	}
 	return "superseded_by_later_invocation"
 }

@@ -147,6 +147,16 @@ func (s *Store) leftBehindRolloverCloseout(obs seam.ChildResultObservation) bool
 	if obs.Outcome != seam.OutcomeCompleted {
 		return false
 	}
+	// The retained result carries the rollover it closed out. Results written
+	// before that field existed carry none and keep the committed-rollover
+	// check below, which cannot see a rollover that never committed.
+	if s.closeoutOf != nil {
+		if _, marked := s.closeoutOf(obs.ResultID); marked {
+			return true
+		}
+	} else if _, marked := s.conversations.ChildResultCloseoutRollover(obs.ResultID); marked {
+		return true
+	}
 	if s.hasRollover != nil {
 		return s.hasRollover(obs.Source.OperationID)
 	}

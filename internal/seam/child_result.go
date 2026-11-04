@@ -49,7 +49,11 @@ type ChildResultObservation struct {
 	Hold                  *Hold                     `json:"hold,omitempty"`
 	SourceObservedAt      time.Time                 `json:"source_observed_at"`
 	SourceDigest          string                    `json:"source_digest"`
-	CreatedAt             time.Time                 `json:"created_at"`
+	// CloseoutRolloverCommandID marks a completed result as the closeout of a
+	// context rollover: a handoff, not the work origin's result. Optional;
+	// results retained before it existed carry none and read as ordinary.
+	CloseoutRolloverCommandID OpaqueID  `json:"closeout_rollover_command_id,omitempty"`
+	CreatedAt                 time.Time `json:"created_at"`
 }
 
 type PendingChildResultPage struct {
