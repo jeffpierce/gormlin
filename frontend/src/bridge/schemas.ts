@@ -132,6 +132,8 @@ const INBOUND_SCHEMA_VALUES: ReadonlySet<string> = new Set([
   // Right-click menu clipboard requests and Browser-page outcomes arrive as host events.
   SchemaClipboardRequest, SchemaClipboardOutcome, Schema.ShellContextMenuCommand, Schema.ShellContextMenuNotice,
 ]);
+/** True when the page lists this schema as one the host may push or reply with unprompted. */
+export const isListedInboundSchema = (schema: unknown): boolean => typeof schema === 'string' && INBOUND_SCHEMA_VALUES.has(schema);
 function isRecord(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null; }
 export function parseInbound(flat: unknown, expectedReplySchemas: readonly string[] = []): InboundEnvelope | BridgeParseError {
   if (!isRecord(flat)) return { ok: false, reason: 'not-an-object', received: flat };
