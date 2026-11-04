@@ -24,13 +24,15 @@ export function alertPresentation(event: AlertEvent): AlertPresentation {
       level: 'assertive',
     };
   }
+  // A hold's words come from the host, which words the OS toast from the same cause.
+  const hostText = event.notice_title && event.notice_body ? { title: event.notice_title, body: event.notice_body } : undefined;
   const title = event.event_kind === 'agent:notify' && event.title ? event.title : labels[event.event_kind];
   const bodyByKind: Record<AlertEventKind, string> = {
     'dag:task_holding': 'Open the task to review why it paused.', 'tokens:ceiling_reached': 'A lane reached its configured ceiling. Open ceilings to review its current limit and usage.',
     'dag:task_failed': 'Open the task to inspect the failed attempt.', 'dag:completed': 'Open the run to review the completed work.',
     'tokens:budget': 'Turns are not held. Open usage to see each session against its budget.', 'agent:notify': event.reason ?? 'An agent sent a notice.',
   };
-  return { title, body: bodyByKind[event.event_kind], details: alertDetails(event), state: stateFor(states[event.event_kind]), level: loud.has(event.event_kind) ? 'assertive' : 'polite' };
+  return { title: hostText?.title ?? title, body: hostText?.body ?? bodyByKind[event.event_kind], details: alertDetails(event), state: stateFor(states[event.event_kind]), level: loud.has(event.event_kind) ? 'assertive' : 'polite' };
 }
 
 export function batchAlertAnnouncement(events: readonly AlertEvent[]): { readonly level: AlertAnnouncementLevel; readonly text: string } {

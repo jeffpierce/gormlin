@@ -82,6 +82,9 @@ func (s *Store) events() ([]seam.AlertEvent, error) {
 	s.mu.Unlock()
 	out := make([]seam.AlertEvent, 0, len(byID))
 	for _, e := range byID {
+		if e.EventKind == seam.AlertTaskHolding {
+			e.NoticeTitle, e.NoticeBody = holdNotice(e.Reason)
+		}
 		out = append(out, e)
 	}
 	sort.Slice(out, func(i, j int) bool {

@@ -94,7 +94,7 @@ export function dagRunRow(run: DAGRunSummary): BoardRow {
   const p = run.progress;
   const base: Shown = run.state === 'held' ? plain(stateFor('holding')) : run.state === 'ready' || run.state === 'pending' ? plain(stateFor('pending')) : opState(run.state);
   return { key: `run:${run.run_id}`, live, kind: 'dag-run', name: run.title || run.run_id, runId: run.run_id, jobId: run.run_id,
-    ...(run.stop_requested ? word(stateFor('cancelled'), 'stopping') : base),
+    ...(run.stop_requested && live ? word(stateFor('cancelled'), 'stopping') : base),
     task: p ? `${p.completed}/${p.total} tasks done${p.active ? `, ${p.active} active` : ''}${p.held ? `, ${p.held} held` : ''}` : 'Open the run for its tasks',
     ...(p && p.total > 0 ? { progress: { done: p.completed, total: p.total } } : {}), startedAt: run.created_at,
     conversationId: run.parent.conversation_id, noTabReason: '',

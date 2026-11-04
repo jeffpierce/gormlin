@@ -31,8 +31,13 @@ export function useAlertNotifications(client: HostClient, enabled: boolean, anno
       setNotice((current) => {
         if (!current) return null;
         if (!next.preferences.some((pref) => pref.event_kind === current.event.event_kind && pref.channel === 'in_app' && pref.enabled)) return null;
+        // The notice describes one event; once the list no longer has it as that kind, it is no longer current.
+        const live = next.events.find((event) => event.id === current.event.id && event.event_kind === current.event.event_kind);
+        if (!live) return null;
         if (current.event.policy_park_id && !next.events.some((event) => event.policy_park_id === current.event.policy_park_id)) return null;
-        return current;
+        // A hold can change cause while it stays the same event; the notice follows the event's current words.
+        const words = alertPresentation(live);
+        return words.title === current.title && words.body === current.body ? current : { event: live, ...words };
       });
       if (isBaseline || !next.channels.some((channel) => channel.channel === 'in_app' && channel.supported)) return;
       const enabledEvents = fresh.filter((event) => next.preferences.some((pref) => pref.event_kind === event.event_kind && pref.channel === 'in_app' && pref.enabled));

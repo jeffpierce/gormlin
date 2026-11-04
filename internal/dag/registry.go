@@ -55,6 +55,7 @@ func (s *Store) loadLocked() error {
 			continue
 		}
 		s.reg.runs[r.RunID] = &r
+		s.matchEnvelope(&r, j)
 	}
 	s.reg.loaded = true
 	s.log.Info("dag runs loaded", "module", "dag", "runs", len(s.reg.runs))

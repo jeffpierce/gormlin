@@ -89,6 +89,8 @@ export interface AlertEvent {
   readonly conversation_id?: string;
   readonly reason?: string;
   readonly title?: string;
+  readonly notice_title?: string;
+  readonly notice_body?: string;
   readonly observed_at: string;
   readonly discord_delivery?: AlertDeliveryReceipt;
 }
