@@ -3,6 +3,7 @@ import { createTransport, type FlatEnvelope, type Transport } from './transport'
 import { readReady } from './clientReady';
 import { createReadAdmission, isPollingRead } from './readAdmission';
 import { createReadAdmissionDiagnostics } from './readAdmissionDiagnostics';
+import { createUnparsedReporter } from './unparsedReport';
 import { uiEventRequests } from './uiEventClient';
 import { asRefusalCause } from './refusalCause';
 import { composeClientRequests, recoveryRequests, type ClientRequest } from './clientRequests';
@@ -114,11 +115,13 @@ export function createHostClient(options: HostClientOptions = {}): HostClient {
     }
     if (env) tracker.ingest(env);
   };
+  // Structured, payload-free, once per distinct (schema_version, reason) per minute with a count; not a console line per message.
+  const reportUnparsed = createUnparsedReporter((event) => { void uiEventRequests(request).uiEvent(event).catch(() => undefined); });
   const handleInbound = (flat: FlatEnvelope): void => {
     const expected = typeof flat.correlation_id === 'string' ? pending.get(flat.correlation_id)?.schemas : undefined;
     const inbound = parseInbound(flat, expected);
     if ('ok' in inbound) {
-      console.warn('bridge.client.unparsed', { reason: inbound.reason, schema_version: flat.schema_version, correlation_id: flat.correlation_id, kind: flat.kind });
+      reportUnparsed({ reason: inbound.reason, schema_version: flat.schema_version, kind: flat.kind });
       const current = flat.kind === 'reply' && typeof flat.correlation_id === 'string'
         ? pending.get(flat.correlation_id) : undefined;
       if (current) {
