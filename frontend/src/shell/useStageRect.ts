@@ -15,15 +15,15 @@
 // `send`/`cancel`/`diagnostic`/`loadTranscript` which all await a correlated
 // reply). HostClient exposes no generic inbound subscription for an
 // arbitrary schema (only `subscribeErrors`, gated to gormlin.bridge.error.v1
-// replies — client.ts:186's `if (inbound.schema_version === Schema.BridgeError)`
-// gate), so this hook supplies its own transport instance to createHostClient
-// via its `transport` option (client.ts's HostClientOptions) and also
-// subscribes that same transport directly for gormlin.browser.state.v1.
+// replies), so this hook subscribes the page transport directly for
+// gormlin.browser.state.v1 and posts through the page's one shared client
+// (pageHostClient). A second client on the same transport would see every
+// reply it did not send as an orphan.
 // Creating the client eagerly during render (not inside an effect) means it is
 // already available the moment the host div's callback ref first fires.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { createHostClient } from '../bridge/client';
+import { pageHostClient } from '../bridge/client';
 import { createTransport } from '../bridge/transport';
 import { Schema, type StageRectPayload } from '../bridge/schemas';
 import type { BrowserStateEvent as BrowserStatePayload } from '../browser/browserClient';
@@ -51,7 +51,7 @@ function correlationId(): string {
 
 export function useStageRect(): UseStageRectResult {
   const transport = useMemo(() => createTransport(), []);
-  const client = useMemo(() => createHostClient({ transport }), [transport]);
+  const client = useMemo(() => pageHostClient(), []);
   const [attachedNote, setAttachedNote] = useState('');
   const nodeRef = useRef<HTMLDivElement | null>(null);
   const observerRef = useRef<ResizeObserver | null>(null);

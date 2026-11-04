@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { createHostClient, type Accepted, type HostReady } from '../bridge/client';
+import { pageHostClient, type Accepted, type HostReady } from '../bridge/client';
 import type { ConversationCatalogEntry, StandingRoute } from '../bridge/generated/conversation.gen';
 import type { StandingAgentDefinition } from '../bridge/configClient';
 import type { BrowserViewState } from '../browser/browserControl';
@@ -27,7 +27,7 @@ export interface UseConversationControllersOptions { readonly announce?: (level:
 export function useConversationControllers(options: UseConversationControllersOptions = {}) {
   const announceRef = useRef(options.announce); announceRef.current = options.announce;
   const announceTabs = useCallback((text: string) => announceRef.current?.('assertive', text), []);
-  const client = useMemo(() => createHostClient(), []);
+  const client = useMemo(() => pageHostClient(), []);
   const [ready, setReady] = useState<HostReady | null>(null);
   const readyRef = useRef<HostReady | null>(null);
   readyRef.current = ready;

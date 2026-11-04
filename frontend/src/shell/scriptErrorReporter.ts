@@ -1,4 +1,4 @@
-import { createHostClient } from '../bridge/client';
+import { pageHostClient } from '../bridge/client';
 
 /**
  * Sends uncaught script errors and unhandled rejections to the host log as
@@ -11,12 +11,11 @@ import { createHostClient } from '../bridge/client';
 const MAX_REPORTS = 20;
 
 {
-  let client: ReturnType<typeof createHostClient> | null = null;
   let reports = 0;
   const send = (kind: 'error' | 'rejection', reason: unknown, source: string, line: number, column: number): void => {
     reports += 1;
     if (reports > MAX_REPORTS + 1) return;
-    client ??= createHostClient();
+    const client = pageHostClient();
     if (reports === MAX_REPORTS + 1) {
       void client.uiEvent({ level: 'warn', event: 'shell.script_error_bound_reached', surface: 'shell',
         fields: { limit: MAX_REPORTS } }).catch(() => undefined);

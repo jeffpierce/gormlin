@@ -13,7 +13,7 @@ import type { UIEventInput, UIEventReply } from './uiEventClient';
 import type { ConversationScope } from './conversationInboxClient';
 import type { BindingIntent } from './generated/expectedBinding.gen';
 import type { BrowserAnswerForward } from './generated/browserAnswerPrime.gen';
-import { Schema, parseInbound, type InboundEnvelope } from './schemas';
+import { Schema, isListedInboundSchema, parseInbound, type InboundEnvelope } from './schemas';
 import { createOperationTracker, type InboundEnvelope as TrackerEnvelope, type OperationHandle, type OperationTracker } from './sequence';
 import { failure, isObject, mintId, noHost, numberValue, stringValue, type Accepted, type BridgeErrorReply, type BridgeFailure, type CancelReply, type HostClientOptions, type HostReady, type JsonObject, type SendInput, type TranscriptReply } from './clientTypes';
 export type { FlatEnvelope, Transport, OperationHandle, OperationTracker, SchemaEvent, Accepted, BridgeErrorReply, BridgeFailure, CancelReply, HostClientOptions, HostReady, SendInput, TranscriptReply };
@@ -62,6 +62,7 @@ export function createHostClient(options: HostClientOptions = {}): HostClient {
     onEvent: (event) => observeAdmission('foreground', event) });
   const requestNow = (kind: string, schema_version: string, payload: JsonObject, schemas: readonly string[], deadlineMs: number, correlation_id: string): Promise<unknown> => {
     if (hostState() === 'no-host') return Promise.reject(noHost(schema_version, correlation_id));
+    requestedSchemas.add(schema_version);
     return new Promise((resolve, reject) => { const timer = kind === 'command' && (schema_version === OnboardingAPIKeySchema && payload.action === 'connect' || schema_version === ProviderRouteEnrollmentSchema) && deadlineMs === 0 ? undefined : setTimeout(() => { pending.delete(correlation_id); reject(failure('reply-timeout', schema_version, correlation_id, 'No correlated host reply arrived before the deadline.')); }, deadlineMs);
       pending.set(correlation_id, { schemas, resolve, reject, timer }); const sent = transport.send({ kind, schema_version, correlation_id, payload });
       if (!sent.ok) { pending.delete(correlation_id); clearTimeout(timer); reject(noHost(schema_version, correlation_id)); }
@@ -117,13 +118,15 @@ export function createHostClient(options: HostClientOptions = {}): HostClient {
   };
   // Structured, payload-free, once per distinct (schema_version, reason) per minute with a count; not a console line per message.
   const reportUnparsed = createUnparsedReporter((event) => { void uiEventRequests(request).uiEvent(event).catch(() => undefined); });
+  // Schemas this client has sent a request for: a reply for one of them with nothing pending is a late reply, not an unknown message.
+  const requestedSchemas = new Set<string>();
   const handleInbound = (flat: FlatEnvelope): void => {
     const expected = typeof flat.correlation_id === 'string' ? pending.get(flat.correlation_id)?.schemas : undefined;
     const inbound = parseInbound(flat, expected);
     if ('ok' in inbound) {
-      reportUnparsed({ reason: inbound.reason, schema_version: flat.schema_version, kind: flat.kind,
-        pending: typeof flat.correlation_id === 'string' && pending.has(flat.correlation_id),
-        payload_type: flat.payload === null ? 'null' : Array.isArray(flat.payload) ? 'array' : typeof flat.payload });
+      const waiting = typeof flat.correlation_id === 'string' && pending.has(flat.correlation_id);
+      reportUnparsed({ reason: inbound.reason, schema_version: flat.schema_version, kind: flat.kind, pending: waiting,
+        known: isListedInboundSchema(flat.schema_version) || (typeof flat.schema_version === 'string' && requestedSchemas.has(flat.schema_version)) });
       const current = flat.kind === 'reply' && typeof flat.correlation_id === 'string'
         ? pending.get(flat.correlation_id) : undefined;
       if (current) {
@@ -248,4 +251,12 @@ export function createHostClient(options: HostClientOptions = {}): HostClient {
     }
   });
   return { ...composeClientRequests(request, subscribeEvents, recovery), ready, lastReady, hostState, send, cancel, loadTranscript, sendRaw, subscribeErrors, subscribeEvents };
+}
+
+// One client per page. Every host message reaches every client on the shared transport, and a client
+// that did not send a request sees its reply as an orphan; a second client turned each reply into noise.
+let pageClient: HostClient | null = null;
+export function pageHostClient(): HostClient {
+  pageClient ??= createHostClient();
+  return pageClient;
 }
