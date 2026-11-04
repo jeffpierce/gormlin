@@ -65,7 +65,7 @@ func CaptureWithDispatcher(ctx context.Context, view uintptr, pid uint32, dispat
 		started := time.Now()
 		r, err := captureMac(ctx, view, pid, dispatch)
 		if err != nil {
-			slog.WarnContext(ctx, "browser capture failed", "module", "browser", "source", "macos_screencapturekit_window", "owner_pid", pid, "cause", err, "elapsed_ms", time.Since(started).Milliseconds())
+			slog.WarnContext(ctx, "browser capture failed", "effect", "no_screenshot_returned", "module", "browser", "source", "macos_screencapturekit_window", "owner_pid", pid, "cause", err, "elapsed_ms", time.Since(started).Milliseconds())
 		}
 		done <- outcome{r, err}
 	}()
@@ -73,7 +73,7 @@ func CaptureWithDispatcher(ctx context.Context, view uintptr, pid uint32, dispat
 	case got := <-done:
 		return got.result, got.err
 	case <-ctx.Done():
-		slog.WarnContext(ctx, "browser capture caller returned while native cleanup still owns the capture slot", "module", "browser", "source", "macos_screencapturekit_window", "owner_pid", pid, "cause", ctx.Err())
+		slog.WarnContext(ctx, "browser capture caller returned while native cleanup still owns the capture slot", "effect", "next_capture_waits_for_native_cleanup", "module", "browser", "source", "macos_screencapturekit_window", "owner_pid", pid, "cause", ctx.Err())
 		return Result{}, contextError(ctx, "native_capture")
 	}
 }

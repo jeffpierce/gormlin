@@ -28,7 +28,7 @@ func goCefExtResult(handle C.int, callID *C.ushort, callLen C.int, ok C.int,
 	id := decodeUTF16(callID, callLen)
 	x := extControl
 	if id == "" {
-		h.log.Warn("cef.extensions.result_rejected", "module", moduleBrowser,
+		h.log.Warn("cef.extensions.result_rejected", "effect", "extension_result_ignored", "module", moduleBrowser,
 			"handle", int(handle), "cause", "malformed extension result message")
 		return
 	}
@@ -97,7 +97,7 @@ func goCefExtLoadError(handle, code C.int, text *C.ushort, textLen C.int) {
 	case x.loadWake <- struct{}{}:
 	default:
 	}
-	h.log.Warn("cef.extensions.page_load_error", "module", moduleBrowser,
+	h.log.Warn("cef.extensions.page_load_error", "effect", "extension_page_not_loaded", "module", moduleBrowser,
 		"handle", int(handle), "code", int(code), "cause", cause)
 }
 
@@ -107,7 +107,7 @@ func (h *Host) extReinit(handle Handle) {
 	ctx, cancel := context.WithTimeout(context.Background(), extReinitTimeout)
 	defer cancel()
 	if _, err := h.extRun(ctx, handle, extInit); err != nil {
-		h.log.Warn("cef.extensions.control.reinit_failed", "module", moduleBrowser,
+		h.log.Warn("cef.extensions.control.reinit_failed", "effect", "extension_changes_may_not_be_observed", "module", moduleBrowser,
 			"handle", int(handle), "error", err)
 		return
 	}
@@ -122,7 +122,7 @@ func goCefExtDialog(handle C.int, mode C.int, supplied C.int, expired C.int) {
 		return
 	}
 	if supplied == 0 {
-		h.log.Warn("cef.extensions.folder_dialog_unanswered", "module", moduleBrowser,
+		h.log.Warn("cef.extensions.folder_dialog_unanswered", "effect", "folder_dialog_not_answered", "module", moduleBrowser,
 			"handle", int(handle), "mode", int(mode), "arm_expired", expired != 0,
 			"cause", "the extension page opened a dialog that is not an armed open-folder chooser")
 		return

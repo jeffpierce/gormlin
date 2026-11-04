@@ -54,13 +54,13 @@ func (h *Host) ObserveShellEvents(handle Handle, fn func(Event)) (func(), error)
 			select {
 			case event := <-observer.queue:
 				if dropped := observer.dropped.Swap(0); dropped > 0 {
-					h.log.Warn("cef.shell.observer_overflow", "module", moduleBrowser,
+					h.log.Warn("cef.shell.observer_overflow", "effect", "shell_events_dropped", "module", moduleBrowser,
 						"handle", handle, "dropped", dropped)
 				}
 				func() {
 					defer func() {
 						if recover() != nil {
-							h.log.Warn("cef.shell.observer_panic", "module", moduleBrowser,
+							h.log.Error("cef.shell.observer_panic", "module", moduleBrowser, "cause", "observer_callback_panicked", "effect", "shell_event_not_delivered",
 								"handle", handle)
 						}
 					}()

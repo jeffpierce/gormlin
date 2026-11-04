@@ -72,7 +72,7 @@ func (s *Store) InsertAnswerForward(_ context.Context, link AnswerForwardLink) e
 	defer m.mu.Unlock()
 	for _, l := range m.forwards {
 		if l.AnswerID == link.AnswerID || (l.SourceConversationID == link.SourceConversationID && l.SourceOperationID == link.SourceOperationID) {
-			slog.Default().Warn("browser answer forward rejected", "module", "browser", "answer_id", link.AnswerID,
+			slog.Default().Info("browser answer forward rejected", "module", "browser", "receipt", true, "answer_id", link.AnswerID,
 				"cause", "already_sent", "prior_operation_id", l.AdmittedOperationID)
 			return fmt.Errorf("browser answer forward: answer %q was already sent", link.AnswerID)
 		}

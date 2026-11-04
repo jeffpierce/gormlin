@@ -263,7 +263,7 @@ func goCefReadResult(handle C.int, browserID C.int, operationID *C.ushort,
 	p, exists := state.pending[op]
 	if !exists || p.handle != Handle(handle) {
 		state.mu.Unlock()
-		h.log.Warn("cef.read.reply.dropped", "module", moduleBrowser,
+		h.log.Info("cef.read.reply.dropped", "module", moduleBrowser, "receipt", true,
 			"request_id", op, "reason", "no_matching_pending_request")
 		return
 	}

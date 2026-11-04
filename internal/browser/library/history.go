@@ -43,7 +43,7 @@ type historyCache struct {
 
 func (c *historyCache) put(memoryID int64, e seam.BrowserHistoryEntry) {
 	if len(c.byID) >= historyCacheCap {
-		slog.Default().Warn("browser history cache bound reached, emptied", "module", "browser", "cap", historyCacheCap)
+		slog.Default().Warn("browser history cache bound reached, emptied", "effect", "history_dedupe_cache_reset", "module", "browser", "cap", historyCacheCap)
 		c.byID = nil
 	}
 	if c.byID == nil {
@@ -152,7 +152,7 @@ func (s *Store) SaveHistory(ctx context.Context, entries []seam.BrowserHistoryEn
 	}
 	ctx = writerCtx(ctx)
 	if len(entries) > saveBatchBound {
-		slog.Default().Warn("browser history save batch bound reached", "module", "browser",
+		slog.Default().Warn("browser history save batch bound reached", "effect", "oldest_entries_in_batch_not_saved", "module", "browser",
 			"offered", len(entries), "bound", saveBatchBound)
 		entries = entries[len(entries)-saveBatchBound:]
 	}

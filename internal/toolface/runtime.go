@@ -126,7 +126,7 @@ func (r *Runtime) bindLocked() error {
 	if len(unavailable) > 0 {
 		// Reported, never silently skipped: a face serving fewer families than
 		// its configuration names is a fact the operator has to be able to see.
-		r.faceLog().Warn("tool face family unavailable", "receipt", true,
+		r.faceLog().Warn("tool face family unavailable", "effect", "family_tools_not_served", "receipt", true,
 			"unavailable", unavailable, "mounted", mounted)
 	}
 
@@ -140,7 +140,7 @@ func (r *Runtime) bindLocked() error {
 			hook = r.cfg.HookFactory()
 		}
 		if hook == nil {
-			r.faceLog().Warn("tool face hook enabled with no hook handler wired", "receipt", true)
+			r.faceLog().Warn("tool face hook enabled with no hook handler wired", "effect", "hook_endpoint_not_served", "receipt", true)
 		}
 	}
 	r.hookWired = hook != nil

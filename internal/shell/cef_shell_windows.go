@@ -53,7 +53,7 @@ func StartCEFWindow(ctx context.Context, opts Options) (*Shell, error) {
 	bounds := opts.bounds()
 	layout, restored, layoutErr := restoreWindowLayout(opts.WindowStatePath, bounds)
 	if layoutErr != nil {
-		slog.Warn("shell window layout restore unavailable", "module", "shell", "cause", layoutErr)
+		slog.Warn("shell window layout restore unavailable", "effect", "default_window_size_used", "module", "shell", "cause", layoutErr)
 	}
 	if restored {
 		bounds = Bounds{X: layout.X, Y: layout.Y, Width: layout.Width, Height: layout.Height}
@@ -75,9 +75,9 @@ func StartCEFWindow(ctx context.Context, opts Options) (*Shell, error) {
 	s.layoutDone = observeWindowLayout(host, layoutWriter, slog.Default())
 	if restored && layout.Maximized {
 		if err := host.WindowAction("maximize"); err != nil {
-			slog.Warn("shell window maximize restore failed", "module", "shell", "cause", err)
+			slog.Warn("shell window maximize restore failed", "effect", "window_not_maximized", "module", "shell", "cause", err)
 		} else if err := layoutWriter.observe(cef.WindowBounds{Maximized: true}); err != nil {
-			slog.Warn("shell window maximize state save failed", "module", "shell", "cause", err)
+			slog.Warn("shell window maximize state save failed", "effect", "maximize_state_not_remembered", "module", "shell", "cause", err)
 		}
 	}
 	a := &cefAttachment{host: host, shell: s, shellHandle: shellHandle}
@@ -91,7 +91,7 @@ func StartCEFWindow(ctx context.Context, opts Options) (*Shell, error) {
 	s.logReceipt("shell.cef.views.created", "shell_handle", shellHandle,
 		"native_window", fmt.Sprintf("0x%X", hwnd), "visible", state.Visible)
 	if err := s.startTray(); err != nil {
-		slog.Warn("shell tray icon unavailable", "module", "shell", "cause", err)
+		slog.Warn("shell tray icon unavailable", "effect", "no_tray_icon", "module", "shell", "cause", err)
 	}
 	go s.watchCEFWindow(host)
 	return s, nil

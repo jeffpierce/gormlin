@@ -43,7 +43,7 @@ func (a *Authority) InstallExtensionFolder(ctx context.Context, folder string) (
 	loaded, err := a.loadCopy(ctx, dest)
 	if err != nil {
 		if rmErr := os.RemoveAll(dest); rmErr != nil {
-			a.log.Warn("extension copy not removed", "module", string(seam.ModuleBrowser),
+			a.log.Warn("extension copy not removed", "effect", "orphan_folder_left_on_disk", "module", string(seam.ModuleBrowser),
 				"copy", dest, "error", rmErr)
 		}
 		return seam.BrowserExtension{}, err
@@ -129,7 +129,7 @@ func (a *Authority) copyFolder(src, name string) (string, error) {
 	}
 	if err != nil {
 		if rmErr := os.RemoveAll(temp); rmErr != nil {
-			a.log.Warn("extension temp copy not removed", "module", string(seam.ModuleBrowser),
+			a.log.Warn("extension temp copy not removed", "effect", "orphan_folder_left_on_disk", "module", string(seam.ModuleBrowser),
 				"copy", temp, "error", rmErr)
 		}
 		return "", fmt.Errorf("copying the extension folder: %w", err)

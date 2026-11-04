@@ -87,7 +87,7 @@ func failed(state seam.BrowserAnswerPalaceSave, code, message string) seam.Brows
 }
 
 func (c *Coordinator) failure(state seam.BrowserAnswerPalaceSave, code string, err error) seam.BrowserAnswerPalaceSave {
-	c.log.Warn("browser answer Palace operation failed", "module", "browser", "answer_id", state.AnswerID,
+	c.log.Warn("browser answer Palace operation failed", "effect", "answer_not_saved_to_palace", "module", "browser", "answer_id", state.AnswerID,
 		"operation_id", state.Source.OperationID, "error_code", code, "error", err.Error())
 	return failed(state, code, fmt.Sprintf("%s: %s", code, err.Error()))
 }

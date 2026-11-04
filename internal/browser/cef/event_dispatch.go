@@ -39,7 +39,7 @@ func (h *Host) dispatchEvent(ev Event) {
 	select {
 	case h.events <- ev:
 	default:
-		h.log.Warn("cef.event.dropped", "module", moduleBrowser, "handle", ev.Handle, "kind", ev.Kind.String())
+		h.log.Warn("cef.event.dropped", "effect", "event_not_delivered_to_consumers", "module", moduleBrowser, "handle", ev.Handle, "kind", ev.Kind.String())
 	}
 
 	h.offerShellEvent(ev)

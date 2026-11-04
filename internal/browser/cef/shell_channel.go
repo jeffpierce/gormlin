@@ -160,7 +160,7 @@ func (b *shellChannelBinding) diagnostics() {
 				b.host.log.Info("cef.shell.channel_activated", "module", moduleBrowser,
 					"handle", b.handle, "receipt", true)
 			} else {
-				b.host.log.Warn("cef.shell.channel_rejected", "module", moduleBrowser,
+				b.host.log.Warn("cef.shell.channel_rejected", "effect", "shell_page_channel_not_activated", "module", moduleBrowser,
 					"handle", b.handle, "reason", shellRejection(reason))
 			}
 		case <-b.stop:

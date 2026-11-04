@@ -45,6 +45,8 @@ type pump struct {
 	// cross-thread reason as dueAt (the stats ticker runs on its own
 	// goroutine, not the host thread).
 	pumpCount atomic.Int64
+
+	starve starvationTracker // owner thread only
 }
 
 // fallbackCadence is the pump interval used when no schedule callback has
@@ -93,13 +95,17 @@ func (p *pump) fire() {
 	if due != 0 && now.UnixNano() < due {
 		return
 	}
+	late := false
 	if due != 0 {
 		lag := now.Sub(time.Unix(0, due))
 		if lag > starvationThreshold {
-			p.log.Warn("cef.pump.starvation", "module", moduleBrowser,
-				"lag_ms", lag.Milliseconds())
+			late = true
+			p.starve.lag(p.log, lag, false, []any{"module", moduleBrowser, "lag_ms", lag.Milliseconds()})
 		}
 		p.dueAt.Store(0)
+	}
+	if !late {
+		p.starve.ok(p.log)
 	}
 	C.shim_do_work()
 	p.pumpCount.Add(1)

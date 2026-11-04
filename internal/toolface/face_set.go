@@ -164,7 +164,7 @@ func (s *FaceSet) reconcileLocked(faces []seam.FaceConfig, revision uint64, sour
 }
 
 func (s *FaceSet) logRefused(id string, revision uint64, err error) {
-	s.log.Error("tool face entry refused", seam.LogKeyModule, string(seam.ModulePalaceToolFace),
+	s.log.Warn("tool face entry refused", "effect", "face_not_started", seam.LogKeyModule, string(seam.ModulePalaceToolFace),
 		"receipt", true, "face_id", id, "config_revision", revision, "cause", err.Error())
 }
 

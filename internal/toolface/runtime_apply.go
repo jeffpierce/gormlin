@@ -68,11 +68,11 @@ func (r *Runtime) applyAccessLocked(face seam.FaceConfig, revision uint64, sourc
 	if r.cfg.Face.ID != "" && face.ID != r.cfg.Face.ID {
 		err := fmt.Errorf("tool face id cannot change in place (%q to %q); remove the face and add a new one",
 			r.cfg.Face.ID, face.ID)
-		r.faceLog().Error("tool face edit refused", "receipt", true, "cause", err.Error(), "config_revision", revision)
+		r.faceLog().Warn("tool face edit refused", "receipt", true, "cause", err.Error(), "config_revision", revision, "effect", "previous_face_config_still_active")
 		return err
 	}
 	if err := face.Access.Validate(); err != nil {
-		r.faceLog().Error("tool face access edit refused; previous access still active", "receipt", true,
+		r.faceLog().Warn("tool face access edit refused; previous access still active", "effect", "previous_access_still_active", "receipt", true,
 			"cause", err.Error(), "active_access", accessSummary(r.cfg.Face.Access), "config_revision", revision)
 		return err
 	}
@@ -119,7 +119,7 @@ func (r *Runtime) swapAccessLocked(access seam.PalaceFaceAccess, revision uint64
 		// Validated by the caller, so this cannot refuse; the error is surfaced
 		// anyway rather than assumed away.
 		if err := r.server.SetAccess(access, revision); err != nil {
-			r.faceLog().Error("tool face access swap refused", "receipt", true, "cause", err.Error())
+			r.faceLog().Warn("tool face access swap refused", "effect", "previous_access_still_active", "receipt", true, "cause", err.Error())
 			return
 		}
 	}
@@ -132,7 +132,7 @@ func (r *Runtime) swapAccessLocked(access seam.PalaceFaceAccess, revision uint64
 		"serving", r.state.Serving, "previous_access", accessSummary(previous),
 		"active_access", accessSummary(access), "config_revision", revision)
 	if hookWasServed && !r.state.HookEnabled {
-		r.faceLog().Error("tool face hook closed: a database on this face now has access none", "receipt", true,
+		r.faceLog().Warn("tool face hook closed: a database on this face now has access none", "effect", "hook_endpoint_closed", "receipt", true,
 			"active_access", accessSummary(access), "config_revision", revision)
 	}
 }
@@ -152,7 +152,7 @@ func (r *Runtime) rebindLocked(face seam.FaceConfig, revision uint64, source str
 	// operator the face they already had.
 	if face.Enabled {
 		if err := seam.ValidateFaceBind(face); err != nil {
-			r.faceLog().Error("tool face rebind refused; previous listener still serving", "receipt", true,
+			r.faceLog().Warn("tool face rebind refused; previous listener still serving", "effect", "previous_listener_still_serving", "receipt", true,
 				"requested", face.ListenAddress(), "serving", previous.Address, "cause", err.Error(),
 				"active_access", accessSummary(r.cfg.Face.Access), "config_revision", revision)
 			r.noteFailureLocked(face, revision, err)
@@ -201,7 +201,7 @@ func (r *Runtime) rebindLocked(face seam.FaceConfig, revision uint64, source str
 	}
 	restored, restoreErr := previousServer.Start(previous.Address)
 	if restoreErr != nil {
-		r.faceLog().Error("tool face rebind failed and the previous listener could not be restored", "receipt", true,
+		r.faceLog().Error("tool face rebind failed and the previous listener could not be restored", "effect", "face_not_serving", "receipt", true,
 			"requested", face.ListenAddress(), "previous", previous.Address,
 			"cause", fmt.Sprintf("%v; restore: %v", err, restoreErr))
 		return err
@@ -219,7 +219,7 @@ func (r *Runtime) rebindLocked(face seam.FaceConfig, revision uint64, source str
 	r.state.Cause = fmt.Sprintf("rebind to %s failed (%v); the previous listener is still serving, with the access saved at revision %d",
 		face.ListenAddress(), err, revision)
 	r.refreshHookStateLocked()
-	r.faceLog().Error("tool face rebind failed; previous listener restored", "receipt", true,
+	r.faceLog().Warn("tool face rebind failed; previous listener restored", "effect", "previous_listener_still_serving", "receipt", true,
 		"requested", face.ListenAddress(), "serving", previous.Address, "cause", err.Error(),
 		"active_access", accessSummary(latestAccess), "config_revision", revision)
 	return err

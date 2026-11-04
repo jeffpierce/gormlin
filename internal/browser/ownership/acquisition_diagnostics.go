@@ -8,7 +8,7 @@ import (
 )
 
 func (a *Authority) refusal(actor seam.BrowserActor, s seam.BrowserOwnership, eligibleAfter time.Time, reason, message string) error {
-	a.log.Warn("browser ownership acquisition refused", "module", "browser", "operation_id", actor.OperationID,
+	a.log.Info("browser ownership acquisition refused", "module", "browser", "receipt", true, "operation_id", actor.OperationID,
 		"target_id", a.target, "generation", a.generation, "revision", s.Revision,
 		"state", s.State, "cause", s.Cause,
 		"changed_at", s.ChangedAt, "eligible_after", eligibleAfter, "accepted_at", actor.AcceptedAt,

@@ -61,7 +61,7 @@ func NewStore(l *homes.Homes, p Palace) *Store {
 	if l != nil && l.Files != nil {
 		p, err := newTabPersister(l.Files.Root())
 		if err != nil {
-			slog.Default().Error("browser tab persistence unavailable", "module", "browser", "cause", err)
+			slog.Default().Error("browser tab persistence unavailable", "effect", "tabs_not_remembered_across_restart", "module", "browser", "cause", err)
 		} else {
 			st.tabs = p
 		}

@@ -49,6 +49,8 @@ type pump struct {
 
 	// lastWork is when shim_do_work last returned (unix nanoseconds).
 	lastWork atomic.Int64
+
+	starve starvationTracker // owner thread only
 }
 
 // fallbackCadence is the pump interval used when no schedule callback has
@@ -103,6 +105,7 @@ func (p *pump) fire() {
 	if loop := activeMainThread.Load(); loop != nil {
 		watch = loop.watch
 	}
+	late := false
 	if due != 0 {
 		lag := now.Sub(time.Unix(0, due))
 		if lag > starvationThreshold {
@@ -116,13 +119,13 @@ func (p *pump) fire() {
 			// behavior (INFO); anything else froze the pump and is a fault (WARN).
 			expected := watch.expectedStall()
 			attrs = append(attrs, watch.takeLongest()...)
-			if expected {
-				p.log.Info("cef.pump.starvation", append(attrs, "expected_cause", "appkit_menu_tracking_or_live_resize")...)
-			} else {
-				p.log.Warn("cef.pump.starvation", attrs...)
-			}
+			late = true
+			p.starve.lag(p.log, lag, expected, attrs)
 		}
 		p.dueAt.Store(0)
+	}
+	if !late {
+		p.starve.ok(p.log)
 	}
 	watch.resetInterval()
 	C.shim_do_work()

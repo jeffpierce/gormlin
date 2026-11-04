@@ -28,7 +28,7 @@ func (s *Server) admitted(ctx context.Context) (*tools.AdmittedTools, error) {
 	}
 	set, err := s.opts.RoleTools(ctx, s.opts.Role, s.opts.Registry)
 	if err != nil {
-		s.log().Error("tool face could not resolve its role's tools", "receipt", true, "role", s.opts.Role,
+		s.log().Error("tool face could not resolve its role's tools", "effect", "role_tools_unavailable", "receipt", true, "role", s.opts.Role,
 			"decision", "refused", "cause", err.Error())
 	}
 	return set, err

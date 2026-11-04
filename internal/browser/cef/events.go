@@ -284,7 +284,7 @@ func goCefEvent(handle C.int, kind C.int, str *C.ushort, length C.int, aux C.int
 		// No host to deliver to (e.g. a straggling callback after
 		// Shutdown cleared activeHost). Drop with a log line rather than
 		// panicking on the arbitrary C thread this may run on.
-		slog.Warn("cef.event.no_active_host", "module", moduleBrowser)
+		slog.Warn("cef.event.no_active_host", "cause", "no_active_host", "effect", "native_event_dropped_after_host_shutdown", "module", moduleBrowser)
 		return
 	}
 	ev := decodeEvent(Handle(handle), int(kind), decodeUTF16(str, length), int64(aux))

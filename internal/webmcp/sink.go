@@ -16,7 +16,7 @@ func (s *Service) PageMessage(msg seam.WebMCPPageMessage) {
 		return
 	}
 	if cause != "" {
-		s.log.Warn("webmcp.inbound.dropped", "handle", msg.Handle, "type", msg.Type, "cause", cause)
+		s.log.Warn("webmcp.inbound.dropped", "effect", "page_message_ignored", "handle", msg.Handle, "type", msg.Type, "cause", cause)
 		return
 	}
 	select {
@@ -59,7 +59,7 @@ func (s *Service) degradeLocked(handle int32, ctx seam.BrowserReadContext, cause
 	if e == nil || e.context != ctx || e.state == seam.WebMCPRegistryDegraded {
 		return
 	}
-	s.log.Warn("webmcp.registry.updated", "handle", handle, "context_id", ctx.ContextID, "transition", string(e.state)+"->degraded", "cause", cause)
+	s.log.Warn("webmcp.registry.updated", "effect", "page_tools_unavailable", "handle", handle, "context_id", ctx.ContextID, "transition", string(e.state)+"->degraded", "cause", cause)
 	e.state, e.cause = seam.WebMCPRegistryDegraded, seam.WebMCPCauseDegraded
 }
 
@@ -72,7 +72,7 @@ func (s *Service) Undeliverable(handle int32, target seam.BrowserReadContext, ca
 		s.log.Debug("webmcp.call.late_result", "handle", handle, "call_id", callID, "cause", "undeliverable:"+cause)
 		return
 	}
-	s.log.Warn("webmcp.call.undeliverable", "handle", handle, "call_id", callID, "context_id", target.ContextID, "cause", cause)
+	s.log.Warn("webmcp.call.undeliverable", "effect", "call_failed", "handle", handle, "call_id", callID, "context_id", target.ContextID, "cause", cause)
 	c.terminate(fail(seam.CodeWebMCPContextGone, seam.WebMCPCauseUndeliverable+cleanName(cause, seam.WebMCPMaxCauseUnits-len(seam.WebMCPCauseUndeliverable)), ""))
 }
 

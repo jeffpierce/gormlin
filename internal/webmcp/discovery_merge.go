@@ -22,7 +22,7 @@ func (w *indexWriter) ensureDatabase(ctx context.Context) *seam.WebMCPError {
 		Description: "WebMCP tool discovery index: sites and the tools they registered (page-authored, untrusted)"})
 	var typed seam.TypedError
 	if err != nil && !(errors.As(err, &typed) && typed.UnderlyingCause.Type == "database_exists") {
-		w.s.log.Warn("webmcp.discovery.failed", "cause", seam.WebMCPCauseDatabaseCreate, "error", err.Error())
+		w.s.log.Warn("webmcp.discovery.failed", "effect", "site_document_rewritten", "cause", seam.WebMCPCauseDatabaseCreate, "error", err.Error())
 		return fail(seam.CodeWebMCPIndexUnavailable, seam.WebMCPCauseDatabaseCreate, "")
 	}
 	w.dbReady = true
@@ -82,7 +82,7 @@ func (w *indexWriter) merge(ctx context.Context, site *pendingSite) (id int64, b
 		expected = stored.UpdatedAt
 		command += "-" + sha256Hex([]byte(expected))[7:15]
 		if old, err = parseFramed(stored.Content); err != nil {
-			s.log.Warn("webmcp.discovery.failed", "origin", site.origin, "memory_id", id, "cause", "stored_document_unreadable_rewritten")
+			s.log.Warn("webmcp.discovery.failed", "effect", "site_document_rewritten", "origin", site.origin, "memory_id", id, "cause", "stored_document_unreadable_rewritten")
 			old = nil
 		}
 	}
@@ -92,7 +92,7 @@ func (w *indexWriter) merge(ctx context.Context, site *pendingSite) (id int64, b
 		return 0, 0, "", fail(seam.CodeWebMCPIndexUnavailable, seam.WebMCPCausePalaceUnavailable, "the site document could not be built: "+err.Error())
 	}
 	if dropped > 0 {
-		s.log.Warn("webmcp.discovery.dropped", "origin", site.origin, "cause", "document_over_256k_least_recent_tools_dropped", "tools_dropped", dropped)
+		s.log.Warn("webmcp.discovery.dropped", "effect", "tools_not_indexed", "origin", site.origin, "cause", "document_over_256k_least_recent_tools_dropped", "tools_dropped", dropped)
 	}
 	mem := siteMemory(doc, content)
 	mem.ID = id

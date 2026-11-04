@@ -31,7 +31,7 @@ func trayWndProc(hwnd windows.HWND, msg uint32, wParam, lParam uintptr) uintptr 
 			return 0
 		case msg == wmTrayRefresh:
 			if err := notifyIcon(nimModify, t.data()); err != nil {
-				slog.Warn("shell.tray.modify_failed", seam.LogKeyModule, string(seam.ModuleShell), "cause", err)
+				slog.Warn("shell.tray.modify_failed", "effect", "tray_tooltip_stale", seam.LogKeyModule, string(seam.ModuleShell), "cause", err)
 			}
 			return 0
 		case msg == wmTrayStop:
@@ -40,12 +40,12 @@ func trayWndProc(hwnd windows.HWND, msg uint32, wParam, lParam uintptr) uintptr 
 		case t.taskbarCreated != 0 && msg == t.taskbarCreated:
 			// Explorer restarted and dropped its icons.
 			if err := notifyIcon(nimAdd, t.data()); err != nil {
-				slog.Warn("shell.tray.readd_failed", seam.LogKeyModule, string(seam.ModuleShell), "cause", err)
+				slog.Warn("shell.tray.readd_failed", "effect", "tray_icon_missing", seam.LogKeyModule, string(seam.ModuleShell), "cause", err)
 			}
 			return 0
 		case msg == wmDestroy:
 			if err := notifyIcon(nimDelete, t.data()); err != nil {
-				slog.Warn("shell.tray.delete_failed", seam.LogKeyModule, string(seam.ModuleShell), "cause", err)
+				slog.Warn("shell.tray.delete_failed", "effect", "tray_icon_left_behind", seam.LogKeyModule, string(seam.ModuleShell), "cause", err)
 			}
 			procPostQuitMessage.Call(0)
 			return 0
@@ -71,7 +71,7 @@ func (t *tray) showMainWindow() {
 func (t *tray) openMenu() {
 	menu, _, err := procCreatePopupMenu.Call()
 	if menu == 0 {
-		slog.Warn("shell.tray.menu_failed", seam.LogKeyModule, string(seam.ModuleShell), "cause", err)
+		slog.Warn("shell.tray.menu_failed", "effect", "tray_menu_not_shown", seam.LogKeyModule, string(seam.ModuleShell), "cause", err)
 		return
 	}
 	defer procDestroyMenu.Call(menu)
@@ -96,7 +96,7 @@ func (t *tray) openMenu() {
 		slog.Info("shell.tray.quit", seam.LogKeyModule, string(seam.ModuleShell), "receipt", true)
 		go func() {
 			if err := t.shell.Close(); err != nil {
-				slog.Warn("shell.tray.quit_failed", seam.LogKeyModule, string(seam.ModuleShell), "cause", err)
+				slog.Warn("shell.tray.quit_failed", "effect", "quit_from_tray_did_not_complete", seam.LogKeyModule, string(seam.ModuleShell), "cause", err)
 			}
 		}()
 	}

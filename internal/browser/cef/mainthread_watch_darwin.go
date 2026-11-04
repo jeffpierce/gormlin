@@ -77,14 +77,20 @@ func (w *mainThreadWatch) expectedStall() bool {
 	return w != nil && (w.longest.menu || w.resizing.Load())
 }
 
-// logStall logs one stall line at INFO when AppKit menu tracking or a live
-// resize holds the main thread (normal macOS behavior) and at WARN otherwise.
+// logStall logs one stall line at INFO when AppKit menu tracking, a live
+// resize, or first-boot startup holds the main thread, and at WARN otherwise.
 func (w *mainThreadWatch) logStall(msg string, expected bool, attrs []any) {
 	if expected {
 		slog.Default().Info(msg, append(attrs, "expected_cause", "appkit_menu_tracking_or_live_resize")...)
 		return
 	}
-	slog.Default().Warn(msg, attrs...)
+	if time.Since(starvationBoot) < starvationStartupGrace {
+		slog.Default().Info(msg, append(attrs, "receipt", true, "phase", "startup",
+			"startup_grace_ms", starvationStartupGrace.Milliseconds(), "threshold_ms", mainStallThreshold.Milliseconds())...)
+		return
+	}
+	slog.Default().Warn(msg, append(attrs, "cause", "main_thread_stage_over_threshold",
+		"effect", "ui_and_cef_work_frozen_until_stage_returns", "threshold_ms", mainStallThreshold.Milliseconds())...)
 }
 
 func newMainThreadWatch(menuDepth, menuSessions func() int) *mainThreadWatch {

@@ -18,7 +18,7 @@ var canvasPhases = map[int]string{1: "browser_created", 2: "main_frame_load_star
 func goCefPageCanvas(handle, browserID, phase, outcome C.int, before, themePrimary C.uint) {
 	h := getActiveHost()
 	if h == nil {
-		slog.Warn("cef.page_canvas.no_active_host", "module", moduleBrowser, "handle", int(handle))
+		slog.Warn("cef.page_canvas.no_active_host", "cause", "no_active_host", "effect", "native_event_dropped_after_host_shutdown", "module", moduleBrowser, "handle", int(handle))
 		return
 	}
 	args := []any{"module", moduleBrowser, "receipt", true, "handle", int(handle),

@@ -71,7 +71,7 @@ func (w *indexWriter) note(origin, path string, recs []toolRec) {
 		return
 	}
 	if len(origin) > maxIndexOrigin {
-		w.s.log.Warn("webmcp.discovery.dropped", "origin_bytes", len(origin), "cause", "origin_too_long_for_index")
+		w.s.log.Warn("webmcp.discovery.dropped", "effect", "tools_not_indexed", "origin_bytes", len(origin), "cause", "origin_too_long_for_index")
 		return
 	}
 	digest := toolSetDigest(recs)
@@ -88,7 +88,7 @@ func (w *indexWriter) note(origin, path string, recs []toolRec) {
 		oldest := w.order[0]
 		w.order = w.order[1:]
 		delete(w.pending, oldest)
-		w.s.log.Warn("webmcp.discovery.dropped", "origin", oldest, "cause", "queue_full", "bound", maxIndexQueue)
+		w.s.log.Warn("webmcp.discovery.dropped", "effect", "tools_not_indexed", "origin", oldest, "cause", "queue_full", "bound", maxIndexQueue)
 	}
 	w.pending[origin] = &pendingSite{origin: origin, path: path, tools: recs, digest: digest, due: time.Now().Add(indexDebounce)}
 	w.order = append(w.order, origin)
@@ -152,7 +152,7 @@ func (w *indexWriter) write(parent context.Context, site *pendingSite) {
 	defer cancel()
 	id, bytes, command, werr := w.merge(ctx, site)
 	if werr != nil {
-		s.log.Warn("webmcp.discovery.failed", "origin", site.origin, "cause", werr.Cause, "detail", werr.Detail, "write_ms", time.Since(started).Milliseconds())
+		s.log.Warn("webmcp.discovery.failed", "effect", "site_tools_not_indexed_in_palace", "origin", site.origin, "cause", werr.Cause, "detail", werr.Detail, "write_ms", time.Since(started).Milliseconds())
 		return
 	}
 	w.mu.Lock()

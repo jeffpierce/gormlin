@@ -85,7 +85,7 @@ func goCefPagePermissionRequest(handle C.int, requestID C.ulonglong, popup C.int
 	media C.int, requested C.uint, origin *C.ushort, originLen C.int, embargo C.int) {
 	h := getActiveHost()
 	if h == nil {
-		slog.Warn("cef.page_permission.no_active_host", "module", moduleBrowser, "request_id", uint64(requestID))
+		slog.Warn("cef.page_permission.no_active_host", "cause", "no_active_host", "effect", "native_event_dropped_after_host_shutdown", "module", moduleBrowser, "request_id", uint64(requestID))
 		return
 	}
 	req := PagePermissionRequest{RequestID: uint64(requestID), Origin: decodeUTF16(origin, originLen),
@@ -100,7 +100,7 @@ func goCefPagePermissionRequest(handle C.int, requestID C.ulonglong, popup C.int
 func goCefPagePermissionWithdrawn(handle C.int, requestID C.ulonglong, cause C.int) {
 	h := getActiveHost()
 	if h == nil {
-		slog.Warn("cef.page_permission.no_active_host", "module", moduleBrowser, "request_id", uint64(requestID))
+		slog.Warn("cef.page_permission.no_active_host", "cause", "no_active_host", "effect", "native_event_dropped_after_host_shutdown", "module", moduleBrowser, "request_id", uint64(requestID))
 		return
 	}
 	why := map[int]string{1: "page_dismissed", 2: "browser_closed"}[int(cause)]

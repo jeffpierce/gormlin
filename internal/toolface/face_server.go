@@ -187,7 +187,7 @@ func New(opts Options) *Server {
 	s := &Server{opts: opts}
 	s.access.Store(&accessSnapshot{access: opts.Access.Clone(), revision: opts.ConfigRevision})
 	if opts.FaceID == "" {
-		s.log().Warn("tool face built with no face id: writes carry no face principal", "receipt", true)
+		s.log().Warn("tool face built with no face id: writes carry no face principal", "effect", "writes_carry_no_face_principal", "receipt", true)
 	}
 	return s
 }

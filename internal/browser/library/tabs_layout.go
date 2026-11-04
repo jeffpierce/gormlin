@@ -111,7 +111,7 @@ func (p *tabPersister) writeLocked(why string) error {
 		cur.ClosedTabs, cur.Answers, cur.ClosedAnswers = l.ClosedTabs, l.Answers, l.ClosedAnswers
 	})
 	if err != nil {
-		slog.Default().Warn("browser tabs layout save failed", "module", "browser", "why", why, "tabs", len(l.Tabs), "cause", err)
+		slog.Default().Error("browser tabs layout save failed", "module", "browser", "effect", "tab_layout_not_persisted_across_restart", "why", why, "tabs", len(l.Tabs), "cause", err)
 		return err
 	}
 	slog.Default().Debug("browser tabs layout saved", "module", "browser", "why", why, "tabs", len(l.Tabs), "active", l.ActiveTabID,

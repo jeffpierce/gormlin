@@ -99,7 +99,7 @@ func recentPage(ctx context.Context, p Palace, db string) ([]seam.PalaceMemory, 
 	}
 	truncated := count.Total > len(rows)
 	if truncated {
-		slog.Default().Warn("browser library list truncated", "module", "browser", "database", db,
+		slog.Default().Info("browser library list truncated", "module", "browser", "receipt", true, "database", db,
 			"page_size", pageSize, "total", count.Total)
 	}
 	return rows, truncated, nil

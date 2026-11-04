@@ -49,7 +49,7 @@ func (h *Host) ObserveShellActivation(handle Handle, fn func()) (func(), error) 
 				func() {
 					defer func() {
 						if recover() != nil {
-							h.log.Warn("cef.shell.activation_observer_panic", "module", moduleBrowser, "handle", handle)
+							h.log.Error("cef.shell.activation_observer_panic", "module", moduleBrowser, "cause", "observer_callback_panicked", "effect", "activation_not_delivered_to_shell", "handle", handle)
 						}
 					}()
 					o.fn()

@@ -131,7 +131,7 @@ func (p *nativePump) end() {
 	op := p.active.Swap(nil)
 	if op != nil && time.Since(op.started) >= nativeSlowThreshold {
 		if op.warned.CompareAndSwap(false, true) {
-			p.log.Warn("cef.native.slow_return", p.operationFields(op)...)
+			p.logSlow("cef.native.slow_return", op)
 		} else {
 			p.log.Info("cef.native.recovered", p.operationFields(op)...)
 		}
@@ -150,7 +150,7 @@ func (p *nativePump) watch() {
 		case <-ticker.C:
 			op := p.active.Load()
 			if op != nil && time.Since(op.started) >= nativeSlowThreshold && op.warned.CompareAndSwap(false, true) {
-				p.log.Warn("cef.native.stalled", p.operationFields(op)...)
+				p.logSlow("cef.native.stalled", op)
 			}
 		}
 	}

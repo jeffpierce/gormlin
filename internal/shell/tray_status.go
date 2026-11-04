@@ -62,7 +62,7 @@ func pollTrayStatus(stop <-chan struct{}, source func() TrayStatusSource, publis
 		if err != nil {
 			text = "Gormlin: status unavailable"
 			if text != last {
-				slog.Warn("shell.tray.status_unavailable", seam.LogKeyModule, string(seam.ModuleShell), "cause", err)
+				slog.Warn("shell.tray.status_unavailable", "effect", "tray_tooltip_stale", seam.LogKeyModule, string(seam.ModuleShell), "cause", err)
 			}
 		} else {
 			text = trayStatusText(working, waiting)
