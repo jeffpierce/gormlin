@@ -80,10 +80,16 @@ func httpFailed(ctx context.Context, log *slog.Logger, req seam.DispatchRequest,
 	if failure := namedHTTPFailure(status, perr, sent.wire, req.Binding.VendorModelID, sent.applied); failure != nil {
 		out.Failure, causeReason = failure, failure.UnderlyingCause.Reason
 	}
-	log.Log(context.Background(), httpResponseLevel(status), "anthropic: error response", "status", status, "request_id", ev.ProviderRequestID,
+	level := httpResponseLevel(status)
+	if pe, ok := perr.(*providerError); ok {
+		if _, overflow := pe.contextOverflow(); overflow {
+			level = slog.LevelInfo // classified below as a context overflow (INFO)
+		}
+	}
+	log.Log(context.Background(), level, "anthropic: error response", "status", status, "request_id", ev.ProviderRequestID,
 		"error_type", errorType, "request_fields", fields, "tool_path", toolPath,
 		"tool_name", toolName, "tool_schema_cause", toolSchemaCause, "cause_reason", causeReason,
-		"receipt", httpResponseLevel(status) == slog.LevelInfo)
+		"receipt", level == slog.LevelInfo, "cause", "provider_rejected_request", "effect", "reply_not_produced")
 	if req.UsageObserver != nil {
 		obsErr := req.UsageObserver.Observe(context.WithoutCancel(ctx), usageObservation(nil, nil, ev.ProviderRequestID, "http_error", time.Now()))
 		perr = errors.Join(perr, obsErr)
@@ -121,12 +127,12 @@ func decodeFailed(log *slog.Logger, decodeCtx context.Context, out *seam.Dispatc
 	return errors.Join(fmt.Errorf("anthropic: decode stream: %w", err), observeErr)
 }
 
-// httpResponseLevel: a 400/409/413/422 is a refusal of this request that the
-// chat already shows (INFO receipt); auth, billing, rate-limit, 5xx and
-// anything unclassified are provider-side conditions the operator may act on.
+// httpResponseLevel: only a 413 (oversized input shown in chat) is an INFO receipt.
+// A 400, 409 or 422 usually means our request was malformed, a defect the
+// operator must see; auth, billing, rate limit, 5xx and the rest are WARN too.
 func httpResponseLevel(status int) slog.Level {
 	switch status {
-	case 400, 409, 413, 422:
+	case 413:
 		return slog.LevelInfo
 	}
 	return slog.LevelWarn

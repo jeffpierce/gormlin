@@ -143,7 +143,7 @@ func (r *run) typedFor(status int, info errInfo, retryAfter *int64) seam.TypedEr
 // fail emits the failed terminal for a typed error found in the stream or body.
 func (r *run) fail(ctx context.Context, status int, info errInfo, out seam.DispatchOutcome, retryAfter *int64) (seam.DispatchOutcome, error) {
 	typed := r.typedFor(status, info, retryAfter)
-	r.l.Log(ctx, hostErrorLevel(status), "openaicompat host error", "receipt", hostErrorLevel(status) == slog.LevelInfo, "status", status, "code", info.Code, "type", info.Type,
+	r.l.Log(ctx, hostErrorLevel(status), "openaicompat host error", "receipt", hostErrorLevel(status) == slog.LevelInfo, "cause", "provider_rejected_request", "effect", "reply_not_produced", "status", status, "code", info.Code, "type", info.Type,
 		"parameter", info.Param, "error_code", typed.Code, "cause_type", typed.UnderlyingCause.Type, "request_id", r.requestID)
 	if len(out.Evidence) > 0 && info.Code != "" {
 		out.Evidence[0].ProviderErrorCode = info.Code

@@ -18,7 +18,11 @@ func (a *Adapter) httpFailure(ctx context.Context, log *slog.Logger, req seam.Di
 	requestID := out.Evidence[0].ProviderRequestID
 	providerErr := chatHTTPError(resp.StatusCode, resp.Body, a.binding.VendorModelID)
 	providerErr.ProviderErrorCode = imageRejectionCode(providerErr.ProviderErrorCode, req)
-	log.Log(ctx, rejectionLevel(resp.StatusCode), "ollama request rejected", "receipt", rejectionLevel(resp.StatusCode) == slog.LevelInfo, "status", resp.StatusCode, "error_code", providerErr.ProviderErrorCode,
+	level := rejectionLevel(resp.StatusCode)
+	if providerErr.ProviderErrorCode == contextLengthExceeded {
+		level = slog.LevelInfo // classified as a context overflow (INFO)
+	}
+	log.Log(ctx, level, "ollama request rejected", "receipt", level == slog.LevelInfo, "cause", "provider_rejected_request", "effect", "reply_not_produced", "status", resp.StatusCode, "error_code", providerErr.ProviderErrorCode,
 		"provider_message", providerErr.ProviderMessage, "request_id", requestID, "input_modalities", imageInputFactName(req))
 	if providerErr.ProviderErrorCode != "" {
 		out.Evidence[0].ProviderErrorCode = providerErr.ProviderErrorCode

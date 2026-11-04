@@ -142,7 +142,7 @@ func (o *dispatchObs) rejected(ctx context.Context, e *HTTPError, requestID stri
 	if e.RetryDelayMS != nil {
 		attrs = append(attrs, "retry_delay_ms", *e.RetryDelayMS)
 	}
-	attrs = append(attrs, "receipt", rejectionLevel(e.Code) == slog.LevelInfo)
+	attrs = append(attrs, "receipt", rejectionLevel(e.Code) == slog.LevelInfo, "cause", "provider_rejected_request", "effect", "reply_not_produced")
 	o.log.Log(ctx, rejectionLevel(e.Code), "gemini request rejected", attrs...)
 }
 

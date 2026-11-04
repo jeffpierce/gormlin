@@ -2,12 +2,12 @@ package gemini
 
 import "log/slog"
 
-// rejectionLevel: a 400/409/413/422 refuses this one request and the chat
-// shows it (INFO receipt); auth, quota, 5xx and unclassified statuses are
-// provider-side conditions the operator may need to act on (WARN).
+// rejectionLevel: only a 413 (oversized input shown in chat) is an INFO receipt.
+// A 400, 409 or 422 usually means our request was malformed, a defect the
+// operator must see; auth, quota, rate limit, 5xx and the rest are WARN too.
 func rejectionLevel(status int) slog.Level {
 	switch status {
-	case 400, 409, 413, 422:
+	case 413:
 		return slog.LevelInfo
 	}
 	return slog.LevelWarn
