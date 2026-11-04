@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Accepted } from '../bridge/client';
+import { pageHostClient, type Accepted } from '../bridge/client';
+import { subscribePushedRead } from '../bridge/stateTopic';
 import type { BrowserControlApi } from './browserControl';
 import type { BrowserAnswerPrimePreparation, BrowserAnswerPrimeState } from '../bridge/generated/browserAnswerPrime.gen';
 import type { BrowserAnswerTab } from './browserAnswerModel';
@@ -116,12 +117,15 @@ export function useBrowserAnswerPrime(options: Options) {
   const selectedView = selected && views.get(selected.answerId);
   useEffect(() => {
     if (!selected || selectedView?.status !== 'sent' || !['accepted', 'started', 'interrupted'].includes(selectedView.operationState)) return;
-    const timer = window.setInterval(() => {
+    // The prime's progress is the destination conversation's own writes (transcript lines and journal frames), so the
+    // delivery is observed again whenever that conversation is written to.
+    const destination = selectedView.destination?.conversation_id;
+    if (!destination) return;
+    return subscribePushedRead(pageHostClient(), 'conversation.activity', async () => {
       const tab = latest.current.tabs.find((item) => item.answerId === latest.current.activeAnswerId);
       if (tab) run(tab, false);
-    }, 5000);
-    return () => window.clearInterval(timer);
-  }, [run, selected?.answerId, selectedView?.status, selectedView?.operationState]);
+    }, { scope: destination, minGapMs: 1000 });
+  }, [run, selected?.answerId, selectedView?.status, selectedView?.operationState, selectedView?.destination?.conversation_id]);
   const selectedTab = useCallback(() => latest.current.tabs.find((tab) => tab.answerId === latest.current.activeAnswerId), []);
   const sendSelected = useCallback((): void => { const tab = selectedTab(); if (tab) run(tab, true); }, [run, selectedTab]);
   const retrySelected = useCallback((): void => { const tab = selectedTab(); if (tab) run(tab, viewsRef.current.get(tab.answerId)?.status !== 'interrupted'); }, [run, selectedTab]);

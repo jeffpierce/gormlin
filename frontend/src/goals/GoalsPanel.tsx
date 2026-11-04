@@ -1,3 +1,4 @@
+import { subscribePushedRead } from '../bridge/stateTopic';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { HostClient } from '../bridge/client';
@@ -79,8 +80,7 @@ export function GoalsPanel({ client, coordinate, enabled }: Props) {
   useEffect(() => {
     if (!open || !scope) return;
     void refresh(scopeKey, scope);
-    const timer = window.setInterval(() => void refresh(scopeKey, scope, true), 5_000);
-    return () => window.clearInterval(timer);
+    return subscribePushedRead(client, ['jobs', 'global_work'], async () => { await refresh(scopeKey, scope, true); }, { minGapMs: 1000 });
   }, [open, scopeKey]);
 
   useEffect(() => {

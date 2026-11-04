@@ -107,6 +107,11 @@ export function useReview(client: HostClient, enabled: boolean, runId: string, o
 
   useEffect(() => {
     if (!qualified || !runId) return;
+    // DECLARED EXCEPTION: Review is the one view still read on a timer (backing off while the list is unchanged).
+    // Its proposals and their diffs come from the git working tree and from landing, and no host owner reports a
+    // change to either, so there is nothing to push from. Moving it to a push needs one of: a working-tree watcher
+    // that reports file changes under a run's worktree, or a landing owner that reports each proposal state change
+    // (the review store already holds the state, but git changes outside Gormlin never reach it).
     let alive = true; let busy = false; // Per-effect flight: an old completion cannot release a newer scope's flight.
     let timer: ReturnType<typeof setTimeout> | undefined; const idle = new IdleBackoff(2000, 10_000);
     const current = () => alive && isCurrent(view, selected);

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/jeffpierce/gormlin/internal/heartbeat"
 
 	"github.com/jeffpierce/gormlin/internal/bridge"
 	"github.com/jeffpierce/gormlin/internal/dagcontrol"
@@ -215,7 +216,8 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 	}
 	producerFactory = withReviewFeedbackProducer(producerFactory, normal.review)
 	producerFactory = withTeamsDeliveryProducer(producerFactory, normal.teams)
-	normal.heartbeats, err = w.composeHeartbeats(ctx, d, authority)
+	var heartbeatStore *heartbeat.Store
+	normal.heartbeats, heartbeatStore, err = w.composeHeartbeats(ctx, d, authority)
 	if err != nil {
 		return nil, err
 	}
@@ -285,6 +287,10 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 	normal.deps.StateSources = append(normal.deps.StateSources, d.diagnostics, configStateSource{authority: d.configAuthority})
 	if browser.webmcp != nil {
 		normal.deps.StateSources = append(normal.deps.StateSources, browser.webmcp)
+	}
+	normal.deps.StateSources = append(normal.deps.StateSources, pools, heartbeatStore)
+	if w.computer != nil {
+		normal.deps.StateSources = append(normal.deps.StateSources, w.computer)
 	}
 	if err := w.wireNormalPermissions(d, normal, questions, browser); err != nil {
 		return nil, err

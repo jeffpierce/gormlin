@@ -52,6 +52,7 @@ func (s *Service) requestStop(reason string) <-chan struct{} {
 		s.state.Status = "stopping"
 		s.state.Reason = reason
 		s.state.UpdatedAt = time.Now().UTC()
+		s.stateChanged()
 		s.cancel() // revoke before all potentially blocking work below
 		state := s.state
 		go s.finishStop(state)
@@ -132,6 +133,7 @@ func (s *Service) finishStop(state State) {
 		state.Reason = "cleanup_receipt_unavailable"
 	}
 	s.state = state
+	s.stateChanged()
 	s.stopErr = err
 	close(s.stopDone)
 	s.mu.Unlock()

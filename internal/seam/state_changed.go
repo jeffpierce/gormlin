@@ -21,7 +21,11 @@ const (
 	StateTopicDAG                     StateTopic = "dag"
 	StateTopicWebMCP                  StateTopic = "webmcp"
 	StateTopicGlobalWork              StateTopic = "global_work"
-	StateTopicContextStatus           StateTopic = "context_status"
+	// StateTopicConversationActivity says something was written to a conversation (a transcript line or a journal frame).
+	// Views derived from that conversation (context status, plan state, an answer's delivery) re-read on it.
+	StateTopicConversationActivity StateTopic = "conversation.activity"
+	StateTopicHeartbeat            StateTopic = "heartbeat"
+	StateTopicComputerUse          StateTopic = "computer_use"
 	StateTopicDiagnostics             StateTopic = "diagnostics"
 	StateTopicCaptureRefusals         StateTopic = "child_capture_refusals"
 	StateTopicConfig                  StateTopic = "config"

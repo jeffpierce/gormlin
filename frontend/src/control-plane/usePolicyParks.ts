@@ -1,3 +1,4 @@
+import { subscribePushedRead } from '../bridge/stateTopic';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { PolicyParkPage, PolicyParkRuleRequest, PolicyParkRulingReceipt, PolicyParkView } from '../bridge/generated/policyPark.gen';
@@ -52,8 +53,9 @@ export function usePolicyParks(client: HostClient, active: boolean): PolicyParkC
   useEffect(() => {
     setPage(null); setError(null);
     if (!active) return;
-    inspectRef.current(); const timer = window.setInterval(() => inspectRef.current(), 2000);
-    return () => { window.clearInterval(timer); epoch.current += 1; };
+    // A parked request is a held usage attempt and raises an alert; either moving can change the page.
+    const stop = subscribePushedRead(client, ['usage', 'alerts'], async () => { inspectRef.current(); }, { minGapMs: 500 });
+    return () => { stop(); epoch.current += 1; };
   }, [active, after, client]);
   const rule = useCallback(async (park: PolicyParkView, command: PolicyParkRuleRequest, replay = false) => {
     if (!active || mutating.current || (!replay && retained !== null)) return;

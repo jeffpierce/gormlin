@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -35,6 +36,7 @@ type Service struct {
 	holders         func() []string
 	prompts         PromptProbe
 	secure          func() bool // true while any secure browser tab exists
+	sink            atomic.Pointer[stateSinkBox]
 }
 
 type revocation struct {
@@ -54,6 +56,20 @@ func New(backend Backend, indicator Indicator, log *slog.Logger) (*Service, erro
 		return nil, err
 	}
 	return s, nil
+}
+
+// SetStateChangeSink gives the service the sink its status is pushed through.
+func (s *Service) SetStateChangeSink(sink seam.StateChangeSink) {
+	s.sink.Store(&stateSinkBox{sink: sink})
+}
+
+type stateSinkBox struct{ sink seam.StateChangeSink }
+
+// stateChanged reports that the status the page shows moved. It never blocks and takes no lock.
+func (s *Service) stateChanged() {
+	if box := s.sink.Load(); box != nil && box.sink != nil {
+		box.sink.Changed(seam.StateTopicComputerUse, seam.StateScopeGlobal, 0)
+	}
 }
 
 func (s *Service) Status() State { s.mu.Lock(); defer s.mu.Unlock(); return s.state }
@@ -175,6 +191,7 @@ func (s *Service) begin(owner Owner, done <-chan struct{}) error {
 	s.workerUncertain = false
 	s.state = State{SchemaVersion: Schema, Supported: true, SessionID: string(seam.NewOpaqueID()), Generation: s.state.Generation + 1,
 		Status: "active", Mode: "automation", Owner: owner, ToolCallID: owner.TraceID, Target: desktopTarget(), CanStop: true, StartedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC()}
+	s.stateChanged()
 	s.observations = map[string]Response{}
 	s.windows = map[string]Window{}
 	state := s.state
@@ -215,6 +232,7 @@ func (s *Service) failStart(reason string) {
 	s.state.CanStop = false
 	s.state.Reason = reason
 	s.state.UpdatedAt = time.Now().UTC()
+	s.stateChanged()
 	st := s.state
 	close(s.stopDone)
 	s.mu.Unlock()

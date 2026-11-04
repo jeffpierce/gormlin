@@ -1,3 +1,4 @@
+import { subscribePushedRead } from '../bridge/stateTopic';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { ConversationCoordinate } from '../bridge/generated/conversation.gen';
@@ -5,7 +6,6 @@ import type { GoalAction, GoalView } from '../bridge/generated/goals.gen';
 import { goalIsLive, goalTargets } from '../goals/goalSummary';
 
 /** Re-read cadence while an operation is live; the read also follows every transcript change. */
-const LIVE_REFRESH_MS = 3000;
 
 export interface ActiveGoal {
   /** The conversation's newest goal that is not completed or stopped, or null when it has none. */
@@ -46,9 +46,9 @@ export function useActiveGoal(client: HostClient, ready: boolean, coordinate: Co
   useEffect(() => { void refresh(); }, [refresh, revision]);
   useEffect(() => {
     if (!live) return undefined;
-    const timer = window.setInterval(() => { void refresh(); }, LIVE_REFRESH_MS);
-    return () => window.clearInterval(timer);
-  }, [live, refresh]);
+    // A goal is a job file plus the work it drives: read it again when either moves.
+    return subscribePushedRead(client, ['jobs', 'global_work'], refresh, { minGapMs: 1000 });
+  }, [client, live, refresh]);
 
   const goal = loaded.id === conversationId ? loaded.goal : null;
   const control = useCallback((action: Extract<GoalAction, 'pause' | 'resume' | 'stop'>) => {
