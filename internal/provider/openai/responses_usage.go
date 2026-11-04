@@ -6,11 +6,17 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 const responsesSource = "openai.responses"
+
+// hostEstimateEffect is the consequence of a failed turn with no provider
+// usage: the usage store prices a request that reached the provider from the
+// host's own estimate (message.hostUsageEstimate) and marks the row estimated.
+const hostEstimateEffect = "usage log prices this turn from the host request and streamed-output estimate and marks it estimated"
 
 // responseRejection names why Gormlin refused a terminal response that OpenAI
 // had already produced, and counted. The code rides the usage observation
@@ -196,11 +202,16 @@ func (o *dispatchObs) failedTurnUsage(ctx context.Context, u seam.UsageObservati
 		"response_status", o.status, "incomplete_reason", o.incompleteReason,
 		"service_tier", u.ObservedServiceTier, "elapsed_ms", o.elapsedMS()}
 	if o.invalidUsage {
-		o.log.WarnContext(ctx, "openai failed turn carried invalid provider usage; tokens unknown", append(attrs, "effect", "usage log records unknown tokens for this turn")...)
+		o.log.WarnContext(ctx, "openai failed turn carried invalid provider usage; tokens unknown", append(attrs, "effect", hostEstimateEffect)...)
 		return
 	}
 	if !hasTokenCounter(u.Counters) {
-		o.log.WarnContext(ctx, "openai failed turn carried no provider usage; tokens unknown", append(attrs, "effect", "usage log records unknown tokens for this turn")...)
+		if strings.HasSuffix(u.Reason, ";cancelled") {
+			// The operator or a run stopped the stream before OpenAI's terminal event: by design.
+			o.log.InfoContext(ctx, "openai cancelled turn carried no provider usage", append(attrs, "effect", hostEstimateEffect)...)
+			return
+		}
+		o.log.WarnContext(ctx, "openai failed turn carried no provider usage; tokens unknown", append(attrs, "effect", hostEstimateEffect)...)
 		return
 	}
 	attrs = append(attrs, "usage_complete", u.Complete, counterAttr("input_tokens", u.Counters.InputTokens),

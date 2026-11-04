@@ -70,11 +70,15 @@ type UsageGroupValuation struct {
 	// PartialAttempts are valued attempts whose estimate omits categories.
 	// They are also counted in UnpricedAttempts; attempts with no usable
 	// estimate at all are UnpricedAttempts - PartialAttempts.
-	PartialAttempts int      `json:"partial_attempts"`
-	UnpricedReasons []string `json:"unpriced_reasons,omitempty"`
-	ValuedSubtotal  string   `json:"valued_subtotal"`
-	Amount          *string  `json:"amount,omitempty"`
-	Coverage        string   `json:"coverage"`
+	PartialAttempts int `json:"partial_attempts"`
+	// EstimatedAttempts are valued attempts whose token counters are the host's
+	// estimate because the provider reported no usage. They are priced, not
+	// unpriced, and not counted in PartialAttempts.
+	EstimatedAttempts int      `json:"estimated_attempts"`
+	UnpricedReasons   []string `json:"unpriced_reasons,omitempty"`
+	ValuedSubtotal    string   `json:"valued_subtotal"`
+	Amount            *string  `json:"amount,omitempty"`
+	Coverage          string   `json:"coverage"`
 }
 
 type UsageValuationTotal struct {
@@ -85,10 +89,14 @@ type UsageValuationTotal struct {
 	// PartialAttempts are valued attempts whose estimate omits categories.
 	// They are also counted in UnpricedAttempts; attempts with no usable
 	// estimate at all are UnpricedAttempts - PartialAttempts.
-	PartialAttempts int     `json:"partial_attempts"`
-	ValuedSubtotal  string  `json:"valued_subtotal"`
-	Amount          *string `json:"amount,omitempty"`
-	Coverage        string  `json:"coverage"`
+	PartialAttempts int `json:"partial_attempts"`
+	// EstimatedAttempts are valued attempts whose token counters are the host's
+	// estimate because the provider reported no usage. They are priced, not
+	// unpriced, and not counted in PartialAttempts.
+	EstimatedAttempts int     `json:"estimated_attempts"`
+	ValuedSubtotal    string  `json:"valued_subtotal"`
+	Amount            *string `json:"amount,omitempty"`
+	Coverage          string  `json:"coverage"`
 }
 
 type UsageModelValuation struct {
@@ -107,11 +115,15 @@ type UsageModelValuation struct {
 	// PartialAttempts are valued attempts whose estimate omits categories.
 	// They are also counted in UnpricedAttempts; attempts with no usable
 	// estimate at all are UnpricedAttempts - PartialAttempts.
-	PartialAttempts int      `json:"partial_attempts"`
-	UnpricedReasons []string `json:"unpriced_reasons,omitempty"`
-	ValuedSubtotal  string   `json:"valued_subtotal"`
-	Amount          *string  `json:"amount,omitempty"`
-	Coverage        string   `json:"coverage"`
+	PartialAttempts int `json:"partial_attempts"`
+	// EstimatedAttempts are valued attempts whose token counters are the host's
+	// estimate because the provider reported no usage. They are priced, not
+	// unpriced, and not counted in PartialAttempts.
+	EstimatedAttempts int      `json:"estimated_attempts"`
+	UnpricedReasons   []string `json:"unpriced_reasons,omitempty"`
+	ValuedSubtotal    string   `json:"valued_subtotal"`
+	Amount            *string  `json:"amount,omitempty"`
+	Coverage          string   `json:"coverage"`
 }
 
 // UsageValuator is a read-side join over canonical usage and immutable prices.

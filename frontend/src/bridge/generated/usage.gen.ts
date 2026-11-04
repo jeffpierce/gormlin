@@ -277,6 +277,7 @@ export interface UsageAttemptView {
   readonly money_policy_decision?: MoneyPolicyDecision;
   readonly policy_authorization?: PolicyAdmissionAuthorization;
   readonly recorded_cost?: UsageRecordedCost;
+  readonly host_estimate?: UsageHostEstimate;
 }
 
 export interface UsageAttribution {
@@ -359,6 +360,7 @@ export interface UsageGroupValuation {
   readonly valued_attempts: number;
   readonly unpriced_attempts: number;
   readonly partial_attempts: number;
+  readonly estimated_attempts: number;
   readonly unpriced_reasons?: readonly string[];
   readonly valued_subtotal: string;
   readonly amount?: string;
@@ -392,6 +394,14 @@ export interface UsageHistoryRequest {
   readonly days: number;
 }
 
+export interface UsageHostEstimate {
+  readonly reason: string;
+  readonly input_tokens: number;
+  readonly output_tokens: number;
+  readonly input_basis: string;
+  readonly output_basis: string;
+}
+
 export interface UsageLiveProjection {
   readonly as_of: string;
   readonly scope: string;
@@ -416,6 +426,7 @@ export interface UsageModelValuation {
   readonly valued_attempts: number;
   readonly unpriced_attempts: number;
   readonly partial_attempts: number;
+  readonly estimated_attempts: number;
   readonly unpriced_reasons?: readonly string[];
   readonly valued_subtotal: string;
   readonly amount?: string;
@@ -537,6 +548,7 @@ export interface UsageValuationTotal {
   readonly valued_attempts: number;
   readonly unpriced_attempts: number;
   readonly partial_attempts: number;
+  readonly estimated_attempts: number;
   readonly valued_subtotal: string;
   readonly amount?: string;
   readonly coverage: string;

@@ -151,7 +151,7 @@ func accumulate(t *seam.UsageTotals, v seam.UsageAttemptView) error {
 	switch v.Coverage {
 	case "complete":
 		t.CompleteAttempts++
-	case "partial":
+	case "partial", "estimated":
 		t.PartialAttempts++
 	default:
 		t.UnobservedAttempts++

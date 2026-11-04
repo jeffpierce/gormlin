@@ -7,7 +7,7 @@ import { tokenCount, tokenCountLabel, tokenLowerBound } from './usageTokenDispla
 import { UsageLanes } from './UsageLanes';
 import { contextMeasurementText } from './contextMeasurementText';
 import { UsageValuationPanel } from './UsageValuation';
-import { unpricedShort } from './usagePartialCounts';
+import { estimatedNote, unpricedShort } from './usagePartialCounts';
 import { AccountAllowances } from './AccountAllowances';
 import { BillingEvidence } from './BillingEvidence';
 import type { BillingReportPageClient } from './billingReportClient';
@@ -88,7 +88,7 @@ function estimatedAPICostText(reply: UsageSummaryView): string {
   const amount = total.currency === 'USD' ? `$${total.valued_subtotal} USD` : `${total.valued_subtotal} ${total.currency || 'currency unavailable'}`;
   return total.unpriced_attempts > 0
     ? `${amount} valued subtotal; ${unpricedShort(total)}`
-    : `${amount} published-price estimate`;
+    : `${amount} published-price estimate${estimatedNote(total) ? `; ${estimatedNote(total)}` : ''}`;
 }
 
 export function UsageDashboard({ reply, selectedDateLabel, billingReportClient }: UsageDashboardProps): ReactElement {

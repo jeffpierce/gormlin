@@ -151,7 +151,9 @@ func (s *Store) finish(ctx context.Context, id seam.OpaqueID, result seam.UsageA
 	known := hasCounters(v.Counters) || (v.LastObservation != nil && (hasCounters(v.LastObservation.Counters) || (v.LastObservation.Last != nil && hasCounters(*v.LastObservation.Last))))
 	finalCounts := v.LastObservation != nil && v.LastObservation.Complete && v.Counters.InputTokens != nil && v.Counters.OutputTokens != nil && v.Counters.TotalTokens != nil && v.Reason != "native_baseline_unavailable" && v.Reason != "native_counter_reset"
 	providerFinal := false
-	if !known {
+	if !known && v.EffectAt != nil && result.HostEstimate != nil {
+		s.applyHostEstimate(&v, *result.HostEstimate)
+	} else if !known {
 		v.Coverage = "unavailable" // the provider reported no usage counters
 		if v.EffectAt == nil {
 			if v.NoEffectQualified {

@@ -1,5 +1,5 @@
 import type { UsageGroupValuation, UsageWindowValuation } from '../bridge/generated/usage.gen';
-import { usagePartialCounts as counts } from './usagePartialCounts';
+import { estimatedNote, usagePartialCounts as counts } from './usagePartialCounts';
 import { hasOllamaVendor, OLLAMA_RATE_PROVENANCE } from './usageOllamaProvenance';
 
 export interface UsageCostSource {
@@ -13,9 +13,9 @@ const money = (row: UsageGroupValuation): string => row.currency === 'USD' ? `$$
 function rowText(row: UsageGroupValuation): string {
   const suffix = row.kind === 'api_equivalent' ? ' API-equiv.' : '';
   if (row.valued_attempts === 0) return `unpriced (${row.unpriced_attempts})${suffix}`;
-  if (row.coverage === 'complete') return `~${money(row)}${suffix}`;
+  if (row.coverage === 'complete') return `~${money(row)}${suffix}${row.estimated_attempts ? ` (${row.estimated_attempts} estimated)` : ''}`;
   const { partial, unpriced } = counts(row);
-  return `~${money(row)}${suffix}${partial ? ` (${partial} partially priced)` : ''}${unpriced ? ` + ${unpriced} unpriced` : ''}`;
+  return `~${money(row)}${suffix}${partial ? ` (${partial} partially priced)` : ''}${unpriced ? ` + ${unpriced} unpriced` : ''}${row.estimated_attempts ? ` (${row.estimated_attempts} estimated)` : ''}`;
 }
 
 function rowDetail(row: UsageGroupValuation): string {
@@ -24,7 +24,8 @@ function rowDetail(row: UsageGroupValuation): string {
   const split = row.partial_attempts === undefined ? ''
     : ` ${partial} valued attempt(s) omit some price categories; ${unpriced} attempt(s) have no usable estimate.`;
   const reasons = row.unpriced_reasons?.length ? ` Unpriced because: ${row.unpriced_reasons.join(', ')}.` : '';
-  return `${kind}: ${row.valued_attempts} of ${row.attempt_count} attempt(s) valued, ${row.coverage} coverage.${split}${reasons}`;
+  const estimated = estimatedNote(row) ? ` ${estimatedNote(row)}.` : '';
+  return `${kind}: ${row.valued_attempts} of ${row.attempt_count} attempt(s) valued, ${row.coverage} coverage.${split}${reasons}${estimated}`;
 }
 
 /** Cost cell for one usage group: the host's published-price estimate for

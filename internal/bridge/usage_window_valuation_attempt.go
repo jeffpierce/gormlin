@@ -8,11 +8,12 @@ import (
 // once and applied identically to its model row and to every summary group
 // the attempt belongs to, so the rows can never disagree.
 type usageAttemptValue struct {
-	priced   bool // a matching estimated valuation exists
-	partial  bool // the estimate omits categories; amount is its valued subtotal
-	amount   string
-	currency string
-	reasons  []string
+	priced    bool // a matching estimated valuation exists
+	partial   bool // the estimate omits categories; amount is its valued subtotal
+	estimated bool // counters are the host estimate; priced, counted apart from partial
+	amount    string
+	currency  string
+	reasons   []string
 }
 
 // valueUsageAttempt classifies one captured attempt. eligible is false for
@@ -79,7 +80,12 @@ func valueUsageAttempt(view seam.UsageAttemptView, values map[seam.OpaqueID]seam
 	}
 	value := usageAttemptValue{priced: true, currency: currency}
 	amount := estimate.Amount
-	if estimate.Coverage != "complete" || amount == nil {
+	if view.HostEstimate != nil && estimate.Coverage != "complete" && onlyHostEstimateMarker(estimate) {
+		value.estimated = true
+		if amount == nil {
+			amount = estimate.ValuedSubtotal
+		}
+	} else if estimate.Coverage != "complete" || amount == nil {
 		value.partial, amount = true, estimate.ValuedSubtotal
 		value.reasons = append(value.reasons, estimate.MissingCategories...)
 		if len(estimate.MissingCategories) == 0 {
@@ -122,7 +128,22 @@ func (g *usageModelSum) apply(v usageAttemptValue) {
 		return
 	}
 	g.row.ValuedAttempts++
+	if v.estimated {
+		g.row.EstimatedAttempts++
+	}
 	if v.partial {
 		g.row.PartialAttempts++
 	}
+}
+
+// onlyHostEstimateMarker reports that the estimate is incomplete for no reason
+// but its counters being the host's estimate (pricing marks that as
+// usage_coverage_estimated; a recorded usage line keeps only the coverage).
+func onlyHostEstimateMarker(e *seam.PricingEstimate) bool {
+	for _, missing := range e.MissingCategories {
+		if missing != "usage_coverage_estimated" {
+			return false
+		}
+	}
+	return true
 }

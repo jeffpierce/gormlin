@@ -215,6 +215,7 @@ func (a *Authority) dispatchWithUsage(ctx context.Context, job *dispatchJob, ada
 	}
 	var result seam.DispatchOutcome
 	var err error
+	streamedOut := &streamedOutput{}
 	if !preparingContext {
 		req.HostTools = a.attachImageResultHydration(adapter, req, a.nativeHostTools(tools.WithAttemptProvenance(ctx, job.currentAttemptModel, job.currentAttemptRoute), job, id))
 	}
@@ -243,7 +244,9 @@ func (a *Authority) dispatchWithUsage(ctx context.Context, job *dispatchJob, ada
 		}
 		a.attachOutputMedia(job, adapter, &req)
 		a.observeComputerUseScreenshotTrim(ctx, req, images, id)
-		result, err = adapter.Dispatch(ctx, req, sink)
+		counted, streamed := countStreamedOutput(sink)
+		streamedOut = streamed
+		result, err = adapter.Dispatch(ctx, req, counted)
 		a.observeImageReplayAfterDispatch(ctx, req, images)
 		var refused seam.UsageEffectRefusal
 		if errors.As(err, &refused) && refused.NoEffectQualified() && !observer.effectAttempted {
@@ -268,7 +271,8 @@ func (a *Authority) dispatchWithUsage(ctx context.Context, job *dispatchJob, ada
 	}
 	capture, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	if finishErr := a.usageStore.FinishAttempt(capture, id, seam.UsageAttemptResult{TerminalEvent: result.TerminalEventType, Outcome: string(state), Reason: reason, FinishedAt: time.Now().UTC(), NoEffectQualified: !observer.effectAttempted}); finishErr != nil {
+	if finishErr := a.usageStore.FinishAttempt(capture, id, seam.UsageAttemptResult{TerminalEvent: result.TerminalEventType, Outcome: string(state), Reason: reason, FinishedAt: time.Now().UTC(), NoEffectQualified: !observer.effectAttempted,
+		HostEstimate: hostUsageEstimate(job, req, result, err, streamedOut, preparingContext, observer.effectAttempted)}); finishErr != nil {
 		a.log.Error("message: usage finalization failed", "module", "usage", "operation_id", job.op.operationID, "attempt_id", id, "cause", finishErr)
 		err = errors.Join(err, fmt.Errorf("usage finalization: %w", finishErr))
 	}
