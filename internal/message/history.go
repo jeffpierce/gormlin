@@ -20,7 +20,8 @@ func (a *Authority) loadDispatchHistory(ctx context.Context, cmd seam.SendComman
 	}
 	if err != nil || c.ConversationID != cmd.ConversationID || c.StandingAgentID != cmd.StandingAgentID ||
 		c.HeadID != cmd.ConversationHeadID || c.Generation != cmd.ExpectedConversationGeneration {
-		log.Warn("message: history snapshot rejected before dispatch", "decision_point", "context_assembly",
+		log.Log(ctx, warnWhen(reason == "load_transcript_failed"), "message: history snapshot rejected before dispatch", "receipt", true,
+			"effect", "the send is refused as stale and the caller retries with the current head", "decision_point", "context_assembly",
 			"reason", reason, "conversation_id", cmd.ConversationID,
 			"expected_head", cmd.ConversationHeadID, "observed_head", c.HeadID,
 			"expected_generation", cmd.ExpectedConversationGeneration, "observed_generation", c.Generation)

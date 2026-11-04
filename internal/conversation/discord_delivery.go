@@ -36,7 +36,7 @@ func (s *Store) EnqueueDiscordFrames(ctx context.Context, endpoint seam.SurfaceE
 	}
 	frames, err := readDiscordFrames(ctx, main.Target.ConversationID, projection.ThroughSequence, limit)
 	if err != nil {
-		s.log.Warn("conversation.discord.result_unreadable", "module", "conversation", "conversation_id", main.Target.ConversationID,
+		s.log.Warn("conversation.discord.result_unreadable", "effect", "the Discord answer is not delivered until the transcript is readable", "module", "conversation", "conversation_id", main.Target.ConversationID,
 			"after_sequence", projection.ThroughSequence, "cause", err.Error())
 		return out, fmt.Errorf("conversation: read the canonical answer for Discord delivery: %w", err)
 	}

@@ -64,7 +64,7 @@ func settleInactiveWorkOperation(ctx context.Context, s *Store, op string) error
 		return err
 	}
 	settleOperationAttempts(seam.OpaqueID(op), string(seam.OutcomeInterrupted))
-	s.log.Warn("conversation.dispatch.work_operation_settled", "module", "conversation", "operation_id", op,
+	s.log.Info("conversation.dispatch.work_operation_settled", "module", "conversation", "receipt", true, "operation_id", op,
 		"prior_state", in.State, "outcome", seam.OutcomeInterrupted, "cause_type", "dispatch_not_in_flight")
 	return nil
 }

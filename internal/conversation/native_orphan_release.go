@@ -16,7 +16,7 @@ const nativeOrphanAction = "native-orphan-abandon"
 func (s *Store) AbandonNativeOrphan(ctx context.Context, cmd seam.OrphanReleaseCommand) (reply seam.NativeOrphanReleaseReply, err error) {
 	defer func() {
 		if err != nil {
-			s.log.Warn("conversation.native_orphan.refused", "module", "conversation", "command_id", cmd.CommandID,
+			refusalLog(s.log, err, "conversation.native_orphan.refused", "module", "conversation", "command_id", cmd.CommandID,
 				"operation_id", cmd.OperationID, "conversation_id", cmd.ConversationID, "cause", err.Error())
 		}
 	}()

@@ -64,7 +64,7 @@ func (a *Authority) finishControlledContext(op *opState) {
 	defer cancel()
 	results, err := a.finishContextRollover(ctx, op.operationID)
 	if err != nil {
-		a.log.Warn("message: controlled compaction retained for recovery", "module", "message", "operation_id", op.operationID,
+		a.log.Warn("message: controlled compaction retained for recovery", "effect", "the compaction result is kept and recovery finishes it later", "module", "message", "operation_id", op.operationID,
 			"conversation_id", op.conversationID, "command_id", op.contextRolloverID, "cause", err)
 	}
 	for _, result := range results {

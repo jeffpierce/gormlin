@@ -15,7 +15,7 @@ func (w *WorkDispatch) RecordWorkDecision(ctx context.Context, cmd seam.SendComm
 	}
 	defer func() {
 		if err != nil {
-			w.store.log.Warn("conversation.work.decision_refused", "module", "conversation", "work_origin_id", w.command.WorkOriginID, "command_id", w.command.CommandID, "code", admissionErrorCode(err), "cause_type", admissionErrorCause(err))
+			refusalLog(w.store.log, err, "conversation.work.decision_refused", "module", "conversation", "work_origin_id", w.command.WorkOriginID, "command_id", w.command.CommandID, "code", admissionErrorCode(err), "cause_type", admissionErrorCause(err))
 		}
 	}()
 	workAdmitMu.Lock()

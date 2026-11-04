@@ -28,7 +28,7 @@ func (a *Authority) ResumePendingInbox(ctx context.Context, endpoint seam.Surfac
 			return err
 		}
 		if err := a.resumeInbox(ctx, owner); err != nil {
-			a.log.Warn("message: inbox activation deferred", "module", "message", "conversation_id", owner.ConversationID, "cause", typedCauseType(err))
+			a.log.Warn("message: inbox activation deferred", "effect", "queued inbox items wait until activation is retried", "module", "message", "conversation_id", owner.ConversationID, "cause", typedCauseType(err))
 			failures = append(failures, err)
 		}
 	}
@@ -39,7 +39,7 @@ func (a *Authority) ResumeInbox(coord seam.AttachmentCoordinate) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := a.resumeInbox(ctx, coord); err != nil {
-		a.log.Warn("message: inbox recovery observation failed", "module", "message", "conversation_id", coord.ConversationID, "cause", typedCauseType(err))
+		a.log.Warn("message: inbox recovery observation failed", "effect", "queued inbox items wait until recovery is retried", "module", "message", "conversation_id", coord.ConversationID, "cause", typedCauseType(err))
 	}
 }
 

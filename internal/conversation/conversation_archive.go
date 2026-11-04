@@ -186,7 +186,7 @@ func (s *Store) ListArchivedConversations(ctx context.Context) (seam.ArchivedCon
 	}
 	out.Truncated = truncated
 	if truncated {
-		s.log.Warn("conversation: archived list reached its bound", "module", "conversation", "bound", archiveListBound)
+		s.log.Warn("conversation: archived list reached its bound", "effect", "older archived conversations are not listed", "module", "conversation", "bound", archiveListBound)
 	}
 	s.log.Debug("conversation: archived listed", "module", "conversation", "rows", len(out.Conversations))
 	return out, nil

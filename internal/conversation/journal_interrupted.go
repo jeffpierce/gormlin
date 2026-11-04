@@ -69,7 +69,7 @@ func (s *Store) healActiveDispatch(ctx context.Context, operationID string) (boo
 	if err := settleInterrupted(ctx, intent, source, causeType, causeMessage, s.transcriptFiles); err != nil {
 		return false, interruptedRetryError{Cause: "settlement_write_failed", Err: err}
 	}
-	s.log.Warn("conversation.dispatch.interrupted_settled", "module", "conversation", "operation_id", intent.operationID,
+	s.log.Info("conversation.dispatch.interrupted_settled", "module", "conversation", "receipt", true, "operation_id", intent.operationID,
 		"prior_state", intent.state, "cause_type", causeType)
 	return true, nil
 }

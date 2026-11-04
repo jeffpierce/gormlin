@@ -51,7 +51,7 @@ func (a *Authority) selectRouteForSend(ctx context.Context, cmd *seam.SendComman
 		seam.LogKeyOperationID, string(operationID), seam.LogKeyTraceID, string(traceID))
 	fail := func(cause, message string) (currentRouteSelection, *poolPick) {
 		typed := poolRefusal(cause, message)
-		log.Warn("routing: pool unusable", "receipt", true, "decision_point", "route_choice",
+		log.Info("routing: pool unusable", "receipt", true, "effect", "the send is refused and the chat says why", "decision_point", "route_choice",
 			"pool_id", cmd.RouteModel.PoolID, "cause", cause, "config_revision", revision)
 		return currentRouteSelection{revision: revision, settings: settings, failure: &typed}, nil
 	}
@@ -88,7 +88,8 @@ func (a *Authority) selectRouteForSend(ctx context.Context, cmd *seam.SendComman
 		}
 		typed := memberFailure(pool, idx, last.failure, reason)
 		last.failure = &typed
-		log.Warn("routing: member cannot run", "receipt", true, "decision_point", "route_choice", "pool", pool.Name,
+		log.Log(ctx, warnWhen(memberDependencyProblem(&last, reason) && !(pool.FallbackEnabled() && n < len(decision.Order)-1)), "routing: member cannot run", "receipt", true,
+			"effect", memberEffect(pool, n, len(decision.Order)), "decision_point", "route_choice", "pool", pool.Name,
 			"member_index", idx, "vendor_model_id", member.Route.VendorModelID, "account_id", member.Route.AccountID,
 			"reason", reason, "fallback_enabled", pool.FallbackEnabled())
 		if !pool.FallbackEnabled() || n == len(decision.Order)-1 || ctx.Err() != nil {

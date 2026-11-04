@@ -56,7 +56,7 @@ func (h *contextHub) savePresentation(conversationID seam.OpaqueID, st presentat
 		entry.Prefs[string(u.ConversationID)] = tabPref{Revision: u.PresentationRevision, Muted: u.Muted}
 	}
 	if len(entry.Prefs) > maxTabPrefs {
-		h.log.Warn("conversation: tab preference bound reached", "module", "conversation", "limit", maxTabPrefs, "entries", len(entry.Prefs))
+		h.log.Info("conversation: tab preference bound reached", "module", "conversation", "receipt", true, "effect", "the change is refused and the chat says to clear a pin or mute first", "limit", maxTabPrefs, "entries", len(entry.Prefs))
 		return catalogError(seam.CodeProtocolUnqualified, "presentation_updates_capacity", "Too many conversations carry a pin or mute. Clear one before changing another.")
 	}
 	return h.writeWindowLocked(entry)

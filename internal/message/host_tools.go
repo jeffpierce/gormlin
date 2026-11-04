@@ -47,7 +47,8 @@ func hostToolsControl(dispatchCtx context.Context, registry *tools.Registry, log
 				if recovered := recover(); recovered != nil {
 					result = hostToolError(call.ID, "host tool execution failed", elapsedPointer(started))
 					err = nil
-					log.Error("message: host tool handler panicked", "receipt", true,
+					log.Error("message: host tool handler panicked", "receipt", true, "cause", "handler_panic",
+						"effect", "the model receives a host tool error for this call",
 						"decision_point", "host_tool_completion",
 						"call_id", string(call.ID), "tool", call.Name,
 						"duration_ms", *result.DurationMS, "is_error", true)
@@ -74,7 +75,7 @@ func hostToolsControl(dispatchCtx context.Context, registry *tools.Registry, log
 				return hostToolError(call.ID, "host tool call cancelled", elapsedPointer(started)), nil
 			}
 			if _, ok := allowed[call.Name]; !ok {
-				log.Warn("message: host tool rejected",
+				log.Warn("message: host tool rejected", "effect", "the model's call to a tool outside this turn's allowed set was answered with an error",
 					"decision_point", "host_tool_rejection",
 					"call_id", string(call.ID), "tool", call.Name)
 				return hostToolError(call.ID, "host tool call rejected", elapsedPointer(started)), nil

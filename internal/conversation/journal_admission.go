@@ -59,12 +59,12 @@ func (s *Store) BeginDispatch(ctx context.Context, cmd seam.SendCommand, accepte
 				if retry.Err != nil {
 					cause = retry.Err.Error() // local file error text; no transcript bodies
 				}
-				s.log.Warn("conversation.dispatch.interrupted_observation_pending", "module", "conversation", "operation_id", operationID,
+				s.log.Warn("conversation.dispatch.interrupted_observation_pending", "effect", "the send waits for the interrupted operation to settle", "module", "conversation", "operation_id", operationID,
 					"conversation_id", cmd.ConversationID, "cause_type", retry.Cause, "cause", cause, "attempt", attempt,
 					"decision_point", "send_admission", "max_attempts", interruptedAdmissionAttempts)
 			}
 			if attempt >= interruptedAdmissionAttempts {
-				s.log.Warn("conversation.dispatch.interrupted_admission_refused", "module", "conversation", "operation_id", operationID,
+				s.log.Warn("conversation.dispatch.interrupted_admission_refused", "effect", "the send is refused until the interrupted operation settles", "module", "conversation", "operation_id", operationID,
 					"conversation_id", cmd.ConversationID, "cause_type", retry.Cause, "attempts", attempt, "reason", "interrupted_settlement_pending")
 				return interruptedPendingError(retry)
 			}

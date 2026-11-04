@@ -23,7 +23,7 @@ func (a *Authority) selectedUsageBinding(ctx context.Context, id seam.OpaqueID) 
 		if errors.As(failure, &typed) {
 			cause = typed.UnderlyingCause.Type
 		}
-		a.log.Warn("usage selected binding unavailable", "module", "usage", "model_binding_id", id,
+		a.log.Warn("usage selected binding unavailable", "effect", "usage for this selection cannot be attributed to a binding", "module", "usage", "model_binding_id", id,
 			"config_revision", observedRevision, "runtime_revision", runtimeRevision, "cause_type", cause)
 	}()
 	if a.runtime == nil {

@@ -53,7 +53,7 @@ func (s *Store) healWorkOriginDispatch(ctx context.Context, operationID string) 
 	if err = settleInactiveWorkOperation(ctx, s, operationID); err != nil {
 		return interruptedRetryError{Cause: "settlement_write_failed", Err: err}
 	}
-	s.log.Warn("conversation.dispatch.interrupted_settled", "module", "conversation", "operation_id", operationID,
+	s.log.Info("conversation.dispatch.interrupted_settled", "module", "conversation", "receipt", true, "operation_id", operationID,
 		"cause_type", "dispatch_not_in_flight", "source_kind", "work")
 	return nil
 }

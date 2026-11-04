@@ -134,7 +134,7 @@ func recordActionFrame(frame seam.ConversationFrame) {
 		}
 		var event seam.StreamEvent
 		if err := json.Unmarshal(frame.Payload, &event); err != nil {
-			slog.Warn("action frame unreadable", "module", "conversation", "operation_id", frame.OperationID,
+			slog.Warn("action frame unreadable", "effect", "the action log omits this tool event", "module", "conversation", "operation_id", frame.OperationID,
 				"conversation_id", frame.ConversationID, "sequence", frame.ConversationSequence, "cause", err.Error())
 			return
 		}
@@ -144,7 +144,7 @@ func recordActionFrame(frame seam.ConversationFrame) {
 			Outcome seam.Outcome `json:"outcome"`
 		}
 		if err := json.Unmarshal(frame.Payload, &result); err != nil || result.Outcome == "" {
-			slog.Warn("action frame outcome unreadable", "module", "conversation", "operation_id", frame.OperationID,
+			slog.Warn("action frame outcome unreadable", "effect", "the action log does not record this operation's outcome", "module", "conversation", "operation_id", frame.OperationID,
 				"conversation_id", frame.ConversationID, "sequence", frame.ConversationSequence)
 			return
 		}

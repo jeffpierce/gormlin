@@ -33,7 +33,7 @@ func (f *TranscriptFiles) RebuildDiscordRoutes() (files, lines, routes int, err 
 			continue
 		}
 		if files >= maxDiscordRebuildFiles {
-			slog.Warn("discord route rebuild stopped at its transcript file bound", "module", "discord", "bound_files", maxDiscordRebuildFiles)
+			slog.Warn("discord route rebuild stopped at its transcript file bound", "effect", "Discord routes in older transcripts are missing until reopened", "module", "discord", "bound_files", maxDiscordRebuildFiles)
 			break
 		}
 		raw, decodeErr := hex.DecodeString(strings.TrimSuffix(strings.TrimPrefix(name, "gen-"), ".jsonl"))

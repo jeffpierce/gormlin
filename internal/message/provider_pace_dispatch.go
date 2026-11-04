@@ -31,7 +31,7 @@ func (a *Authority) waitForProviderPace(ctx context.Context, operationID seam.Op
 			return
 		}
 		reported = wait.until
-		a.log.Warn("message: provider route cooldown wait", "module", "message", "operation_id", operationID,
+		a.log.Info("message: provider route cooldown wait", "receipt", true, "module", "message", "operation_id", operationID,
 			"account_id", key.accountID, "route_instance_id", key.routeID, "reason", seam.ProviderWaitCooldown,
 			"provider_status", wait.status, "provider_cause", wait.cause, "delay_source", wait.source,
 			"retry_after_ms", durationMS(wait.retryAfter), "remaining_ms", wait.remaining.Milliseconds(),
@@ -54,7 +54,7 @@ func (a *Authority) waitForProviderPace(ctx context.Context, operationID seam.Op
 		"queue_ms", queueWait.Milliseconds(), "queue_depth", queueDepth,
 		"outcome", outcome, "cause", err, "provider_cooldown", cooled}
 	if cooled {
-		a.log.Warn("message: provider route cooldown wait ended", fields...)
+		a.log.Log(context.Background(), warnWhen(outcome == "failed"), "message: provider route cooldown wait ended", append(fields, "effect", "the request waited out the account route cooldown")...)
 	} else {
 		a.log.Info("message: provider route pace", fields...)
 	}

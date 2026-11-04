@@ -14,7 +14,7 @@ func (a *Authority) startInboxTurn(coord seam.AttachmentCoordinate) {
 	resolved, pending, resolveErr := a.resolveContextInbox(ctx, coord)
 	if resolveErr != nil || pending {
 		if resolveErr != nil {
-			a.log.Warn("message: context inbox resolution failed", "module", "message", "conversation_id", coord.ConversationID, "cause", resolveErr)
+			a.log.Warn("message: context inbox resolution failed", "effect", "queued inbox items are not started", "module", "message", "conversation_id", coord.ConversationID, "cause", resolveErr)
 		}
 		return
 	}

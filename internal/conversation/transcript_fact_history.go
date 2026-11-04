@@ -52,7 +52,7 @@ func (f *TranscriptFiles) ConversationIDs(ctx context.Context) ([]string, error)
 		}
 		raw, decodeErr := hex.DecodeString(strings.TrimSuffix(strings.TrimPrefix(name, "gen-"), ".jsonl"))
 		if decodeErr != nil || len(raw) == 0 {
-			slog.Default().Warn("conversation transcript name is not a conversation identity", "module", string(seam.ModuleConversation),
+			slog.Default().Warn("conversation transcript name is not a conversation identity", "effect", "the file is ignored and its conversation is not listed", "module", string(seam.ModuleConversation),
 				"file", name, "error", decodeErr)
 			continue
 		}

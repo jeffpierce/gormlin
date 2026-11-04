@@ -17,7 +17,7 @@ type wakeRecord struct {
 func (s *Store) AdmitWake(ctx context.Context, producer *WorkProducer, input seam.WakeCreateCommand, hooks ...WakeAdmissionCommitHook) (out seam.WakeAdmission, err error) {
 	defer func() {
 		if err != nil && s != nil && s.log != nil {
-			s.log.Warn("conversation: wake admission refused", "module", "conversation", "command_id", safeLogID(input.CommandID),
+			refusalLog(s.log, err, "conversation: wake admission refused", "module", "conversation", "command_id", safeLogID(input.CommandID),
 				"producer_revision", input.ProducerRevision, "code", admissionErrorCode(err), "cause_type", admissionErrorCause(err), "outcome", "refused")
 		}
 	}()

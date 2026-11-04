@@ -42,7 +42,7 @@ func (a *Authority) mergeToolRoundGoalControlEvents(ctx context.Context, job *di
 	}
 	target := currentOrdinaryTarget(a, job)
 	if target.OperationID == "" {
-		a.logWith(job.op.operationID, job.op.traceID).Warn("message: tool-round goal control scope unavailable",
+		a.logWith(job.op.operationID, job.op.traceID).Warn("message: tool-round goal control scope unavailable", "effect", "goal control events for this tool round are not applied",
 			"decision_point", "goal_control_tool_round", "cause", "live_target_unregistered",
 			"item_count", len(items))
 		return
@@ -62,7 +62,7 @@ func (a *Authority) mergeToolRoundGoalControlEvents(ctx context.Context, job *di
 	}
 	events, err := reader.GoalControlEventsForInboxItems(ctx, ids)
 	if err != nil {
-		a.logWith(job.op.operationID, job.op.traceID).Warn("message: tool-round goal control read unavailable",
+		a.logWith(job.op.operationID, job.op.traceID).Warn("message: tool-round goal control read unavailable", "effect", "goal control events for this tool round are not applied",
 			"decision_point", "goal_control_tool_round", "cause_type", fmt.Sprintf("%T", err),
 			"cause", err.Error(), "item_count", len(ids))
 		return

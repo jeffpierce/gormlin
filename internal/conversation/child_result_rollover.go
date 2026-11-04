@@ -36,12 +36,12 @@ func childResultDestination(ctx context.Context, parent seam.ConversationCoordin
 		}
 		successorID := record.Successor.ConversationID
 		if seen[successorID] {
-			slog.Default().Warn("child result rollover chain cycles; stopping at the last distinct conversation",
+			slog.Default().Warn("child result rollover chain cycles; stopping at the last distinct conversation", "effect", "the child result is delivered to the last distinct conversation",
 				"module", "conversation", "conversation_id", string(current.ConversationID), "successor_conversation_id", string(successorID), "depth", depth)
 			break
 		}
 		if depth >= childResultRolloverDepthBound {
-			slog.Default().Warn("child result rollover chain reached its depth bound; stopping",
+			slog.Default().Warn("child result rollover chain reached its depth bound; stopping", "effect", "the child result is delivered at the depth bound",
 				"module", "conversation", "conversation_id", string(current.ConversationID), "depth", depth)
 			break
 		}

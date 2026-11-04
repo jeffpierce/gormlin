@@ -42,10 +42,12 @@ func (a *Authority) recoverImageRejection(ctx context.Context, job *dispatchJob,
 		"basis", outcome.ImageBasisProvider, "provider_cause_type", dispatchCause(firstErr, ctx).Type,
 		"input_modalities", inputModalities(req.RouteModel), "rejected_usage_attempt_id", job.currentUsageAttemptID)
 	if reason := imageRejectionRefusal(ctx, job, req, guard); reason != "" {
-		log.Warn("message: provider rejected images", "recovery", "not_attempted", "not_attempted_reason", reason)
+		log.Warn("message: provider rejected images", "recovery", "not_attempted", "not_attempted_reason", reason,
+			"effect", "the turn ends with the provider's refusal")
 		return first, guard, firstErr
 	}
-	log.Warn("message: provider rejected images", "recovery", "retry_with_placeholders")
+	log.Info("message: provider rejected images", "receipt", true, "recovery", "retry_with_placeholders",
+		"effect", "the request is retried with placeholders in place of the images")
 	job.providerRejectedImages = true
 	retryGuard := &overflowGuardSink{down: wrapped}
 	retry, retryErr := a.dispatchWithHTTPRetry(ctx, job, adapter, req, retryGuard, wrapped)
@@ -56,7 +58,8 @@ func (a *Authority) recoverImageRejection(ctx context.Context, job *dispatchJob,
 	case retryErr != nil || retry.TerminalEventType != seam.StreamMessageCompleted:
 		result, causeType = "failed", retryFailureCode(retry, retryErr)
 	}
-	log.Warn("message: image rejection recovery finished", "retry_outcome", result,
+	log.Log(ctx, warnWhen(result == "failed"), "message: image rejection recovery finished", "receipt", true, "retry_outcome", result,
+		"effect", "retry "+result+" after the provider rejected images",
 		"retry_usage_attempt_id", job.currentUsageAttemptID, "retry_cause_type", causeType)
 	return retry, retryGuard, retryErr
 }

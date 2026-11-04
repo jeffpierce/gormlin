@@ -130,7 +130,7 @@ func parentOriginValue(c seam.ChildCreateCommand) seam.OpaqueID {
 func (s *Store) admitChild(ctx context.Context, producer *WorkProducer, input seam.ChildCreateCommand, parentBinding *seam.WorkBindingIntent, parentRouteModel *seam.RouteModelCoordinate, hooks ...ChildAdmissionCommitHook) (out seam.ChildAdmission, err error) {
 	defer func() {
 		if err != nil && s != nil && s.log != nil {
-			s.log.Warn("conversation: child admission refused", "module", "conversation", "command_id", safeLogID(input.CommandID),
+			refusalLog(s.log, err, "conversation: child admission refused", "module", "conversation", "command_id", safeLogID(input.CommandID),
 				"producer_revision", input.ProducerRevision, "code", admissionErrorCode(err), "cause_type", admissionErrorCause(err), "outcome", "refused")
 		}
 	}()

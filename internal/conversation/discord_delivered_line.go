@@ -107,7 +107,7 @@ func registerLoadedDiscordRoutes() error {
 	discordLoadedFacts.mu.Unlock()
 	for i, r := range pending {
 		if _, err := applyDiscordFact(r.conversation, r.fact, r.at, r.value); err != nil {
-			slog.Warn("discord fact rebuild refused", "module", "conversation", "conversation_id", r.conversation,
+			slog.Warn("discord fact rebuild refused", "effect", "the Discord books stay incomplete until the fact is readable", "module", "conversation", "conversation_id", r.conversation,
 				"fact", r.fact, "cause", err.Error())
 			discordLoadedFacts.mu.Lock()
 			discordLoadedFacts.pending = append(pending[i+1:], discordLoadedFacts.pending...)

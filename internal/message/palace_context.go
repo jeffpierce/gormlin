@@ -17,13 +17,13 @@ func (a *Authority) ensurePersonalPalaceDatabase(ctx context.Context, job *dispa
 	}
 	log := a.logWith(job.op.operationID, job.op.traceID)
 	if a.personalDatabases == nil {
-		log.Warn("message: agent personal database owner unavailable", "decision_point", "palace_personal_database", "cause_type", "catalog_owner_unavailable")
+		log.Warn("message: agent personal database owner unavailable", "effect", "the agent runs without its personal Palace database this turn", "decision_point", "palace_personal_database", "cause_type", "catalog_owner_unavailable")
 		return
 	}
 	result, err := a.personalDatabases.EnsurePersonalDatabase(ctx, job.cmd.StandingAgentID)
 	intended := tools.PersonalPalaceDatabase(ctx)
 	if err != nil || result.Database != intended {
-		log.Warn("message: personal Palace database unavailable", "decision_point", "palace_personal_database", "database", intended,
+		log.Warn("message: personal Palace database unavailable", "effect", "the agent runs without its personal Palace database this turn", "decision_point", "palace_personal_database", "database", intended,
 			"cause_type", "first_use_unavailable", "identity_matches", result.Database == intended)
 		return
 	}

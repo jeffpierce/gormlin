@@ -174,7 +174,7 @@ func policyProviderPreparation(job *dispatchJob) *seam.PolicyProviderContinuatio
 func (a *Authority) waitPolicyDependency(ctx context.Context, job *dispatchJob, parkID seam.OpaqueID, cause error, lastCause *string) error {
 	category := typedCauseType(cause)
 	if *lastCause != category {
-		a.logWith(job.op.operationID, job.op.traceID).Warn("message: policy continuation dependency pending",
+		a.logWith(job.op.operationID, job.op.traceID).Warn("message: policy continuation dependency pending", "effect", "the parked turn waits and retries; no provider call is made",
 			"park_id", parkID, "cause_type", category, "provider_dispatch_attempted", false)
 		*lastCause = category
 	}

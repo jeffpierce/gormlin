@@ -32,7 +32,8 @@ func (a *Authority) noticeInboxRefusal(coord seam.AttachmentCoordinate, ids []se
 	store, ok := a.store.(seam.ConversationNoticeStore)
 	switch {
 	case !ok:
-		log.Warn("message: inbox input refused", "notice", "not_shown", "notice_reason", "notice_store_unavailable")
+		log.Warn("message: inbox input refused", "notice", "not_shown", "notice_reason", "notice_store_unavailable",
+			"effect", "the input was refused and the chat could not be told why")
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -42,8 +43,8 @@ func (a *Authority) noticeInboxRefusal(coord seam.AttachmentCoordinate, ids []se
 	}, ids[0])
 	if recordErr != nil {
 		log.Warn("message: inbox input refused", "notice", "not_shown", "notice_reason", "notice_record_failed",
-			"notice_cause", recordErr)
+			"notice_cause", recordErr, "effect", "the input was refused and the chat could not be told why")
 		return
 	}
-	log.Warn("message: inbox input refused", "notice", "shown", "notice_id", recorded.NoticeID)
+	log.Info("message: inbox input refused", "notice", "shown", "notice_id", recorded.NoticeID)
 }

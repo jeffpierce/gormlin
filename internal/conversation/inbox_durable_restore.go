@@ -38,7 +38,7 @@ func (f *TranscriptFiles) UnclaimedInboxItems(ctx context.Context) (out []seam.I
 			return nil, scanned, failed, err
 		}
 		if scanned >= maxInboxRestoreFiles {
-			slog.Warn("inbox restore stopped at its transcript file bound", "module", "conversation", "bound_files", maxInboxRestoreFiles)
+			slog.Warn("inbox restore stopped at its transcript file bound", "effect", "inbox items in older transcripts are not restored", "module", "conversation", "bound_files", maxInboxRestoreFiles)
 			break
 		}
 		raw, decodeErr := hex.DecodeString(strings.TrimSuffix(strings.TrimPrefix(name, "gen-"), ".jsonl"))
@@ -148,7 +148,7 @@ func (s *Store) RestoreDurableInbox(ctx context.Context) error {
 	}
 	files.notePass("inbox", started, scanned)
 	if len(items) > maxInboxRestoreItems {
-		s.log.Warn("conversation.inbox.restore_bound", "module", "conversation", "bound_items", maxInboxRestoreItems, "found_items", len(items))
+		s.log.Warn("conversation.inbox.restore_bound", "effect", "inbox items past the bound are not restored", "module", "conversation", "bound_items", maxInboxRestoreItems, "found_items", len(items))
 		items = items[:maxInboxRestoreItems]
 	}
 	f.mu.Lock()

@@ -45,6 +45,7 @@ func (s *generatedMediaStore) StoreGeneratedImage(ctx context.Context, img seam.
 	media := normalizeGeneratedMedia(img.Media)
 	refuse := func(code, message string) (seam.ContentBlock, error) {
 		s.log.Warn("message: generated image refused", s.attrs(media, img.ProviderItemID, "receipt", true,
+			"effect", "the provider's image was rejected and is not stored",
 			"decision_point", "generated_media_store", "code", code, "declared_media_type", boundedMediaType(img.MediaType),
 			"bytes", len(img.Data))...)
 		return seam.ContentBlock{}, &seam.GeneratedMediaError{Code: code, Message: message}
@@ -77,7 +78,8 @@ func (s *generatedMediaStore) StoreGeneratedImage(ctx context.Context, img seam.
 		if errors.As(err, &objectErr) {
 			code = objectErr.Code
 		}
-		s.log.Warn("message: generated image object write failed", s.attrs(media, img.ProviderItemID, "receipt", true,
+		s.log.Error("message: generated image object write failed", s.attrs(media, img.ProviderItemID, "receipt", true,
+			"effect", "the generated image is not saved and the item is reported failed",
 			"decision_point", "generated_media_store", "object_error", code, "bytes", len(img.Data))...)
 		return seam.ContentBlock{}, &seam.GeneratedMediaError{Code: "object_store_failed", Message: "Gormlin could not save the generated image (" + code + ")."}
 	}
@@ -99,6 +101,7 @@ func (s *generatedMediaStore) FailedGeneratedImage(_ context.Context, itemID str
 		media.Failure.Message = "The image was not generated."
 	}
 	s.log.Warn("message: generated image failed", s.attrs(media, itemID, "receipt", true,
+		"effect", "no image was produced for this item",
 		"decision_point", "generated_media_failure", "code", code)...)
 	return seam.ContentBlock{Type: seam.ContentBlockImage, ProviderItemID: itemID, Generated: &media}
 }

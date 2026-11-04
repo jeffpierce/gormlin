@@ -12,7 +12,7 @@ import (
 func (s *Store) ReadChildAdmission(ctx context.Context, producer *WorkProducer, originID seam.OpaqueID) (out seam.ChildAdmission, err error) {
 	defer func() {
 		if err != nil && s != nil && s.log != nil {
-			s.log.Warn("conversation: child admission read refused", "module", "conversation", "work_origin_id", safeLogID(originID),
+			refusalLog(s.log, err, "conversation: child admission read refused", "module", "conversation", "work_origin_id", safeLogID(originID),
 				"code", admissionErrorCode(err), "cause_type", admissionErrorCause(err), "outcome", "refused")
 		}
 	}()

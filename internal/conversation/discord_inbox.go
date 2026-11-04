@@ -38,7 +38,7 @@ func (s *Store) SubmitDiscordInbox(ctx context.Context, admission seam.DiscordIn
 	}
 	target, err := discordTarget(ctx, admission)
 	if err != nil {
-		s.log.Warn("conversation.discord.route_refused", "module", "conversation", "event_id", admission.Source.EventID,
+		s.log.Warn("conversation.discord.route_refused", "effect", "the Discord event is not delivered to a conversation", "module", "conversation", "event_id", admission.Source.EventID,
 			"routed_by", discordRouteReason(admission.Source.RouteIntent), "cause", err.Error())
 		return out, err
 	}

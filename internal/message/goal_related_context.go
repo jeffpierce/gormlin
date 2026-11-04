@@ -18,11 +18,11 @@ func (a *Authority) captureRelatedGoalContext(ctx context.Context, job *dispatch
 		return
 	}
 	if a.goals == nil {
-		log.Warn("message: related goal context unavailable", "decision_point", "related_goal_context", "reason", "goal_authority_unavailable")
+		log.Warn("message: related goal context unavailable", "effect", "related goal context is left out of this turn", "decision_point", "related_goal_context", "reason", "goal_authority_unavailable")
 		return
 	}
 	if job.cmd.Origin == nil {
-		log.Warn("message: related goal context unavailable", "decision_point", "related_goal_context", "reason", "accepted_endpoint_unavailable")
+		log.Warn("message: related goal context unavailable", "effect", "related goal context is left out of this turn", "decision_point", "related_goal_context", "reason", "accepted_endpoint_unavailable")
 		return
 	}
 	principal := job.cmd.Origin.Endpoint.PrincipalID
@@ -30,12 +30,12 @@ func (a *Authority) captureRelatedGoalContext(ctx context.Context, job *dispatch
 	target := seam.ConversationCoordinate{ConversationID: cmd.ConversationID, StandingAgentID: cmd.StandingAgentID,
 		HeadID: cmd.ConversationHeadID, Generation: cmd.ExpectedConversationGeneration}
 	if target.ConversationID == "" || target.StandingAgentID == "" || target.HeadID == "" || target.Generation < 0 {
-		log.Warn("message: related goal context unavailable", "decision_point", "related_goal_context", "reason", "accepted_scope_incomplete")
+		log.Warn("message: related goal context unavailable", "effect", "related goal context is left out of this turn", "decision_point", "related_goal_context", "reason", "accepted_scope_incomplete")
 		return
 	}
 	items, err := readRelatedGoals(ctx, a.goals, principal, target, time.Now().UTC())
 	if err != nil {
-		log.Warn("message: related goal context unavailable", "decision_point", "related_goal_context", "stage", "goal_read_or_pagination", "cause_type", fmt.Sprintf("%T", err), "cause", err.Error())
+		log.Warn("message: related goal context unavailable", "effect", "related goal context is left out of this turn", "decision_point", "related_goal_context", "stage", "goal_read_or_pagination", "cause_type", fmt.Sprintf("%T", err), "cause", err.Error())
 		return
 	}
 	job.op.relatedGoalContext = items

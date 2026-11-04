@@ -114,7 +114,8 @@ func (a *Authority) dispatchWithUsage(ctx context.Context, job *dispatchJob, ada
 		}
 		typed := imageInputFailure(inputErr)
 		started := false
-		a.log.Warn("message: image input refused", "module", "message", "receipt", true,
+		a.log.Info("message: image input refused", "module", "message", "receipt", true,
+			"effect", "the send is refused and the chat says why",
 			"operation_id", job.op.operationID, "binding_id", job.binding.ModelBindingID,
 			"code", typed.Code, "cause", inputErr)
 		return seam.DispatchOutcome{Started: &started, Failure: &typed}, errors.Join(typed, inputErr)

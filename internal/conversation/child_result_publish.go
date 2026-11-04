@@ -24,7 +24,7 @@ func (s *Store) PublishChildResultWithHook(ctx context.Context, producer *WorkPr
 	}
 	defer func() {
 		if err != nil {
-			s.log.Warn("conversation.child.result_publication_refused", "module", "conversation", "command_id", safeLogID(cmd.CommandID), "result_id", safeLogID(cmd.ResultID), "code", admissionErrorCode(err), "cause_type", admissionErrorCause(err))
+			refusalLog(s.log, err, "conversation.child.result_publication_refused", "module", "conversation", "command_id", safeLogID(cmd.CommandID), "result_id", safeLogID(cmd.ResultID), "code", admissionErrorCode(err), "cause_type", admissionErrorCause(err))
 		}
 	}()
 	st, err := s.children()
@@ -54,7 +54,7 @@ func (s *Store) PublishChildResultWithHook(ctx context.Context, producer *WorkPr
 	}
 	wakeInput, shaped, err := childResultInput(obs)
 	if err != nil {
-		s.log.Warn("conversation.child.result_delivery_refused", "module", "conversation", "result_id", obs.ResultID, "child_conversation_id", obs.Child.ConversationID, "parent_conversation_id", obs.Parent.ConversationID, "transcript_blocks", shaped.Blocks, "transcript_bytes", shaped.TranscriptBytes, "code", admissionErrorCode(err), "cause_type", admissionErrorCause(err))
+		refusalLog(s.log, err, "conversation.child.result_delivery_refused", "module", "conversation", "result_id", obs.ResultID, "child_conversation_id", obs.Child.ConversationID, "parent_conversation_id", obs.Parent.ConversationID, "transcript_blocks", shaped.Blocks, "transcript_bytes", shaped.TranscriptBytes, "code", admissionErrorCode(err), "cause_type", admissionErrorCause(err))
 		return out, err
 	}
 	logChildDeliveryShape(s, obs, shaped, wakeInput)

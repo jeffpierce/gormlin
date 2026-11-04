@@ -25,14 +25,14 @@ func (a *Authority) captureGoalExecution(ctx context.Context, job *dispatchJob, 
 		reader := a.dagGoalSourceReader()
 		if reader == nil {
 			job.op.goalCaptureErr = fmt.Errorf("message: Jobs goal provenance reader unavailable")
-			log.Warn("message: Jobs goal provenance unavailable", "decision_point", "goal_snapshot_capture", "operation_id", job.op.operationID)
+			log.Warn("message: Jobs goal provenance unavailable", "effect", "the goal snapshot is not captured for this operation", "decision_point", "goal_snapshot_capture", "operation_id", job.op.operationID)
 			return
 		}
 		source, sourceErr := reader.ReadDAGGoalSource(ctx, seam.DAGWorkerIdentity{OperationID: job.op.operationID,
 			StandingAgentID: cmd.StandingAgentID, ConfigRevision: job.op.configRevision, Origin: *cmd.Origin})
 		if sourceErr != nil {
 			job.op.goalCaptureErr = sourceErr
-			log.Warn("message: Jobs goal provenance unavailable", "decision_point", "goal_snapshot_capture", "operation_id", job.op.operationID, "cause", sourceErr.Error())
+			log.Warn("message: Jobs goal provenance unavailable", "effect", "the goal snapshot is not captured for this operation", "decision_point", "goal_snapshot_capture", "operation_id", job.op.operationID, "cause", sourceErr.Error())
 			return
 		}
 		request.WorkRole, request.DAGSource = "delegated", &source
@@ -45,7 +45,7 @@ func (a *Authority) captureGoalExecution(ctx context.Context, job *dispatchJob, 
 		events, err := a.goalInboxControlEvents(ctx, job)
 		if err != nil {
 			job.op.goalCaptureErr = err
-			log.Warn("message: goal inbox attribution unavailable", "decision_point", "goal_snapshot_capture", "cause_type", fmt.Sprintf("%T", err))
+			log.Warn("message: goal inbox attribution unavailable", "effect", "the goal snapshot is not captured for this operation", "decision_point", "goal_snapshot_capture", "cause_type", fmt.Sprintf("%T", err))
 			return
 		}
 		for _, event := range events {
@@ -67,7 +67,7 @@ func (a *Authority) captureGoalExecution(ctx context.Context, job *dispatchJob, 
 	reply, err := a.goalExecutions.CaptureGoalExecution(ctx, request)
 	if err != nil {
 		job.op.goalCaptureErr = err
-		log.Warn("message: goal operation snapshot unavailable", "decision_point", "goal_snapshot_capture", "work_role", request.WorkRole,
+		log.Warn("message: goal operation snapshot unavailable", "effect", "the goal snapshot is not captured for this operation", "decision_point", "goal_snapshot_capture", "work_role", request.WorkRole,
 			"parent_operation_id", request.InheritedParentOperationID, "work_origin_id", request.InheritedWorkOriginID,
 			"cause_type", fmt.Sprintf("%T", err), "cause", err.Error())
 		return
@@ -79,7 +79,7 @@ func (a *Authority) captureGoalExecution(ctx context.Context, job *dispatchJob, 
 	}
 	if err = a.retainGoalControlAdmissions(ctx, job, reply); err != nil {
 		job.op.goalCaptureErr = err
-		log.Warn("message: goal control admission unavailable", "decision_point", "goal_control_capture", "cause_type", fmt.Sprintf("%T", err))
+		log.Warn("message: goal control admission unavailable", "effect", "goal control is not admitted for this operation", "decision_point", "goal_control_capture", "cause_type", fmt.Sprintf("%T", err))
 		return
 	}
 	log.Info("message: goal operation snapshot captured", "decision_point", "goal_snapshot_capture", "selected", reply.Selected,
@@ -124,7 +124,7 @@ func (a *Authority) deriveGoalTitle(ctx context.Context, cmd seam.SendCommand, s
 	coordinate := seam.ConversationCoordinate{ConversationID: cmd.ConversationID, StandingAgentID: cmd.StandingAgentID}
 	changed, err := writer.DerivePendingConversationTitle(ctx, principal, coordinate, seam.TextContent(snapshot.Spec.Objective))
 	if err != nil {
-		log.Warn("message: goal-derived title unavailable", "decision_point", "goal_title_derivation", "conversation_id", cmd.ConversationID, "cause_type", fmt.Sprintf("%T", err))
+		log.Warn("message: goal-derived title unavailable", "effect", "the conversation keeps its existing title", "decision_point", "goal_title_derivation", "conversation_id", cmd.ConversationID, "cause_type", fmt.Sprintf("%T", err))
 		return
 	}
 	log.Info("message: goal-derived title considered", "decision_point", "goal_title_derivation", "conversation_id", cmd.ConversationID, "changed", changed)
