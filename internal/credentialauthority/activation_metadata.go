@@ -2,7 +2,6 @@ package credentialauthority
 
 import (
 	"context"
-	"errors"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -66,15 +65,7 @@ func (a *Authority) ReadActivationMetadataEach(ctx context.Context, targets []Re
 		if row.Err == nil {
 			row.Metadata, row.Err = a.readActivationMetadataTarget(ctx, target)
 		}
-		if row.Err != nil && a.log != nil {
-			cause := "metadata_read_failed"
-			var typed seam.TypedError
-			if errors.As(row.Err, &typed) {
-				cause = typed.UnderlyingCause.Type
-			}
-			a.log.Warn("activation metadata target unavailable", "module", "credential", "reference_id", target.ReferenceID,
-				"route_instance_id", target.RouteInstanceID, "cause", cause)
-		}
+		a.noteMetadataOutcome(target, row.Err)
 	}
 	if a.log != nil {
 		a.log.Debug("credential activation metadata read", "module", "credential", "target_count", len(targets))
@@ -141,10 +132,22 @@ func (a *Authority) readActivationMetadataTarget(ctx context.Context, target Res
 		value := *ref.Generation
 		generationValue = &value
 	}
-	if !ReadAtUseSourceKind(source.Kind) {
-		if generationValue == nil {
+	if !ReadAtUseSourceKind(source.Kind) && generationValue == nil {
+		// Generations are in-process (state.go), so every launch loads each
+		// reference as "registered" with none, as a standalone registration
+		// leaves it. That reference has no fence to report yet: the
+		// activation's own preparation observes the source and mints its first
+		// generation (prepare_observe.go), and this read reports it from then
+		// on. Any other state without a generation stays unavailable.
+		if ref.State != "registered" {
 			return ActivationMetadata{}, unavailableFailure("metadata_generation_unavailable")
 		}
+		if a.log != nil {
+			a.log.Debug("activation metadata target awaits its first resolve", "module", "credential",
+				"reference_id", target.ReferenceID, "route_instance_id", target.RouteInstanceID,
+				"source_kind", source.Kind, "reference_state", ref.State)
+		}
+	} else if !ReadAtUseSourceKind(source.Kind) {
 		generation, err := readGeneration(ctx, a.state, target.ReferenceID, *generationValue)
 		if err != nil || generation == nil {
 			return ActivationMetadata{}, unavailableFailure("metadata_generation_unavailable")
