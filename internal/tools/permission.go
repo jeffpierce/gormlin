@@ -69,7 +69,7 @@ func (r *Registry) admitPermission(ctx context.Context, call ToolCall, execution
 		return refusal(call.ID, verdict.Reason)
 	}
 	if execution.EnterTool == nil || execution.AcceptedOrigin == nil {
-		slog.WarnContext(ctx, "tool permission ask could not be raised", "module", "tools", "operation_id", req.OperationID,
+		slog.InfoContext(ctx, "tool permission ask could not be raised", "module", "tools", "receipt", true, "effect", "the call was refused", "operation_id", req.OperationID,
 			"tool_call_id", call.ID, "subject", req.Subject(), "cause", "no_operator_conversation")
 		return refusal(call.ID, verdict.Reason+", and this call has no operator conversation to ask")
 	}

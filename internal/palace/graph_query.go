@@ -258,11 +258,7 @@ func (s *Store) graphDiagnostic(in seam.PalaceGraphQuery, direction string, tota
 		return
 	}
 	args := []any{"module", "palace", "operation", "graph_query", "database", in.Database, "memory_id", in.MemoryID, "direction", direction, "offset", in.Offset, "limit", in.Limit, "total", total, "observed_at", time.Now().UTC().Format(time.RFC3339Nano), "duration_ms", duration.Milliseconds(), "outcome", outcome, "cause", cause}
-	if outcome == "success" {
-		s.log.Info("palace graph query", args...)
-	} else {
-		s.log.Warn("palace graph query", args...)
-	}
+	logOutcome(s.log, outcome, "palace graph query", args...)
 }
 
 var _ seam.PalaceGraphService = (*Store)(nil)

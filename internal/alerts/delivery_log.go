@@ -42,7 +42,7 @@ func (s *Store) appendDeliveryLine(line deliveryLine) error {
 	path := deliveryLogPath(line.At)
 	if err := s.homes.Files.AppendJSONL(path, line); err != nil {
 		s.log.Error("alerts delivery line not written", "module", "alerts", "path", path, "event_id", line.EventID,
-			"channel", line.Channel, "state", line.State, "decision", "not_written", "cause", err.Error())
+			"channel", line.Channel, "state", line.State, "decision", "not_written", "effect", "this delivery is missing from the durable delivery log and will not survive a restart", "cause", err.Error())
 		return err
 	}
 	s.log.Info("alerts delivery line written", "module", "alerts", "receipt", true, "path", path, "event_id", line.EventID,
@@ -59,12 +59,12 @@ func (s *Store) loadDeliveryLog() {
 	s.loadOnce.Do(func() {
 		names, err := s.homes.Files.List(deliveryLogDir, ".jsonl")
 		if err != nil {
-			s.log.Error("alerts delivery log unreadable", "module", "alerts", "path", deliveryLogDir, "decision", "skipped", "cause", err.Error())
+			s.log.Error("alerts delivery log unreadable", "module", "alerts", "path", deliveryLogDir, "decision", "skipped", "effect", "past delivery history is not restored", "cause", err.Error())
 			return
 		}
 		if len(names) > maxDeliveryLogMonths {
 			s.log.Warn("alerts delivery log: older month files not loaded", "module", "alerts", "files", len(names),
-				"loaded", maxDeliveryLogMonths, "bound", maxDeliveryLogMonths)
+				"loaded", maxDeliveryLogMonths, "bound", maxDeliveryLogMonths, "effect", "older delivery history is not restored")
 			names = names[len(names)-maxDeliveryLogMonths:]
 		}
 		kinds := map[string]seam.AlertEventKind{}
@@ -81,7 +81,7 @@ func (s *Store) loadDeliveryLog() {
 				var line deliveryLine
 				if err := json.Unmarshal(raw, &line); err != nil || line.EventID == "" {
 					bad++
-					s.log.Warn("alerts delivery line unreadable", "module", "alerts", "path", path, "decision", "skipped")
+					s.log.Debug("alerts delivery line unreadable", "module", "alerts", "path", path, "decision", "skipped")
 					return nil
 				}
 				total++
@@ -90,11 +90,14 @@ func (s *Store) loadDeliveryLog() {
 				return nil
 			})
 			if err != nil {
-				s.log.Error("alerts delivery month unreadable", "module", "alerts", "path", path, "decision", "stopped_file", "cause", err.Error())
+				s.log.Error("alerts delivery month unreadable", "module", "alerts", "path", path, "decision", "stopped_file", "effect", "the rest of this month's delivery history is not restored", "cause", err.Error())
 			}
 		}
 		if total >= maxDeliveryLogLines {
-			s.log.Warn("alerts delivery log: line bound reached", "module", "alerts", "bound", maxDeliveryLogLines)
+			s.log.Warn("alerts delivery log: line bound reached", "module", "alerts", "bound", maxDeliveryLogLines, "effect", "older delivery lines were not restored")
+		}
+		if bad > 0 {
+			s.log.Warn("alerts delivery log: unreadable lines skipped", "module", "alerts", "unreadable", bad, "effect", "those deliveries are absent from restored history", "cause", "malformed JSON or missing event id")
 		}
 		interrupted := s.interruptPendingDiscord(kinds)
 		resend := s.holdSendingDiscordForResend()

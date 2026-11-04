@@ -58,14 +58,14 @@ func Move(ctx context.Context, params map[string]any) (tools.ToolResult, error) 
 		}
 	}
 	if _, statErr := os.Stat(source); statErr != nil {
-		slog.WarnContext(ctx, "fs move source unavailable", "module", fsModule,
+		slog.InfoContext(ctx, "fs move source unavailable", "module", fsModule, "receipt", true,
 			"source", source, "destination_check", destinationCheck, "error", statErr)
 		return tools.ToolResult{}, newToolError(CodePath,
 			fmt.Sprintf("the source file %q could not be found or accessed", rawSource), statErr)
 	}
 
 	if _, statErr := os.Stat(destination); statErr == nil && !overwrite {
-		slog.WarnContext(ctx, "fs move destination exists", "module", fsModule,
+		slog.InfoContext(ctx, "fs move destination exists", "module", fsModule, "receipt", true,
 			"destination", destination)
 		return tools.ToolResult{}, newToolError(CodePath,
 			fmt.Sprintf("the destination %q already exists; pass overwrite:true to replace it", rawDestination), nil)

@@ -83,7 +83,7 @@ func (h *Host) reconcile() {
 	if err != nil {
 		if cause := err.Error(); cause != h.lastConfigCause {
 			h.lastConfigCause = cause
-			h.log.Warn("discord runtime config unreadable", "module", "discord", "config_revision", settings.Revision, "cause", cause)
+			h.log.Warn("discord runtime config unreadable", "module", "discord", "effect", "Discord stays disconnected", "config_revision", settings.Revision, "cause", cause)
 			h.observeFailure(settings, err)
 		}
 		return
@@ -148,6 +148,7 @@ func (h *Host) markFailed(settings seam.DiscordAdminSettings) {
 	h.failedRevision, h.failedGeneration = settings.Revision, settings.CredentialGeneration
 	h.mu.Unlock()
 	h.log.Warn("discord connect failed; will not retry until settings are saved again", "module", "discord",
+		"effect", "Discord stays disconnected until the settings are saved again",
 		"config_revision", settings.Revision, "credential_generation", settings.CredentialGeneration)
 }
 
@@ -173,7 +174,7 @@ func (h *Host) observeReady(settings seam.DiscordAdminSettings, destination seam
 	err := h.admin.RecordConnectionObservation(h.ctx, h.endpoint, settings.Revision, destination.BindingRev,
 		destination.BotID, "connected", "")
 	if err != nil {
-		h.log.Warn("discord connection observation failed", "module", "discord", "error_type", "observation_stale", "error", err.Error())
+		h.log.Warn("discord connection observation failed", "module", "discord", "effect", "the Admin Discord status may show a stale state", "error_type", "observation_stale", "error", err.Error())
 	}
 	h.log.Info("discord gateway authenticated", "module", "discord", "integration_id", destination.IntegrationID,
 		"binding_revision", destination.BindingRev, "config_revision", destination.ConfigRev)
@@ -189,9 +190,9 @@ func (h *Host) observeFailure(settings seam.DiscordAdminSettings, cause error) {
 	err := h.admin.RecordConnectionObservation(h.ctx, h.endpoint, settings.Revision, settings.BindingRevision,
 		settings.BotID, "failed", cause.Error())
 	if err != nil {
-		h.log.Warn("discord failure observation did not match current settings", "module", "discord", "error_type", "observation_stale")
+		h.log.Info("discord failure observation did not match current settings", "module", "discord", "receipt", true, "error_type", "observation_stale", "effect", "the failure was not recorded against newer settings", "cause", err.Error())
 		return
 	}
-	h.log.Warn("discord transport state changed", "module", "discord", "integration_id", settings.IntegrationID,
+	h.log.Info("discord transport state changed", "module", "discord", "receipt", true, "integration_id", settings.IntegrationID,
 		"config_revision", settings.Revision, "binding_revision", settings.BindingRevision, "cause", cause.Error())
 }

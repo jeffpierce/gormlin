@@ -37,7 +37,7 @@ func (f *Family) evaluate(ctx context.Context, params map[string]any) (tools.Too
 	evaluation, err := port.Evaluate(ctx, script)
 	if err != nil {
 		code := readErrorCode(err)
-		slog.WarnContext(ctx, "browser evaluate failed", "module", FamilyModule, "action", "evaluate",
+		slog.WarnContext(ctx, "browser evaluate failed", "module", FamilyModule, "effect", "the tool call returned an error to the agent", "action", "evaluate",
 			"script_len", len(script), "read_error_code", code, "cause", err)
 		return tools.ToolResult{}, newError(CodeUnknown, "evaluate", "script evaluation failed: "+code, err)
 	}
@@ -75,7 +75,7 @@ func (f *Family) selectOption(ctx context.Context, params map[string]any) (tools
 	selection, err := port.SelectOption(ctx, selector, text, value, mode)
 	if err != nil {
 		code := readErrorCode(err)
-		slog.WarnContext(ctx, "browser select_option failed", "module", FamilyModule, "action", "select_option",
+		slog.WarnContext(ctx, "browser select_option failed", "module", FamilyModule, "effect", "the tool call returned an error to the agent", "action", "select_option",
 			"selector_len", len(selector), "read_error_code", code, "cause", err)
 		return tools.ToolResult{}, newError(CodeUnknown, "select_option", "select failed: "+code, err)
 	}

@@ -14,7 +14,7 @@ func (s *Store) journalDiagnostic(operation, database string, frame journalFrame
 		"bytes_written", bytes, "snapshot_path", filepath.Join(s.dir, database+".gob"),
 		"journal_path", journalPath(s.dir, database), "outcome", outcome, "cause", cause}
 	if outcome == "failed" {
-		s.log.Warn("palace journal", args...)
+		s.log.Error("palace journal", append(args, "effect", "the write is not durable; the engine is reloaded from disk")...)
 		return
 	}
 	s.log.Info("palace journal", args...)

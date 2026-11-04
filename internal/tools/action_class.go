@@ -113,7 +113,7 @@ func warnUnclassifiedDefinition(def ToolDefinition, log *slog.Logger) {
 	}
 	for _, pair := range definitionActionPairs(def) {
 		if _, ok := actionClassTable[pair]; !ok {
-			log.Warn("tool action class unclassified", "module", "tools", "family", pair.Family,
+			log.Warn("tool action class unclassified", "module", "tools", "effect", "the action runs under the external class", "family", pair.Family,
 				"action", pair.Action, "default_class", ActionExternal)
 		}
 	}

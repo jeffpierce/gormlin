@@ -15,7 +15,7 @@ import (
 // the process; held and finished DAG jobs are rebuilt from the jobs home.
 func (s *Store) Record(event seam.AlertEvent) {
 	if event.ID == "" {
-		s.log.Warn("alerts event rejected: no id", "module", "alerts", "kind", event.EventKind)
+		s.log.Warn("alerts event rejected: no id", "module", "alerts", "kind", event.EventKind, "effect", "the event was dropped and no alert will show", "cause", "caller supplied an empty event id")
 		return
 	}
 	if event.ObservedAt == "" {

@@ -20,7 +20,7 @@ func (h *Host) deliverOne() {
 	defer cancel()
 	deliveries, err := h.sink.EnqueueDiscordFrames(ctx, h.endpoint, destination, 100)
 	if err != nil {
-		h.log.Warn("discord frame projection unavailable", "module", "discord", "integration_id", destination.IntegrationID,
+		h.log.Warn("discord frame projection unavailable", "module", "discord", "effect", "no Discord frames are sent this pass", "integration_id", destination.IntegrationID,
 			"error_type", "projection_read", "error", err.Error())
 		return
 	}
@@ -31,7 +31,7 @@ func (h *Host) deliverOne() {
 	h.log.Debug("discord delivery selected", "module", "discord", "delivery_id", delivery.DeliveryID,
 		"conversation_id", delivery.ConversationID, "chunks", len(delivery.Chunks), "status", delivery.Status)
 	if !sameRemoteDestination(delivery.Destination, destination) {
-		h.log.Warn("discord delivery retained for its pinned destination", "module", "discord", "delivery_id", delivery.DeliveryID,
+		h.log.Debug("discord delivery retained for its pinned destination", "module", "discord", "delivery_id", delivery.DeliveryID,
 			"pinned_binding_revision", delivery.Destination.BindingRev, "active_binding_revision", destination.BindingRev)
 		return
 	}
@@ -40,7 +40,7 @@ func (h *Host) deliverOne() {
 	attempt.ObservedConfigRevision, attempt.CredentialGeneration = int64(settings.Revision), settings.CredentialGeneration
 	attempt.AttemptedAt = time.Now().UTC()
 	if err = h.sink.RecordDiscordDelivery(ctx, h.endpoint, attempt); err != nil {
-		h.log.Warn("discord delivery attempt could not be recorded", "module", "discord", "delivery_id", delivery.DeliveryID,
+		h.log.Warn("discord delivery attempt could not be recorded", "module", "discord", "effect", "the Discord delivery is not attempted this pass", "delivery_id", delivery.DeliveryID,
 			"error_type", "attempt_receipt", "error", err.Error())
 		return
 	}
@@ -55,7 +55,7 @@ func (h *Host) deliverOne() {
 		finished.NextAttemptAt = time.Now().UTC().Add(delay)
 	}
 	if err = h.sink.RecordDiscordDelivery(ctx, h.endpoint, finished); err != nil {
-		h.log.Error("discord delivery result could not be saved", "module", "discord", "delivery_id", delivery.DeliveryID,
+		h.log.Error("discord delivery result could not be saved", "module", "discord", "effect", "the outcome is unrecorded and the delivery may be sent again", "delivery_id", delivery.DeliveryID,
 			"status", result.Status, "error_type", "result_receipt", "error", err.Error())
 		return
 	}

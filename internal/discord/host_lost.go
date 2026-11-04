@@ -1,6 +1,7 @@
 package discord
 
 import (
+	"log/slog"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -30,6 +31,7 @@ func (h *Host) connectionLost(settings seam.DiscordAdminSettings, lost *Gateway,
 		return
 	}
 	h.mu.Lock()
+	firstFailure := h.reconnectWait == 0
 	wait := h.reconnectWait * 2
 	if wait == 0 {
 		wait = firstReconnectWait
@@ -40,8 +42,12 @@ func (h *Host) connectionLost(settings seam.DiscordAdminSettings, lost *Gateway,
 	h.reconnectWait = wait
 	h.retryAt, h.retryRevision, h.retryGeneration = time.Now().Add(wait), settings.Revision, settings.CredentialGeneration
 	h.mu.Unlock()
-	h.log.Warn("discord will reconnect", "module", "discord", "config_revision", settings.Revision,
-		"retry_in", wait.String(), "cause", cause.Error())
+	level := slog.LevelDebug
+	if firstFailure {
+		level = slog.LevelWarn
+	}
+	h.log.Log(h.ctx, level, "discord will reconnect", "module", "discord", "config_revision", settings.Revision,
+		"retry_in", wait.String(), "effect", "Discord is disconnected until it reconnects", "cause", cause.Error())
 }
 
 // waitingToReconnect reports whether a lost connection of exactly these

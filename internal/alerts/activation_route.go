@@ -81,6 +81,7 @@ func (a *Authority) Activate(ctx context.Context, uri string) (seam.AlertActivat
 			Reason: "The activation identity could not be read.",
 		})
 		a.log.Warn("alerts activation rejected", "module", "alerts", "receipt", true,
+			"effect", "the notification click was ignored; no conversation was opened",
 			"activation_sequence", resolved.Sequence, "uri_bytes", len(uri),
 			"window_focus", focus, "error_type", "activation_identity", "error", parseErr.Error())
 		return resolved, parseErr
@@ -101,7 +102,7 @@ func (a *Authority) Activate(ctx context.Context, uri string) (seam.AlertActivat
 		attrs = append(attrs, "focus_error_type", fmt.Sprintf("%T", focusErr), "focus_error", focusErr.Error())
 	}
 	if resolveErr != nil {
-		attrs = append(attrs, "error_type", "activation_resolution", "error", resolveErr.Error())
+		attrs = append(attrs, "effect", "the notification click did not open its target", "error_type", "activation_resolution", "error", resolveErr.Error())
 		a.log.Warn("alerts activation unresolved", attrs...)
 		return published, resolveErr
 	}

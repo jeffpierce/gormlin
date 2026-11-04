@@ -43,18 +43,18 @@ func Edit(ctx context.Context, params map[string]interface{}) (it.ToolResult, er
 
 	edits, err := parseEdits(params)
 	if err != nil {
-		slog.Default().WarnContext(ctx, "fs edit rejected invalid edits", "module", fsModule, "action", "edit", "path", path, "error", err, "receipt", true)
+		slog.Default().InfoContext(ctx, "fs edit rejected invalid edits", "module", fsModule, "action", "edit", "path", path, "error", err, "receipt", true)
 		return it.ToolResult{}, err
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
-		slog.Default().WarnContext(ctx, "fs edit read failed", "module", fsModule, "action", "edit", "path", path, "error", err, "receipt", true)
+		slog.Default().InfoContext(ctx, "fs edit read failed", "module", fsModule, "action", "edit", "path", path, "error", err, "receipt", true)
 		return it.ToolResult{}, newToolError(CodePath, fmt.Sprintf("the file %q could not be read", rawPath), err)
 	}
 	actualHash := sha256Hex(data)
 	if !strings.EqualFold(actualHash, expectedHash) {
 		message := fmt.Sprintf("the file %q changed before fs.edit (expected hash %s, actual hash %s); re-read before editing", rawPath, expectedHash, actualHash)
-		slog.Default().WarnContext(ctx, "fs edit hash mismatch", "module", fsModule, "action", "edit", "path", path, "expected_hash", expectedHash, "actual_hash", actualHash, "receipt", true)
+		slog.Default().InfoContext(ctx, "fs edit hash mismatch", "module", fsModule, "action", "edit", "path", path, "expected_hash", expectedHash, "actual_hash", actualHash, "receipt", true)
 		return it.ToolResult{}, newToolError(CodeHashMismatch, message, fmt.Errorf("expected hash %s, actual hash %s", expectedHash, actualHash))
 	}
 	slog.Default().InfoContext(ctx, "fs edit hash guard passed", "module", fsModule, "action", "edit", "path", path, "hash", actualHash, "receipt", true)
@@ -65,11 +65,11 @@ func Edit(ctx context.Context, params map[string]interface{}) (it.ToolResult, er
 	for index, edit := range edits {
 		matches := strings.Count(content, edit.search)
 		if matches == 0 {
-			slog.Default().WarnContext(ctx, "fs edit search string not found", "module", fsModule, "action", "edit", "path", path, "edit_index", index+1, "matches", matches, "receipt", true)
+			slog.Default().InfoContext(ctx, "fs edit search string not found", "module", fsModule, "action", "edit", "path", path, "edit_index", index+1, "matches", matches, "receipt", true)
 			return it.ToolResult{}, fmt.Errorf("edit %d: the search string was not found in the file: %s", index+1, preview(edit.search))
 		}
 		if matches != 1 {
-			slog.Default().WarnContext(ctx, "fs edit search string matched more than once", "module", fsModule, "action", "edit", "path", path, "edit_index", index+1, "matches", matches, "receipt", true)
+			slog.Default().InfoContext(ctx, "fs edit search string matched more than once", "module", fsModule, "action", "edit", "path", path, "edit_index", index+1, "matches", matches, "receipt", true)
 			return it.ToolResult{}, fmt.Errorf("edit %d: the search string must match exactly once (matched %d times)", index+1, matches)
 		}
 		content = strings.Replace(content, edit.search, edit.replace, 1)

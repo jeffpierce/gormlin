@@ -100,6 +100,7 @@ func deliverNativeActivation(uri string, log *slog.Logger) {
 	}
 	if !IsActivationURI(uri) {
 		log.Warn("alerts notification activation rejected", "module", "alerts", "receipt", true,
+			"effect", "the notification click was ignored",
 			"uri_bytes", len(uri), "error_type", "activation_identity",
 			"cause", "the clicked notification carried no Gormlin alert identity")
 		return
@@ -118,6 +119,7 @@ func deliverNativeActivation(uri string, log *slog.Logger) {
 		nativeActivation.mu.Unlock()
 		if dropped > 0 {
 			log.Warn("alerts notification activation dropped", "module", "alerts", "receipt", true,
+			"effect", "the oldest notification clicks were discarded",
 				"dropped_bytes", dropped, "held", held, "cause", "held activation queue full before a receiver registered")
 		}
 		log.Info("alerts notification activation held", "module", "alerts", "receipt", true,

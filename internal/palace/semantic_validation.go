@@ -1,7 +1,9 @@
 package palace
 
 import (
+	"context"
 	"errors"
+	"log/slog"
 	"strings"
 	"unicode/utf8"
 
@@ -46,7 +48,11 @@ func (s *Store) semanticDiagnostic(level, message string, args ...any) {
 	}
 	args = append([]any{"module", "palace", "receipt", true}, args...)
 	if level == "error" {
-		s.log.Warn(message, args...)
+		level := outcomeLevel(outcomeOf(args))
+		if level == slog.LevelInfo {
+			level = slog.LevelWarn // an error-class call with no recognised outcome stays visible
+		}
+		s.log.Log(context.Background(), level, message, args...)
 		return
 	}
 	s.log.Info(message, args...)

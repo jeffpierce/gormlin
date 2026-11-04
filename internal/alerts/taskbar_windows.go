@@ -146,7 +146,7 @@ func (s *taskbarBadgeSender) Close() {
 	select {
 	case <-s.done:
 	case <-timer.C:
-		s.log.Warn("alerts.taskbar_badge.close_pending", "cleanup_owned", true, "reason", "native COM call has not returned")
+		s.log.Warn("alerts taskbar badge close pending", "module", "alerts", "effect", "shutdown continues; the badge thread finishes in the background", "cleanup_owned", true, "reason", "native COM call has not returned")
 	}
 }
 func (s *taskbarBadgeSender) run() {

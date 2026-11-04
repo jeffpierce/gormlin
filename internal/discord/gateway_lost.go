@@ -32,9 +32,9 @@ func init() {
 		}
 		switch {
 		case level <= discordgo.LogError:
-			slog.Error("discord driver", "module", "discord", "message", text)
-		case level == discordgo.LogWarning:
 			slog.Warn("discord driver", "module", "discord", "message", text)
+		case level == discordgo.LogWarning:
+			slog.Info("discord driver", "module", "discord", "message", text)
 		default:
 			slog.Debug("discord driver", "module", "discord", "message", text)
 		}
@@ -77,7 +77,7 @@ func (g *Gateway) onDisconnect() {
 		cause = "the gateway socket closed without a reported reason"
 	}
 	err := errors.New(cause)
-	slog.Warn("discord gateway connection lost", "module", "discord",
+	slog.Info("discord gateway connection lost", "module", "discord", "receipt", true,
 		"integration_id", g.config.Destination.IntegrationID, "cause", cause, "fatal", IsFatalGatewayClose(err))
 	if g.config.OnLost != nil {
 		g.config.OnLost(err)

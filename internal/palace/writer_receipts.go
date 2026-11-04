@@ -41,7 +41,7 @@ func (s *Store) writerStamp(ctx context.Context, path string) seam.WriterStamp {
 	}
 	stamp := seam.WriterStamp{Kind: seam.WriterKindHostAPI}
 	if s != nil && s.log != nil {
-		s.log.Warn("palace write had no writer stamp", "module", "palace", "operation", "writer_stamp",
+		s.log.Warn("palace write had no writer stamp", "module", "palace", "effect", "the write is attributed to the host API", "operation", "writer_stamp",
 			"path", path, "decision", "recorded_host_api", "cause", "no_writer_on_context")
 	}
 	return stamp

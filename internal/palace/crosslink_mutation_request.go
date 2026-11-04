@@ -129,9 +129,5 @@ func (s *Store) crosslinkDiagnostic(in seam.PalaceCrosslinkMutation, result uint
 		"result_revision", result,
 		"added", added, "removed", removed, "duration_ms", time.Since(started).Milliseconds(),
 		"outcome", outcome, "cause", cause}
-	if outcome == "applied" || outcome == "already_present" {
-		s.log.Info("palace crosslink mutation", args...)
-		return
-	}
-	s.log.Warn("palace crosslink mutation", args...)
+	logOutcome(s.log, outcome, "palace crosslink mutation", args...)
 }

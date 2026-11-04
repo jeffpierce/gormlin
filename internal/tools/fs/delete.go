@@ -32,7 +32,7 @@ func Delete(ctx context.Context, params map[string]any) (tools.ToolResult, error
 		"action", "delete", "path", path, "recursive", recursive)
 	info, err := os.Stat(path)
 	if err != nil {
-		slog.WarnContext(ctx, "fs delete path unavailable", "module", fsModule,
+		slog.InfoContext(ctx, "fs delete path unavailable", "module", fsModule, "receipt", true,
 			"path", path, "error", err)
 		return tools.ToolResult{}, newToolError(CodePath,
 			fmt.Sprintf("the path %q could not be found or accessed", rawPath), err)
@@ -40,7 +40,7 @@ func Delete(ctx context.Context, params map[string]any) (tools.ToolResult, error
 
 	if info.IsDir() {
 		if !recursive {
-			slog.WarnContext(ctx, "fs delete directory refused", "module", fsModule,
+			slog.InfoContext(ctx, "fs delete directory refused", "module", fsModule, "receipt", true,
 				"path", path, "reason", "recursive flag not set")
 			return tools.ToolResult{}, newToolError(CodePath,
 				fmt.Sprintf("the directory %q will not be deleted; pass recursive:true", rawPath), nil)

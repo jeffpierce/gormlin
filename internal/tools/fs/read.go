@@ -85,11 +85,11 @@ func Read(ctx context.Context, params map[string]interface{}) (it.ToolResult, er
 	slog.Default().DebugContext(ctx, "fs read starting", "module", fsModule, "action", "read", "path", path)
 	info, err := os.Stat(path)
 	if err != nil {
-		slog.Default().WarnContext(ctx, "fs read stat failed", "module", fsModule, "action", "read", "path", path, "error", err, "receipt", true)
+		slog.Default().InfoContext(ctx, "fs read stat failed", "module", fsModule, "action", "read", "path", path, "error", err, "receipt", true)
 		return it.ToolResult{}, newToolError(CodePath, fmt.Sprintf("the file %q could not be found or accessed", rawPath), err)
 	}
 	if info.Size() > maxReadBytes {
-		slog.Default().WarnContext(ctx, "fs read refused oversized file", "module", fsModule, "action", "read", "path", path, "size", info.Size(), "limit", maxReadBytes, "receipt", true)
+		slog.Default().InfoContext(ctx, "fs read refused oversized file", "module", fsModule, "action", "read", "path", path, "size", info.Size(), "limit", maxReadBytes, "receipt", true)
 		return it.ToolResult{}, newToolError(CodePath, fmt.Sprintf("the file %q is too large to read (%.1f MB; maximum is 10 MB)", rawPath, float64(info.Size())/(1024*1024)), nil)
 	}
 	data, err := os.ReadFile(path)
@@ -112,7 +112,7 @@ func Read(ctx context.Context, params map[string]interface{}) (it.ToolResult, er
 	if bytes.HasPrefix(data, []byte("%PDF-")) {
 		pdfText, pageCount, pdfErr := readPDFText(data, pages)
 		if pdfErr != nil {
-			slog.Default().WarnContext(ctx, "fs read refused PDF", "module", fsModule, "action", "read",
+			slog.Default().InfoContext(ctx, "fs read refused PDF", "module", fsModule, "action", "read",
 				"operation_id", string(it.ExecutionContextFrom(ctx).OperationID), "size_bytes", len(data), "pages", pageCount, "cause", pdfErr, "receipt", true)
 			return it.ToolResult{}, newToolError(CodeBinary, pdfRefusal(rawPath, pdfErr), pdfErr)
 		}

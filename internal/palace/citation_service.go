@@ -251,9 +251,5 @@ func (s *citationServiceImpl) readDiagnostic(action string, scope []string, star
 	args := []any{"module", string(seam.ModulePalaceCitations), "operation", "projection_read",
 		"projection", citationsProjectionName, "action", action, "scope", scope,
 		"duration_ms", time.Since(started).Milliseconds(), "outcome", outcome, "cause", cause}
-	if err != nil {
-		s.log.Warn("palace citations read", args...)
-		return
-	}
-	s.log.Info("palace citations read", args...)
+	logOutcome(s.log, outcome, "palace citations read", args...)
 }

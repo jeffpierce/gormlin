@@ -74,7 +74,7 @@ func (s *Store) memoryDiagnostic(level, commandID, database, action string, id i
 	args := []any{"module", "palace", "receipt", true, "command_id", commandID, "database", database, "action", action, "memory_id", id,
 		"observed_version", observed, "result_version", result, "outcome", outcome, "cause", cause}
 	if level == "error" {
-		s.log.Warn("palace memory mutation", args...)
+		logOutcome(s.log, outcome, "palace memory mutation", args...)
 	} else {
 		s.log.Info("palace memory mutation", args...)
 	}

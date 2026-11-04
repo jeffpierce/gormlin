@@ -48,7 +48,7 @@ func (s *Store) Backup(ctx context.Context) (seam.PalaceBackupResult, error) {
 	}
 	if err != nil {
 		_ = os.RemoveAll(partial)
-		s.log.Warn("palace backup failed", "module", "palace.backup", "target", final, "files", files,
+		s.log.Error("palace backup failed", "module", "palace.backup", "effect", "no backup was produced", "target", final, "files", files,
 			"writer_kind", writer.Kind, "operation_id", writer.OperationID, "error", err)
 		return seam.PalaceBackupResult{}, fmt.Errorf("palace backup: %w", err)
 	}

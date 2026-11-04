@@ -27,7 +27,7 @@ func (m *MaintenanceService) repairApply(ctx context.Context, in seam.PalaceMain
 	engine, err := m.store.readExistingEngineLocked(in.Database)
 	if err != nil {
 		m.store.mu.Unlock()
-		m.log.Warn("palace maintenance repair: database unreadable", "module", "palace", "op", "maintenance_repair",
+		m.log.Warn("palace maintenance repair: database unreadable", "module", "palace", "effect", "no repair was applied", "op", "maintenance_repair",
 			"db", in.Database, "error", err)
 		return seam.PalaceMaintenanceRepairReceipt{}, projectionUnavailable(
 			"The named Palace database is unavailable.", CauseProjectionUnavailable)
@@ -82,7 +82,7 @@ func (m *MaintenanceService) repairApply(ctx context.Context, in seam.PalaceMain
 	if err := m.store.saveSnapshotLocked(in.Database); err != nil {
 		m.store.engines[in.Database] = engine
 		m.store.mu.Unlock()
-		m.log.Warn("palace maintenance repair: persist failed", "module", "palace", "op", "maintenance_repair",
+		m.log.Error("palace maintenance repair: persist failed", "module", "palace", "effect", "the repair was rolled back in memory and nothing was saved", "op", "maintenance_repair",
 			"db", in.Database, "error", err)
 		return seam.PalaceMaintenanceRepairReceipt{}, projectionError(seam.CodeCommitConflict,
 			seam.PhaseCommit, seam.RetryReconcileFirst,

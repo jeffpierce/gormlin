@@ -32,7 +32,7 @@ func (f *Family) auditAccessibility(ctx context.Context, params map[string]any) 
 	result, err := reader.ReadAxeAudit(ctx, expected)
 	if err != nil {
 		code := readErrorCode(err)
-		slog.WarnContext(ctx, "browser axe audit failed", "module", FamilyModule, "action", action, "read_error_code", code)
+		slog.WarnContext(ctx, "browser axe audit failed", "module", FamilyModule, "effect", "the tool call returned an error to the agent", "action", action, "read_error_code", code)
 		return tools.ToolResult{}, newError(CodeUnknown, action, "axe audit failed: "+code, err)
 	}
 	if !result.Context.Valid() || result.ObservedAt == "" || result.TabID == "" ||
@@ -77,7 +77,7 @@ func (f *Family) measureContrast(ctx context.Context, params map[string]any) (to
 	result, err := reader.MeasureContrast(ctx, selector, expected)
 	if err != nil {
 		code := readErrorCode(err)
-		slog.WarnContext(ctx, "browser contrast read failed", "module", FamilyModule, "action", action, "read_error_code", code)
+		slog.WarnContext(ctx, "browser contrast read failed", "module", FamilyModule, "effect", "the tool call returned an error to the agent", "action", action, "read_error_code", code)
 		return tools.ToolResult{}, newError(CodeUnknown, action, "contrast read failed: "+code, err)
 	}
 	if !result.Context.Valid() || result.ObservedAt == "" || result.TabID == "" ||

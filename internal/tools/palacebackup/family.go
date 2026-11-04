@@ -81,11 +81,12 @@ func Handler(service seam.PalaceBackupService) tools.RichHandler {
 		}
 		result, err := service.Backup(ctx)
 		if err != nil {
-			slog.WarnContext(ctx, "Palace backup failed", "module", "tools", "family", FamilyName, "error", err)
-			code := seam.CodeRouteUnavailable
+			code, level := seam.CodeRouteUnavailable, slog.LevelWarn
 			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-				code = seam.CodeCancelled
+				code, level = seam.CodeCancelled, slog.LevelInfo
 			}
+			slog.Log(ctx, level, "Palace backup failed", "module", "tools", "family", FamilyName, "receipt", true,
+				"effect", "the agent got an error and no backup was made", "error", err)
 			return tools.ToolResult{}, &Error{Code: code, Message: "Palace backup failed: " + err.Error(), Cause: err}
 		}
 		return tools.JSONResult(result)
