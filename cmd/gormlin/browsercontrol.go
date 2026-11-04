@@ -30,7 +30,7 @@ func (b *browserWiring) BrowserControl(ctx context.Context, cmd bridge.BrowserCo
 	}
 	b.populateLibraryLocked(&result)
 	// A new tab acts on no tab, so it stays available when none is attached.
-	newTab := cmd.Action == bridge.BrowserActionNewTab
+	newTab := cmd.Action == bridge.BrowserActionNewTab || cmd.Action == bridge.BrowserActionNewSecureTab
 	valid := cmd.Action == bridge.BrowserActionState || intervention || ((b.attached || newTab) && cmd.TargetID == b.targetID && cmd.Generation == b.generation)
 	if valid && !intervention && !libraryAction && cmd.Action != bridge.BrowserActionState && cmd.ActiveTabID != "" && cmd.ActiveTabID != b.activeTabID {
 		valid = false
@@ -93,8 +93,8 @@ func (b *browserWiring) BrowserControl(ctx context.Context, cmd bridge.BrowserCo
 	}
 	ctx = withBrowserTarget(cef.WithInputGuard(ctx, b.ownership.HumanGuard(owner.Revision)), binding)
 	switch cmd.Action {
-	case bridge.BrowserActionNewTab:
-		_, err := b.createTab(ctx, cmd.URL, false)
+	case bridge.BrowserActionNewTab, bridge.BrowserActionNewSecureTab:
+		_, err := b.createTabWith(ctx, cmd.URL, false, tabCreateOptions{secure: cmd.Action == bridge.BrowserActionNewSecureTab})
 		if err != nil {
 			result.Outcome, result.ErrorCode, result.Error = "rejected", "tab_create_failed", err.Error()
 			b.logNewTabRefused(result.ErrorCode, err.Error())

@@ -3,7 +3,6 @@ package main
 import (
 	"github.com/jeffpierce/gormlin/internal/browser/cef"
 	"github.com/jeffpierce/gormlin/internal/seam"
-	"github.com/jeffpierce/gormlin/internal/shell"
 	"strconv"
 	"strings"
 	"time"
@@ -118,12 +117,12 @@ func (b *browserWiring) observeNativeNavigation(ev cef.Event) {
 		b.observation.DocumentRevision++
 	}
 	revision, documentRevision := b.observation.Revision, b.observation.DocumentRevision
-	targetID, generation := b.targetID, b.generation
+	targetID, generation, secure := b.targetID, b.generation, tab.Secure
 	b.mu.Unlock()
 	if historyReason != "" {
 		b.log.Info("browser history address observed", "module", string(seam.ModuleBrowser),
 			"receipt", true, "reason", historyReason, "entry_id", historyEntryID,
-			"native_request_id", historyRequestID, "target_url", shell.RedactNavigationURL(n.URL))
+			"native_request_id", historyRequestID, "target_url", secureLogURL(secure, n.URL))
 		b.saveLibrary()
 	}
 	b.log.Info("browser native observation", "module", "browser", "receipt", true,

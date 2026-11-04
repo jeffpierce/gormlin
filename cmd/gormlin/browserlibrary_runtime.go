@@ -98,13 +98,31 @@ func (b *browserWiring) saveLibrary() error {
 	b.librarySaveMu.Lock()
 	defer b.librarySaveMu.Unlock()
 	b.mu.Lock()
-	snapshot := browserlibrary.Snapshot{
-		Tabs: b.tabSnapshotsLocked(), ActiveID: b.activeTabID,
-		History: append([]seam.BrowserHistoryEntry(nil), b.history...),
-		Answers: append([]seam.BrowserAnswerReference(nil), b.answers...),
+	// Secure tabs, open or closed, and their answers never reach the layout:
+	// only history (below) and the sealed cookie jar outlive them.
+	snapshot := browserlibrary.Snapshot{History: append([]seam.BrowserHistoryEntry(nil), b.history...)}
+	secureIDs := map[string]struct{}{}
+	for _, tab := range b.tabSnapshotsLocked() {
+		if tab.Secure {
+			secureIDs[tab.ID] = struct{}{}
+			continue
+		}
+		snapshot.Tabs = append(snapshot.Tabs, tab)
+	}
+	if _, secureActive := secureIDs[b.activeTabID]; !secureActive {
+		snapshot.ActiveID = b.activeTabID
 	}
 	for _, tab := range b.closedTabs {
+		if tab.Secure {
+			secureIDs[tab.ID] = struct{}{}
+			continue
+		}
 		snapshot.Closed = append(snapshot.Closed, seam.BrowserTab{ID: tab.ID, URL: tab.URL, Title: tab.Title, Loading: tab.Loading, Pinned: tab.Pinned})
+	}
+	for _, answer := range b.answers {
+		if _, secure := secureIDs[answer.TabID]; !secure {
+			snapshot.Answers = append(snapshot.Answers, answer)
+		}
 	}
 	for id := range b.closedAnswers {
 		snapshot.ClosedAnswers = append(snapshot.ClosedAnswers, id)

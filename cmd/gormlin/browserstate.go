@@ -5,7 +5,6 @@ import (
 
 	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
 	"github.com/jeffpierce/gormlin/internal/seam"
-	"github.com/jeffpierce/gormlin/internal/shell"
 	browsertools "github.com/jeffpierce/gormlin/internal/tools/browser"
 )
 
@@ -25,6 +24,10 @@ func (b *browserWiring) routeEvent(ev cef.Event) {
 	}
 	if ev.Kind == cef.EventOpenLinkTab {
 		b.openContextLinkTab(ev)
+		return
+	}
+	if ev.Kind == cef.EventSecureRefusal {
+		b.observeSecureRefusal(ev)
 		return
 	}
 	if ev.Kind >= cef.EventContextCopyImage && ev.Kind <= cef.EventContextClipboardResult {
@@ -75,7 +78,7 @@ func (b *browserWiring) routeEvent(ev cef.Event) {
 		if historyReason != "" {
 			b.log.Info("browser history address observed", "module", string(seam.ModuleBrowser),
 				"receipt", true, "reason", historyReason, "entry_id", historyEntryID,
-				"native_request_id", historyRequestID, "target_url", shell.RedactNavigationURL(ev.Address))
+				"native_request_id", historyRequestID, "target_url", secureLogURL(tab.Secure, ev.Address))
 		}
 		b.postState()
 	case cef.EventLoadStart:
@@ -180,7 +183,11 @@ func (b *browserWiring) postState() {
 	if !b.attached && b.reason != "" {
 		state.Reason = b.reason
 	}
+	activeTab := b.activeTabLocked()
+	secureActive := activeTab != nil && activeTab.Secure
 	b.mu.Unlock()
+	state.Secure = b.secureStatus()
+	b.reconcileCaptureExclusion(secureActive)
 	if err := b.router.PostBrowserState(state); err != nil {
 		if b.browserWindowTearingDown() {
 			b.log.Info("browser state post superseded by shell close", "module", string(seam.ModuleBrowser),

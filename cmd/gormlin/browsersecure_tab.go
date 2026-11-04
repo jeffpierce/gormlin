@@ -1,0 +1,184 @@
+package main
+
+import (
+	"context"
+	"sync"
+	"time"
+
+	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
+	"github.com/jeffpierce/gormlin/internal/browser/origin"
+	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/shell"
+)
+
+const (
+	secureBlockPageURL      = "gormlin://home/secure-blocked/"
+	secureDownloadsOffText  = "Downloads are off in secure tabs"
+	secureReachUnrestricted = "Reach: unrestricted (SSO not configured)"
+)
+
+// secureState is what the browser keeps about its secure tabs beyond each tab's
+// Secure flag. mu orders after b.mu: never take b.mu while holding it.
+type secureState struct {
+	mu           sync.Mutex
+	jar          secureJarStore // nil until opened, and when the sealed jar is unavailable
+	cookies      string         // pending, sealed or memory_only
+	cookiesCause string
+	jarReady     chan struct{} // closed once the saved cookies are in the profile (or cannot be)
+	saving       bool          // the periodic save loop runs
+	notice       *seam.BrowserSecureNotice
+	captureMu    sync.Mutex // serializes capture-exclusion changes (browsersecure_capture.go)
+	captureOn    bool       // last applied exclusion
+	captureSet   bool       // an exclusion change has been applied at least once
+}
+
+// secureReachStateReporter is the optional extension a secureReach gives the
+// shell its own reach line (the SSO leaf's signed-in state).
+type secureReachStateReporter interface {
+	SecureReachState() (reach, cause, label string)
+}
+
+// secureLogURL is the one place a tab URL becomes a log value: a secure tab's
+// URL is reduced to its origin, any other keeps its redacted path.
+func secureLogURL(secure bool, raw string) string {
+	if secure {
+		return origin.Of(raw)
+	}
+	return shell.RedactNavigationURL(raw)
+}
+
+// tabSecure reports whether handle is a live secure tab.
+func (b *browserWiring) tabSecure(handle cef.Handle) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	tab := b.tabs[handle]
+	return tab != nil && tab.Secure
+}
+
+// tabSecureByID reports whether the tab with this ID, open or recently
+// closed, is a secure tab.
+func (b *browserWiring) tabSecureByID(tabID string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, tab := range b.tabs {
+		if tab.ID == tabID {
+			return tab.Secure
+		}
+	}
+	for _, tab := range b.closedTabs {
+		if tab.ID == tabID {
+			return tab.Secure
+		}
+	}
+	return false
+}
+
+func (b *browserWiring) secureReachLine() (reach, cause, label string) {
+	if b.secureReach == nil {
+		return "unrestricted", "sso_not_configured", secureReachUnrestricted
+	}
+	if r, ok := b.secureReach.(secureReachStateReporter); ok {
+		return r.SecureReachState()
+	}
+	return "gated", "", "Reach: limited by SSO"
+}
+
+// secureStatus is the secure part of the posted browser state.
+func (b *browserWiring) secureStatus() *seam.BrowserSecureStatus {
+	reach, cause, label := b.secureReachLine()
+	s := &b.secure
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	status := &seam.BrowserSecureStatus{Reach: reach, ReachCause: cause, ReachLabel: label, Cookies: s.cookies}
+	if status.Cookies == "" {
+		status.Cookies = "pending"
+	}
+	if s.cookies == "memory_only" {
+		status.CookiesLabel = "Secure tab cookies are kept in memory only and end when Gormlin closes: " + s.cookiesCause
+	}
+	if s.notice != nil {
+		notice := *s.notice
+		status.Notice = &notice
+	}
+	return status
+}
+
+func (b *browserWiring) postSecureNotice(code, message string, handle cef.Handle) {
+	b.mu.Lock()
+	tabID := ""
+	if tab := b.tabs[handle]; tab != nil {
+		tabID = tab.ID
+	}
+	b.mu.Unlock()
+	b.secure.mu.Lock()
+	b.secure.notice = &seam.BrowserSecureNotice{ID: string(seam.NewOpaqueID()), Code: code, Message: message, TabID: tabID}
+	b.secure.mu.Unlock()
+	b.postState()
+}
+
+// startSecureBrowsing installs the reach gate (read at each decision, so an SSO
+// leaf wired later is honored) and loads the sealed cookie jar.
+func (b *browserWiring) startSecureBrowsing(ctx context.Context, host *cef.Host, dataRoot string) {
+	host.SetSecureNavigationGate(func(o string) (bool, string) {
+		if b.secureReach == nil {
+			return true, ""
+		}
+		return b.secureReach.AllowSecureNavigation(o)
+	})
+	b.secure.mu.Lock()
+	b.secure.jarReady = make(chan struct{})
+	b.secure.mu.Unlock()
+	go b.loadSecureJar(context.WithoutCancel(ctx), host, dataRoot)
+}
+
+// logSecureTabCreated is the creation receipt of every secure tab.
+func (b *browserWiring) logSecureTabCreated(tabID string, handle cef.Handle, cause string) {
+	reach, reachCause, _ := b.secureReachLine()
+	b.secure.mu.Lock()
+	cookies := b.secure.cookies
+	b.secure.mu.Unlock()
+	b.log.Info("browser.secure.tab_created", "module", string(seam.ModuleBrowser), "receipt", true,
+		"tab_id", tabID, "native_handle", handle, "cause", cause, "reach", reach, "reach_cause", reachCause,
+		"cookies", cookies)
+}
+
+// waitSecureJar holds a secure tab's first navigation until the saved cookies
+// are in the profile, so the first request carries them. Bounded.
+func (b *browserWiring) waitSecureJar(ctx context.Context) {
+	b.secure.mu.Lock()
+	ready := b.secure.jarReady
+	b.secure.mu.Unlock()
+	if ready == nil {
+		return
+	}
+	started := time.Now()
+	wait, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	select {
+	case <-ready:
+	case <-wait.Done():
+		b.log.Warn("browser.secure.jar_wait_expired", "module", string(seam.ModuleBrowser), "receipt", true,
+			"wait_ms", time.Since(started).Milliseconds(), "effect", "tab_opens_without_saved_cookies")
+	}
+}
+
+// observeSecureRefusal shows the operator a refusal the native layer already
+// receipted: the downloads notice, or the block page for a refused origin.
+func (b *browserWiring) observeSecureRefusal(ev cef.Event) {
+	r := ev.SecureRefusal
+	if r.Code == "secure_tab_download_refused" {
+		b.postSecureNotice(r.Code, secureDownloadsOffText, ev.Handle)
+		return
+	}
+	b.postSecureNotice(r.Code, "Blocked in secure tab: "+r.Origin+" is outside reach ("+r.Code+")", ev.Handle)
+	if r.Popup || b.adapter == nil {
+		return // a popup frame stays on its last page; the tab itself did not navigate
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		err := b.adapter.host.NavigateContext(ctx, ev.Handle, secureBlockPageURL+r.Code)
+		b.log.Info("browser.secure.block_page", "module", string(seam.ModuleBrowser), "receipt", true,
+			"native_handle", ev.Handle, "origin", r.Origin, "cause", r.Code, "shown", err == nil, "error", err)
+	}()
+}

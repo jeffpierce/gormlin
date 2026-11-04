@@ -62,6 +62,7 @@ type browserWiring struct {
 	focusAddress    func(context.Context) error
 	gate            Gate
 	secureReach     secureReach // nil: SSO not configured (browsersecure_reach.go)
+	secure          secureState // secure tabs' cookies, notices and capture state (browsersecure_tab.go)
 	sh              *shell.Shell
 	log             *slog.Logger
 

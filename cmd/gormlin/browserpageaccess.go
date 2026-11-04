@@ -80,7 +80,8 @@ func (b *browserWiring) observePopup(ev cef.Event) {
 		"popup_browser_id", p.BrowserID, "kind", ev.Kind.String()}
 	b.mu.Lock()
 	openerTab := b.tabIDLocked(ev.Handle)
-	args = append(args, "opener_tab_id", openerTab)
+	secure := b.tabs[ev.Handle] != nil && b.tabs[ev.Handle].Secure
+	args = append(args, "opener_tab_id", openerTab, "secure", secure)
 	changed := false
 	switch ev.Kind {
 	case cef.EventPopupRequested:
@@ -90,9 +91,9 @@ func (b *browserWiring) observePopup(ev cef.Event) {
 		}
 		args = append(args, "popup_id", p.PopupID, "user_gesture", p.UserGesture, "disposition", p.Disposition,
 			"disposition_name", cef.DispositionName(p.Disposition), "no_javascript_access", p.NoJavaScriptAccess,
-			"route", route, "target_url", shell.RedactNavigationURL(p.URL))
+			"route", route, "target_url", secureLogURL(secure, p.URL))
 	case cef.EventPopupRefused:
-		args = append(args, "target_url", shell.RedactNavigationURL(p.URL))
+		args = append(args, "target_url", secureLogURL(secure, p.URL))
 		if p.WindowError >= 0 {
 			args = append(args, "cause", "popup_window_create_failed", "win32_error", p.WindowError)
 		} else {
@@ -103,7 +104,7 @@ func (b *browserWiring) observePopup(ev cef.Event) {
 	case cef.EventPopupOpened:
 		b.pageAccess.popups = append(b.pageAccess.popups, openPopup{opener: ev.Handle, opened: time.Now(),
 			BrowserPopup: bridge.BrowserPopup{ID: p.BrowserID, OpenerTabID: openerTab, URL: shell.RedactNavigationURL(p.URL)}})
-		args = append(args, "url", shell.RedactNavigationURL(p.URL), "url_source", p.URLSource)
+		args = append(args, "url", secureLogURL(secure, p.URL), "url_source", p.URLSource)
 		changed = true
 	case cef.EventPopupAddress, cef.EventPopupTitle:
 		for i := range b.pageAccess.popups {

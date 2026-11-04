@@ -8,7 +8,6 @@ import (
 	"github.com/jeffpierce/gormlin/internal/bridge"
 	"github.com/jeffpierce/gormlin/internal/browser/cef"
 	"github.com/jeffpierce/gormlin/internal/seam"
-	"github.com/jeffpierce/gormlin/internal/shell"
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
@@ -102,7 +101,7 @@ func (b *browserWiring) issueNavigation(ctx context.Context, action, url string)
 		"tool_call_id", r.ToolCallID, "origin_kind", r.OriginKind, "origin_id", r.OriginID,
 		"config_revision", r.ConfigRevision, "target_id", r.TargetID, "generation", r.Generation,
 		"expected_document_revision", r.ExpectedDocumentRevision, "action", action,
-		"requested_url", shell.RedactNavigationURL(url), "outcome", r.Outcome,
+		"requested_url", secureLogURL(b.tabSecure(b.adapter.currentHandle(ctx)), url), "outcome", r.Outcome,
 		"error_code", r.ErrorCode, "error", r.Error, "effect_started", r.EffectStarted,
 		"completion", r.Completion, "association", r.Association, "observation_wait", r.ObservationWait,
 		"elapsed_ms", r.SettledAt.Sub(r.IssuedAt).Milliseconds())

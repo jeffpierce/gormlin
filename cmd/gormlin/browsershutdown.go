@@ -19,5 +19,6 @@ func (b *browserWiring) Shutdown(ctx context.Context) error {
 	if b.libraryStore != nil {
 		flushErr = b.libraryStore.FlushTabs()
 	}
+	b.saveSecureCookies(ctx, "shutdown") // while the CEF host still runs
 	return errors.Join(flushErr, b.sh.ShutdownCEFChild(ctx))
 }

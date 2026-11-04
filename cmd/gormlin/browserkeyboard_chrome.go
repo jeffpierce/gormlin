@@ -15,7 +15,7 @@ import (
 const keyboardActionTimeout = 10 * time.Second
 
 // chromeKeyAction maps the Chrome-on-Windows Ctrl chords (Ctrl+Tab, Ctrl+1..9,
-// Ctrl+R, Ctrl+F, Ctrl+D, Ctrl+H, Ctrl+J, Ctrl+Shift+O). The caller has already required
+// Ctrl+R, Ctrl+F, Ctrl+D, Ctrl+H, Ctrl+J, Ctrl+Shift+O, Ctrl+Shift+N). The caller has already required
 // the platform's primary modifier alone.
 func chromeKeyAction(key int64, shift bool) (string, string, bool) {
 	switch {
@@ -44,6 +44,8 @@ func chromeKeyAction(key int64, shift bool) (string, string, bool) {
 		return "J", "open_downloads", true
 	case key == 0x4f && shift:
 		return "O", "open_bookmarks", true
+	case key == 0x4e && shift:
+		return "N", "new_secure_tab", true
 	}
 	return "", "", false
 }

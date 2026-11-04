@@ -7,17 +7,18 @@ import (
 
 	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
 	"github.com/jeffpierce/gormlin/internal/seam"
-	"github.com/jeffpierce/gormlin/internal/shell"
 )
 
 // A CEF menu callback only reports the user's choice. Creating a tab may wait
 // on the host queue, so it must not hold the engine callback or event fanout.
+// A link opened from a secure tab opens a secure tab.
 func (b *browserWiring) openContextLinkTab(ev cef.Event) {
+	secure := b.tabSecure(ev.Handle)
 	parsed, err := url.Parse(ev.LinkURL)
 	if err != nil || parsed.Host == "" || (parsed.Scheme != "https" && parsed.Scheme != "http") {
 		b.log.Warn("browser context link refused", "module", string(seam.ModuleBrowser),
 			"receipt", true, "handle", ev.Handle, "reason", "unsupported_link_url",
-			"url", shell.RedactNavigationURL(ev.LinkURL))
+			"url", secureLogURL(secure, ev.LinkURL))
 		return
 	}
 	owner := b.ownerSnapshot()
@@ -38,15 +39,15 @@ func (b *browserWiring) openContextLinkTab(ev cef.Event) {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
 		ctx = cef.WithInputGuard(ctx, b.ownership.HumanGuard(owner.Revision))
-		tabID, err := b.createTab(ctx, ev.LinkURL, false)
+		tabID, err := b.createTabWith(ctx, ev.LinkURL, false, tabCreateOptions{secure: secure})
 		if err != nil {
 			b.log.Warn("browser context link tab failed", "module", string(seam.ModuleBrowser),
-				"receipt", true, "handle", ev.Handle,
-				"url", shell.RedactNavigationURL(ev.LinkURL), "error", err)
+				"receipt", true, "handle", ev.Handle, "secure", secure,
+				"url", secureLogURL(secure, ev.LinkURL), "error", err)
 			return
 		}
 		b.log.Info("browser context link tab opened", "module", string(seam.ModuleBrowser),
-			"receipt", true, "source_handle", ev.Handle, "tab_id", tabID,
-			"url", shell.RedactNavigationURL(ev.LinkURL))
+			"receipt", true, "source_handle", ev.Handle, "tab_id", tabID, "secure", secure,
+			"url", secureLogURL(secure, ev.LinkURL))
 	}()
 }

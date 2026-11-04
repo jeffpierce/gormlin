@@ -7,7 +7,6 @@ import (
 
 	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
 	"github.com/jeffpierce/gormlin/internal/seam"
-	"github.com/jeffpierce/gormlin/internal/shell"
 )
 
 const popupTabTimeout = 20 * time.Second
@@ -18,22 +17,25 @@ func (b *browserWiring) adoptPopupTab(ev cef.Event) {
 	p := ev.Popup
 	background := p.Disposition == cef.DispositionNewBackgroundTab
 	tabID := string(seam.NewOpaqueID())
-	args := []any{"module", string(seam.ModuleBrowser), "receipt", true, "route", "tab_adopted",
-		"disposition", cef.DispositionName(p.Disposition), "background", background, "tab_id", tabID,
-		"native_handle", ev.Handle, "popup_browser_id", p.BrowserID, "opener_handle", p.OpenerHandle,
-		"matched_by", p.MatchedBy, "target_url", shell.RedactNavigationURL(p.URL)}
 	url := p.URL
 	if url == "" {
 		url = "about:blank"
 	}
 	b.mu.Lock()
 	stopping, duplicate := b.shuttingDown || b.adapter == nil, b.tabs[ev.Handle] != nil
-	if opener := b.tabs[p.OpenerHandle]; opener != nil {
+	// CEF creates a popup in its opener's profile: a secure tab's popup is secure.
+	opener := b.tabs[p.OpenerHandle]
+	secure := opener != nil && opener.Secure
+	args := []any{"module", string(seam.ModuleBrowser), "receipt", true, "route", "tab_adopted",
+		"disposition", cef.DispositionName(p.Disposition), "background", background, "tab_id", tabID,
+		"native_handle", ev.Handle, "popup_browser_id", p.BrowserID, "opener_handle", p.OpenerHandle,
+		"matched_by", p.MatchedBy, "secure", secure, "target_url", secureLogURL(secure, p.URL)}
+	if opener != nil {
 		args = append(args, "opener_tab_id", opener.ID)
 	}
 	if !stopping && !duplicate {
 		b.tabs[ev.Handle] = &browserTabState{ID: tabID, Handle: ev.Handle, URL: url, Title: "New tab",
-			Loading: true, NativeBrowserID: int(p.BrowserID), openerHandle: p.OpenerHandle}
+			Loading: true, NativeBrowserID: int(p.BrowserID), openerHandle: p.OpenerHandle, Secure: secure}
 		b.insertAdoptedTabLocked(ev.Handle, p.OpenerHandle)
 	}
 	b.mu.Unlock()
@@ -47,8 +49,11 @@ func (b *browserWiring) adoptPopupTab(ev cef.Event) {
 		return
 	}
 	b.log.Info("browser popup tab registered", args...)
+	if secure {
+		b.logSecureTabCreated(tabID, ev.Handle, causePagePopupTab)
+	}
 	b.postState()
-	go b.presentAdoptedTab(ev.Handle, tabID, background, args)
+	go b.presentAdoptedTab(ev.Handle, tabID, background, secure, args)
 }
 
 // insertAdoptedTabLocked puts the tab right of its opener and the opener's
@@ -74,7 +79,7 @@ func (b *browserWiring) insertAdoptedTabLocked(handle, opener cef.Handle) {
 
 // presentAdoptedTab gives the adopted child the owner, geometry and visibility
 // of any tab; a foreground tab becomes active and takes focus like a new tab.
-func (b *browserWiring) presentAdoptedTab(handle cef.Handle, tabID string, background bool, args []any) {
+func (b *browserWiring) presentAdoptedTab(handle cef.Handle, tabID string, background, secure bool, args []any) {
 	ctx, cancel := context.WithTimeout(context.Background(), popupTabTimeout)
 	defer cancel()
 	b.presentationMu.Lock()
@@ -90,7 +95,7 @@ func (b *browserWiring) presentAdoptedTab(handle cef.Handle, tabID string, backg
 		return
 	}
 	hidOld := false
-	err := b.readyAdoptedTab(ctx, host, handle, tabID, background || !visible)
+	err := b.readyAdoptedTab(ctx, host, handle, tabID, background || !visible, secure)
 	if err == nil && !background && old != 0 && old != handle {
 		if err = host.Show(old, false); err == nil {
 			hidOld = true
@@ -132,9 +137,10 @@ func (b *browserWiring) presentAdoptedTab(handle cef.Handle, tabID string, backg
 	b.log.Info("browser popup tab adopted", append(args, "activated", !background, "stage_visible", visible)...)
 }
 
-// readyAdoptedTab checks the child runs in the content profile and gives it the
-// current owner's label; CEF shows it, so one that stays out of sight is hidden first.
-func (b *browserWiring) readyAdoptedTab(ctx context.Context, host *cef.Host, handle cef.Handle, tabID string, hideFirst bool) error {
+// readyAdoptedTab checks the child runs in its opener's profile (content, or
+// secure for a secure opener) and gives it the current owner's label; CEF shows
+// it, so one that stays out of sight is hidden first.
+func (b *browserWiring) readyAdoptedTab(ctx context.Context, host *cef.Host, handle cef.Handle, tabID string, hideFirst, secure bool) error {
 	if hideFirst {
 		if err := host.Show(handle, false); err != nil {
 			return err
@@ -145,9 +151,13 @@ func (b *browserWiring) readyAdoptedTab(ctx context.Context, host *cef.Host, han
 	if err != nil {
 		return err
 	}
-	if actual.Context != cef.ContentContext || !actual.SameExpected || actual.SharesOtherStorage {
-		return fmt.Errorf("browser popup tab context isolation failed: context=%s same_expected=%t shares_other_storage=%t",
-			actual.Context, actual.SameExpected, actual.SharesOtherStorage)
+	expected := cef.ContentContext
+	if secure {
+		expected = cef.SecureContext
+	}
+	if actual.Context != expected || !actual.SameExpected || actual.SharesOtherStorage {
+		return fmt.Errorf("browser popup tab context isolation failed: expected=%s context=%s same_expected=%t shares_other_storage=%t",
+			expected, actual.Context, actual.SameExpected, actual.SharesOtherStorage)
 	}
 	return b.inheritPageOwner(ctx, handle, tabID, causePagePopupTab)
 }

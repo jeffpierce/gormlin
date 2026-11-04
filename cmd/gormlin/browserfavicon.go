@@ -49,6 +49,14 @@ func (b *browserWiring) observeFavicon(ev cef.Event) {
 		b.mu.Unlock()
 		return
 	}
+	if tab.Secure && icon != "" {
+		// The host's fetch would be a second, cookie-less request outside the
+		// secure profile: a secure tab shows the placeholder icon instead.
+		b.mu.Unlock()
+		b.log.Debug("browser favicon fetch skipped", "module", string(seam.ModuleBrowser), "tab_handle", ev.Handle,
+			"reason", "secure_tab")
+		return
+	}
 	tab.faviconSource = icon
 	changed := icon == "" && tab.FaviconURL != ""
 	if icon == "" {

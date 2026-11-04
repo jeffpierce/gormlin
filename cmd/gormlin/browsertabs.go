@@ -20,6 +20,7 @@ func (b *browserWiring) populateLibraryLocked(result *bridge.BrowserControlResul
 	result.Bookmarks = append([]seam.BrowserBookmark(nil), b.bookmarks...)
 	result.Answers = append([]seam.BrowserAnswerReference(nil), b.answers...)
 	b.populateChromeLocked(result)
+	result.Secure = b.secureStatus()
 }
 func (b *browserWiring) switchTab(ctx context.Context, tabID string) error {
 	b.presentationMu.Lock()
@@ -259,6 +260,6 @@ func (b *browserWiring) reopenClosedTab(ctx context.Context) error {
 	closed := b.closedTabs[0]
 	b.closedTabs = b.closedTabs[1:]
 	b.mu.Unlock()
-	_, err := b.createTab(ctx, closed.URL, closed.Pinned)
+	_, err := b.createTabWith(ctx, closed.URL, closed.Pinned, tabCreateOptions{secure: closed.Secure})
 	return err
 }

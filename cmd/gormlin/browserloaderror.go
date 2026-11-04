@@ -6,7 +6,6 @@ import (
 	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
 	"github.com/jeffpierce/gormlin/internal/neterr"
 	"github.com/jeffpierce/gormlin/internal/seam"
-	"github.com/jeffpierce/gormlin/internal/shell"
 )
 
 // The strip under the address bar reports the failure the committed document
@@ -48,7 +47,7 @@ func (b *browserWiring) applyLoadErrorLocked(tab *browserTabState, ev cef.Event)
 func (b *browserWiring) logLoadError(ev cef.Event, r loadErrorReport) {
 	b.log.Info("browser load error observed", "module", string(seam.ModuleBrowser),
 		"handle", ev.Handle, "tab_id", r.tabID, "active", ev.Handle == b.activeHandle,
-		"net_error", neterr.Text(int(r.code)), "target_url", shell.RedactNavigationURL(r.failedURL),
+		"net_error", neterr.Text(int(r.code)), "target_url", secureLogURL(b.tabSecure(ev.Handle), r.failedURL),
 		"decision", r.decision, "reported_net_error", neterr.Text(int(r.reported)))
 }
 
@@ -103,5 +102,5 @@ func (b *browserWiring) logHistoryTitleKept(k titleKept) {
 	}
 	b.log.Info("browser history title kept: error page title ignored", "module", string(seam.ModuleBrowser),
 		"tab_id", k.tabID, "entry_id", k.entryID, "net_error", neterr.Text(int(k.code)),
-		"target_url", shell.RedactNavigationURL(k.url))
+		"target_url", secureLogURL(b.tabSecureByID(k.tabID), k.url))
 }

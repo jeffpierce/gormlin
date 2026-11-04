@@ -25,6 +25,9 @@ func (b *browserWiring) createTab(ctx context.Context, url string, pinned bool) 
 // requested URL in CreateBrowser therefore races tab registration and loses
 // the entire observation sequence.
 func (b *browserWiring) createTabWith(ctx context.Context, url string, pinned bool, opts tabCreateOptions) (string, error) {
+	if opts.secure {
+		b.waitSecureJar(ctx) // its first request carries the sealed cookies
+	}
 	b.presentationMu.Lock()
 	b.mu.Lock()
 	if binding, bound := browserTargetFromContext(ctx); bound && (binding.handle != b.activeHandle || binding.targetID != b.targetID || binding.generation != b.generation) {
@@ -48,7 +51,11 @@ func (b *browserWiring) createTabWith(ctx context.Context, url string, pinned bo
 	}
 	b.rememberRendererRect(renderer, source)
 
-	handle, err := host.CreateBrowser("about:blank", renderer)
+	create := host.CreateBrowser
+	if opts.secure {
+		create = host.CreateSecureBrowser
+	}
+	handle, err := create("about:blank", renderer)
 	if err != nil {
 		b.presentationMu.Unlock()
 		return "", err
@@ -107,7 +114,7 @@ func (b *browserWiring) createTabWith(ctx context.Context, url string, pinned bo
 	// Register before the requested navigation. Blank-load callbacks may have
 	// preceded this point, but none of them describe the requested document.
 	b.mu.Lock()
-	b.tabs[handle] = &browserTabState{ID: tabID, Handle: handle, URL: "about:blank", Title: "New tab", Pinned: pinned}
+	b.tabs[handle] = &browserTabState{ID: tabID, Handle: handle, URL: "about:blank", Title: "New tab", Pinned: pinned, Secure: opts.secure}
 	b.tabOrder = append(b.tabOrder, handle)
 	b.pinnedFirstLocked()
 	if !opts.background {
@@ -168,6 +175,10 @@ func (b *browserWiring) createTabWith(ctx context.Context, url string, pinned bo
 		_ = b.focusNativeTab(ctx, host, handle, tabID, "visible_tab_created", visible)
 	}
 	b.presentationMu.Unlock()
+	if opts.secure {
+		b.logSecureTabCreated(tabID, handle, cause)
+		b.ensureSecureSaveLoop()
+	}
 	b.postState()
 	b.saveLibrary()
 	return tabID, nil

@@ -170,6 +170,7 @@ func (b *browserWiring) decidePagePermission(ctx context.Context, cmd bridge.Bro
 		return "page_permission_unknown", fmt.Errorf("page permission request %s is not waiting", cmd.RequestID)
 	}
 	p := *prompt
+	secure := b.tabs[p.handle] != nil && b.tabs[p.handle].Secure
 	b.mu.Unlock()
 	// Allow once: Chromium holds the grant until the page navigates or closes.
 	decision, stored, keep := cef.PagePermissionAccept, "", cef.ChromiumKeepsOnce
@@ -181,7 +182,15 @@ func (b *browserWiring) decidePagePermission(ctx context.Context, cmd bridge.Bro
 	case bridge.BrowserActionPagePermissionDismiss:
 		decision, keep = cef.PagePermissionDismiss, cef.ChromiumKeepsDefault
 	}
-	if stored != "" {
+	if secure && stored != "" {
+		// A secure tab's decision is session-only: never settings.json. An
+		// Always allow is kept by its in-memory profile, which ends at close.
+		stored = ""
+		if keep == cef.ChromiumKeepsAllow {
+			stored = "session_only"
+		}
+	}
+	if stored != "" && stored != "session_only" {
 		for _, name := range p.prompt.Permissions {
 			if err := b.storePagePermission(ctx, seam.PagePermissionEdit{Origin: p.prompt.Origin, Permission: name, Decision: seam.PagePermissionChoice(stored)}); err != nil {
 				b.log.Warn("browser page permission store failed", "module", string(seam.ModuleBrowser), "receipt", true,
@@ -195,7 +204,7 @@ func (b *browserWiring) decidePagePermission(ctx context.Context, cmd bridge.Bro
 	b.postState()
 	args := []any{"module", string(seam.ModuleBrowser), "receipt", true, "request_id", p.requestID, "tab_id", p.prompt.TabID,
 		"origin", p.prompt.Origin, "permissions", p.prompt.Permissions, "action", cmd.Action, "stored", stored,
-		"chromium_keeps", chromiumKeepsName(keep), "source", "operator", "waited_ms", time.Since(p.asked).Milliseconds()}
+		"chromium_keeps", chromiumKeepsName(keep), "source", "operator", "secure", secure, "waited_ms", time.Since(p.asked).Milliseconds()}
 	if respondErr != nil {
 		b.log.Warn("browser page permission answer failed", append(args, "error", respondErr.Error())...)
 		return "page_permission_gone", respondErr
