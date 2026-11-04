@@ -242,9 +242,5 @@ func (b *BootstrapService) diagnostic(req seam.PalaceBootstrapRequest, resp seam
 			args = append(args, "role_"+role.Role+"_sequence", role.Provenance.Sequence, "role_"+role.Role+"_digest", projectionDigestPrefix(role.Provenance.Digest))
 		}
 	}
-	if outcome == "refused" || outcome == "unavailable" || outcome == "cancelled" {
-		b.log.Warn("palace bootstrap", args...)
-		return
-	}
-	b.log.Info("palace bootstrap", args...)
+	logOutcome(b.log, outcome, "palace bootstrap", args...)
 }

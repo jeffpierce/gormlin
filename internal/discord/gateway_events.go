@@ -15,11 +15,11 @@ import (
 func verifyOperatorDM(session *discordgo.Session, d seam.DiscordDestination) error {
 	channel, err := session.UserChannelCreate(d.OperatorID)
 	if err != nil {
-		slog.Warn("discord DM channel lookup failed", "module", "discord", "operator_id", d.OperatorID, "cause", err.Error())
+		slog.Warn("discord DM channel lookup failed", "module", "discord", "effect", "the Discord connection is refused until a DM can be opened", "operator_id", d.OperatorID, "cause", err.Error())
 		return fmt.Errorf("Discord could not open a DM with user %s (the bot must share a server with that user, who must allow DMs from server members): %w", d.OperatorID, err)
 	}
 	if channel.ID != d.DMChannelID {
-		slog.Warn("discord DM channel mismatch", "module", "discord", "operator_id", d.OperatorID,
+		slog.Warn("discord DM channel mismatch", "module", "discord", "effect", "the Discord connection is refused until the DM channel id is corrected", "operator_id", d.OperatorID,
 			"configured_channel_id", d.DMChannelID, "actual_channel_id", channel.ID)
 		return fmt.Errorf("the configured DM channel ID %s is not the bot's DM with user %s; Discord says that channel ID is %s",
 			d.DMChannelID, d.OperatorID, channel.ID)

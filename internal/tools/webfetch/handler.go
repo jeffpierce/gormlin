@@ -77,7 +77,7 @@ func handler(opener Opener, g *gate, check Egress) tools.RichHandler {
 		closeErr := session.Close(closeCtx)
 		closeCancel()
 		if closeErr != nil {
-			slog.WarnContext(ctx, "web_fetch browser close not confirmed", "module", module, "fetch_id", fetchID, "cause", closeErr)
+			slog.WarnContext(ctx, "web_fetch browser close not confirmed", "module", module, "effect", "the fetch browser session may still be open", "fetch_id", fetchID, "cause", closeErr)
 		}
 		if f == nil && out.page.URL != "" && out.page.URL != t.URL {
 			// The browser follows redirects itself; a destination it ended on is checked after the fact and withheld.

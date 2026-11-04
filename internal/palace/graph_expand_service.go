@@ -223,9 +223,5 @@ func (svc *GraphContextService) expandDiagnostic(database string, generation Gen
 		"outcome", outcome, "cause", cause,
 	}
 	args = append(args, extra...)
-	if outcome == "success" {
-		svc.log.Info("palace graph expand", args...)
-		return
-	}
-	svc.log.Warn("palace graph expand", args...)
+	logOutcome(svc.log, outcome, "palace graph expand", args...)
 }

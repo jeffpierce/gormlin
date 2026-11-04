@@ -65,7 +65,7 @@ func (p *AuthorityProjection) authorityCollapse(db string, results []FusedCandid
 	if err != nil {
 		_, cause := authorityCollapseFailure(err)
 		p.log.Warn("palace duplicate collapse skipped — results presented uncollapsed",
-			"module", "palace", "op", "authority_stage", "db", db, "outcome", "uncollapsed", "cause", cause)
+			"module", "palace", "effect", "duplicate results are not merged", "op", "authority_stage", "db", db, "outcome", "uncollapsed", "cause", cause)
 		return results, receipts, cause
 	}
 

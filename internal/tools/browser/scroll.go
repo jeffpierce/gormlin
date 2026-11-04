@@ -101,7 +101,7 @@ func (f *Family) scroll(ctx context.Context, params map[string]any) (tools.ToolR
 			code = conversionError.Code
 		}
 		execution := tools.ExecutionContextFrom(ctx)
-		slog.WarnContext(ctx, "browser wheel conversion failed", "module", FamilyModule, "receipt", true,
+		slog.InfoContext(ctx, "browser wheel conversion failed", "module", FamilyModule, "receipt", true,
 			"operation_id", execution.OperationID, "tool_call_id", execution.ToolCallID,
 			"config_revision", execution.ConfigRevision, "action", "scroll", "direction", direction,
 			"amount", amount, "error_code", code, "cause", err, "effect_started", false)
@@ -119,7 +119,7 @@ func (f *Family) scroll(ctx context.Context, params map[string]any) (tools.ToolR
 		return f.Host.MouseWheel(dispatchCtx, x, y, float64(dx), float64(dy))
 	})
 	if !measured {
-		slog.WarnContext(ctx, "browser cursor measurement failed", "module", FamilyModule, "action", "scroll")
+		slog.DebugContext(ctx, "browser cursor measurement failed", "module", FamilyModule, "effect", "no visual cursor was drawn; the action itself proceeded", "action", "scroll")
 	}
 	if injectErr != nil {
 		// A named native refusal (macOS wheel) means nothing was dispatched and

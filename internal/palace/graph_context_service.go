@@ -95,9 +95,5 @@ func (svc *GraphContextService) diagnostic(database string, generation Generatio
 		"outcome", outcome, "cause", cause,
 	}
 	args = append(args, extra...)
-	if outcome == "success" {
-		svc.log.Info("palace graph context", args...)
-		return
-	}
-	svc.log.Warn("palace graph context", args...)
+	logOutcome(svc.log, outcome, "palace graph context", args...)
 }

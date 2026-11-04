@@ -40,7 +40,7 @@ func (g *Gateway) attachmentBlock(ctx context.Context, messageID string, attachm
 		}
 		cause = err.Error()
 	}
-	slog.Warn("discord attachment not imported", "module", "discord", "message_id", messageID,
+	slog.Warn("discord attachment not imported", "module", "discord", "effect", "the message carries an unavailable-attachment marker instead of the file", "message_id", messageID,
 		"attachment_id", attachment.ID, "size", remote.Size, "cause", cause)
 	data, _ := json.Marshal(AttachmentOutcome{AttachmentID: attachment.ID, Filename: attachment.Filename,
 		Status: "unavailable", Cause: "attachment was not imported: " + cause})

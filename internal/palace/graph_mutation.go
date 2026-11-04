@@ -188,11 +188,7 @@ func (s *Store) graphMutationDiagnostic(in seam.PalaceGraphMutation, result uint
 		return
 	}
 	args := []any{"module", "palace", "operation", "graph_mutation", "command_id", in.CommandID, "database", in.Database, "action", in.Action, "source_id", in.SourceID, "target_id", in.TargetID, "result_revision", result, "added", added, "removed", removed, "outcome", outcome, "cause", cause}
-	if outcome == "applied" {
-		s.log.Info("palace graph mutation", args...)
-	} else {
-		s.log.Warn("palace graph mutation", args...)
-	}
+	logOutcome(s.log, outcome, "palace graph mutation", args...)
 }
 
 var _ seam.PalaceGraphMutationService = (*Store)(nil)

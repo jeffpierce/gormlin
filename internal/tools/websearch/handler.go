@@ -113,6 +113,7 @@ func handler(policy tools.Policy, cfg handlerConfig) tools.RichHandler {
 		if err != nil {
 			execution := tools.ExecutionContextFrom(ctx)
 			slog.ErrorContext(ctx, "web search results withheld", "module", "tools.web_search",
+			"effect", "the agent got no search results",
 				"operation_id", execution.OperationID, "decision", "withhold", "cause", "untrusted_frame_unavailable", "receipt", true)
 			return failure("ERR-WEB-SEARCH-FRAME", "Web search results could not be safely framed, so Gormlin withheld them.")
 		}

@@ -110,7 +110,7 @@ func (d *TaskbarBadgeDelivery) loop(ctx context.Context) {
 		}
 		signature := fmt.Sprintf("%t/%d/%t", badge.Observed, badge.WaitingCount, badge.CeilingStopped)
 		if failure != "" && failure != previousFailure {
-			d.log.Warn("taskbar badge update failed", "module", "alerts", "sink", badgeSinkName, "error", failure)
+			d.log.Warn("taskbar badge update failed", "module", "alerts", "sink", badgeSinkName, "effect", "the taskbar badge is stale until the next successful update", "error", failure)
 		} else if failure == "" && (signature != previous || previousFailure != "") {
 			// sink_available=false: written, but the OS settings hide it (the
 			// sink's Reason, on the Alerts surface, says which).

@@ -37,7 +37,7 @@ func (s *Store) readPreferences() ([]seam.AlertPreference, error) {
 	out := make([]seam.AlertPreference, 0, len(seam.AlertEventKinds)*len(seam.AlertChannels))
 	for _, row := range sec.Preferences {
 		if !validPreference(row.EventKind, row.Channel) {
-			s.log.Warn("alerts stored preference ignored: event kind no longer exists", "module", "alerts", "event_kind", row.EventKind, "channel", row.Channel)
+			s.log.Warn("alerts stored preference ignored: event kind no longer exists", "module", "alerts", "effect", "that stored preference has no effect", "cause", "event kind or channel is no longer defined", "event_kind", row.EventKind, "channel", row.Channel)
 			continue
 		}
 		out = append(out, seam.AlertPreference{EventKind: row.EventKind, Channel: row.Channel, Enabled: row.Enabled})

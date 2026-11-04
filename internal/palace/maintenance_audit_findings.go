@@ -98,6 +98,7 @@ func (m *MaintenanceService) auditCoverage(ctx context.Context, database string,
 	if err != nil {
 		audit.CoverageUnavailable = CauseProjectionUnavailable
 		m.log.Warn("palace maintenance audit coverage unavailable", "module", "palace",
+			"effect", "the audit omits index coverage",
 			"op", "maintenance_audit", "db", database, "cause", err.Error())
 		return
 	}

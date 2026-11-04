@@ -61,7 +61,7 @@ func (f *Family) readPage(ctx context.Context, params map[string]any) (tools.Too
 	page, err := qualified.ReadPage(ctx, format, expected)
 	if err != nil {
 		code := readErrorCode(err)
-		slog.WarnContext(ctx, "browser page read failed", "module", FamilyModule, "action", "read_page",
+		slog.WarnContext(ctx, "browser page read failed", "module", FamilyModule, "effect", "the tool call returned an error to the agent", "action", "read_page",
 			"operation_id", string(execution.OperationID), "tool_call_id", execution.ToolCallID,
 			"config_revision", execution.ConfigRevision.String(), "read_error_code", code)
 		return tools.ToolResult{}, newError(CodeUnknown, "read_page", "page read failed: "+code, err)

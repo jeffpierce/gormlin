@@ -102,7 +102,7 @@ func (g *Gateway) Open(ctx context.Context) error {
 		g.remove = nil
 		g.cancel()
 		g.cancel = nil
-		slog.Warn("discord gateway open failed", "module", "discord", "integration_id", g.config.Destination.IntegrationID, "cause", err.Error())
+		slog.Debug("discord gateway open failed; reported upstream as the connect failure", "module", "discord", "integration_id", g.config.Destination.IntegrationID, "cause", err.Error())
 		return fmt.Errorf("open Discord gateway: %w", err)
 	}
 	g.opened = true
@@ -206,7 +206,7 @@ func (g *Gateway) onMessage(session *discordgo.Session, event *discordgo.Message
 	}
 	// The DM channel was verified against the operator at READY (verifyOperatorDM).
 	if g.config.IsCurrent != nil && !g.config.IsCurrent(ctx, d) {
-		slog.Warn("discord message dropped: binding changed", "module", "discord", "message_id", m.ID)
+		slog.Info("discord message dropped: binding changed", "module", "discord", "receipt", true, "message_id", m.ID, "effect", "the message was not admitted; the gateway reconnects under the new binding")
 		g.fail(errors.New("Discord integration binding changed before inbound admission"))
 		return
 	}
@@ -256,7 +256,7 @@ func (g *Gateway) onMessage(session *discordgo.Session, event *discordgo.Message
 			"reply_to_message_id", routeMessageID(routeIntent), "blocks", len(blocks))
 	}
 	if err != nil {
-		slog.Warn("discord inbox ingress refused", "module", "discord", "message_id", m.ID, "cause", err.Error())
+		slog.Warn("discord inbox ingress refused", "module", "discord", "message_id", m.ID, "effect", "the Discord message was not delivered to the inbox", "cause", err.Error())
 		// Do not expose the callback's arbitrary error text; it may contain
 		// message bodies, tokens, or other remote payload. Keep only its type.
 		g.fail(fmt.Errorf("Discord inbox ingress failed (%T)", err))
@@ -268,5 +268,5 @@ func (g *Gateway) fail(err error) {
 		g.config.OnError(err)
 		return
 	}
-	slog.Warn("Discord gateway event failed", "cause", err.Error())
+	slog.Warn("discord gateway event failed", "module", "discord", "effect", "the event was dropped", "cause", err.Error())
 }

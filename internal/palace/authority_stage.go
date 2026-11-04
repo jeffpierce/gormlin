@@ -188,7 +188,7 @@ func (p *AuthorityProjection) ApplyRecallAuthority(ctx context.Context, in Recal
 			// A bundle that cannot be encoded is dropped for this one result
 			// rather than failing the whole page: the result set, its order and
 			// every score are already correct without it.
-			p.log.Warn("palace authority bundle not encoded", "module", "palace", "op", "authority_stage",
+			p.log.Warn("palace authority bundle not encoded", "module", "palace", "effect", "that result is returned without its authority bundle", "op", "authority_stage",
 				"db", in.Database, "id", kept[index].ID, "cause", "bundle_encode_failed")
 			continue
 		}

@@ -97,7 +97,7 @@ func (a *Admin) ApplyDiscordAdmin(ctx context.Context, endpoint seam.SurfaceEndp
 		if command.ReplaceCredential {
 			_ = a.keyring.Delete(credentialService, string(newRef))
 		}
-		a.log.Error("discord admin settings save failed", "module", "discord", "principal_id", endpoint.PrincipalID, "command_id", command.CommandID, "cause", err.Error())
+		a.log.Error("discord admin settings save failed", "module", "discord", "effect", "Discord settings were not changed", "principal_id", endpoint.PrincipalID, "command_id", command.CommandID, "cause", err.Error())
 		return seam.DiscordAdminReceipt{}, err
 	}
 	if command.ReplaceCredential && oldRef != "" {

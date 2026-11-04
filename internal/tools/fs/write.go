@@ -86,7 +86,7 @@ func Write(ctx context.Context, params map[string]interface{}) (it.ToolResult, e
 		existing, readErr := os.ReadFile(path)
 		if readErr != nil {
 			if os.IsNotExist(readErr) {
-				slog.Default().WarnContext(ctx, "fs write hash mismatch on missing file", "module", fsModule, "action", "write", "path", path, "expected_hash", expectedHash, "actual_hash", "<missing>", "receipt", true)
+				slog.Default().InfoContext(ctx, "fs write hash mismatch on missing file", "module", fsModule, "action", "write", "path", path, "expected_hash", expectedHash, "actual_hash", "<missing>", "receipt", true)
 				message := fmt.Sprintf("a hash was supplied for %q, but the file does not exist (expected hash %s, actual hash <missing>); no prior content can match", rawPath, expectedHash)
 				return it.ToolResult{}, newToolError(CodeHashMismatch, message, readErr)
 			}
@@ -96,7 +96,7 @@ func Write(ctx context.Context, params map[string]interface{}) (it.ToolResult, e
 		actualHash := sha256Hex(existing)
 		if !strings.EqualFold(actualHash, expectedHash) {
 			message := fmt.Sprintf("the file %q changed before fs.write (expected hash %s, actual hash %s); re-read before overwriting", path, expectedHash, actualHash)
-			slog.Default().WarnContext(ctx, "fs write hash mismatch", "module", fsModule, "action", "write", "path", path, "expected_hash", expectedHash, "actual_hash", actualHash, "receipt", true)
+			slog.Default().InfoContext(ctx, "fs write hash mismatch", "module", fsModule, "action", "write", "path", path, "expected_hash", expectedHash, "actual_hash", actualHash, "receipt", true)
 			return it.ToolResult{}, newToolError(CodeHashMismatch, message, fmt.Errorf("expected hash %s, actual hash %s", expectedHash, actualHash))
 		}
 		slog.Default().InfoContext(ctx, "fs write hash guard passed", "module", fsModule, "action", "write", "path", path, "hash", actualHash, "receipt", true)
@@ -129,7 +129,7 @@ func Write(ctx context.Context, params map[string]interface{}) (it.ToolResult, e
 		file, openErr := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
 		if openErr != nil {
 			if os.IsExist(openErr) {
-				slog.Default().WarnContext(ctx, "fs write refused existing file", "module", fsModule, "action", "write", "path", path, "overwrite", false, "receipt", true)
+				slog.Default().InfoContext(ctx, "fs write refused existing file", "module", fsModule, "action", "write", "path", path, "overwrite", false, "receipt", true)
 				return it.ToolResult{}, newToolError(CodePath, fmt.Sprintf("the file %q already exists; overwrite:false refused to replace it", rawPath), openErr)
 			}
 			return it.ToolResult{}, newToolError(CodePath, fmt.Sprintf("the file %q could not be created", rawPath), openErr)

@@ -64,7 +64,7 @@ func (f *Family) resolveOrRefuse(ctx context.Context, action, selector string) (
 		return target, nil
 	}
 	if target.Hazard != "" {
-		slog.WarnContext(ctx, "browser target refused", "module", FamilyModule, "action", action,
+		slog.InfoContext(ctx, "browser target refused", "module", FamilyModule, "receipt", true, "action", action,
 			"selector", selector, "hazard", target.Hazard, "reason", target.Reason)
 		return Target{}, newTargetError(action, target)
 	}
@@ -99,7 +99,7 @@ func (f *Family) clickSelector(ctx context.Context, params map[string]any) (tool
 		return f.Host.MouseClick(inputCtx, cx, cy)
 	})
 	if !measured {
-		slog.WarnContext(ctx, "browser cursor measurement failed", "module", FamilyModule, "action", "click_selector")
+		slog.DebugContext(ctx, "browser cursor measurement failed", "module", FamilyModule, "effect", "no visual cursor was drawn; the action itself proceeded", "action", "click_selector")
 	}
 	if injectErr != nil {
 		return tools.ToolResult{}, newError(CodeUnknown, "click_selector", "host-injected click failed", injectErr)
@@ -161,7 +161,7 @@ func (f *Family) typeIntoSelector(ctx context.Context, params map[string]any) (t
 		return nil
 	})
 	if !measured {
-		slog.WarnContext(ctx, "browser cursor measurement failed", "module", FamilyModule, "action", "type_into_selector")
+		slog.DebugContext(ctx, "browser cursor measurement failed", "module", FamilyModule, "effect", "no visual cursor was drawn; the action itself proceeded", "action", "type_into_selector")
 	}
 	if injectErr != nil {
 		return tools.ToolResult{}, newError(CodeUnknown, "type_into_selector", "host-injected type failed", injectErr)
@@ -191,6 +191,7 @@ func (f *Family) screenshot(ctx context.Context, operationID, toolCallID string)
 	captured, err := f.Host.Capture(ctx)
 	if err != nil {
 		slog.WarnContext(ctx, "browser capture failed", "module", FamilyModule, "receipt", true,
+			"effect", "no screenshot was returned to the agent",
 			"operation_id", operationID, "tool_call_id", toolCallID, "cause", err)
 		return tools.ToolResult{}, newError(CodeCapture, "screenshot", "browser capture failed: "+err.Error(), err)
 	}

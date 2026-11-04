@@ -103,7 +103,7 @@ func Handler(cfg Config) tools.RichHandler {
 		now := cfg.Now()
 		retire, wait := lim.admit(now, id)
 		if wait > 0 {
-			cfg.Log.Warn("agent notice refused", "module", "alerts", "receipt", true, "operation_id", exec.OperationID,
+			cfg.Log.Info("agent notice refused", "module", "alerts", "receipt", true, "operation_id", exec.OperationID,
 				"tool_call_id", exec.ToolCallID, "agent", exec.StandingAgentID, "retry_after_s", int(wait.Seconds())+1)
 			return errorResult(fmt.Sprintf("Not sent: %d notices in the last minute is the limit. Try again in %d seconds.", perWindow, int(wait.Seconds())+1)), nil
 		}

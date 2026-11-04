@@ -71,7 +71,7 @@ func (m *macNotificationState) start(log *slog.Logger) {
 	m.once.Do(func() {
 		m.bundled.Store(macBundled())
 		if !m.bundled.Load() {
-			m.logger().Warn("alerts macOS notifications unavailable", "module", "alerts", "receipt", true,
+			m.logger().Info("alerts macOS notifications unavailable", "module", "alerts", "receipt", true, "effect", "OS notifications are off; in-app alerts still deliver",
 				"cause", "not_app_bundle", "reason", macReasonNotBundled)
 			return
 		}
@@ -129,6 +129,7 @@ func (m *macNotificationState) observeAuthorization(granted bool, code int64, te
 		refusal := fmt.Sprintf("UNErrorDomain %d: %s", code, text)
 		m.authError.Store(&refusal)
 		m.logger().Warn("alerts macOS notification permission refused", "module", "alerts", "receipt", true,
+			"effect", "OS notifications will not show until permission is granted in System Settings",
 			"granted", granted, "error_code", code, "error", text)
 		return
 	}
@@ -147,6 +148,7 @@ func (m *macNotificationState) observeSettings(next macSettings) {
 		"alert_style", next.style, "notification_center_enabled", next.center != macSettingDisabled}
 	if !next.delivering() || next.bannerless() || next.badge == macSettingDisabled {
 		m.logger().Warn("alerts macOS notification settings degrade delivery", append(attrs,
+			"effect", "OS notifications or badges are reduced by the system settings",
 			"toast_reason", macToastReason(&next, true), "badge_reason", macBadgeReason(&next, true))...)
 		return
 	}

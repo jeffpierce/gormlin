@@ -84,7 +84,7 @@ func (d *DiscordDelivery) loop(ctx context.Context) {
 func (d *DiscordDelivery) deliver(ctx context.Context) {
 	events, err := d.store.Events(ctx)
 	if err != nil {
-		d.log.Warn("alerts Discord event read failed", "module", "alerts", "error", err.Error())
+		d.log.Warn("alerts Discord event read failed", "module", "alerts", "effect", "Discord delivery skipped this pass", "error", err.Error())
 		return
 	}
 	for _, event := range events {
@@ -102,7 +102,7 @@ func (d *DiscordDelivery) deliverEvent(ctx context.Context, event seam.AlertEven
 	}
 	enabled, err := d.store.PreferenceEnabled(ctx, event.EventKind, seam.AlertDiscord)
 	if err != nil {
-		d.log.Warn("alerts Discord preference read failed", "module", "alerts", "event_id", event.ID, "error", err.Error())
+		d.log.Warn("alerts Discord preference read failed", "module", "alerts", "event_id", event.ID, "effect", "this event is not sent to Discord this pass", "error", err.Error())
 		return
 	}
 	if !enabled {
@@ -137,7 +137,7 @@ func (d *DiscordDelivery) deliverEvent(ctx context.Context, event seam.AlertEven
 		if d.store.SettleDiscordResend(ctx, event.ID, event.EventKind) {
 			return
 		}
-		d.log.Warn("alerts Discord destination changed; retained receipt was not redirected", "module", "alerts", "event_id", event.ID)
+		d.log.Info("alerts Discord destination changed; retained receipt was not redirected", "module", "alerts", "receipt", true, "event_id", event.ID, "effect", "the receipt stays with the destination it was pinned to")
 		return
 	}
 	if pinned.BotID == "" {
@@ -150,7 +150,7 @@ func (d *DiscordDelivery) deliverEvent(ctx context.Context, event seam.AlertEven
 	}
 	attemptID := seam.NewOpaqueID()
 	if err = d.store.BeginDiscordNotificationAttempt(ctx, event.ID, event.EventKind, pinned, attemptID, credentialGeneration); err != nil {
-		d.log.Warn("alerts Discord attempt receipt could not be saved", "module", "alerts", "event_id", event.ID, "error", err.Error())
+		d.log.Warn("alerts Discord attempt receipt could not be saved", "module", "alerts", "event_id", event.ID, "effect", "this Discord delivery attempt was not made and will be retried", "error", err.Error())
 		return
 	}
 	result, remoteID, cause, retryAfter := d.sender.SendAlert(ctx, pinned, event)
@@ -162,7 +162,7 @@ func (d *DiscordDelivery) deliverEvent(ctx context.Context, event seam.AlertEven
 		result, cause = "interrupted", "Discord sender returned an outcome outside the delivery set: "+raw
 	}
 	if err = d.store.FinishDiscordNotificationAttempt(ctx, event.ID, event.EventKind, attemptID, result, remoteID, cause, retryAfter); err != nil {
-		d.log.Error("alerts Discord result receipt could not be saved", "module", "alerts", "event_id", event.ID, "error", err.Error())
+		d.log.Error("alerts Discord result receipt could not be saved", "module", "alerts", "event_id", event.ID, "effect", "the delivery outcome is not recorded and may be sent again", "error", err.Error())
 	}
 }
 

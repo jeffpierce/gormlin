@@ -261,9 +261,5 @@ func (s *crosslinkService) readDiagnostic(operation, database string, memoryID i
 		"database", database, "memory_id", memoryID, "scope", scope,
 		"crosslink_revision", revision, "total", total, "visibility_filtered", visibilityFiltered,
 		"duration_ms", time.Since(started).Milliseconds(), "outcome", outcome, "cause", cause}
-	if err != nil {
-		s.log.Warn("palace crosslink read", args...)
-		return
-	}
-	s.log.Info("palace crosslink read", args...)
+	logOutcome(s.log, outcome, "palace crosslink read", args...)
 }
