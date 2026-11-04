@@ -25,12 +25,12 @@ type restartCounts struct {
 func (e *Executor) deliverRestartedChildren(ctx context.Context) {
 	cases, err := e.store.ClassifyChildrenAtRestart(ctx)
 	if err != nil {
-		e.log.Error("restarted children could not be read", "cause", boundedError(err))
+		e.log.Error("restarted children could not be read", "cause", boundedError(err), "effect", "unfinished children not reported to their parents")
 		return
 	}
 	snapshot, err := e.readConfig(ctx)
 	if err != nil {
-		e.log.Error("restarted children could not be delivered: live config unreadable", "cause", boundedError(err))
+		e.log.Error("restarted children could not be delivered: live config unreadable", "cause", boundedError(err), "effect", "unfinished children not reported to their parents")
 		return
 	}
 	var n restartCounts
@@ -63,7 +63,7 @@ func (e *Executor) deliverRestartedChildren(ctx context.Context) {
 			}
 			n.failed++
 			e.log.Warn("restarted child not delivered to its parent", "work_origin_id", safeID(c.Admission.WorkOriginID), "case", c.Case,
-				"result_id", safeID(c.ResultID), "job_state", c.JobState, "parent_conversation_id", safeID(c.Admission.Producer.ConversationID), "cause", boundedError(err))
+				"result_id", safeID(c.ResultID), "job_state", c.JobState, "parent_conversation_id", safeID(c.Admission.Producer.ConversationID), "cause", boundedError(err), "effect", "parent not told how the child ended")
 			continue
 		}
 		if c.Case == conversation.RestartRepublish {
@@ -73,7 +73,7 @@ func (e *Executor) deliverRestartedChildren(ctx context.Context) {
 		}
 	}
 	if n.deferred > 0 {
-		e.log.Warn("restart delivery bound reached", "bound", maxRestartDeliveries, "deferred", n.deferred)
+		e.log.Warn("restart delivery bound reached", "bound", maxRestartDeliveries, "deferred", n.deferred, "cause", "restart delivery limit", "effect", "remaining children not reported to their parents")
 	}
 	e.log.Info("restarted children reconciled", "receipt", true, "children_checked", len(cases), "already_delivered", n.delivered,
 		"republished", n.republished, "interrupted_delivered", n.interrupted, "no_delivery", n.noDelivery,

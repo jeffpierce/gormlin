@@ -47,7 +47,7 @@ func stdioTransport(ctx context.Context, cfg seam.MCPServerConfig, observer *raw
 		hideConsole(command)
 		stop := func() {
 			if err := launch.Kill(context.Background()); err != nil {
-				log.Warn("mcp client container kill failed", "module", "mcp.client", "server", cfg.Name, "cause", err.Error())
+				log.Warn("mcp client container kill failed", "module", "mcp.client", "server", cfg.Name, "cause", err.Error(), "effect", "container may keep running")
 			}
 		}
 		return &observedTransport{inner: &commandTransport{command: command, stopContainer: stop}, observer: observer}, launch.Spec.Executable, command, nil, nil
@@ -69,7 +69,7 @@ func stdioTransport(ctx context.Context, cfg seam.MCPServerConfig, observer *raw
 	confined, err := confiner.Confine(policy, sandbox.Request{Executable: resolved, Args: cfg.Arguments, ExtraEnv: childEnv})
 	if err != nil {
 		log.WarnContext(ctx, "mcp client stdio server refused by sandbox", "module", "mcp.client", "server", cfg.Name,
-			"generation", generation, "config_revision", revision, "cause", err.Error())
+			"generation", generation, "config_revision", revision, "cause", err.Error(), "effect", "MCP server not started")
 		return nil, "", nil, nil, fmt.Errorf("sandbox_refused: %w", err)
 	}
 	command := procspawn.Command(confined.Executable, confined.Args...)

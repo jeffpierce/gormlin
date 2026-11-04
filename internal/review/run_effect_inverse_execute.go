@@ -9,7 +9,7 @@ import (
 func (h *Host) executeRunRevert(task string, proposal Proposal) {
 	receipt, err := h.readRunEffectTask(h.ctx, task, proposal)
 	if err != nil {
-		h.log.Error("whole-run inverse receipt unavailable", "module", "review", "task_id", task, "cause", err)
+		h.log.Error("whole-run inverse receipt unavailable", "module", "review", "task_id", task, "cause", err, "effect", "whole-run effect stopped; inspect its receipt")
 		return
 	}
 	coAuthors := h.currentCoAuthors()
@@ -71,11 +71,11 @@ func (h *Host) executeRunRevert(task string, proposal Proposal) {
 		err = h.saveRunEffects(settle, task, proposal, receipt)
 		stop()
 		if err != nil {
-			h.log.Error("whole-run inverse result unavailable", "module", "review", "task_id", task, "location_id", item.LocationID, "cause", err)
+			h.log.Error("whole-run inverse result unavailable", "module", "review", "task_id", task, "location_id", item.LocationID, "cause", err, "effect", "whole-run effect stopped; inspect its receipt")
 			return
 		}
 	}
 	if err := h.settleRunEffects(task, proposal, receipt, true); err != nil {
-		h.log.Error("whole-run inverse settlement unavailable", "module", "review", "task_id", task, "cause", err)
+		h.log.Error("whole-run inverse settlement unavailable", "module", "review", "task_id", task, "cause", err, "effect", "whole-run effect stopped; inspect its receipt")
 	}
 }

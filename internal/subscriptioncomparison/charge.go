@@ -28,7 +28,7 @@ func (s *Store) RecordCharge(ctx context.Context, request seam.SubscriptionCharg
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if request.SupersedesEvidenceID != "" && !s.supersedable(request) {
-		s.slog.Warn("subscription comparison: charge refused", "module", "subscriptioncomparison",
+		s.slog.Info("subscription comparison: charge refused", "module", "subscriptioncomparison", "receipt", true,
 			"account_id", request.AccountID, "supersedes", request.SupersedesEvidenceID, "decision", "invalid_revision")
 		return seam.SubscriptionChargeEvidence{}, ErrInvalidRevision
 	}

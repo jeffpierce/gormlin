@@ -125,7 +125,7 @@ func (s *Store) createSnapshot(ctx context.Context, endpoint seam.SurfaceEndpoin
 func (s *Store) readSnapshot(ctx context.Context, endpoint seam.SurfaceEndpoint, runID, snapshotID seam.OpaqueID) (catalogSnapshot, error) {
 	rec, ok := s.mem.snapshot(snapshotID, runID)
 	if !ok {
-		s.log.WarnContext(ctx, "run artifact snapshot not found", "run_id", runID, "snapshot_id", snapshotID, "decision", "snapshot_unavailable")
+		s.log.InfoContext(ctx, "run artifact snapshot not found", "receipt", true, "run_id", runID, "snapshot_id", snapshotID, "decision", "snapshot_unavailable")
 		return catalogSnapshot{}, artifactError("snapshot_unavailable", "The selected snapshot is no longer available; query the run again.")
 	}
 	return rec.Snapshot, nil

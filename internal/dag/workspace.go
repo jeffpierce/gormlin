@@ -63,7 +63,7 @@ func (s *Store) inheritTaskWorkspace(ctx context.Context, producer *conversation
 	}
 	if value.Selection.Path == "" {
 		s.log.Warn("Jobs workspace inheritance unavailable", "module", "dag", "run_id", run.RunID,
-			"work_origin_id", originID, "cause", "accepted_workspace_path_not_recorded")
+			"work_origin_id", originID, "cause", "accepted_workspace_path_not_recorded", "effect", "worker starts without the run workspace")
 		return nil
 	}
 	selection := value.Selection

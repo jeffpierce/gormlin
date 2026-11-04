@@ -50,7 +50,7 @@ func (a *Authority) linkAdmitted(ctx context.Context, job seam.JobRecord) error 
 	}
 	a.Logger.Warn("job launch refused by admission link", "receipt", true, "job_id", job.JobID,
 		"job_attempt_id", job.JobAttemptID, "operation_id", job.Producer.OperationID,
-		"tool_call_id", job.Producer.ToolCallID, "cause", err.Error())
+		"tool_call_id", job.Producer.ToolCallID, "cause", err.Error(), "effect", "job settled failed; no process created")
 	settleCtx, cancel := durableContext()
 	settled, settleErr := a.Store.Settle(settleCtx, job.JobTarget, a.Owner, seam.JobSettlement{Outcome: seam.JobFailed,
 		ReasonCode: "admission_link_refused", NoProcessCreated: true, Cause: err.Error()})

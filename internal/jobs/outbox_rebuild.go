@@ -51,7 +51,7 @@ func (s *Store) RebuildOutbox(ctx context.Context, committed ResultCommitted) (i
 		if err != nil {
 			unreadable++
 			s.log.Warn("job result not queued: parent transcript unreadable", "job_id", r.JobTarget.JobID,
-				"conversation_id", parent, "cause", err.Error())
+				"conversation_id", parent, "cause", err.Error(), "effect", "result not delivered to the parent")
 			continue
 		}
 		if done {
@@ -71,7 +71,7 @@ func (s *Store) RebuildOutbox(ctx context.Context, committed ResultCommitted) (i
 		n++
 	}
 	if capped > 0 {
-		s.log.Warn("job result rebuild bound reached", "bound", maxRebuildQueued, "not_queued", capped)
+		s.log.Warn("job result rebuild bound reached", "bound", maxRebuildQueued, "not_queued", capped, "cause", "rebuild limit", "effect", "remaining results not queued")
 	}
 	s.log.Info("job result outbox rebuilt", "receipt", true, "count", n, "unreadable", unreadable)
 	return n, nil

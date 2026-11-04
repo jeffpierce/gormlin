@@ -54,7 +54,7 @@ func (s *Store) resolveTaskPool(ctx context.Context, run *runDoc, task *taskDoc,
 	log := s.log.With("module", string(seam.ModuleRouting), "run_id", run.RunID, "task_id", task.ID)
 	ref := task.Binding.RouteModel
 	fail := func(cause, message string) (seam.RouteModelCoordinate, string, []string, error) {
-		log.Warn("routing: pool unusable", "receipt", true, "decision_point", "dag_task", "pool_id", ref.PoolID, "cause", cause)
+		log.Warn("routing: pool unusable", "receipt", true, "decision_point", "dag_task", "pool_id", ref.PoolID, "cause", cause, "effect", "task held")
 		return seam.RouteModelCoordinate{}, "", nil, held(cause, message)
 	}
 	if s.pools == nil {

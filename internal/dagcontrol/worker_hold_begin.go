@@ -32,7 +32,7 @@ func (s *Service) beginWorkerHold(ctx context.Context, actor seam.DAGWorkerIdent
 		currentCause := cause(err)
 		if currentCause != lastCause || time.Since(lastWarning) >= time.Minute {
 			s.cfg.Logger.Warn("DAG hold admission uncertain; worker remains parked", "operation_id", actor.OperationID,
-				"tool_call_id", actor.ToolCallID, "cause", currentCause)
+				"tool_call_id", actor.ToolCallID, "cause", currentCause, "effect", "worker waits; admission retried")
 			lastCause, lastWarning = currentCause, time.Now()
 		}
 		timer := time.NewTimer(time.Second)

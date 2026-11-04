@@ -45,12 +45,12 @@ export function readShellLayout(): ShellLayoutPreferences {
       reviewSide: bounded(value.reviewSide, 20, 80, DEFAULT_SHELL_LAYOUT.reviewSide),
     };
   } catch (cause: unknown) {
-    console.warn('shell.layout.restore_failed', { cause_kind: cause instanceof Error ? cause.name : typeof cause });
+    console.warn('shell.layout.restore_failed', { cause_kind: cause instanceof Error ? cause.name : typeof cause, effect: 'default layout used' });
     return DEFAULT_SHELL_LAYOUT;
   }
 }
 
 export function saveShellLayout(value: ShellLayoutPreferences): void {
   try { window.localStorage.setItem(KEY, JSON.stringify(value)); }
-  catch (cause: unknown) { console.warn('shell.layout.save_failed', { cause_kind: cause instanceof Error ? cause.name : typeof cause }); }
+  catch (cause: unknown) { console.warn('shell.layout.save_failed', { cause_kind: cause instanceof Error ? cause.name : typeof cause, effect: 'layout change not remembered' }); }
 }

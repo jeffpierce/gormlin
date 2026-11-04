@@ -63,6 +63,7 @@ type Executor struct {
 	}
 	log      *slog.Logger
 	interval time.Duration
+	notes    failureNotes
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -165,7 +166,9 @@ func (e *Executor) Tick(ctx context.Context) error {
 
 func (e *Executor) tick() {
 	if err := e.Tick(e.ctx); err != nil && !errors.Is(err, context.Canceled) {
-		e.log.Error("reconcile failed", "cause", boundedError(err))
+		e.notes.note(e.log, slog.LevelError, "tick", "reconcile failed", boundedError(err), "effect", "work results and enrolled work wait; retried each interval")
+	} else if err == nil {
+		e.notes.recovered(e.log, "tick", "reconcile recovered")
 	}
 }
 
@@ -198,7 +201,7 @@ func (e *Executor) reconcile(ctx context.Context) (err error) {
 		return at("read_live_config", err)
 	}
 	if err := e.reconcileJobResults(ctx, snapshot.Revision); err != nil {
-		e.log.Warn("job result reconciliation held", "cause", boundedError(err))
+		e.notes.note(e.log, slog.LevelWarn, "job_results", "job result reconciliation held", boundedError(err), "effect", "job results not delivered this pass")
 	}
 	sends := 0
 	for _, enrollment := range page.Entries {
@@ -211,7 +214,7 @@ func (e *Executor) reconcile(ctx context.Context) (err error) {
 		n, err := e.reconcileOne(ctx, enrollment, snapshot.Revision, sends < maxSendsPerTick)
 		if err != nil {
 			e.hold(enrollment.Command.WorkOriginID, err)
-			e.log.Warn("enrollment held", "work_origin_id", safeID(enrollment.Command.WorkOriginID), "cause", boundedError(err))
+			e.log.Warn("enrollment held", "work_origin_id", safeID(enrollment.Command.WorkOriginID), "cause", boundedError(err), "effect", "enrolled work not advanced; retried with backoff")
 			continue
 		}
 		if n {

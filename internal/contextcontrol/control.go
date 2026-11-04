@@ -91,7 +91,7 @@ func (a *Authority) FinishPending(ctx context.Context, sourceOperation seam.Opaq
 			last, _ := a.causes.Swap(item.CommandID, err.Error())
 			if last != err.Error() {
 				a.log().Warn("context: controlled closeout incomplete", "module", "message", "command_id", item.CommandID,
-					"conversation_id", item.Predecessor.ConversationID, "phase", item.Phase, "cause", err)
+					"conversation_id", item.Predecessor.ConversationID, "phase", item.Phase, "cause", err, "effect", "rollover not finished; retried on the next pass")
 			}
 			failures = append(failures, err)
 			continue

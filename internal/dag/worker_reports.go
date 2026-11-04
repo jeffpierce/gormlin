@@ -28,7 +28,7 @@ func (s *Store) LogWorkerReport(ctx context.Context, actor seam.LiveControlActor
 	target, err := s.qualifyWorkerOrigin(ctx, seam.DAGWorkerIdentity{OperationID: actor.OperationID, ToolCallID: actor.ToolCallID,
 		StandingAgentID: actor.StandingAgentID, ConfigRevision: actor.ConfigRevision, Origin: actor.Origin}, false)
 	if err != nil {
-		s.log.Warn("DAG worker report refused", "module", "dag", "kind", kind, "operation_id", actor.OperationID, "cause", diagnosticCause(err))
+		s.log.Log(ctx, refusalLevel(err), "DAG worker report refused", refusalAttrs(err, "report not recorded", "module", "dag", "kind", kind, "operation_id", actor.OperationID, "cause", diagnosticCause(err))...)
 		return seam.DAGWorkerReport{}, err
 	}
 	var out reportDoc

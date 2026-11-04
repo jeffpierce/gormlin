@@ -102,7 +102,7 @@ func (m *Manager) refreshChanged(name string) {
 				"server", name, "generation", current.generation, "decision_point", "authorization",
 				"decision", "auth_required", "cause", "http_401_or_403")
 		}
-		m.log.Warn("mcp client catalog refresh failed", "module", "mcp.client", "server", name, "generation", current.generation, "cause", cause)
+		m.log.Warn("mcp client catalog refresh failed", "module", "mcp.client", "server", name, "generation", current.generation, "cause", cause, "effect", "MCP tool list may be stale")
 	}
 	current.clearChanged()
 }

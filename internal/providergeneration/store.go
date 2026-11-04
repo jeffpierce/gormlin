@@ -13,7 +13,7 @@ func (s *Store) Reserve(ctx context.Context, attemptID string, expected uint64, 
 		return Reservation{}, failure(CodeStoreRequired)
 	}
 	if err := validateRequest(attemptID, expected, routes); err != nil {
-		s.log.Warn("provider generation reservation rejected", "attempt_id", attemptID, "cause", err.Error())
+		s.log.Warn("provider generation reservation rejected", "attempt_id", attemptID, "cause", err.Error(), "effect", "attempt not reserved")
 		return Reservation{}, err
 	}
 	ordered := append([]RouteIdentity(nil), routes...)
@@ -40,7 +40,7 @@ func (s *Store) Reserve(ctx context.Context, attemptID string, expected uint64, 
 	for i, route := range ordered {
 		entry, exists := s.counters[route.RouteInstanceID]
 		if exists && (entry.accountID != route.AccountID || entry.routeTypeID != route.RouteTypeID) {
-			s.log.Warn("provider generation identity conflict", "attempt_id", attemptID, "route_instance_id", route.RouteInstanceID, "cause", CodeIdentityConflict)
+			s.log.Error("provider generation identity conflict", "attempt_id", attemptID, "route_instance_id", route.RouteInstanceID, "cause", CodeIdentityConflict, "effect", "attempt not reserved")
 			return Reservation{}, failure(CodeIdentityConflict)
 		}
 		generation := entry.generation

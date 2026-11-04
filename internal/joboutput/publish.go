@@ -32,7 +32,7 @@ func (c *capture) publishChunk(chunk outputChunk) error {
 	err := s.files.AppendJSONL(path, logLine{Start: chunk.start, End: chunk.start + n, Source: chunk.source, Data: chunk.data})
 	if err != nil {
 		s.log.Error("job output append failed", "job_id", c.target.JobID, "path", path,
-			"start", chunk.start, "bytes", n, "decision", "chunk_dropped", "error", err.Error())
+			"start", chunk.start, "bytes", n, "decision", "chunk_dropped", "error", err.Error(), "effect", "output chunk lost")
 		c.mu.Lock()
 		c.gapAndUnlock(chunk, lossPublication)
 		return err
@@ -56,9 +56,9 @@ func (c *capture) gapAndUnlock(chunk outputChunk, reason string) {
 	if isNew {
 		c.store.log.Warn("job output loss", "job_id", c.target.JobID, "job_attempt_id", c.target.JobAttemptID,
 			"reason", reason, "retained_bytes", coverage.RetainedBytes, "reserved_bytes", coverage.ReservedBytes,
-			"reserved_chunks", coverage.ReservedChunks, "decision", "recorded_in_job_file")
+			"reserved_chunks", coverage.ReservedChunks, "decision", "recorded_in_job_file", "effect", "job output has a gap")
 		if err := c.store.rec.RecordOutput(context.Background(), c.target, coverage); err != nil {
-			c.store.log.Error("job output loss not recorded", "job_id", c.target.JobID, "reason", reason, "error", err.Error())
+			c.store.log.Error("job output loss not recorded", "job_id", c.target.JobID, "reason", reason, "error", err.Error(), "effect", "output gap missing from the job file")
 		}
 	}
 }

@@ -22,9 +22,10 @@ func (s *Service) tickSchedule(schedule seam.HeartbeatSchedule, now time.Time) {
 	snapshot, err := s.Configuration.Read(ctx)
 	if err != nil {
 		cancel()
-		s.Logger.Warn("heartbeat.master_read_failed", "module", "heartbeat", "schedule_id", schedule.ScheduleID, "cause", err.Error())
+		s.notes.note(s.Logger, "master:"+string(schedule.ScheduleID), "heartbeat.master_read_failed", err.Error(), "module", "heartbeat", "schedule_id", schedule.ScheduleID, "effect", "due occurrence not claimed; retried each tick")
 		return
 	}
+	s.notes.recovered(s.Logger, "master:"+string(schedule.ScheduleID), "heartbeat.master_read_recovered", "module", "heartbeat", "schedule_id", schedule.ScheduleID)
 	prepared, prepareErr := s.Configuration.PrepareStandingAgent(ctx, snapshot.Revision, schedule.StandingAgentID)
 	cancel()
 	// A slow Palace read must not consume the claim's whole budget. Even when
@@ -38,6 +39,7 @@ func (s *Service) tickSchedule(schedule seam.HeartbeatSchedule, now time.Time) {
 		s.logHold(schedule, "claim_failed", err)
 		return
 	}
+	s.notes.recovered(s.Logger, "hold:"+string(schedule.ScheduleID), "heartbeat.runtime_hold_recovered", "module", "heartbeat", "schedule_id", schedule.ScheduleID)
 	if !result.Claimed || result.Occurrence == nil || result.Occurrence.State == seam.HeartbeatOccurrenceHeld {
 		return
 	}
@@ -65,14 +67,14 @@ func (s *Service) logHold(schedule seam.HeartbeatSchedule, cause string, err err
 	if s.Logger == nil {
 		return
 	}
-	s.Logger.Warn("heartbeat.runtime_hold", "module", "heartbeat", "schedule_id", schedule.ScheduleID, "cause", cause, "error", err.Error())
+	s.notes.note(s.Logger, "hold:"+string(schedule.ScheduleID), "heartbeat.runtime_hold", cause, "module", "heartbeat", "schedule_id", schedule.ScheduleID, "error", err.Error(), "effect", "due occurrence not claimed; retried each tick")
 }
 
 func (s *Service) holdClaim(ctx context.Context, occurrence seam.HeartbeatOccurrence, cause string, causeErr error) {
 	cmd := seam.HeartbeatOccurrenceResolution{CommandID: resolutionCommandID(occurrence, seam.OpaqueID(cause)), OccurrenceID: occurrence.OccurrenceID, ExpectedResolutionRevision: occurrence.ResolutionRevision, Resolution: seam.HeartbeatResolutionHeld, ReferenceID: occurrence.OccurrenceID, HoldReason: cause}
 	if _, err := s.Store.ResolveOccurrence(ctx, occurrence.PrincipalID, cmd); err == nil {
-		s.Logger.Warn("heartbeat.occurrence_held", "module", "heartbeat", "occurrence_id", occurrence.OccurrenceID, "cause", cause, "error", causeErr.Error())
+		s.Logger.Warn("heartbeat.occurrence_held", "module", "heartbeat", "occurrence_id", occurrence.OccurrenceID, "cause", cause, "error", causeErr.Error(), "effect", "occurrence held until the operator releases it")
 	} else {
-		s.Logger.Warn("heartbeat.occurrence_hold_failed", "module", "heartbeat", "occurrence_id", occurrence.OccurrenceID, "cause", cause, "error", causeErr.Error(), "hold_error", err.Error())
+		s.Logger.Warn("heartbeat.occurrence_hold_failed", "module", "heartbeat", "occurrence_id", occurrence.OccurrenceID, "cause", cause, "error", causeErr.Error(), "hold_error", err.Error(), "effect", "occurrence not marked held; reconsidered next tick")
 	}
 }

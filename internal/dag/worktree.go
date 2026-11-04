@@ -78,8 +78,13 @@ func (s *Store) discardWorktree(ctx context.Context, run *runDoc, wt *worktreeDo
 		return
 	}
 	err := gitworktree.Discard(ctx, s.log, run.WorktreeBase.Repo, wt.Path, wt.Branch, run.WorktreeBase.Commit)
-	s.log.Warn("DAG worktree discarded after failed admission", "module", "dag", "run_id", run.RunID, "branch", wt.Branch, "path", wt.Path,
-		"admission_cause", cause.Error(), "discard_error", err)
+	if err != nil {
+		s.log.Warn("DAG worktree discard failed after failed admission", "module", "dag", "run_id", run.RunID, "branch", wt.Branch, "path", wt.Path,
+			"admission_cause", cause.Error(), "discard_error", err, "effect", "worktree and branch left on disk")
+		return
+	}
+	s.log.Info("DAG worktree discarded after failed admission", "module", "dag", "run_id", run.RunID, "branch", wt.Branch, "path", wt.Path,
+		"admission_cause", cause.Error(), "receipt", true)
 }
 
 // WorktreeOf reports the worktree an attempt edits in, or nil when it has none.

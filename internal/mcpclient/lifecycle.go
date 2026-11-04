@@ -218,7 +218,7 @@ func (m *Manager) finishPreparationFailure(p *preparation, err error) (seam.MCPS
 			"decision_point", "authorization", "decision", "auth_required", "cause", "http_401_or_403")
 	} else {
 		m.log.Warn("mcp client connection preparation failed", "module", "mcp.client", "operation_id", p.operationID,
-			"server", p.config.Name, "generation", p.generation, "config_revision", p.revision, "cause", cause)
+			"server", p.config.Name, "generation", p.generation, "config_revision", p.revision, "cause", cause, "effect", "MCP server unavailable")
 	}
 	return state, errors.New(cause)
 }

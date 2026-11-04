@@ -53,16 +53,16 @@ func (a *Authority) PostAsAgent(ctx context.Context, agentID, channelRef, body s
 	}
 	channel, owner, err := a.store.findChannel(channelRef)
 	if err != nil {
-		log.Warn("teams.agent_post_refused", "channel", channelRef, "cause", err.Error())
+		log.Info("teams.agent_post_refused", "receipt", true, "channel", channelRef, "cause", err.Error())
 		return AgentPost{}, err
 	}
 	log = log.With("channel_id", channel.ChannelID)
 	if channel.State != NamedChannelActive {
-		log.Warn("teams.agent_post_refused", "cause", "channel archived")
+		log.Info("teams.agent_post_refused", "receipt", true, "cause", "channel archived")
 		return AgentPost{}, ErrChannelArchived
 	}
 	if !slices.Contains(channel.MemberAgentIDs, agentID) {
-		log.Warn("teams.agent_post_refused", "cause", "not a member", "members", len(channel.MemberAgentIDs))
+		log.Info("teams.agent_post_refused", "receipt", true, "cause", "not a member", "members", len(channel.MemberAgentIDs))
 		return AgentPost{}, fmt.Errorf("%w: the operator has not assigned you to %q", ErrNotMember, channel.Name)
 	}
 	directory, err := a.directory.Snapshot(ctx)
@@ -85,7 +85,7 @@ func (a *Authority) PostAsAgent(ctx context.Context, agentID, channelRef, body s
 	if err != nil {
 		if notice {
 			if noteErr := a.store.appendNotice(owner, channel, chainLimitNotice(poster)); noteErr != nil {
-				log.Warn("teams.notice_failed", "cause", noteErr.Error())
+				log.Warn("teams.notice_failed", "cause", noteErr.Error(), "effect", "chain-limit notice missing from the channel")
 			}
 		}
 		return AgentPost{}, fmt.Errorf("%w (at most %d agent posts follow one operator post)", err, MaxAgentHops)
@@ -101,7 +101,7 @@ func (a *Authority) PostAsAgent(ctx context.Context, agentID, channelRef, body s
 	message, deliveries, err := a.store.AdmitChannelSnapshot(ctx, req, recipients, channel.Revision, others)
 	if err != nil {
 		a.store.refundHop(channel.ChannelID)
-		log.Warn("teams.agent_post_refused", "cause", err.Error())
+		log.Warn("teams.agent_post_refused", "cause", err.Error(), "effect", "agent post not delivered")
 		return AgentPost{}, err
 	}
 	result := AgentPost{MessageID: message.MessageID, ChannelID: channel.ChannelID, ChannelName: channel.Name, Hop: hop, MaxHops: MaxAgentHops}

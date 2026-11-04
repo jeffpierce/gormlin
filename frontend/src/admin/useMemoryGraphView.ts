@@ -50,7 +50,7 @@ export function useMemoryGraphView(client: GraphViewClient, database: string, ar
       setData({ database, nodes, edges, totalMemories: page.total, outsideEdges: outside, cutNodes: cut, observedAt });
       log('read_done', { nodes: nodes.length, edges: edges.length, outside, cut: cut.length, total: page.total });
     } catch (cause) {
-      if (generation.current === mine) { setData(null); setError(message(cause)); console.warn('[admin.memory.graph]', { state: 'read_failed', database, generation: mine, cause: message(cause) }); }
+      if (generation.current === mine) { setData(null); setError(message(cause)); console.warn('[admin.memory.graph]', { state: 'read_failed', database, generation: mine, cause: message(cause), effect: 'memory graph not shown' }); }
     } finally { if (generation.current === mine) setLoading(false); }
   }, [client, database, archive]);
   useEffect(() => { generation.current++; setData(null); setError(''); if (enabled && database) void load(); }, [enabled, database, archive, load]);

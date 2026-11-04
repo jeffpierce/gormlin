@@ -102,7 +102,7 @@ func (c *Confiner) Confine(p Policy, r Request) (Confined, error) {
 	confined, launch, w, err := c.confine(p, r)
 	if err != nil {
 		log.Warn("sandbox child refused", "module", "sandbox", "receipt", true, "agent", p.AgentID,
-			"tier", tierName(p.Full), "mode", string(p.Mode), "executable", filepath.Base(r.Executable), "cause", err.Error())
+			"tier", tierName(p.Full), "mode", string(p.Mode), "executable", filepath.Base(r.Executable), "cause", err.Error(), "effect", "child not started")
 		return Confined{}, err
 	}
 	log.Info("sandbox child started", "module", "sandbox", "receipt", true,

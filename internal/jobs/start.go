@@ -15,11 +15,11 @@ func (s *Store) admitLocked(intent seam.JobStartIntent, waiter *seam.JobWaiter) 
 		return seam.JobRecord{}, storeErr("count retained jobs", err)
 	}
 	if len(names) >= seam.JobMaxRecords {
-		s.log.Warn("job admission refused", "decision", "retained_capacity", "retained", len(names), "bound", seam.JobMaxRecords)
+		s.log.Warn("job admission refused", "decision", "retained_capacity", "retained", len(names), "bound", seam.JobMaxRecords, "cause", "retained job limit reached", "effect", "no new job starts until old jobs are deleted")
 		return seam.JobRecord{}, jobErr(seam.CodeJobCapacity, "retained command-job capacity is full")
 	}
 	if len(s.active) >= seam.JobMaxActive {
-		s.log.Warn("job admission refused", "decision", "active_capacity", "active", len(s.active), "bound", seam.JobMaxActive)
+		s.log.Info("job admission refused", "receipt", true, "decision", "active_capacity", "active", len(s.active), "bound", seam.JobMaxActive)
 		return seam.JobRecord{}, jobErr(seam.CodeJobCapacity, "active command-job capacity is full")
 	}
 	created := now()

@@ -139,6 +139,7 @@ func (c *Capture) finish(status Status) {
 		if status.ExitCode >= 0 {
 			args = append(args, "exit_code", status.ExitCode)
 		}
+		args = append(args, "effect", "shell PATH and credentials not merged into the app environment")
 		c.log.Warn("login shell environment not applied", args...)
 	}
 	if status.Late && status.State == "applied" && callback != nil {

@@ -56,7 +56,7 @@ func (r *Runtime) attachRuns(ctx context.Context, page *seam.GoalReadReply) {
 		}
 		runs, more, err := r.runs.ListGoalRuns(ctx, page.Goals[i].GoalID, seam.MaxGoalRuns)
 		if err != nil {
-			slog.Warn("goal runs not listed", "module", "goals", "goal_id", page.Goals[i].GoalID, "cause", err.Error())
+			slog.Warn("goal runs not listed", "module", "goals", "goal_id", page.Goals[i].GoalID, "cause", err.Error(), "effect", "goal shown without its runs")
 			continue
 		}
 		if runs != nil {

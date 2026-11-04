@@ -73,7 +73,7 @@ func (s *Store) admitTask(ctx context.Context, producer *conversation.WorkProduc
 		return nil
 	})
 	if err != nil {
-		s.log.Error("DAG attempt admitted but not recorded", "module", "dag", "run_id", runID, "task_id", taskID, "attempt_id", attemptID, "work_origin_id", child.WorkOriginID, "error", err.Error())
+		s.log.Error("DAG attempt admitted but not recorded", "module", "dag", "run_id", runID, "task_id", taskID, "attempt_id", attemptID, "work_origin_id", child.WorkOriginID, "error", err.Error(), "effect", "child exists without a run record")
 		return seam.DAGAttemptSnapshot{}, err
 	}
 	s.log.Info("DAG attempt admitted", "module", "dag", "run_id", runID, "task_id", taskID, "attempt_id", attemptID, "ordinal", plan.Ordinal, "retry", retry, "config_revision", plan.Command.ExpectedConfigRevision)

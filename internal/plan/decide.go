@@ -108,7 +108,7 @@ func (s *Service) Decide(ctx context.Context, in DecideInput, tiers TierSetter, 
 			tier = &ret
 		}
 		if err := tiers.SetConversationTier(ctx, in.ConversationID, tier, *in.ConfigRevision); err != nil {
-			s.log.Warn("plan approval could not move the tier", "conversation_id", in.ConversationID, "tool_call_id", in.ToolCallID, "cause", err.Error())
+			s.log.Warn("plan approval could not move the tier", "conversation_id", in.ConversationID, "tool_call_id", in.ToolCallID, "cause", err.Error(), "effect", "plan decision not applied; conversation stays in Plan")
 			return Decided{}, fmt.Errorf("could not move this conversation out of Plan: %w", err)
 		}
 		if err := s.facts.Append(ctx, in.ConversationID, "plan_return", returnLine{}); err != nil {
@@ -132,6 +132,7 @@ func (s *Service) Decide(ctx context.Context, in DecideInput, tiers TierSetter, 
 
 func (s *Service) makeGoal(ctx context.Context, in DecideInput, rec *Record, line *planLine, goals GoalMaker) {
 	objective, steps, text := rec.Objective, rec.Steps, rec.Plan
+	refused := false // the goal owner declined with a typed reason shown to the operator
 	if line.EditedObjective != "" {
 		objective = line.EditedObjective
 	}
@@ -147,11 +148,17 @@ func (s *Service) makeGoal(ctx context.Context, in DecideInput, rec *Record, lin
 		Objective: objective, PlanText: text, Steps: steps}); err != nil {
 		// A created goal whose predecessor could not be stopped is still reported.
 		line.GoalID, line.Replaced, line.GoalError = created.GoalID, created.Replaced, err.Error()
+		var typed seam.TypedError
+		refused = errors.As(err, &typed)
 	} else {
 		line.GoalID, line.Replaced = created.GoalID, created.Replaced
 	}
 	if line.GoalError != "" {
-		s.log.Warn("plan approved but its goal was not created", "conversation_id", in.ConversationID, "tool_call_id", in.ToolCallID, "cause", line.GoalError)
+		if refused {
+			s.log.Info("plan approved but its goal was not created", "receipt", true, "conversation_id", in.ConversationID, "tool_call_id", in.ToolCallID, "cause", line.GoalError)
+			return
+		}
+		s.log.Warn("plan approved but its goal was not created", "conversation_id", in.ConversationID, "tool_call_id", in.ToolCallID, "cause", line.GoalError, "effect", "approved plan has no goal")
 		return
 	}
 	s.log.Info("plan decision created goal", "conversation_id", in.ConversationID, "tool_call_id", in.ToolCallID, "decision", "approve",

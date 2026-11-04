@@ -61,7 +61,7 @@ func (s *Store) createDAGCurrent(ctx context.Context, cmd seam.DAGCreateCommand)
 	stage := "validate"
 	defer func() {
 		if err != nil {
-			s.log.Warn("DAG create failed", "module", "dag", "command_id", cmd.CommandID, "stage", stage, "cause", diagnosticCause(err))
+			s.log.Log(ctx, refusalLevel(err), "DAG create failed", refusalAttrs(err, "no run was created", "module", "dag", "command_id", cmd.CommandID, "stage", stage, "cause", diagnosticCause(err))...)
 		}
 	}()
 	current, err := s.configuration.Read(ctx)

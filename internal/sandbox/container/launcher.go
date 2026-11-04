@@ -57,7 +57,7 @@ func (p *containerProcess) Close() error {
 func (p *containerProcess) stop(ctx context.Context, why string) {
 	if err := p.kill(ctx); err != nil {
 		p.log.log.WarnContext(ctx, "sandbox.container.kill failed", "module", "sandbox.container",
-			"reason", why, "cause", err.Error())
+			"reason", why, "cause", err.Error(), "effect", "container may keep running")
 	}
 }
 

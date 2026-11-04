@@ -55,7 +55,7 @@ func (r *Runtime) ReconcileChildJobs(ctx, lifetime context.Context, store comman
 		switch {
 		case !found:
 			missing++
-			slog.Default().Warn("goal child job file missing; recorded interrupted", "module", "goals", "job_id", target.JobID,
+			slog.Default().Warn("goal child job file missing; recorded interrupted", "module", "goals", "job_id", target.JobID, "cause", "job file missing", "effect", "child recorded interrupted",
 				"job_attempt_id", target.JobAttemptID)
 		case job.State != seam.JobTerminal:
 			running++
@@ -119,7 +119,7 @@ func (r *Runtime) conversationChildRefs(ctx context.Context, goal seam.OpaqueID,
 	out := append([]seam.GoalChildOriginReference(nil), refs...)
 	jobs, err := r.store.ChildJobOrigins(ctx, goal)
 	if err != nil {
-		slog.Default().Warn("goal stop could not tell command job children apart", "module", "goals", "goal_id", goal, "cause", err.Error())
+		slog.Default().Warn("goal stop could not tell command job children apart", "module", "goals", "goal_id", goal, "cause", err.Error(), "effect", "stop treats all children as conversation children")
 		return out
 	}
 	kept := out[:0]

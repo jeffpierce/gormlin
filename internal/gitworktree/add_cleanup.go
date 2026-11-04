@@ -49,7 +49,7 @@ func cleanupFailedAdd(ctx context.Context, log *slog.Logger, base Base, path, br
 	}
 	l := log.With("module", "gitworktree", "receipt", true, "repo", base.Repo, "branch", branch, "base_commit", base.Commit, "path", path)
 	leave := func(reason string, detail any) {
-		l.Warn("worktree branch left after failed add", "reason", reason, "detail", fmt.Sprint(detail))
+		l.Warn("worktree branch left after failed add", "reason", reason, "detail", fmt.Sprint(detail), "effect", "branch name unavailable until removed")
 	}
 	if existedBefore {
 		leave("branch_existed_before_add", "")

@@ -47,7 +47,11 @@ func (s *Store) takeHop(channelID, agentID string) (seam.RouteModelIntent, int, 
 	if c.hops >= MaxAgentHops {
 		first := !c.noticed
 		c.noticed = true
-		s.log.Warn("teams.chain_bound_reached", "channel_id", channelID, "agent_id", agentID, "hops", c.hops, "max_hops", MaxAgentHops)
+		if first {
+			s.log.Info("teams.chain_bound_reached", "receipt", true, "channel_id", channelID, "agent_id", agentID, "hops", c.hops, "max_hops", MaxAgentHops)
+		} else {
+			s.log.Debug("teams.chain_bound_reached", "channel_id", channelID, "agent_id", agentID, "hops", c.hops, "max_hops", MaxAgentHops)
+		}
 		return seam.RouteModelIntent{}, c.hops, first, ErrChainLimit
 	}
 	c.hops++

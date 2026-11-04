@@ -77,5 +77,5 @@ func (s *Store) logAgentNameIssue(ctx context.Context, run seam.OpaqueID, cause 
 	if s == nil || s.log == nil {
 		return
 	}
-	s.log.WarnContext(ctx, "run artifact agent attribution incomplete", "run_id", run, "missing_names", count, "cause", cause, "detail", detail)
+	s.warnOnTransition(ctx, "agent_names:"+string(run), "run artifact agent attribution incomplete", "run_id", run, "missing_names", count, "cause", cause, "detail", detail)
 }
