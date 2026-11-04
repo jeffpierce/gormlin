@@ -63,4 +63,24 @@ func TestTransition(t *testing.T) {
 	has(lines()[0], "level=WARN")
 	tr.Fail(log, slog.LevelWarn, "k3", "", "m")
 	has(lines()[0], "level=DEBUG", "repeat=1")
+
+	// Recovery reports the repeats of the episode it ends.
+	tr.Recover(log, "k3", "ok")
+	lines()
+	tr.Fail(log, slog.LevelWarn, "r", "", "m")
+	tr.Fail(log, slog.LevelWarn, "r", "", "m")
+	tr.Fail(log, slog.LevelWarn, "r", "", "m")
+	lines()
+	tr.Recover(log, "r", "ok")
+	has(lines()[0], "recovered=true", "repeats=2")
+
+	// A freed slot re-arms the bound notice.
+	tr.Recover(log, "k2", "ok")
+	lines()
+	tr.Fail(log, slog.LevelWarn, "x", "", "m")
+	tr.Fail(log, slog.LevelWarn, "y", "", "m")
+	tr.Fail(log, slog.LevelWarn, "z", "", "m")
+	if l = lines(); len(l) != 4 || !strings.Contains(l[2], "bound_reached") {
+		t.Fatalf("bound notice did not re-arm: %q", l)
+	}
 }

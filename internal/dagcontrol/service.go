@@ -13,6 +13,7 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/dag"
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/message"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -34,7 +35,7 @@ type Service struct {
 	cursor       int64
 	holds        map[seam.OpaqueID]holdState
 	evidenceDone <-chan struct{}
-	scanFailing  string // cause of the current discovery failure; loop goroutine only
+	scanFailing  diag.Transition // the current discovery failure episode
 }
 type holdState struct {
 	reason string
@@ -115,18 +116,11 @@ func (s *Service) loop() {
 func (s *Service) tick() {
 	runs, more, err := s.cfg.Store.ScanRuns(s.ctx, s.cursor, 25)
 	if err != nil {
-		if c := cause(err); c != s.scanFailing {
-			s.cfg.Logger.Warn("DAG discovery unavailable", "cause", c, "effect", "no runs are advanced until the scan recovers")
-			s.scanFailing = c
-		} else {
-			s.cfg.Logger.Debug("DAG discovery still unavailable", "cause", c)
-		}
+		c := cause(err)
+		s.scanFailing.Fail(s.cfg.Logger, slog.LevelWarn, "scan", c, "DAG discovery unavailable", "cause", c, "effect", "no runs are advanced until the scan recovers")
 		return
 	}
-	if s.scanFailing != "" {
-		s.cfg.Logger.Info("DAG discovery recovered", "previous_cause", s.scanFailing)
-		s.scanFailing = ""
-	}
+	s.scanFailing.Recover(s.cfg.Logger, "scan", "DAG discovery recovered")
 	if more && len(runs) > 0 {
 		s.cursor = runs[len(runs)-1].Sequence
 	} else {

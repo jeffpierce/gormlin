@@ -3,11 +3,10 @@ package providerhost
 import (
 	"context"
 	"log/slog"
-	"strings"
-	"sync"
 
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/credentialauthority"
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/provideractivation"
 	"github.com/jeffpierce/gormlin/internal/providerconfig"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -176,25 +175,17 @@ func legacyReferenceKind(snapshot config.Snapshot, ref providerconfig.Credential
 	return "", false
 }
 
-// legacyAdoptionFailing remembers refs already reported as failing, so a retry
-// loop warns once on the transition and logs repeats at debug.
-var legacyAdoptionFailing sync.Map
+// legacyAdoptionFailing tracks refs reported as failing, so a retry loop warns once
+// on the transition (or a changed cause) and logs repeats at debug.
+var legacyAdoptionFailing diag.Transition
 
 func logLegacyAdoption(log *slog.Logger, state, kind string, ref providerconfig.CredentialReference, cause string) {
 	if state == "adopted" {
-		legacyAdoptionFailing.Range(func(k, _ any) bool {
-			if strings.HasPrefix(k.(string), ref.ID+":") {
-				legacyAdoptionFailing.Delete(k)
-			}
-			return true
-		})
-		log.Info("legacy source adopted", "module", "providerhost", "kind", kind, "account_id", ref.AccountID, "reference_id", ref.ID, "source_id", ref.SourceID)
+		adopted := []any{"module", "providerhost", "kind", kind, "account_id", ref.AccountID, "reference_id", ref.ID, "source_id", ref.SourceID}
+		if !legacyAdoptionFailing.Recover(log, ref.ID, "legacy source adopted", adopted...) {
+			log.Info("legacy source adopted", adopted...)
+		}
 		return
 	}
-	key := ref.ID + ":" + sanitizeCause(cause)
-	level := slog.LevelWarn
-	if _, repeat := legacyAdoptionFailing.LoadOrStore(key, true); repeat {
-		level = slog.LevelDebug
-	}
-	log.Log(context.Background(), level, "legacy source adoption "+state, "module", "providerhost", "effect", "the legacy credential is not carried into the new account model; the account may stay without its credential", "kind", kind, "account_id", ref.AccountID, "reference_id", ref.ID, "source_id", ref.SourceID, "cause", sanitizeCause(cause))
+	legacyAdoptionFailing.Fail(log, slog.LevelWarn, ref.ID, sanitizeCause(cause), "legacy source adoption "+state, "module", "providerhost", "effect", "the legacy credential is not carried into the new account model; the account may stay without its credential", "kind", kind, "account_id", ref.AccountID, "reference_id", ref.ID, "source_id", ref.SourceID, "cause", sanitizeCause(cause))
 }

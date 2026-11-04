@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"sync"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -148,7 +150,7 @@ func (h *Host) Command(ctx context.Context, endpoint seam.SurfaceEndpoint, comma
 
 func (h *Host) run() {
 	defer h.done.Done()
-	claimFailing := "" // cause of the current claim failure; this goroutine only
+	var claimFailing diag.Transition // the current claim failure episode; this goroutine only
 	for {
 		select {
 		case <-h.ctx.Done():
@@ -158,12 +160,8 @@ func (h *Host) run() {
 		for h.ctx.Err() == nil {
 			task, action, proposal, found, err := h.claim()
 			if err != nil {
-				if cause := err.Error(); cause != claimFailing {
-					h.log.Error("review task claim failed", "module", "review", "cause", cause, "effect", "queued review effects wait; retried every 2s")
-					claimFailing = cause
-				} else {
-					h.log.Debug("review task claim still failing", "module", "review", "cause", cause)
-				}
+				cause := err.Error()
+				claimFailing.Fail(h.log, slog.LevelError, "claim", cause, "review task claim failed", "module", "review", "cause", cause, "effect", "queued review effects wait; retried every 2s")
 				select {
 				case <-h.ctx.Done():
 					return
@@ -172,10 +170,7 @@ func (h *Host) run() {
 				}
 				break
 			}
-			if claimFailing != "" {
-				h.log.Info("review task claim recovered", "module", "review", "previous_cause", claimFailing)
-				claimFailing = ""
-			}
+			claimFailing.Recover(h.log, "claim", "review task claim recovered", "module", "review")
 			if !found {
 				break
 			}
