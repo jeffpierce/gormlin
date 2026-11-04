@@ -251,6 +251,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 		Policy:        usageStore, Orphans: w.store, Authority: authority, Usage: usageStore, UsageHistory: usageStore,
 		Store: w.store, Conversations: w.store, ConversationPreferences: preferences, Journal: w.store, Endpoint: &w.surface.Endpoint,
 		GlobalWork:              globalWork,
+		StateSources:            []bridge.StateSource{w.store},
 		WorkerRoster:            w.store,
 		WorkerRosterStop:        w.store,
 		ContextCheckpointStatus: w.store, NativeContextStatus: w.store, ContextRollovers: w.store,

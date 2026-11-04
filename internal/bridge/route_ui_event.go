@@ -66,7 +66,11 @@ func (r *Router) routeUIEvent(env Envelope, deps Deps, log *slog.Logger) {
 			r.replyUIEvent(env)
 			return
 		}
-		uiLog := log.With("module", string(seam.ModuleUIEvents), "principal_id", principal, "surface", string(event.Surface))
+		uiModule := seam.ModuleUIEvents
+		if strings.HasPrefix(event.Event, "state.push.") {
+			uiModule = seam.ModulePoll // the page reporting a push gap belongs with the pushes it concerns
+		}
+		uiLog := log.With("module", string(uiModule), "principal_id", principal, "surface", string(event.Surface))
 		if event.OperationID != "" {
 			uiLog = uiLog.With("op_id", event.OperationID)
 		}
