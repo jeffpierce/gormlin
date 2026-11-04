@@ -81,8 +81,8 @@ export function useWorkspacePanels({ host, usage, enabled, activeSurface, onSele
     onOpenUsage={usage.open} onOpenSetup={setup.open} onOpenBrowser={() => onSelectSurface('browser')} onProbeBoard={onProbeBoard} onResumeConversation={onOpenConversation}
     onNewAgentConversation={async (definition) => { await host.createForAgent(definition); onOpenChat(); }} />
  {setup.error && <OnboardingStateRow state={stateFor('failed')} line={setup.error} live="alert" retry={{ run: setup.retry }} />}
- {setup.accessibility.error && <OnboardingStateRow state={stateFor('failed')} line={setup.accessibility.error} live="alert" />}
- {setup.modelDefault.error && <OnboardingStateRow state={stateFor('failed')} line={setup.modelDefault.error} live="alert" />} </>;
+ {setup.accessibility.error && <OnboardingStateRow state={stateFor('failed')} line={setup.accessibility.error} live="alert" retry={{ run: setup.accessibility.read }} />}
+ {setup.modelDefault.error && <OnboardingStateRow state={stateFor('failed')} line={setup.modelDefault.error} live="alert" retry={{ run: setup.modelDefault.read }} />} </>;
   const onboarding = setup.phase === 'setup' ? <><OnboardingWizard client={host.client}
     topology={host.providerTopology} ready={host.activeReady} accessibility={setup.accessibility} modelDefault={setup.modelDefault}
     onSkip={() => void leaveSetup('skipped')} onOpenGormlin={() => leaveSetup('completed')} />

@@ -43,7 +43,11 @@ export function useConversationModelChoiceMutations(client: HostClient, current:
       return null;
     }).catch((error: unknown) => {
       const typed = typedErrorOf(error);
-      return refused(typed ? `${typed.code}: ${typed.message}` : 'The host did not acknowledge the model change. The current choice will refresh automatically.',
+      // An unanswered change has an unknown outcome: read the choice back once so the composer shows what the host holds.
+      if (!typed) void client.conversationModelChoiceRead({ attachment_id: attachment.attachment_id, conversation_id: id }).then((held) => {
+        if (sameAttachment(current.current[id]?.attachment ?? null, attachment)) mutate(id, (latest) => ({ ...observedModelChoice(latest, held), modelChoiceEpoch: latest.modelChoiceEpoch + 1 }));
+      }).catch(() => undefined);
+      return refused(typed ? `${typed.code}: ${typed.message}` : 'The host did not acknowledge the model change. The choice was read back once from the host and is shown as it stands now.',
         typed?.code ?? 'untyped_host_error', id);
     });
   }, [activeID, announceRef, client, current, enqueue, mutate]);
