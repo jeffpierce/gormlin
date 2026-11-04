@@ -27,10 +27,12 @@ const (
 	StateTopicHeartbeat            StateTopic = "heartbeat"
 	StateTopicComputerUse          StateTopic = "computer_use"
 	StateTopicSecureBrowsing       StateTopic = "secure_browsing"
-	StateTopicDiagnostics             StateTopic = "diagnostics"
-	StateTopicCaptureRefusals         StateTopic = "child_capture_refusals"
-	StateTopicConfig                  StateTopic = "config"
-	StateTopicUsage                   StateTopic = "usage"
+	// StateTopicWorkspacePicker says a native folder picker closed. Its scope is the picker's command id.
+	StateTopicWorkspacePicker StateTopic = "workspace_picker"
+	StateTopicDiagnostics     StateTopic = "diagnostics"
+	StateTopicCaptureRefusals StateTopic = "child_capture_refusals"
+	StateTopicConfig          StateTopic = "config"
+	StateTopicUsage           StateTopic = "usage"
 )
 
 // StateScopeGlobal is the scope of a topic that has one state for the whole host.

@@ -294,6 +294,9 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 	if identity != nil {
 		normal.deps.StateSources = append(normal.deps.StateSources, identity)
 	}
+	if chooser, ok := normal.workspaceChooser.(bridge.StateSource); ok {
+		normal.deps.StateSources = append(normal.deps.StateSources, chooser)
+	}
 	if w.computer != nil {
 		normal.deps.StateSources = append(normal.deps.StateSources, w.computer)
 	}
