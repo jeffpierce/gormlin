@@ -58,6 +58,7 @@ func (s *Store) SubmitInbox(ctx context.Context, cmd seam.InboxSubmit) (seam.Inb
 		return seam.InboxItem{}, err
 	}
 	f.inbox[cmd.ItemID] = &inboxRecord{item: item, principal: cmd.Endpoint.PrincipalID, durable: true}
+	notifyInbox(item.ConversationID)
 	s.log.Info("conversation.inbox.submitted", "module", "conversation", "conversation_id", cmd.ConversationID, "item_id", cmd.ItemID, "origin", "operator", "state", "pending", "mode", cmd.Mode, "arrival_sequence", sequence)
 	return item, nil
 }
@@ -117,6 +118,7 @@ func (s *Store) EditInbox(ctx context.Context, cmd seam.InboxMutation, remove bo
 		}
 	}
 	r.item = item
+	notifyInbox(item.ConversationID)
 	s.finishInboxControl(item)
 	s.log.Info("conversation.inbox.changed", "module", "conversation", "conversation_id", item.ConversationID, "item_id", item.ItemID, "state", item.State, "revision", item.Revision)
 	return item, nil

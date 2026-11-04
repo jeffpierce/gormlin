@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
-import { IdleBackoff } from '../bridge/idleBackoff';
+import { subscribeStateTopic } from '../bridge/stateTopic';
 import type { HostClient } from '../bridge/client';
 import type { InboxItem } from '../bridge/conversationInboxClient';
 import type { ContentBlock } from '../bridge/generated/conversationInbox.gen';
-import { hasActiveConversationWork, scopeOf, type ConversationController } from './conversationControllerState';
+import { scopeOf, type ConversationController } from './conversationControllerState';
 import { hasComposerBusy } from './composerBusy';
 import type { ConversationJournal } from './useConversationJournal';
 import type { ComposerImage } from './composerTypes';
@@ -53,20 +53,19 @@ export function useConversationInbox(client: HostClient, journal: ConversationJo
   const [, rerender] = useState(0);
   const changed = () => rerender((revision) => revision + 1);
   const refreshing = useRef(new Set<string>());
-  const backoff = useRef(new Map<string, { failures: number; after: number }>());
-  const idle = useRef(new Map<string, { backoff: IdleBackoff; at: number }>());
+  const again = useRef(new Set<string>());
+  const firstRead = useRef(new Set<string>());
   const refresh = useCallback(async (id: string) => {
     const controller = current.current[id]; const scope = controller && scopeOf(controller);
-    if (!scope || !controller.hydrated || refreshing.current.has(id)) return;
+    if (!scope || !controller.hydrated) return;
+    // A push that lands while a read is in flight is not dropped: one more read runs when this one settles.
+    if (refreshing.current.has(id)) { again.current.add(id); return; }
     refreshing.current.add(id);
     try {
       const items = await client.conversationInboxList(scope);
       for (const item of items) observeSendAgainItem(sendAgainIntents.current, item);
       for (const item of items) if (item.state === 'delivered' && item.operation_id
         && ['pending', 'preparing'].includes((current.current[id]?.inbox ?? []).find((row) => row.item_id === item.item_id)?.state ?? '')) awaiting.current.add(item.operation_id);
-      backoff.current.delete(id);
-      const quiet = idle.current.get(id) ?? { backoff: new IdleBackoff(1000, 5000), at: 0 };
-      quiet.backoff.observe(items.map((item) => `${item.item_id}:${item.state}`).join('|')); quiet.at = Date.now(); idle.current.set(id, quiet);
       const previous = new Map((current.current[id]?.inbox ?? []).map((item) => [item.item_id, item.state]));
       const settled = items.some((item) => ['delivered', 'failed'].includes(item.state)
         && ['pending', 'preparing'].includes(previous.get(item.item_id) ?? ''));
@@ -79,29 +78,23 @@ export function useConversationInbox(client: HostClient, journal: ConversationJo
         if (local && local.timer === undefined) { held.current.delete(item.item_id); changed(); }
       }
     } catch (error) {
-      const failures = (backoff.current.get(id)?.failures ?? 0) + 1;
-      backoff.current.set(id, { failures, after: Date.now() + Math.min(30_000, 1000 * 2 ** Math.min(failures, 5)) });
       // A read that expired in the admission queue is back-pressure the bridge already summarizes, not something to act on.
       const cause = typedErrorOf(error)?.code ?? 'unavailable';
-      if (failures === 1) void client.uiEvent({ level: cause === 'reply-timeout' ? 'info' : 'warn', event: 'conversation.inbox.read_failed', surface: 'chat', conversation_id: id,
+      void client.uiEvent({ level: cause === 'reply-timeout' ? 'info' : 'warn', event: 'conversation.inbox.read_failed', surface: 'chat', conversation_id: id,
         cause }).catch(() => undefined);
-    } finally { refreshing.current.delete(id); }
+    } finally { refreshing.current.delete(id); if (again.current.delete(id)) void refresh(id); }
   }, [announce, client, current, mutate]);
+  // Inbox changes arrive as host pushes. The only other read is the first one for a hydrated conversation; a failed
+  // read is not retried on a timer (the next push, or the next action that refreshes, reads again).
+  useEffect(() => subscribeStateTopic(client, 'conversation.inbox', (scope) => { void refresh(scope); }), [client, refresh]);
   useEffect(() => {
-    const tick = () => {
-      for (const [id, controller] of Object.entries(current.current)) {
-        const busy = hasActiveConversationWork(controller)
-          || controller.inbox.some((item) => ['pending', 'preparing'].includes(item.state))
-          || [...held.current.values()].some((local) => local.chip.item.conversation_id === id);
-        // An idle open conversation re-reads at the idle backoff (1 s up to 5 s); work in flight stays at the 1 s tick.
-        const quiet = idle.current.get(id);
-        const due = busy || quiet === undefined || Date.now() - quiet.at >= quiet.backoff.delayMs();
-        if ((busy || id === activeID.current) && due && Date.now() >= (backoff.current.get(id)?.after ?? 0)) void refresh(id);
-      }
-    };
-    tick(); const timer = setInterval(tick, 1000);
-    return () => clearInterval(timer);
-  }, [activeID, current, refresh]);
+    for (const [id, controller] of Object.entries(journal.controllers)) {
+      const a = controller.attachment; if (a == null || !controller.hydrated) continue;
+      const key = id + ':' + a.attachment_id + ':' + a.attachment_revision;
+      if (firstRead.current.has(key)) continue;
+      firstRead.current.add(key); void refresh(id);
+    }
+  }, [journal.controllers, refresh]);
 
   const submit = useCallback(async (id: string, itemID: string, mode: 'accumulate' | 'interrupt') => {
     const local = held.current.get(itemID); const controller = current.current[id];

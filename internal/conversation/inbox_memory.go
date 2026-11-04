@@ -106,6 +106,10 @@ func (s *Store) MovePendingInbox(from, to seam.OpaqueID) int {
 			}
 		}
 	}
+	if moved > 0 {
+		notifyInbox(from)
+		notifyInbox(to)
+	}
 	s.log.Info("conversation.inbox.rehomed", "module", "conversation", "from_conversation_id", from, "to_conversation_id", to, "item_count", moved)
 	return moved
 }

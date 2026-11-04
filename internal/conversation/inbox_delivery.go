@@ -51,6 +51,7 @@ func (s *Store) cancelPendingInbox(item seam.InboxItem, cause string) bool {
 		return false
 	}
 	r.item.State, r.item.Cause, r.item.Revision = "cancelled", cause, r.item.Revision+1
+	notifyInbox(r.item.ConversationID)
 	s.finishInboxControl(r.item)
 	s.log.Info("conversation.inbox.goal_policy_decision", "module", "conversation", "conversation_id", r.item.ConversationID,
 		"item_id", r.item.ItemID, "state", r.item.State, "cause", cause, "revision", r.item.Revision)
@@ -66,6 +67,7 @@ func (f *flightMemory) prepareInboxItemsLocked(items []seam.InboxItem, operation
 		}
 		r.item.State, r.item.OperationID, r.item.Boundary, r.item.Sequence = "preparing", operationID, boundary, sequence
 		r.item.Revision++
+		notifyInbox(r.item.ConversationID)
 	}
 }
 
@@ -173,6 +175,7 @@ func (s *Store) finishOneInbox(ctx context.Context, f *flightMemory, id, operati
 	if state == "pending" {
 		r.item.OperationID, r.item.Boundary, r.item.Sequence, r.attempt = "", "", 0, ""
 	}
+	notifyInbox(r.item.ConversationID)
 	s.finishInboxControl(r.item)
 	return true, r.item, nil
 }

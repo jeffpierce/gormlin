@@ -76,7 +76,9 @@ type Deps struct {
 	ChildResultObservations    seam.ChildResultObservationReader
 	ChildResultCaptureRefusals seam.ChildResultCaptureRefusalReader
 	Lanes                      *Lanes
-	Log                        *slog.Logger
+	// StateSources own pushed topics (state_push.go); Publish hands each the router's sink.
+	StateSources []StateSource
+	Log          *slog.Logger
 	// StageRect consumes gormlin.stage.rect.v1 (w5b; route_stagerect.go).
 	StageRect StageRectHandler
 	// WindowControl consumes gormlin.window.control.v1 (w1-winroute;

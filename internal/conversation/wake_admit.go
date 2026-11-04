@@ -67,6 +67,9 @@ func (s *Store) withdrawWake(id seam.OpaqueID, cause string) {
 	f := s.flight()
 	f.mu.Lock()
 	delete(f.wakes, id)
+	if r := f.inbox[id]; r != nil {
+		notifyInbox(r.item.ConversationID)
+	}
 	delete(f.inbox, id)
 	f.mu.Unlock()
 	s.log.Info("conversation.wake.withdrawn", "module", "conversation", "work_origin_id", id, "cause", cause)

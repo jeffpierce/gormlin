@@ -5,14 +5,11 @@ import { typedErrorOf } from './transcriptModel';
 import { hydrateController, mergeControllerFrames, sameAttachment, sameModelChoiceObservation, observedModelChoice, type ConversationController } from './conversationControllerState';
 import { mergeNoticeHistory, noticeFromRow } from './conversationNotices';
 import { scopeOf } from './conversationControllerState';
-import { ConversationPollScheduler } from './conversationPollScheduler';
-import { ConversationPollCadence } from './conversationPollCadence';
+import { subscribeStateTopic } from '../bridge/stateTopic';
 
-const ANCILLARY_IDLE_MS = 15_000;
-
-const observationOf = (item: ConversationController | undefined): string => item === undefined ? '' :
-  [item.scannedSequence, item.throughSequence, item.coordinate.generation, item.notices.length, item.modelChoiceRevision,
-    item.attachment?.attachment_revision].join('|');
+/** The reads one conversation refresh runs. A host push names the one that moved; hydration and explicit polls run all. */
+type Parts = { readonly frames?: boolean; readonly choice?: boolean; readonly notices?: boolean };
+const ALL: Parts = { frames: true, choice: true, notices: true };
 
 /**
  * A failed or expired background read (a typed host failure such as reply-timeout) keeps the last observed
@@ -32,15 +29,13 @@ export function useConversationJournal(client: HostClient,
   const current = useRef<Record<string, ConversationController>>({});
   const epochs = useRef(new Map<string, number>());
   const polling = useRef(new Set<string>());
-  const pollScheduler = useRef<ConversationPollScheduler | null>(null);
-  if (pollScheduler.current === null) pollScheduler.current = new ConversationPollScheduler(2);
-  const selectedConversation = useRef<string | null>(null);
+  const wanted = useRef(new Map<string, Parts>());
+  const running = useRef(new Map<string, Promise<void>>());
+  const requested = useRef(new Set<string>());
   const hydrating = useRef(new Set<string>());
   const alive = useRef(true);
   const pollGeneration = useRef(0);
-  const cadence = useRef(new ConversationPollCadence());
   const retainedNotices = useRef(new Set<string>());
-  const ancillaryAt = useRef(new Map<string, number>());
   const write = useCallback((update: (items: Record<string, ConversationController>) => Record<string, ConversationController>) => {
     if (!alive.current) return;
     const next = update(current.current);
@@ -110,93 +105,103 @@ export function useConversationJournal(client: HostClient,
         surface: 'chat', conversation_id: id, cause }).catch(() => undefined);
     }
   }, [client, mutate]);
-  const pollSweep = useCallback(async (id: string, generation: number) => {
-    const isLive = () => alive.current && pollGeneration.current === generation;
-    if (!isLive() || polling.current.has(id)) return;
-    polling.current.add(id);
-    let moved = false;
-    try {
-      for (let pageNumber = 0; pageNumber < 10; pageNumber += 1) {
-        const before = current.current[id]; const a = before?.attachment;
-        if (a == null) return;
-        if (!before.hydrated) { await hydrate(id); return; }
-        const page = await client.conversationFrames({ conversation_id: id,
-          attachment_id: a.attachment_id, attachment_revision: a.attachment_revision,
-          after_sequence: before.scannedSequence, limit: 100 });
-        if (!isLive() || !sameAttachment(current.current[id]?.attachment ?? null, a)) return;
-        if (!Number.isSafeInteger(page.through_sequence) || page.through_sequence < before.scannedSequence
-          || page.has_more && page.through_sequence === before.scannedSequence
-          || page.frames.some((frame) => !Number.isSafeInteger(frame.conversation_sequence)
-            || frame.conversation_sequence <= before.scannedSequence || frame.conversation_sequence > page.through_sequence)) {
-          throw new Error('Saved frame replay returned an invalid scan cursor.');
-        }
-        if (page.frames.length > 0 || page.through_sequence > before.scannedSequence) moved = true;
-        // Merge into the latest state. A live frame or hydration may have
-        // arrived while the page request was in flight.
-        ingest(id, page.frames);
-        mutate(id, (latest) => sameAttachment(latest.attachment, a) ? mergeControllerFrames({ ...latest,
-          scannedSequence: Math.max(latest.scannedSequence, page.through_sequence) }, []) : latest);
-        await acknowledge(id);
-        if (!isLive()) return;
-        if (!page.has_more) break;
+  /** Reads the saved frames after the scan cursor (and hydrates first when the conversation has never been read). */
+  const readFrames = useCallback(async (id: string, isLive: () => boolean) => {
+    for (let pageNumber = 0; pageNumber < 10; pageNumber += 1) {
+      const before = current.current[id]; const a = before?.attachment;
+      if (a == null) return;
+      if (!before.hydrated) { await hydrate(id); if (!isLive() || current.current[id]?.hydrated !== true) return; continue; }
+      const page = await client.conversationFrames({ conversation_id: id,
+        attachment_id: a.attachment_id, attachment_revision: a.attachment_revision,
+        after_sequence: before.scannedSequence, limit: 100 });
+      if (!isLive() || !sameAttachment(current.current[id]?.attachment ?? null, a)) return;
+      if (!Number.isSafeInteger(page.through_sequence) || page.through_sequence < before.scannedSequence
+        || page.has_more && page.through_sequence === before.scannedSequence
+        || page.frames.some((frame) => !Number.isSafeInteger(frame.conversation_sequence)
+          || frame.conversation_sequence <= before.scannedSequence || frame.conversation_sequence > page.through_sequence)) {
+        throw new Error('Saved frame replay returned an invalid scan cursor.');
       }
-      // Frames are the change signal. The model choice and notice list are re-read when frames moved, on the
-      // first sweep after hydration, and otherwise at most every ANCILLARY_IDLE_MS, so an idle sweep is one read.
-      const now = Date.now();
-      if (!moved && now - (ancillaryAt.current.get(id) ?? 0) < ANCILLARY_IDLE_MS) return;
-      ancillaryAt.current.set(id, now);
-      await refreshChoice(id);
+      // Merge into the latest state. A live frame or hydration may have
+      // arrived while the page request was in flight.
+      ingest(id, page.frames);
+      mutate(id, (latest) => sameAttachment(latest.attachment, a) ? mergeControllerFrames({ ...latest,
+        scannedSequence: Math.max(latest.scannedSequence, page.through_sequence) }, []) : latest);
+      await acknowledge(id);
       if (!isLive()) return;
-      const item = current.current[id]; const scope = item && scopeOf(item);
-      if (scope) {
-        // Upgrade old local stacks as well as new notices. Stable event IDs
-        // make reconnect/retry idempotent and preserve occurrence history.
-        for (const row of item.notices) {
-          if (!isLive()) return;
-          const notice = noticeFromRow(item, row); if (!notice) continue;
-          for (const occurrence of notice.occurrences) if (!retainedNotices.current.has(occurrence.event_id)) {
-            await client.conversationNoticeRecord(scope, notice, occurrence.event_id);
-            if (!isLive()) return;
-            retainedNotices.current.add(occurrence.event_id);
-          }
-        }
-        const notices = await client.conversationNoticeList(scope);
+      if (!page.has_more) break;
+    }
+  }, [acknowledge, client, hydrate, ingest, mutate]);
+  const readNotices = useCallback(async (id: string, isLive: () => boolean) => {
+    const item = current.current[id]; const scope = item && scopeOf(item);
+    if (!item?.hydrated || !scope) return;
+    // Upgrade old local stacks as well as new notices. Stable event IDs
+    // make reconnect/retry idempotent and preserve occurrence history.
+    for (const row of item.notices) {
+      if (!isLive()) return;
+      const notice = noticeFromRow(item, row); if (!notice) continue;
+      for (const occurrence of notice.occurrences) if (!retainedNotices.current.has(occurrence.event_id)) {
+        await client.conversationNoticeRecord(scope, notice, occurrence.event_id);
         if (!isLive()) return;
-        mutate(id, (latest) => mergeControllerFrames({ ...latest, notices: mergeNoticeHistory(latest, notices) }, []));
+        retainedNotices.current.add(occurrence.event_id);
       }
+    }
+    const notices = await client.conversationNoticeList(scope);
+    if (!isLive()) return;
+    mutate(id, (latest) => mergeControllerFrames({ ...latest, notices: mergeNoticeHistory(latest, notices) }, []));
+  }, [client, mutate]);
+  const readParts = useCallback(async (id: string, parts: Parts) => {
+    const isLive = () => alive.current;
+    try {
+      if (parts.frames) await readFrames(id, isLive);
+      if (!isLive()) return;
+      if (parts.choice) await refreshChoice(id);
+      if (!isLive()) return;
+      if (parts.notices) await readNotices(id, isLive);
     } catch (error) {
       const fault = journalContractFault(error);
       if (fault && isLive()) mutate(id, (item) => ({ ...item, stale: fault }));
-    } finally { polling.current.delete(id); }
-  }, [acknowledge, client, hydrate, ingest, mutate, refreshChoice]);
-  const poll = useCallback((id: string) => {
+    }
+  }, [mutate, readFrames, readNotices, refreshChoice]);
+  /** Runs the named reads for one conversation; pushes that arrive while it runs are merged into one follow-up run. */
+  const request = useCallback((id: string, parts: Parts): Promise<void> => {
     if (!alive.current || current.current[id]?.attachment == null) return Promise.resolve();
-    const generation = pollGeneration.current;
-    // An explicit poll means something just happened: the conversation is active again, so its idle backoff restarts.
-    cadence.current.record(id, true, Date.now());
-    return pollScheduler.current!.schedule(id, selectedConversation.current, () => pollSweep(id, generation));
-  }, [pollSweep]);
+    wanted.current.set(id, { ...wanted.current.get(id), ...parts });
+    const existing = running.current.get(id);
+    if (existing) return existing;
+    const run = (async () => {
+      while (wanted.current.has(id)) {
+        const next = wanted.current.get(id)!; wanted.current.delete(id);
+        await readParts(id, next);
+      }
+    })().finally(() => { running.current.delete(id); });
+    running.current.set(id, run);
+    return run;
+  }, [readParts]);
+  const poll = useCallback((id: string) => request(id, ALL), [request]);
   useEffect(() => {
     alive.current = true;
-    const generation = ++pollGeneration.current;
-    const tick = () => {
-      if (!alive.current) return;
-      const attached = Object.keys(current.current).filter((id) => current.current[id]?.attachment != null);
-      cadence.current.retain(new Set(attached));
-      const selected = selectedConversation.current, now = Date.now();
-      const ids = attached.filter((id) => cadence.current.due(id, id === selected, now));
-      pollScheduler.current!.scheduleBatch(ids, selected, async (id) => {
-        const before = observationOf(current.current[id]);
-        await pollSweep(id, generation);
-        cadence.current.record(id, observationOf(current.current[id]) !== before, Date.now());
-      });
-    };
-    pollScheduler.current!.resume();
-    const timer = window.setInterval(tick, 1500);
-    tick();
-    return () => { alive.current = false; pollGeneration.current++; window.clearInterval(timer); pollScheduler.current!.pause(); };
-  }, [pollSweep]);
-  return { controllers, current, write, mutate, ingest, hydrate, poll, selectedConversation };
+    const unsubscribe = [
+      subscribeStateTopic(client, 'conversation.frames', (scope) => { void request(scope, { frames: true }); }),
+      subscribeStateTopic(client, 'conversation.notices', (scope) => { void request(scope, { notices: true }); }),
+      // A scope of "*" is the settings default, which every conversation's choice may reflect.
+      subscribeStateTopic(client, 'conversation.model_choice', (scope) => {
+        for (const id of scope === '*' ? Object.keys(current.current) : [scope]) void request(id, { choice: true });
+      }),
+    ];
+    return () => { alive.current = false; for (const stop of unsubscribe) stop(); };
+  }, [client, request]);
+  // The one read a conversation gets when it is attached and not yet hydrated; pushes keep it current after that.
+  // A failed first read is retried on the next state change, never on a timer.
+  useEffect(() => {
+    for (const [id, item] of Object.entries(controllers)) {
+      const a = item.attachment; if (a == null || item.hydrated) continue;
+      const key = id + ':' + a.attachment_id + ':' + a.attachment_revision;
+      if (requested.current.has(key)) continue;
+      requested.current.add(key);
+      void request(id, ALL).finally(() => { if (current.current[id]?.hydrated !== true) requested.current.delete(key); });
+    }
+  }, [controllers, request]);
+  return { controllers, current, write, mutate, ingest, hydrate, poll };
 }
 
 export type ConversationJournal = ReturnType<typeof useConversationJournal>;

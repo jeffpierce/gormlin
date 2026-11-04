@@ -57,6 +57,7 @@ func (s *Store) RecordConversationNotice(ctx context.Context, coord seam.Attachm
 	if err := s.keepNotice(ctx, *target); err != nil {
 		return *target, err
 	}
+	notifyState(seam.StateTopicConversationNotices, string(coord.ConversationID), int64(len(target.Occurrences)))
 	s.log.Info("conversation.notice.recorded", "module", "conversation", "conversation_id", coord.ConversationID,
 		"notice_id", target.NoticeID, "operation_id", target.AnchorOperationID, "code", target.Code, "occurrences", len(target.Occurrences))
 	return *target, nil

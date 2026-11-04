@@ -7,12 +7,27 @@ import (
 	"github.com/jeffpierce/gormlin/internal/hostwire"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"log/slog"
+	"sync"
 )
 
 type Router struct {
 	ch    seam.PageChannel
 	log   *slog.Logger
 	lanes *Lanes
+
+	stateOnce sync.Once
+	state     *statePublisher
+}
+
+// StateSource is a state owner that reports topic changes to the sink it is given.
+type StateSource interface {
+	SetStateChangeSink(seam.StateChangeSink)
+}
+
+// StateChanges returns the router's sink for pushed state topics.
+func (r *Router) StateChanges() seam.StateChangeSink {
+	r.stateOnce.Do(func() { r.state = newStatePublisher(r.ch, r.log) })
+	return r.state
 }
 
 // Attach registers ch.OnPageMessage and returns the Router that owns
