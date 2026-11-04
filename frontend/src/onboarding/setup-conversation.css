@@ -56,3 +56,4 @@
 @media (prefers-reduced-motion: reduce) {
   .setup__row, .setup__consent { transition: none; }
 }
+.setup__retry { margin-inline-start: 0.75rem; }

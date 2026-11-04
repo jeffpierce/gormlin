@@ -19,5 +19,5 @@ export function useOnboardingState(client: HostClient, ready: boolean) {
   }, [client, owner]);
   useEffect(() => { owner.setReady(ready); }, [owner, ready]);
   const state = observed.owner === owner ? observed.state : owner.snapshot();
-  return { ...state, accessibility, modelDefault, open: () => { accessibility.read(); modelDefault.read(); owner.open(); }, finish: (choice: OnboardingChoice) => owner.finish(choice) };
+  return { ...state, accessibility, modelDefault, open: () => { accessibility.read(); modelDefault.read(); owner.open(); }, finish: (choice: OnboardingChoice) => owner.finish(choice), retry: () => owner.retry() };
 }

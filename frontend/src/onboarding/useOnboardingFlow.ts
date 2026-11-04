@@ -87,6 +87,7 @@ export function useOnboardingFlow(client: HostClient, topology: ProviderTopology
       modelDefault.choose(onboardingModelSelection(models.inventory, route, modelId, mode)); setStep('ollama');
     } catch (cause) { failure(cause); }
   };
+  const [topologyRetry, setTopologyRetry] = useState(0);
   useEffect(() => {
     if (!connected || step !== 'provider' && models.inventory?.config_revision === view?.config_revision) return;
     let active = true;
@@ -106,9 +107,9 @@ export function useOnboardingFlow(client: HostClient, topology: ProviderTopology
     const stop = !reuse || step === 'model' && models.inventory && models.inventory.config_revision !== view?.config_revision
       ? subscribePushedRead(client, 'config', observe) : undefined;
     return () => { active = false; stop?.(); };
-  }, [connected?.accountId, connected?.routeInstanceId, models.inventory?.config_revision, reuse, step, topology.refresh, view?.config_revision]);
+  }, [connected?.accountId, connected?.routeInstanceId, models.inventory?.config_revision, reuse, step, topology.refresh, view?.config_revision, topologyRetry]);
   const chosenAccount = connected && reuse ? view?.accounts.find((row) => row.account_id === connected.accountId)?.label : undefined;
-  return { step, busy, error, connected, route, models, modelId, setModelId, mode, setMode, chosenAccount,
+  return { step, busy, error, retry: () => { setError(''); setTopologyRetry((value) => value + 1); }, connected, route, models, modelId, setModelId, mode, setMode, chosenAccount,
     account: { ...account, setRoute: (id: Parameters<typeof account.setRoute>[0]) => { resetChoice(); setCompatKind(null); account.setRoute(id); } },
     compat: { controller: compat, kind: compatKind, choose: (kind: CompatHostKind) => { resetChoice(); setCompatKind(kind); compat.choosePreset(kind); } },
     canContinueProvider: Boolean(connected) || (compatKind ? compat.canConnect : account.canConnect),

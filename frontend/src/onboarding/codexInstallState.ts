@@ -30,7 +30,7 @@ export class CodexInstallOwner {
   close(): void { this.panelOpen = false; this.publish(); }
   private publish(): void { if (this.alive) this.listener?.(this.snapshot()); }
   private failed(error: unknown): void {
-    const cause = setupCause(error); this.error = `Codex install state could not be confirmed (${cause}). It is read again when the host reports a change.`;
+    const cause = setupCause(error); this.error = `Codex install state could not be confirmed (${cause}). Check again to read it.`;
     this.report({ level: 'warn', event: 'codex.install_observation_failed', surface: this.surface, cause, operation_id: this.observation?.command_id });
     this.publish();
   }

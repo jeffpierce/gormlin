@@ -19,15 +19,13 @@ const message = (v: unknown) => v instanceof Error ? v.message : v && typeof v =
 const codeOf = (v: unknown): string | undefined => v && typeof v === 'object' && 'code' in v && typeof (v as { code?: unknown }).code === 'string' ? (v as { code: string }).code : undefined;
 const definitiveCodes = new Set(['ERR-BINDING-MISSING', 'ERR-BINDING-AMBIGUOUS', 'ERR-MODEL-SELECTION-HOLD', 'ERR-CONFIG-INVALID', 'ERR-CONFIG-STALE', 'ERR-AGENT-DISABLED', 'ERR-AGENT-UNAVAILABLE', 'ERR-CONVERSATION-MISSING', 'ERR-STANDING-ROUTE-STALE', 'ERR-ATTACHMENT-STALE', 'ERR-GENERATION-STALE', 'ERR-PROTOCOL-UNQUALIFIED']);
 const definitiveRejection = (v: unknown): boolean => { const code = codeOf(v); return code !== undefined && definitiveCodes.has(code); };
-const retryRequest = async <T,>(request: () => Promise<T>, onUnconfirmed?: () => void): Promise<T> => {
-  for (let attempt = 0; ; attempt++) {
-    try { return await request(); }
-    catch (cause) {
-      if (definitiveRejection(cause)) throw cause;
-      onUnconfirmed?.();
-      if (attempt >= 2) throw cause;
-      await new Promise<void>((resolve) => setTimeout(resolve, 300 * (attempt + 1)));
-    }
+// One attempt. A failure that is not a definitive refusal leaves the outcome unknown: the caller records it so the operator's
+// own Save reuses the same command id. Nothing is retried automatically.
+const once = async <T,>(request: () => Promise<T>, onUnconfirmed?: () => void): Promise<T> => {
+  try { return await request(); }
+  catch (cause) {
+    if (!definitiveRejection(cause)) onUnconfirmed?.();
+    throw cause;
   }
 };
 const createIntentKey = (agentID: string, timing: object, prompt: string, enabled: boolean): string =>
@@ -133,7 +131,7 @@ export function HeartbeatPanel({ client, agentID }: { readonly client: HostClien
     setBusy(true); setError(null);
     try {
       if (attempt.action === 'release') {
-        const o = await retryRequest(() => ownerClient.heartbeatRelease(attempt.command, attempt.scheduleID));
+        const o = await once(() => ownerClient.heartbeatRelease(attempt.command, attempt.scheduleID));
         if (!current()) return;
         setHistory((old) => ({ ...old, [attempt.scheduleID]: { occurrences: (old[attempt.scheduleID]?.occurrences ?? []).map((item) => item.occurrence_id === o.occurrence_id ? o : item), hasMore: old[attempt.scheduleID]?.hasMore ?? false } }));
         setStatus(`Occurrence ${o.due_sequence}: ${o.resolution}.`);
@@ -141,10 +139,10 @@ export function HeartbeatPanel({ client, agentID }: { readonly client: HostClien
         await observe(); return;
       }
       const saved = attempt.action === 'create'
-        ? await retryRequest(() => ownerClient.heartbeatCreate(attempt.command), () => {
+        ? await once(() => ownerClient.heartbeatCreate(attempt.command), () => {
             if (intentKey) unansweredCreate.current = { client: ownerClient, agentID: ownerAgent, intentKey, command: attempt.command };
           })
-        : await retryRequest(() => ownerClient.heartbeatUpdate(attempt.command));
+        : await once(() => ownerClient.heartbeatUpdate(attempt.command));
       if (!current()) return;
       if (attempt.action === 'create' && unansweredCreate.current?.command.command_id === attempt.command.command_id) unansweredCreate.current = null;
       mutationInFlight.current = false;
@@ -156,10 +154,11 @@ export function HeartbeatPanel({ client, agentID }: { readonly client: HostClien
     } catch (e) {
       if (live.current) {
         if (current()) {
+          void client.uiEvent({ level: 'warn', event: `heartbeat.${attempt.action}_failed`, surface: 'admin', cause: message(e).slice(0, 200) }).catch(() => undefined);
           if (attempt.action === 'create' && unansweredCreate.current?.command.command_id === attempt.command.command_id)
             setError(`${message(e)} The save may have completed. Gormlin will reuse this request if you press Save again with the same draft; an edited draft waits until this outcome is known.`);
           else if (definitiveRejection(e)) setError(message(e));
-          else setError(`${message(e)} Gormlin retried automatically but could not confirm the outcome. The saved heartbeat list is refreshing.`);
+          else setError(`${message(e)} The outcome is not confirmed. The saved heartbeat list is refreshing; check it, then try again.`);
         }
       }
     } finally { if (current()) { mutationInFlight.current = false; if (live.current) { setBusy(false); void observe(); } } }

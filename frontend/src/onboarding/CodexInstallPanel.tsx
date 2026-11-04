@@ -18,7 +18,7 @@ export function CodexInstallPanel({ installer }: { readonly installer: CodexInst
     {row?.exit_code !== undefined && <p>Installer exit code: {row.exit_code}</p>}
     {row?.process_error && <p role="alert">Process cause: {row.process_error}</p>}
     {row?.termination_error && <p role="alert">Cancellation cause: {row.termination_error}</p>}
-    {installer.error && <OnboardingStateRow state={stateFor('unavailable')} line={installer.error} live="alert" />}
+    {installer.error && <OnboardingStateRow state={stateFor('unavailable')} line={installer.error} live="alert" retry={{ run: () => void installer.read(), label: 'Check again' }} />}
     {found && <p>Start Codex and sign in using the exact external Codex home you want this account to use. Then check the provider again.</p>}
     <div className="setup__actions">
       {row?.codex_found === false && !active && <button type="button" className="setup__primary" disabled={installer.busy || !row || Boolean(installer.error)}

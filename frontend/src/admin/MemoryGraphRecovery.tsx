@@ -11,5 +11,6 @@ export function MemoryGraphRecovery({ controller: c }: {
     {pending && <p role="status">Checking the {pending.action === 'link' ? 'addition' : 'removal'} of {pending.database} #{pending.source_id} → #{pending.target_id} · {pending.relation_type} with Palace.</p>}
     {receipt && <p role="status">Saved {receipt.action === 'link' ? 'addition' : 'removal'}: {receipt.action === 'link' ? receipt.added : receipt.removed} stored {receipt.action === 'link' ? receipt.added === 1 ? 'row' : 'rows' : receipt.removed === 1 ? 'row' : 'rows'}. {receipt.database}: #{receipt.source_id} → #{receipt.target_id} · {receipt.relation_type}.</p>}
     {c.error && <p className="memoryRelationships__mutationError" role="alert">{c.error}</p>}
+    {pending && c.error && !c.busy && <button type="button" onClick={c.retry}>Retry</button>}
   </section>;
 }

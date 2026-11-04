@@ -16,13 +16,16 @@ export interface OnboardingStateRowProps {
   readonly cause?: string;
   /** 'alert' for a row a person must act on; the default 'status' does not steal focus. */
   readonly live?: 'status' | 'alert';
+  /** An explicit action the operator takes after a failure; nothing is retried on its own. */
+  readonly retry?: { readonly run: () => void; readonly label?: string };
 }
 
-export function OnboardingStateRow({ state, line, cause, live = 'status' }: OnboardingStateRowProps) {
+export function OnboardingStateRow({ state, line, cause, live = 'status', retry }: OnboardingStateRowProps) {
   return <p className={`setup__row setup__row--${state.kind}`} role={live}>
     <StatusIndicator state={state} className="setup__rowState" inheritColor />
     <span className="setup__rowLine">{line}</span>
     {cause !== undefined && <span className="setup__rowCause">{cause}</span>}
+    {retry !== undefined && <button type="button" className="setup__retry" onClick={retry.run}>{retry.label ?? 'Retry'}</button>}
   </p>;
 }
 

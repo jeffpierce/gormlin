@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { UIEventInput } from '../bridge/uiEventClient';
 import type { APIKeyConnectReply, APIKeyConnectCommand, APIKeyProvider } from '../bridge/generated/providers.gen';
 import { connectionCancelLine, type ProviderConnectionCancelReply } from '../bridge/providerConnectionCancel';
 export type APIKeyMetadata = Omit<APIKeyConnectCommand, 'secret'>;
-export type APIKeyStatus = 'idle' | 'connecting' | 'connected' | 'confirming' | 'interrupted' | 'failed';
+export type APIKeyStatus = 'idle' | 'connecting' | 'connected' | 'unconfirmed' | 'interrupted' | 'failed';
 export type APIKeyConnector = (request: APIKeyConnectCommand) => Promise<APIKeyConnectReply>;
 type CancelConnection = (commandID: string) => Promise<ProviderConnectionCancelReply>;
 type KeyRecord = {
@@ -21,23 +22,20 @@ const unknownOutcome = (value: unknown) => {
     return !(typeof error.code === 'string' && error.code.startsWith('ERR-')
         && !['ERR-HOST-STARTING', 'ERR-ROUTE-UNAVAILABLE'].includes(error.code));
 };
-/** Exact Connect intent and pasted secret live only in this mounted setup session. */
-export function useOnboardingAPIKeys(connect: APIKeyConnector | undefined, freshSetup = false, cancelConnection?: CancelConnection) {
+/**
+ * Exact Connect intent and pasted secret live only in this mounted setup session. One attempt per press: an outcome the
+ * host did not confirm is shown with its cause and keeps the same request, so pressing Connect again resends that same
+ * command id. Nothing is retried automatically.
+ */
+export function useOnboardingAPIKeys(connect: APIKeyConnector | undefined, freshSetup = false, cancelConnection?: CancelConnection,
+    report?: (event: UIEventInput) => Promise<unknown>) {
     const [values, setValues] = useState<Partial<Record<APIKeyProvider, string>>>({});
     const [records, setRecords] = useState<Records>({});
     const valuesRef = useRef(values), recordsRef = useRef(records), generation = useRef(0);
     const inFlight = useRef(new Set<APIKeyProvider>()), cancelled = useRef(new Set<APIKeyProvider>());
-    const waits = useRef(new Map<ReturnType<typeof setTimeout>, () => void>());
     const publish = useCallback((next: Records) => {
         recordsRef.current = next;
         setRecords(next);
-    }, []);
-    const wake = useCallback(() => {
-        for (const [timer, resolve] of waits.current) {
-            clearTimeout(timer);
-            resolve();
-        }
-        waits.current.clear();
     }, []);
     useEffect(() => {
         generation.current++;
@@ -53,11 +51,10 @@ export function useOnboardingAPIKeys(connect: APIKeyConnector | undefined, fresh
                 if (id)
                     void cancelConnection?.(id).catch(() => undefined);
             }
-            wake();
             valuesRef.current = {};
             recordsRef.current = {};
         };
-    }, [freshSetup, cancelConnection, publish, wake]);
+    }, [freshSetup, cancelConnection, publish]);
     const setValue = useCallback((provider: APIKeyProvider, value: string) => {
         if (inFlight.current.has(provider))
             return;
@@ -78,11 +75,10 @@ export function useOnboardingAPIKeys(connect: APIKeyConnector | undefined, fresh
         if (!connect || !secret || inFlight.current.has(provider))
             throw new Error('Enter a key before connecting this account.');
         const epoch = generation.current, request = recordsRef.current[provider]?.request ?? metadata;
-        let delay = 250;
         cancelled.current.delete(provider);
         inFlight.current.add(provider);
         try {
-            while (generation.current === epoch && !cancelled.current.has(provider)) {
+            if (generation.current === epoch && !cancelled.current.has(provider)) {
                 publish({
                     ...recordsRef.current, [provider]: {
                         request, status: 'connecting'
@@ -129,17 +125,13 @@ export function useOnboardingAPIKeys(connect: APIKeyConnector | undefined, fresh
                     }
                     publish({
                         ...recordsRef.current, [provider]: {
-                            request, status: 'confirming', error: messageOf(cause)
+                            request, status: 'unconfirmed',
+                            error: `${messageOf(cause)} The outcome is not confirmed; Connect again resends this same request.`
                         }
                     });
-                    await new Promise<void>(resolve => {
-                        const timer = setTimeout(() => {
-                            waits.current.delete(timer);
-                            resolve();
-                        }, delay);
-                        waits.current.set(timer, resolve);
-                    });
-                    delay = Math.min(4000, delay * 2);
+                    void report?.({ level: 'warn', event: 'provider.key_connect_unconfirmed', surface: 'admin', cause: messageOf(cause).slice(0, 200),
+                        fields: { provider, command_id: request.command_id } }).catch(() => undefined);
+                    throw cause;
                 }
             }
             throw Object.assign(new Error('Cancellation requested; this same connection intent is retained for reconciliation.'), {
@@ -149,13 +141,12 @@ export function useOnboardingAPIKeys(connect: APIKeyConnector | undefined, fresh
         finally {
             inFlight.current.delete(provider);
         }
-    }, [connect, publish]);
+    }, [connect, publish, report]);
     const cancelKey = useCallback(async (provider: APIKeyProvider) => {
         const record = recordsRef.current[provider], epoch = generation.current;
         if (!record || !cancelConnection)
             throw new Error('There is no connection command to cancel.');
         cancelled.current.add(provider);
-        wake();
         const reply = await cancelConnection(record.request.command_id);
         if (generation.current === epoch) {
             const current = recordsRef.current[provider] ?? record;
@@ -166,7 +157,7 @@ export function useOnboardingAPIKeys(connect: APIKeyConnector | undefined, fresh
             });
         }
         return reply;
-    }, [cancelConnection, publish, wake]);
+    }, [cancelConnection, publish]);
     return {
         value: (provider: APIKeyProvider) => values[provider] ?? '', setValue,
         status: (provider: APIKeyProvider) => records[provider]?.status ?? 'idle',
