@@ -58,7 +58,7 @@ func (r *Router) handle(kind string, raw json.RawMessage, deps Deps) {
 		module = seam.ModulePoll
 		deps.Lanes.MarkPoll(env.CorrelationID)
 	}
-	log := r.log.With("module", string(module), "correlation_id", env.CorrelationID)
+	log := newRouteLogger(r.log, string(module), env.CorrelationID)
 	log.Info("bridge: receive", "kind", env.Kind, "schema", env.SchemaVersion, "bytes", len(raw))
 	if !KnownSchema(env.Kind, env.SchemaVersion) {
 		typed := UnknownSchemaError(env)
