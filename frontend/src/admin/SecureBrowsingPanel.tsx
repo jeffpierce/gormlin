@@ -1,3 +1,4 @@
+import { subscribePushedRead } from '../bridge/stateTopic';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { SecureBrowsingView, SessionView } from '../bridge/secureBrowsingClient';
@@ -39,13 +40,12 @@ export function SecureBrowsingPanel({ client, onOpenBrowser }: { readonly client
     try { const next = await client.secureBrowsingRead(); if (mounted.current) { setView(next); setDraft((current) => current ?? draftOf(next)); } }
     catch (cause) { if (mounted.current) setError(adminErrorText(cause, 'Secure browsing state could not be read.')); }
   }, [client]);
-  useEffect(() => { mounted.current = true; void read(); return () => { mounted.current = false; }; }, [read]);
-  const waiting = view?.session.state === 'signing_in' || view?.session.state === 'restoring';
+  // The page is read once, and again whenever the host reports a sign-in started, completed, failed, ended or restored.
   useEffect(() => {
-    if (!waiting) return undefined;
-    const timer = window.setInterval(() => { void read(); }, 2000);
-    return () => window.clearInterval(timer);
-  }, [waiting, read]);
+    mounted.current = true;
+    const stop = subscribePushedRead(client, 'secure_browsing', read);
+    return () => { mounted.current = false; stop(); };
+  }, [client, read]);
   const run = async (work: () => Promise<SecureBrowsingView>, done: string, resetDraft = false) => {
     setBusy(true); setError(null); setStatus(null);
     try {

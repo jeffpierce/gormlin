@@ -291,6 +291,9 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 		normal.deps.StateSources = append(normal.deps.StateSources, browser.webmcp)
 	}
 	normal.deps.StateSources = append(normal.deps.StateSources, pools, heartbeatStore)
+	if identity != nil {
+		normal.deps.StateSources = append(normal.deps.StateSources, identity)
+	}
 	if w.computer != nil {
 		normal.deps.StateSources = append(normal.deps.StateSources, w.computer)
 	}

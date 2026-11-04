@@ -59,6 +59,7 @@ func (a *Authority) installLocked(s *session) uint64 {
 	a.stopTimerLocked()
 	a.session, a.restoring, a.cause = s, false, ""
 	a.gen++
+	a.changed()
 	gen := a.gen
 	// The floor stops a refresh loop when the provider's clock runs behind ours.
 	delay := max(s.refreshAt(a.now()).Sub(a.now()), refreshRetry)
@@ -193,6 +194,7 @@ func (a *Authority) endSession(gen uint64, reason string, removeSealed bool) {
 	a.stopTimerLocked()
 	a.session, a.cause = nil, reason
 	a.gen++
+	a.changed()
 	a.mu.Unlock()
 	if removeSealed {
 		a.unseal(reason)
@@ -210,6 +212,7 @@ func (a *Authority) SignOut(_ context.Context, reason string) {
 	}
 	a.stopTimerLocked()
 	a.session, a.restoring = nil, false
+	a.changed()
 	if reason != "operator" {
 		a.cause = reason
 	} else {
@@ -254,6 +257,7 @@ func (a *Authority) Start() {
 	}
 	a.mu.Lock()
 	a.restoring = true
+	a.changed()
 	gen := a.gen
 	a.mu.Unlock()
 	go a.restore(gen, session{issuer: sealed.Issuer, clientID: sealed.ClientID, sub: sealed.Sub, nonce: sealed.Nonce, refreshToken: sealed.RefreshToken}, 1)
@@ -276,6 +280,7 @@ func (a *Authority) restore(gen uint64, sealed session, attempt int) {
 			a.timer = time.AfterFunc(refreshRetry, func() { a.restore(gen, sealed, attempt+1) })
 		} else {
 			a.restoring, a.cause = false, "restore_failed: "+err.Error()
+			a.changed()
 		}
 		a.mu.Unlock()
 		a.log.Warn("sso.refresh.failed", "receipt", true, "restore", true, "attempt", attempt, "retry", retry,
@@ -295,5 +300,6 @@ func (a *Authority) restore(gen uint64, sealed session, attempt int) {
 func (a *Authority) setCause(cause string) {
 	a.mu.Lock()
 	a.cause = cause
+	a.changed()
 	a.mu.Unlock()
 }

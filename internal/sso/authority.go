@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -58,6 +59,7 @@ type Authority struct {
 	cause     string // why the last sign-in, refresh or session failed or ended
 	gen       uint64 // bumped on every session change; async work compares it
 	timer     *time.Timer
+	sink      atomic.Pointer[stateSinkBox]
 }
 
 type providerEntry struct {

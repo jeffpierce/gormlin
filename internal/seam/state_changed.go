@@ -26,6 +26,7 @@ const (
 	StateTopicConversationActivity StateTopic = "conversation.activity"
 	StateTopicHeartbeat            StateTopic = "heartbeat"
 	StateTopicComputerUse          StateTopic = "computer_use"
+	StateTopicSecureBrowsing       StateTopic = "secure_browsing"
 	StateTopicDiagnostics             StateTopic = "diagnostics"
 	StateTopicCaptureRefusals         StateTopic = "child_capture_refusals"
 	StateTopicConfig                  StateTopic = "config"
