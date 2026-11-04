@@ -27,6 +27,8 @@ export type HostClient = ReturnType<typeof composeClientRequests> & {
   uiEvent(input: UIEventInput): Promise<UIEventReply>;
   loadTranscript(conversation_id: string | null): Promise<TranscriptReply>;
   sendRaw(env: FlatEnvelope): Promise<void>;
+  /** The page's one request path: every request declares the reply schemas it will accept. */
+  request: ClientRequest;
   subscribeErrors(fn: (reply: BridgeErrorReply) => void): () => void;
   subscribeEvents(fn: (event: SchemaEvent) => void): () => void;
 };
@@ -250,7 +252,7 @@ export function createHostClient(options: HostClientOptions = {}): HostClient {
       observeCoordinates({ ...coordinates, conversation_head_id: reply.head_id, conversation_generation: reply.generation });
     }
   });
-  return { ...composeClientRequests(request, subscribeEvents, recovery), ready, lastReady, hostState, send, cancel, loadTranscript, sendRaw, subscribeErrors, subscribeEvents };
+  return { ...composeClientRequests(request, subscribeEvents, recovery), ready, lastReady, hostState, send, cancel, loadTranscript, sendRaw, request, subscribeErrors, subscribeEvents };
 }
 
 // One client per page. Every host message reaches every client on the shared transport, and a client

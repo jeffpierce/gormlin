@@ -12,7 +12,7 @@
 // uses the same observed-state reply path after each explicit window action.
 import type { MouseEvent as ReactMouseEvent } from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { createTransport } from '../bridge/transport';
+import { pageHostClient } from '../bridge/client';
 import { Schema } from '../bridge/schemas';
 import type { WindowControlAction, WindowObservedState } from '../bridge/generated/hostEvents.gen';
 import { recordDiagnosticMetadata } from '../diagnostic/metadataRing';
@@ -54,39 +54,19 @@ function RestoreGlyph() {
 }
 
 export function Titlebar({ firstRun = false }: { readonly firstRun?: boolean }) {
-  const transport = useMemo(() => createTransport(), []);
+  const client = useMemo(() => pageHostClient(), []);
   const isMac = typeof navigator !== 'undefined' && navigator.platform.startsWith('Mac');
   const [state, setState] = useState<ObservedState>('pending');
-  const pendingRef = useRef<Set<string>>(new Set());
-
-  useEffect(() => transport.subscribe((env) => {
-    if (env.schema_version !== Schema.WindowControl) return;
-    const isReply = env.kind === 'reply';
-    const observed = isReply ? readObservedState(env.payload) : null;
-    const pending = isReply && observed !== null && pendingRef.current.delete(env.correlation_id);
-    // Body-free receipt for the live seam: this distinguishes a missing page
-    // delivery/correlation from a malformed observed-state payload without
-    // putting transport details into the titlebar UI.
-    recordDiagnosticMetadata('titlebar.window-control.reply', {
-      kind: env.kind,
-      correlation_id: env.correlation_id,
-      matched: pending,
-      observed_state: observed,
-    });
-    if (pending && observed !== null) setState(observed);
-  }), [transport]);
 
   const sendAction = useCallback((action: WindowControlAction) => {
-    const correlation_id = correlationId();
-    pendingRef.current.add(correlation_id);
-    const sent = transport.send({ kind: 'command', schema_version: Schema.WindowControl, correlation_id, payload: { action } });
-    if (!sent.ok) pendingRef.current.delete(correlation_id);
-    recordDiagnosticMetadata('titlebar.window-control.send', {
-      correlation_id,
-      action,
-      sent: sent.ok,
-    });
-  }, [transport]);
+    recordDiagnosticMetadata('titlebar.window-control.send', { action, sent: true });
+    client.request('command', Schema.WindowControl, { action }, [Schema.WindowControl]).then((payload) => {
+      const observed = readObservedState(payload);
+      // Body-free receipt: a reply whose observed state is malformed is distinguishable from a missing delivery.
+      recordDiagnosticMetadata('titlebar.window-control.reply', { action, matched: observed !== null, observed_state: observed });
+      if (observed !== null) setState(observed);
+    }, () => { recordDiagnosticMetadata('titlebar.window-control.send', { action, sent: false }); });
+  }, [client]);
 
   useEffect(() => {
     if (!isMac) sendAction('read-state');

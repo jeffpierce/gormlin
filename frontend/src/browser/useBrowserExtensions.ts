@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { createTransport } from '../bridge/transport';
-import { Schema } from '../bridge/schemas';
+import { pageHostClient } from '../bridge/client';
 import { SchemaBrowserExtensions as BROWSER_EXTENSIONS, extensionsFromEvent, extensionsReplyOf, type BrowserExtension, type BrowserExtensionsAction, type ExtensionsReply } from './browserExtensionsClient';
 import type { BrowserExtensionsCommand } from '../bridge/generated/browserExtensions.gen';
 
@@ -8,8 +7,6 @@ const REPLY_MS = 20_000;
 // The host bounds the folder chooser at ten minutes; the page waits slightly longer so the host's answer wins.
 const PICK_MS = 10 * 60_000 + 15_000;
 const MAX_PENDING = 8;
-
-interface Pending { readonly action: BrowserExtensionsAction; readonly resolve: (reply: ExtensionsReply) => void; readonly reject: (error: Error) => void; readonly timer: ReturnType<typeof setTimeout> }
 
 export interface BrowserExtensionsApi {
   /** null until the first list arrives. */
@@ -31,48 +28,33 @@ const messageOf = (cause: unknown): string => cause instanceof Error ? cause.mes
 
 /** Owns the panel's view of the host's extension list: one list request on mount, then the host's pushes. */
 export function useBrowserExtensions(): BrowserExtensionsApi {
-  const transport = useMemo(() => createTransport(), []);
-  const pending = useRef(new Map<string, Pending>());
+  const client = useMemo(() => pageHostClient(), []);
+  const waiting = useRef(0);
+  const mounted = useRef(true);
   const pushes = useRef(0);
   const [extensions, setExtensions] = useState<readonly BrowserExtension[] | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
 
-  useEffect(() => transport.subscribe((env) => {
-    if (env.schema_version === BROWSER_EXTENSIONS && env.kind === 'event') {
-      try { setExtensions(extensionsFromEvent(env.payload)); pushes.current += 1; } catch (cause) { setError(messageOf(cause)); }
-      return;
-    }
-    const waiting = env.kind === 'reply' ? pending.current.get(env.correlation_id) : undefined;
-    if (waiting === undefined) return;
-    pending.current.delete(env.correlation_id);
-    clearTimeout(waiting.timer);
-    if (env.schema_version === Schema.BridgeError) {
-      const payload = env.payload as Record<string, unknown> | null;
-      waiting.reject(new Error(typeof payload?.message === 'string' ? payload.message : 'The extension request was refused.'));
-    } else if (env.schema_version === BROWSER_EXTENSIONS) {
-      try { waiting.resolve(extensionsReplyOf(env.payload, waiting.action)); } catch (cause) { waiting.reject(cause instanceof Error ? cause : new Error(messageOf(cause))); }
-    } else {
-      waiting.reject(new Error('The host answered the extension request with an unexpected message.'));
-    }
-  }), [transport]);
+  useEffect(() => client.subscribeEvents((event) => {
+    if (event.schema_version !== BROWSER_EXTENSIONS) return;
+    try { setExtensions(extensionsFromEvent(event.payload)); pushes.current += 1; } catch (cause) { setError(messageOf(cause)); }
+  }), [client]);
 
-  useEffect(() => () => {
-    pending.current.forEach((waiting) => { clearTimeout(waiting.timer); waiting.reject(new Error('The Browser surface closed.')); });
-    pending.current.clear();
-  }, []);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
-  const send = useCallback((command: BrowserExtensionsCommand): Promise<ExtensionsReply> => new Promise((resolve, reject) => {
-    if (pending.current.size >= MAX_PENDING) { reject(new Error('Too many extension requests are waiting on the host.')); return; }
-    const correlation_id = uuid();
-    const timer = setTimeout(() => {
-      pending.current.delete(correlation_id);
-      reject(new Error('The host did not answer the extension request.'));
-    }, command.action === 'pick_folder' ? PICK_MS : REPLY_MS);
-    pending.current.set(correlation_id, { action: command.action, resolve, reject, timer });
-    const sent = transport.send({ kind: 'command', schema_version: BROWSER_EXTENSIONS, correlation_id, payload: { ...command } });
-    if (!sent.ok) { pending.current.delete(correlation_id); clearTimeout(timer); reject(new Error('The native host is unavailable.')); }
-  }), [transport]);
+  const send = useCallback(async (command: BrowserExtensionsCommand): Promise<ExtensionsReply> => {
+    if (waiting.current >= MAX_PENDING) throw new Error('Too many extension requests are waiting on the host.');
+    waiting.current += 1;
+    try {
+      const payload = await client.request('command', BROWSER_EXTENSIONS, { ...command }, [BROWSER_EXTENSIONS], command.action === 'pick_folder' ? PICK_MS : REPLY_MS);
+      return extensionsReplyOf(payload, command.action);
+    } catch (cause) {
+      if (cause instanceof Error) throw cause;
+      const text = typeof cause === 'object' && cause !== null && 'message' in cause && typeof cause.message === 'string' ? cause.message : '';
+      throw new Error(text || 'The host did not answer the extension request.');
+    } finally { waiting.current -= 1; }
+  }, [client]);
 
   const run = useCallback(async (key: string, work: () => Promise<void>): Promise<void> => {
     setBusy(key); setError('');
