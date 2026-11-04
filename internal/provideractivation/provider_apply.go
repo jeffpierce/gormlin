@@ -72,7 +72,7 @@ func (a *Authority) applyProvidersHeld(ctx context.Context, input ProviderComman
 	}
 	p, err := a.prepareProvider(ctx, cmd, bootstrap, automatic)
 	if err != nil {
-		a.logProviderFailure("prepare", cmd.Config, "", err)
+		a.logProviderFailure("prepare", cmd, "", err)
 		return config.ProviderCommandReceipt{}, err
 	}
 	p.runtimeExpected = p.prior.Revision
@@ -95,7 +95,7 @@ func (a *Authority) applyProvidersHeld(ctx context.Context, input ProviderComman
 		return receipt, activationErr
 	}
 	if state != providerruntime.Committed {
-		a.logProviderFailure("publication", cmd.Config, p.attempt, activationErr)
+		a.logProviderFailure("publication", cmd, p.attempt, activationErr)
 		_ = a.runtime.Abort(context.Background(), p.candidate)
 		discardProviderCredentials(p)
 		return receipt, activationErr

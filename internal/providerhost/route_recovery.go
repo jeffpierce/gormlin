@@ -29,6 +29,7 @@ type routeRecovery struct {
 	backoff   map[string]time.Duration
 	blocked   map[string]recoveryDependency
 	invalid   map[string]int
+	streaks   map[string]recoveryStreak
 	nextID    uint64
 	workers   sync.WaitGroup
 	done      chan struct{}
@@ -45,7 +46,8 @@ func newRouteRecovery(ctx context.Context, resources *Resources, authority *conf
 	ctx, cancel := context.WithCancel(ctx)
 	r := &routeRecovery{ctx: ctx, cancel: cancel, resources: resources, authority: authority, log: log,
 		running: map[string]*recoveryAttempt{}, next: map[string]time.Time{}, backoff: map[string]time.Duration{},
-		blocked: map[string]recoveryDependency{}, invalid: map[string]int{}, done: make(chan struct{})}
+		blocked: map[string]recoveryDependency{}, invalid: map[string]int{}, streaks: map[string]recoveryStreak{},
+		done: make(chan struct{})}
 	go r.loop()
 	return r
 }
@@ -131,39 +133,46 @@ func (r *routeRecovery) start(row providerruntime.RouteUnavailable) *recoveryAtt
 	r.running[id] = a
 	r.nextID++
 	attemptID := r.nextID
+	// A retry of the row this route already failed on, already reported.
+	quiet := r.repeating(id, row)
 	r.workers.Add(1)
 	go func() {
 		defer r.workers.Done()
 		started := time.Now()
-		r.log.Info("provider route recovery started", "module", "providerhost", "route_instance_id", id,
+		level := slog.LevelInfo
+		if quiet {
+			level = slog.LevelDebug
+		}
+		r.log.Log(r.ctx, level, "provider route recovery started", "module", "providerhost", "route_instance_id", id,
 			"route_type_id", row.RouteTypeID, "generation", row.Generation, "command_id", row.CommandID,
-			"recovery_attempt_id", attemptID, "account_id", row.AccountID, "cause", row.Cause)
-		a.err = r.resources.reactivateRoutes(r.ctx, r.authority, []string{id})
+			"recovery_attempt_id", attemptID, "account_id", row.AccountID, "cause", row.Cause, "repeat", quiet)
+		a.err = r.resources.reactivateRoutes(r.ctx, r.authority, []string{id}, quiet)
 		cause := startupCause(a.err)
 		dependencyPath := ""
 		if cause == "binary_unavailable" && row.RouteTypeID == "RT-OPENAI-SUBSCRIPTION-APPSERVER" {
 			dependencyPath = r.savedExecutable(id, string(row.AccountID), string(row.RouteTypeID))
 		}
+		var note recoveryNote
 		r.mu.Lock()
 		delete(r.running, id)
+		priorFailures := r.streaks[id].failures
 		if a.err == nil {
 			delete(r.next, id)
 			delete(r.backoff, id)
 			delete(r.blocked, id)
 			delete(r.invalid, id)
+			delete(r.streaks, id)
 		} else {
-			r.recordRecoveryFailure(id, row, cause, dependencyPath, a.err)
+			note = r.recordRecoveryFailure(id, row, cause, dependencyPath, a.err)
 		}
 		close(a.done)
 		r.mu.Unlock()
 		if a.err != nil {
-			r.log.Warn("provider route recovery failed", "module", "providerhost", "route_instance_id", id,
-				"route_type_id", row.RouteTypeID, "generation", row.Generation, "command_id", row.CommandID,
-				"recovery_attempt_id", attemptID, "cause", cause, "elapsed_ms", time.Since(started).Milliseconds())
+			r.logRecoveryFailure(id, row, attemptID, cause, time.Since(started), note)
 		} else {
 			r.log.Info("provider route recovered", "module", "providerhost", "route_instance_id", id,
 				"route_type_id", row.RouteTypeID, "generation", row.Generation, "command_id", row.CommandID,
-				"recovery_attempt_id", attemptID, "elapsed_ms", time.Since(started).Milliseconds())
+				"recovery_attempt_id", attemptID, "elapsed_ms", time.Since(started).Milliseconds(), "prior_failures", priorFailures)
 		}
 	}()
 	return a
@@ -197,6 +206,7 @@ func (r *routeRecovery) loop() {
 					r.mu.Unlock()
 					continue
 				}
+				r.releaseChangedStreak(id, row)
 				due := !now.Before(r.next[string(row.RouteInstanceID)])
 				blocked := r.blocked[string(row.RouteInstanceID)]
 				r.mu.Unlock()

@@ -31,6 +31,10 @@ type Authority struct {
 	qualifications  map[string]CredentialQualification
 	mu              sync.RWMutex
 	closed          bool
+	// metadataCauses is the last reported unavailable cause per metadata
+	// target, so a repeating cause is not a WARN per poll.
+	metadataMu     sync.Mutex
+	metadataCauses map[string]string
 }
 
 func New(options Options) (*Authority, error) {

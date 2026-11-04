@@ -1,17 +1,19 @@
 package provideractivation
 
 import (
+	"context"
 	"errors"
+	"log/slog"
 	"strings"
 	"syscall"
 
-	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/credentialauthority"
 	"github.com/jeffpierce/gormlin/internal/providerruntime"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func (a *Authority) logProviderFailure(phase string, cmd config.ProviderCommand, attempt seam.OpaqueID, err error) {
+func (a *Authority) logProviderFailure(phase string, command ProviderCommand, attempt seam.OpaqueID, err error) {
+	cmd := command.Config
 	cause := routeFailureCause(err)
 	code := ""
 	var typed seam.TypedError
@@ -31,10 +33,14 @@ func (a *Authority) logProviderFailure(phase string, cmd config.ProviderCommand,
 	if errors.As(err, &authority) && authority != nil && authority.HoldInfo != nil {
 		holdID, holdAction = boundedDiagnosticID(authority.HoldInfo.ID), boundedDiagnosticID(authority.HoldInfo.Action)
 	}
-	a.log.Warn("provider command failed", "module", "config", "component", "provider-activation",
+	level := slog.LevelWarn
+	if command.QuietRepeat {
+		level = slog.LevelDebug
+	}
+	a.log.Log(context.Background(), level, "provider command failed", "module", "config", "component", "provider-activation",
 		"phase", phase, "command_id", boundedDiagnosticID(string(cmd.CommandID)),
 		"attempt_id", attempt, "expected_revision", cmd.ExpectedRevision,
-		"error_code", code, "cause_type", cause, "errno", diagnosticErrno(err), "failure_id", holdID, "recovery_action", holdAction)
+		"error_code", code, "cause_type", cause, "errno", diagnosticErrno(err), "failure_id", holdID, "recovery_action", holdAction, "repeat", command.QuietRepeat)
 }
 
 func boundedDiagnosticID(value string) string {
