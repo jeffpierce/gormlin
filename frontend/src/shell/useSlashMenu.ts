@@ -29,7 +29,8 @@ export function useSlashMenu({ draft, disabled, setDraft, run }: SlashMenuInput)
   const rows = disabled || dismissed === draft ? [] : slashRows(draft, showAll);
   const open = rows.length > 0;
   useEffect(() => { setActive(0); }, [draft, showAll]);
-  useEffect(() => { if (slashRows(draft, false).length === 0) setShowAll(false); }, [draft]);
+  // Every reopening starts in the short view.
+  useEffect(() => { if (!open) setShowAll(false); }, [open]);
   const current = Math.min(active, Math.max(rows.length - 1, 0));
 
   function choose(index: number, how: 'enter' | 'tab' | 'click'): void {
@@ -42,7 +43,7 @@ export function useSlashMenu({ draft, disabled, setDraft, run }: SlashMenuInput)
     }
     const ran = how !== 'tab' && row.run_on_enter && run(row.text);
     recordDiagnosticMetadata('composer.slash.choose', { command: row.text, row: index, how, action: ran ? 'run' : 'insert' }, 'debug');
-    if (!ran) setDraft(row.text);
+    if (!ran) setDraft(row.takes_message ? `${row.text} ` : row.text);
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>): boolean {

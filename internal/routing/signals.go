@@ -5,6 +5,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/jeffpierce/gormlin/contracts/catalog"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -49,14 +50,7 @@ func SignalsFrom(cmd seam.SendCommand) Signals {
 	return s
 }
 
-// hintOf recognizes a leading /deep or /quick as a whole word.
+// hintOf recognizes a leading /deep or /quick as a whole word; the commands are defined in contracts/catalog/slash-commands.v1.json.
 func hintOf(text string) string {
-	t := strings.TrimLeftFunc(text, unicode.IsSpace)
-	for _, hint := range []string{"deep", "quick"} {
-		rest, ok := strings.CutPrefix(strings.ToLower(t), "/"+hint)
-		if ok && (rest == "" || unicode.IsSpace([]rune(rest)[0])) {
-			return hint
-		}
-	}
-	return ""
+	return catalog.SlashRoutingHint(strings.TrimLeftFunc(text, unicode.IsSpace))
 }
