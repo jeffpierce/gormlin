@@ -51,7 +51,7 @@ func Open(dataRoot string) (*Jar, error) {
 	log := slog.Default().With("module", "securejar")
 	f, err := sealedfile.Open(dataRoot, "cookies")
 	if err != nil {
-		log.Warn("secure jar not opened", "cause", err.Error())
+		log.Warn("secure jar not opened", "effect", "secure browsing runs without a persistent cookie jar; sign-ins are not remembered across restarts", "cause", err.Error())
 		return nil, err
 	}
 	log.Debug("secure jar opened")
@@ -68,16 +68,16 @@ func (j *Jar) Load(now time.Time) ([]Cookie, error) {
 		return nil, nil
 	}
 	if err != nil {
-		j.log.Warn("secure jar load failed", "cause", err.Error(), "duration", time.Since(start))
+		j.log.Error("secure jar load failed", "effect", "the secure browsing cookie jar is not loaded; saved cookies are not restored", "cause", err.Error(), "duration", time.Since(start))
 		return nil, err
 	}
 	var b body
 	if err := json.Unmarshal(raw, &b); err != nil {
-		j.log.Warn("secure jar load failed", "cause", "body is not valid JSON", "bytes", len(raw))
+		j.log.Warn("secure jar load failed", "effect", "the secure browsing cookie jar is not loaded; saved cookies are not restored", "cause", "body is not valid JSON", "bytes", len(raw))
 		return nil, fmt.Errorf("securejar: body is not valid: %w", err)
 	}
 	if b.V != bodyVersion {
-		j.log.Warn("secure jar load failed", "cause", "unknown body version", "version", b.V)
+		j.log.Warn("secure jar load failed", "effect", "the secure browsing cookie jar is not loaded; saved cookies are not restored", "cause", "unknown body version", "version", b.V)
 		return nil, fmt.Errorf("securejar: unknown body version %d", b.V)
 	}
 	out := make([]Cookie, 0, len(b.Cookies))

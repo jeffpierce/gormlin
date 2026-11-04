@@ -20,7 +20,7 @@ type announcedState map[seam.OpaqueID][len(budgetThresholds)]bool
 func (s *Store) seedAnnounced(ctx context.Context) {
 	budget, err := s.sessionBudget(ctx)
 	if err != nil {
-		s.log.Warn("usage: session budget unreadable at start", "module", "usage",
+		s.log.Warn("usage: session budget unreadable at start", "effect", "session budget thresholds already passed may be announced again", "module", "usage",
 			"decision", "announced_not_seeded", "cause", err.Error())
 		return
 	}

@@ -98,7 +98,7 @@ func optionalOpenAIUnixSeconds(raw json.RawMessage, modelID string) *time.Time {
 	}
 	var value int64
 	if json.Unmarshal(raw, &value) != nil || value < 0 || value > 253402300799 {
-		slog.Warn("provider model optional metadata ignored", "provider", "openai", "model_id", modelID, "field", "created", "cause", "invalid_timestamp")
+		slog.Debug("provider model optional metadata ignored", "provider", "openai", "model_id", modelID, "field", "created", "cause", "invalid_timestamp")
 		return nil
 	}
 	created := time.Unix(value, 0).UTC()

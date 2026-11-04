@@ -66,7 +66,7 @@ func (a *Authority) notePersist(subject string, err error) {
 	}
 	a.mu.Unlock()
 	if err != nil {
-		a.log.Warn("sso: refresh token not sealed; the session ends when Gormlin exits", "receipt", true,
+		a.log.Warn("sso: refresh token not sealed; the session ends when Gormlin exits", "effect", "the sign-in session ends when Gormlin exits and must be repeated at next start", "receipt", true,
 			"subject", subject, "error", err.Error())
 	}
 }

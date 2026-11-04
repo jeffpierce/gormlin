@@ -71,14 +71,14 @@ func (l *pipeListener) serveUntilStopped() {
 				return
 			default:
 			}
-			l.holder.log.Warn("single instance accept failed", "module", "singleinstance",
-				"root_key", l.holder.names.Key, "pipe", l.name,
+			l.holder.logAcceptFailed("pipe", l.name,
 				"error_type", "pipe_accept", "error", err.Error())
 			// Windows reports a real accept failure per connection attempt, not
 			// per listener. Pause briefly so a persistent cause cannot spin.
 			time.Sleep(100 * time.Millisecond)
 			continue
 		}
+		l.holder.logAcceptRecovered()
 		l.serveConnection()
 		_ = windows.FlushFileBuffers(l.handle)
 		_ = windows.DisconnectNamedPipe(l.handle)
@@ -92,13 +92,13 @@ func (l *pipeListener) serveUntilStopped() {
 func (l *pipeListener) serveConnection() {
 	pid := windows.GetCurrentProcessId()
 	if err := writeMessage(l.handle, greetingFor(pid)); err != nil {
-		l.holder.log.Warn("single instance greeting failed", "module", "singleinstance",
+		l.holder.log.Warn("single instance greeting failed", "effect", "this forwarded launch request was lost; the instance is not brought forward", "module", "singleinstance",
 			"root_key", l.holder.names.Key, "error_type", "pipe_write", "error", err.Error())
 		return
 	}
 	payload, err := readMessage(l.handle)
 	if err != nil {
-		l.holder.log.Warn("single instance read failed", "module", "singleinstance",
+		l.holder.log.Warn("single instance read failed", "effect", "this forwarded launch request was lost; the instance is not brought forward", "module", "singleinstance",
 			"root_key", l.holder.names.Key, "error_type", "pipe_read", "error", err.Error())
 		return
 	}

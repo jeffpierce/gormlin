@@ -28,7 +28,7 @@ func (a *Authority) ApplyPreparedProviderCommand(ctx context.Context, p *Prepare
 	a.writeMu.Lock()
 	defer a.writeMu.Unlock()
 	if active := a.Current().Revision; active != p.command.ExpectedRevision {
-		a.log.Warn("provider publication revision changed", "module", "config",
+		a.log.Info("provider publication revision changed", "module", "config", "receipt", true,
 			"command_id", p.command.CommandID, "attempt_id", handoff.AttemptID,
 			"prepared_revision", p.command.ExpectedRevision, "current_revision", active,
 			"cause", "provider_command_revision_changed")

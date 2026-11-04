@@ -109,7 +109,7 @@ func (h *Holder) deliver(payload string) bool {
 	case h.activations <- payload:
 		return true
 	default:
-		h.log.Warn("singleinstance activation dropped", "module", "singleinstance",
+		h.log.Warn("singleinstance activation dropped", "effect", "the second launch's request is dropped and this instance is not brought forward", "module", "singleinstance",
 			"root_key", h.names.Key, "error_type", "activation_queue_full",
 			"queue_capacity", activationBuffer)
 		return false

@@ -77,7 +77,7 @@ func (a *EnrollmentAdmin) enrollProviderRoute(ctx context.Context, request seam.
 		if applyErr != nil {
 			code, cause := enrollmentFailureCategory(applyErr)
 			if code == string(seam.CodeConfigStale) || cause == "provider_runtime_not_ready" {
-				a.log.Warn("provider route enrollment observing current publication", "module", "config", "command_id", request.CommandID, "route_id", request.RouteInstanceID, "cause", cause, "retry_ms", delay.Milliseconds())
+				a.log.Info("provider route enrollment observing current publication", "module", "config", "command_id", request.CommandID, "route_id", request.RouteInstanceID, "cause", cause, "retry_ms", delay.Milliseconds())
 				select {
 				case <-ctx.Done():
 					return out, ctx.Err()
@@ -88,7 +88,7 @@ func (a *EnrollmentAdmin) enrollProviderRoute(ctx context.Context, request seam.
 				}
 				continue
 			}
-			a.log.Warn("provider route enrollment activation unconfirmed", "module", "config", "command_id", request.CommandID, "route_id", request.RouteInstanceID, "cause", cause, "error_code", code, "elapsed_ms", time.Since(started).Milliseconds())
+			a.log.Warn("provider route enrollment activation unconfirmed", "effect", "the enrollment may or may not have been applied; the operator is told it is unconfirmed", "module", "config", "command_id", request.CommandID, "route_id", request.RouteInstanceID, "cause", cause, "error_code", code, "elapsed_ms", time.Since(started).Milliseconds())
 			return out, applyErr
 		}
 		a.log.InfoContext(ctx, "provider.models.invalidated", "module", string(seam.ModuleModelDiscovery),

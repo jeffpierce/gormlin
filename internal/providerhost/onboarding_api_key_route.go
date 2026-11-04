@@ -62,7 +62,7 @@ func NewAPIKeyConnector(db *homes.Homes, authority *config.Authority, resources 
 				}
 				var errno syscall.Errno
 				errors.As(err, &errno)
-				admin.log.Warn("api key material effect failed", "module", "providerhost", "command_id", request.CommandID,
+				admin.log.Error("api key material effect failed", "effect", "the key was not stored; the connect is refused", "module", "providerhost", "command_id", request.CommandID,
 					"cause", cause, "errno", int(errno))
 				return &apiKeyMaterialFailure{apiKeyRefusal(seam.CodeCredentialUnavailable, cause, seam.RefusalCredentialUnavailable), err}
 			}
@@ -84,10 +84,10 @@ func NewAPIKeyConnector(db *homes.Homes, authority *config.Authority, resources 
 			if errors.Is(err, apiKeyRejected) {
 				cause = inventory.Cause
 				out.Cause = cause
-				admin.log.Warn("api key connect failed", "module", "providerhost", "command_id", request.CommandID, "provider", request.Provider, "cause", cause)
+				admin.log.Info("api key connect failed", "module", "providerhost", "command_id", request.CommandID, "provider", request.Provider, "cause", cause)
 				return out, nil
 			}
-			admin.log.Warn("api key connect failed", "module", "providerhost", "command_id", request.CommandID, "provider", request.Provider, "cause", cause, "error_code", code)
+			admin.log.Warn("api key connect failed", "effect", "the provider was not connected; the operator is told the cause", "module", "providerhost", "command_id", request.CommandID, "provider", request.Provider, "cause", cause, "error_code", code)
 			return out, err
 		}
 		out.Status = "connected"

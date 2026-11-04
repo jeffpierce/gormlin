@@ -130,7 +130,8 @@ func refreshAnthropicSignInFrom(ctx context.Context, path string, initial signIn
 			if exit, ok := credentialReadSecurityExit(writeErr); ok {
 				args = append(args, "security_exit", exit)
 			}
-			logger.Warn(signInWriteRetryMessage(store), args...)
+			warnTransition(logger, "signin-write:"+sourceID+":"+store.Name(), readCause(writeErr), signInWriteRetryMessage(store),
+				append(args, "effect", "the refreshed Claude token is held in memory only and will be lost on restart until it is written back")...)
 		}
 	} else {
 		if pending != nil {
@@ -176,7 +177,8 @@ func refreshFallback(ctx context.Context, path string, now time.Time, logger *sl
 		if accountID := anthropicAccountLogID(ctx); accountID != "" {
 			args = append(args, "account_id", accountID)
 		}
-		logger.Warn("claude sign-in refresh failed", args...)
+		warnTransition(logger, "signin-refresh:"+sourceID, diagnostic, "claude sign-in refresh failed",
+			append(args, "effect", "requests through this Claude account fail until the sign-in is refreshed")...)
 	}
 	return "", AnthropicSignInRefreshFailed, diagnostic
 }

@@ -23,7 +23,7 @@ func (c *SourceModelsCommand) logRouteDiscoveryFailure(request seam.SourceModels
 		cause = observed.Cause
 	}
 	cause = causeToken(cause)
-	c.log.Warn("source models route discovery unavailable", "module", "providerhost",
+	c.log.Warn("source models route discovery unavailable", "effect", "the model picker has no fresh model list for this route", "module", "providerhost",
 		"operation_id", string(request.CommandID), "account_id", route.AccountID,
 		"route_instance_id", route.RouteInstanceID, "route_generation", route.RouteGeneration,
 		"configuration_revision", route.ConfigRevision, "observation_id", observed.ID,

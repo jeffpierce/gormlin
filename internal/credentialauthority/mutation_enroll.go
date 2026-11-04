@@ -46,7 +46,7 @@ func (a *Authority) enrollSource(ctx context.Context, request EnrollSourceReques
 	// locator again minted "Claude subscription 2" over one Claude login
 	// (2026-10-15, found 2026-10-22). Refuse and name the owning account.
 	if owner, found := a.state.enabledSourceAt(request.Kind, request.Locator); found {
-		a.log.Warn("source enrollment refused: locator already enrolled", "source_id", request.SourceID, "kind", request.Kind, "owning_account_id", owner)
+		a.log.Info("source enrollment refused: locator already enrolled", "receipt", true, "source_id", request.SourceID, "kind", request.Kind, "owning_account_id", owner)
 		return Receipt{}, duplicateSourceFailure(owner)
 	}
 	err := a.state.mutate(true, func(d *durable, _ map[string]map[int64]generationRow) error {

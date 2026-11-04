@@ -34,8 +34,8 @@ func TestRecoveryFailureStreakIsBoundedAndQuiet(t *testing.T) {
 		}
 	}
 	text := out.String()
-	if got := strings.Count(text, "level=WARN"); got != 2 {
-		t.Fatalf("WARN lines = %d, want 2 (first failure, bound reached):\n%s", got, text)
+	if got := strings.Count(text, "level=WARN"); got != 1 {
+		t.Fatalf("WARN lines = %d, want 1 (bound reached; the first failure is INFO):\n%s", got, text)
 	}
 	if !strings.Contains(text, `level=WARN msg="provider route recovery retry bound reached"`) {
 		t.Fatalf("bound was not reported:\n%s", text)

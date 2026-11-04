@@ -39,7 +39,7 @@ func (m *Manager) fail(op *operation, cause string) {
 		op.view.Status, op.view.Cause, op.view.ObservedAt = "failed", cause, now()
 	}
 	m.mu.Unlock()
-	m.log.Warn("onboarding local model pull failed", "operation_id", op.id, "cause", cause, "receipt", true)
+	m.log.Warn("onboarding local model pull failed", "effect", "the model was not downloaded; the operator sees the failure and can retry", "operation_id", op.id, "cause", cause, "receipt", true)
 }
 
 func (m *Manager) cancelled(op *operation) {

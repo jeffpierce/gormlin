@@ -74,7 +74,7 @@ func (a *Authority) logRequalificationFailure(plan ActivationPlan, generation in
 		"error_code", code, "cause_type", cause, "hold_id", holdID,
 	}
 	if plan.RequalifyCurrent {
-		a.log.Warn(message, args...)
+		a.log.Info(message, append(args, "receipt", true)...)
 		return
 	}
 	a.log.Debug(message, args...)

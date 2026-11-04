@@ -222,7 +222,8 @@ func logPendingWriteFailure(logger *slog.Logger, store signInStore, err error, a
 	if exit, ok := credentialReadSecurityExit(err); ok {
 		args = append(args, "security_exit", exit)
 	}
-	logger.Warn(signInWriteRetryMessage(store), args...)
+	warnTransition(logger, "signin-write:"+sourceID+":"+store.Name(), readCause(err), signInWriteRetryMessage(store),
+		append(args, "effect", "the refreshed Claude token is held in memory only and will be lost on restart until it is written back")...)
 }
 
 func signInWriteRetryMessage(store signInStore) string {

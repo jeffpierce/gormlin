@@ -48,19 +48,19 @@ func (s *Store) logBandWarnings(operationID, vendor string, report openAIBandRep
 	base := []any{"module", "pricing", "operation_id", operationID, "vendor_id", vendor}
 	if report.SupplementState != "joined" {
 		s.log.Warn("published long-context prices unavailable; long-context requests stay unpriced",
-			append(base, "long_context_source_url", report.SupplementURL, "long_context_source_state", report.SupplementState,
+			append(base, "effect", "long-context requests on this vendor are shown unpriced", "long_context_source_url", report.SupplementURL, "long_context_source_state", report.SupplementState,
 				"long_context_source_cause", report.SupplementCause)...)
 	}
 	if len(report.Conflicts) > 0 {
 		s.log.Warn("published pricing sources disagree; affected bands stay unpriced",
-			append(base, "conflicts", strings.Join(report.Conflicts, ","))...)
+			append(base, "effect", "the affected context bands are shown unpriced", "conflicts", strings.Join(report.Conflicts, ","))...)
 	}
 	if len(report.DocumentedDisagreements) > 0 {
 		s.log.Warn("published price-tier threshold differs from the documented model tier; billing follows the pricing page",
-			append(base, "disagreements", strings.Join(report.DocumentedDisagreements, ","))...)
+			append(base, "effect", "billing follows the pricing page, which may differ from the documented tier", "disagreements", strings.Join(report.DocumentedDisagreements, ","))...)
 	}
 	if report.UnboundedRates > 0 {
 		s.log.Warn("context-banded rates have no published threshold; those bands stay unpriced",
-			append(base, "unbounded_band_rate_count", report.UnboundedRates)...)
+			append(base, "effect", "those context bands are shown unpriced", "unbounded_band_rate_count", report.UnboundedRates)...)
 	}
 }

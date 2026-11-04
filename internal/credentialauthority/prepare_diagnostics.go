@@ -17,7 +17,7 @@ func (a *Authority) logPreparedMutationFailure(p *PreparedCredential, action, co
 		cause = safeLogID(typed.UnderlyingCause.Type)
 		code = string(typed.Code)
 	}
-	a.log.Warn("prepared credential mutation rejected",
+	a.log.Info("prepared credential mutation rejected", "receipt", true,
 		"action", action, "command_id", safeLogID(command),
 		"credential_reference_id", safeLogID(p.plan.Target.ReferenceID),
 		"source_id", safeLogID(p.plan.Target.SourceID),

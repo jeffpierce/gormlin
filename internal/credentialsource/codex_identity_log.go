@@ -52,8 +52,9 @@ func recordCodexLogin(logger *slog.Logger, records CodexLoginRecords, obs CodexL
 	if records != nil {
 		saved, err := records.ObserveCodexLogin(obs)
 		if err != nil {
-			logger.Warn("codex login record could not be saved; a login change after a restart may go unnoticed", "module", "credential",
-				"source_id", obs.SourceID, "account_id", obs.AccountID, "stage", obs.Stage, "cause", "login_record_write_failed")
+			warnTransition(logger, "codex-login-record:"+obs.SourceID, "login_record_write_failed", "codex login record could not be saved; a login change after a restart may go unnoticed",
+				"module", "credential",
+				"source_id", obs.SourceID, "account_id", obs.AccountID, "stage", obs.Stage, "cause", "login_record_write_failed", "effect", "a Codex login change after a restart may go unnoticed")
 		} else {
 			record, durable = saved, true
 		}
@@ -65,13 +66,14 @@ func recordCodexLogin(logger *slog.Logger, records CodexLoginRecords, obs CodexL
 		record = memoryCodexLogin(obs)
 	}
 	if record.ChangedNow {
-		logger.Warn("codex sign-in now belongs to a different ChatGPT account", "module", "credential", "receipt", true,
+		logger.Warn("codex sign-in now belongs to a different ChatGPT account", "effect", "the account now uses a different ChatGPT login than last recorded", "module", "credential", "receipt", true,
 			"source_id", obs.SourceID, "account_id", obs.AccountID, "sign_in_home", obs.SignInHome, "stage", obs.Stage,
 			"prior_vendor_account_fp", record.PreviousLoginFP, "vendor_account_fp", obs.LoginFP, "durable", durable)
 	}
 	for _, other := range record.SharedWith {
-		logger.Warn("two Gormlin Codex accounts use the same ChatGPT login", "module", "credential", "source_id", obs.SourceID,
-			"account_id", obs.AccountID, "other_source_id", other, "sign_in_home", obs.SignInHome, "vendor_account_fp", obs.LoginFP, "stage", obs.Stage)
+		warnTransition(logger, "codex-shared-login:"+obs.SourceID+":"+other, obs.LoginFP, "two Gormlin Codex accounts use the same ChatGPT login",
+			"module", "credential", "source_id", obs.SourceID,
+			"account_id", obs.AccountID, "other_source_id", other, "sign_in_home", obs.SignInHome, "vendor_account_fp", obs.LoginFP, "stage", obs.Stage, "effect", "both accounts draw on one ChatGPT subscription and one sign-in")
 	}
 }
 

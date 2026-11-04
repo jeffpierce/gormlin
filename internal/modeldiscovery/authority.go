@@ -111,7 +111,7 @@ func (a *Authority) complete(ctx context.Context, sequence int64, o Observation,
 	persistCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), PersistenceTimeout)
 	defer cancel()
 	if err := a.finish(persistCtx, sequence, o, models); err != nil {
-		a.log.Warn("model discovery persistence failed", "module", string(seam.ModuleModelDiscovery), "observation_id", o.ID, "cause", "persistence_failed")
+		a.log.Error("model discovery persistence failed", "effect", "the discovery result was not saved; the model list is not updated", "module", string(seam.ModuleModelDiscovery), "observation_id", o.ID, "cause", "persistence_failed")
 		return o, &Error{Cause: "persistence_failed"}
 	}
 	a.log.Info("model discovery finished", "module", string(seam.ModuleModelDiscovery), "observation_id", o.ID,

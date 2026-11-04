@@ -61,7 +61,7 @@ func codexSignInLocator(ctx context.Context, credentials *credentialauthority.Au
 	}
 	home := filepath.Join(snapshot.Config.DataRoot, codexSignInDirectory, codexHomeName(accountID))
 	if err := os.MkdirAll(home, 0o700); err != nil {
-		log.Warn("codex sign-in home could not be created", "module", "config", "account_id", accountID,
+		log.Error("codex sign-in home could not be created", "effect", "the Codex sign-in folder was not created; the account change is refused", "module", "config", "account_id", accountID,
 			"sign_in_home", home, "cause", "mkdir_failed", "error", err.Error())
 		return "", "", enrollmentError(seam.CodeRouteUnavailable, "codex_sign_in_home_unavailable")
 	}

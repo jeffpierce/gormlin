@@ -157,7 +157,7 @@ func (s *credState) mutate(persist bool, fn func(d *durable, gens map[string]map
 	}
 	if persist {
 		if err := s.settings.Write(credentialsSection, next.wire()); err != nil {
-			s.log.Error("credential state write failed", "module", "credential", "cause", err.Error())
+			s.log.Error("credential state write failed", "effect", "the credential change was not saved and is refused; the previous state stays in force", "module", "credential", "cause", err.Error())
 			return storageFailure("settings_write")
 		}
 	}

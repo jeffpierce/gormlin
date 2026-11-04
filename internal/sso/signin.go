@@ -187,7 +187,7 @@ func (a *Authority) failSignIn(p *pendingSignIn, cause, detail string) {
 	if !current {
 		return
 	}
-	a.log.Warn("sso.sign_in.failed", "receipt", true, "op_id", p.op, "cause", cause, "detail", detail)
+	a.log.Warn("sso.sign_in.failed", "effect", "the sign-in did not complete; the tab shows the failure and no session was started", "receipt", true, "op_id", p.op, "cause", cause, "detail", detail)
 	if loop != nil {
 		loop.finish("Sign-in failed: " + cause + ". Start again from Gormlin Admin, Secure browsing.")
 		go a.closeLoop(loop)

@@ -40,12 +40,13 @@ type Config struct {
 // file inspection, generation assignment, and handle creation for this
 // account-scoped reference.
 type Resolver struct {
-	mu         sync.Mutex
-	reference  seam.CredentialReferenceID
-	codexHome  string
-	authPath   string
-	log        *slog.Logger
-	generation int64
+	mu              sync.Mutex
+	reference       seam.CredentialReferenceID
+	codexHome       string
+	authPath        string
+	log             *slog.Logger
+	generation      int64
+	lastUnavailable string
 }
 
 var _ seam.CredentialResolver = (*Resolver)(nil)
@@ -91,7 +92,7 @@ func (r *Resolver) Reference() seam.CredentialReferenceID { return r.reference }
 // an alternate route.
 func (r *Resolver) Resolve(ctx context.Context) (seam.CredentialHandle, error) {
 	if ctx == nil {
-		r.log.Warn("credential unavailable", "reference", string(r.reference), "source", "file", "path", r.authPath, "reason", "nil_context")
+		r.unavailable("nil_context")
 		return nil, r.resolutionError("nil_context", errors.New("resolve context is nil"))
 	}
 
@@ -99,7 +100,7 @@ func (r *Resolver) Resolve(ctx context.Context) (seam.CredentialHandle, error) {
 	defer r.mu.Unlock()
 
 	if err := ctx.Err(); err != nil {
-		r.log.Warn("credential unavailable", "reference", string(r.reference), "source", "file", "path", r.authPath, "reason", "context_cancelled")
+		r.unavailable("context_cancelled")
 		return nil, r.resolutionError("context_cancelled", err)
 	}
 
@@ -109,7 +110,7 @@ func (r *Resolver) Resolve(ctx context.Context) (seam.CredentialHandle, error) {
 		if os.IsNotExist(err) {
 			reason = "auth_file_missing"
 		}
-		r.log.Warn("credential unavailable", "reference", string(r.reference), "source", "file", "path", r.authPath, "reason", reason)
+		r.unavailable(reason)
 		return nil, r.resolutionError(reason, err)
 	}
 
@@ -118,13 +119,14 @@ func (r *Resolver) Resolve(ctx context.Context) (seam.CredentialHandle, error) {
 		if auth.AuthMode == "chatgpt" && auth.APIKey != nil {
 			reason = "api_key_only_profile"
 		}
-		r.log.Warn("credential unavailable", "reference", string(r.reference), "source", "file", "path", r.authPath, "reason", reason)
+		r.unavailable(reason)
 		return nil, r.resolutionError(reason, errors.New("profile does not satisfy the subscription predicate"))
 	}
 
 	if r.generation == 0 {
 		r.generation = 1
 	}
+	r.available()
 	r.log.Info("credential resolved", "reference", string(r.reference), "source", "file", "path", r.authPath, "outcome", "resolved", "reason", "auth_mode_chatgpt", "generation", r.generation)
 	source := ""
 	if auth.Tokens.AccountID != "" {
@@ -207,10 +209,11 @@ func (r *Resolver) resolutionError(reason string, cause error) error {
 // GoString, or MarshalJSON method that could turn a process credential into
 // ordinary diagnostic output.
 type processHandle struct {
-	reference  seam.CredentialReferenceID
-	generation int64
-	codexHome  string
-	source     string
+	reference       seam.CredentialReferenceID
+	generation      int64
+	lastUnavailable string
+	codexHome       string
+	source          string
 }
 
 func (h *processHandle) SourceIdentity() string { return h.source }

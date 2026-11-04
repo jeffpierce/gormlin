@@ -20,7 +20,7 @@ func (s *Store) notifyAttemptChange(ctx context.Context, attempt seam.OpaqueID) 
 		return
 	}
 	if err := s.attemptObserver(ctx, attempt); err != nil && ctx.Err() == nil {
-		s.log.Warn("usage post-commit observer failed", "module", "usage", "attempt_id", attempt,
+		s.log.Warn("usage post-commit observer failed", "effect", "the usage was committed, but the live attempt view was not told and may be stale", "module", "usage", "attempt_id", attempt,
 			"usage_committed", true, "cause_type", fmt.Sprintf("%T", err))
 	}
 }

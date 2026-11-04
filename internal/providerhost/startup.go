@@ -177,7 +177,7 @@ func (s *StartupSession) NoteStarting(stage string, err error, attempt int, next
 	status := s.status
 	s.mu.Unlock()
 	if err != nil {
-		s.log.Warn("startup stage failed", "module", "providerhost", "startup_id", status.StartupID,
+		s.log.Warn("startup stage failed", "effect", "provider startup stage did not finish; it is retried and providers stay unavailable until it does", "module", "providerhost", "startup_id", status.StartupID,
 			"command_id", status.CommandID, "configuration_revision", status.ConfigRevision, "stage", stage, "attempt", attempt,
 			"cause", cause, "errno", startupErrno(err), "next_retry_at", nextRetryAt)
 	}

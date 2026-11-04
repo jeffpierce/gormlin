@@ -155,5 +155,6 @@ func logKeychainFailure(ctx context.Context, exit int, cause string) {
 	if exit >= 0 {
 		args = append(args, "security_exit", exit)
 	}
-	logger.Warn("claude sign-in keychain read failed", args...)
+	warnTransition(logger, "keychain-read:"+sourceID, cause, "claude sign-in keychain read failed",
+		append(args, "effect", "the Claude sign-in cannot be read from the keychain; requests through this account fail")...)
 }

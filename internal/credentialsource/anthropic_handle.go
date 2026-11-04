@@ -112,9 +112,11 @@ func (h *anthropicObserverHandle) logUse(cause AnthropicSignInCause, readCause s
 	if unavailable {
 		// This makes exactly this provider's routes unavailable, so it is a warning
 		// available without debug enabled.
-		h.logger.Warn("Claude sign-in is not usable for this request", args...)
+		warnTransition(h.logger, "signin-use:"+h.sourceID, state, "Claude sign-in is not usable for this request",
+			append(args, "effect", "requests through this Claude account fail until its sign-in is usable again")...)
 		return
 	}
+	noteRecovered(h.logger, "signin-use:"+h.sourceID, "Claude sign-in is usable again", args...)
 	h.logger.Debug("Claude sign-in resolved for this request", args...)
 }
 

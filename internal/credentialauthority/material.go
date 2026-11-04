@@ -72,7 +72,7 @@ func (s *ProtectedMaterialStore) PutAPIKey(_ context.Context, sourceID, accountI
 // at. The row is already gone, so a failure is logged, not returned.
 func releaseReplaced(sourceID string, blob []byte) {
 	if err := releaseProviderMaterial(blob); err != nil {
-		slog.Default().Warn("provider material keychain item not removed", "module", "credential", "source_id", sourceID, "cause", err.Error())
+		slog.Default().Warn("provider material keychain item not removed", "effect", "a keychain item for a removed or replaced key stays until deleted by hand", "module", "credential", "source_id", sourceID, "cause", err.Error())
 	}
 }
 
@@ -98,7 +98,7 @@ func (s *ProtectedMaterialStore) readAPIKey(ctx context.Context, sourceID, accou
 	}
 	payload, wasProtected, err := unprotectProviderMaterial(protected)
 	if err != nil {
-		slog.Default().Error("provider material could not be opened", "module", "credential", "source_id", sourceID, "account_id", accountID, "store", secretstore.Method(), "cause", err.Error())
+		slog.Default().Error("provider material could not be opened", "effect", "the saved key cannot be read, so requests through this account fail until it is re-entered", "module", "credential", "source_id", sourceID, "account_id", accountID, "store", secretstore.Method(), "cause", err.Error())
 		zeroMaterial(protected)
 		return nil, fmt.Errorf("protected provider material unavailable: %w", err)
 	}

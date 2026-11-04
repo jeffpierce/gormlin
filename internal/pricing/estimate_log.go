@@ -35,12 +35,12 @@ func (s *Store) logEstimate(e seam.PricingEstimate, request seam.PricingEstimate
 	s.log.Info("pricing.estimate.observed", append(attrs, "receipt", true, "decision", decision, "cause", cause,
 		"rate_basis", estimateRateBasis(e.Components), "rate_periods", estimateRatePeriods(e.Components))...)
 	if e.VendorID == "ollama" && request.IntendedClass != "local" && !hasOllamaRateRow(request, snapshot) {
-		s.log.Warn("Ollama cloud pricing rate row missing", "module", "pricing", "operation_id", string(operationID),
+		s.log.Info("Ollama cloud pricing rate row missing", "module", "pricing", "receipt", true, "effect", "the request is shown unpriced", "operation_id", string(operationID),
 			"estimate_id", string(e.EstimateID), "attempt_id", string(e.AttemptID),
 			"decision", "left_unpriced", "cause", "no_exact_model_rate_row", "vendor_model_id", e.VendorModelID)
 	}
 	if e.Coverage != "complete" && bandGap(e.MissingCategories) {
-		s.log.Warn("pricing estimate left a context-banded request unpriced", attrs...)
+		s.log.Info("pricing estimate left a context-banded request unpriced", append(attrs, "receipt", true, "effect", "the request is shown unpriced")...)
 	}
 	s.log.Debug("pricing estimate calculated", attrs...)
 }

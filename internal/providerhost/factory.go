@@ -164,7 +164,7 @@ func (f *routeFactory) Build(ctx context.Context, prep provideractivation.RouteP
 
 func (f *routeFactory) failure(prep provideractivation.RoutePreparation, cause string) error {
 	if f != nil && f.log != nil {
-		f.log.Warn("provider route factory unavailable", "module", "providerhost", "receipt", true, "route_instance_id", prep.Route.ID, "route_type_id", prep.Route.TypeID, "generation", prep.Generation, "config_revision", prep.ConfigRevision, "cause_type", cause)
+		f.log.Warn("provider route factory unavailable", "effect", "the route is not published and cannot serve requests", "module", "providerhost", "receipt", true, "route_instance_id", prep.Route.ID, "route_type_id", prep.Route.TypeID, "generation", prep.Generation, "config_revision", prep.ConfigRevision, "cause_type", cause)
 	}
 	return resourceError(cause)
 }
@@ -176,7 +176,7 @@ func (f *routeFactory) failureError(prep provideractivation.RoutePreparation, er
 		cause = typed.UnderlyingCause.Type
 	}
 	if f != nil && f.log != nil {
-		f.log.Warn("provider route factory unavailable", "module", "providerhost", "receipt", true, "route_instance_id", prep.Route.ID, "route_type_id", prep.Route.TypeID, "generation", prep.Generation, "config_revision", prep.ConfigRevision, "cause_type", cause)
+		f.log.Warn("provider route factory unavailable", "effect", "the route is not published and cannot serve requests", "module", "providerhost", "receipt", true, "route_instance_id", prep.Route.ID, "route_type_id", prep.Route.TypeID, "generation", prep.Generation, "config_revision", prep.ConfigRevision, "cause_type", cause)
 	}
 	return err
 }

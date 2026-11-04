@@ -27,7 +27,7 @@ func (s *Store) refresh(ctx context.Context, vendor string) (seam.PricingRefresh
 	if err != nil {
 		attrs := append([]any{"module", "pricing", "operation_id", string(observationID), "vendor_id", vendor,
 			"parser_version", parserVersion, "failure_cause", err.Error()}, scanAnchors(vendor, body)...)
-		s.log.Warn("published pricing parse anchors", attrs...)
+		s.log.Debug("published pricing parse anchors", attrs...)
 		return s.recordFailure(ctx, vendor, source, observed, observationID, "parse_failed", err.Error(), hash)
 	}
 	if hash == "" {
@@ -88,7 +88,7 @@ func (s *Store) recordFailure(ctx context.Context, vendor, source string, at tim
 		level = slog.LevelInfo
 	}
 	s.log.Log(ctx, level, "published pricing source refresh failed", "module", "pricing", "operation_id", string(observationID),
-		"vendor_id", vendor, "failure_code", code, "failure_cause", cause, "content_sha256", hash,
+		"vendor_id", vendor, "failure_code", code, "failure_cause", cause, "effect", "prices stay at the last good snapshot until the source refreshes", "content_sha256", hash,
 		"last_good_snapshot_id", string(status.SnapshotID))
 	return seam.PricingRefreshReply{Status: status, Snapshot: old}, nil
 }
@@ -98,7 +98,7 @@ func (s *Store) saveSnapshot(ctx context.Context, snapshot seam.PricingSnapshot,
 		status.ObservationID = seam.NewOpaqueID()
 	}
 	if dropped := s.mem.addSnapshot(snapshot, status); dropped > 0 {
-		s.log.Warn("pricing: older snapshots dropped from memory", "module", "pricing", "vendor_id", snapshot.VendorID,
+		s.log.Debug("pricing: older snapshots dropped from memory", "module", "pricing", "vendor_id", snapshot.VendorID,
 			"dropped", dropped, "bound", maxSnapshotsPerVendor)
 	}
 	return nil
