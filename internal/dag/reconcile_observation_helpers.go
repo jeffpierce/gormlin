@@ -13,6 +13,9 @@ func resultReason(o seam.ChildResultObservation) string {
 	reason := string(o.Outcome)
 	if o.Error != nil && o.Error.UnderlyingCause.Type != "" {
 		reason = o.Error.UnderlyingCause.Type
+		if o.Error.Code != "" {
+			reason = string(o.Error.Code) + ": " + reason // the typed code and the cause token both reach the task detail
+		}
 	} else if o.Hold != nil && o.Hold.Reason != "" {
 		reason = o.Hold.Reason
 	}

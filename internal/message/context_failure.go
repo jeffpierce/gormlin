@@ -25,14 +25,23 @@ func (e contextStillTooLarge) Unwrap() error { return errContextStillTooLarge }
 
 func contextPreparationFailure(cause error, attempts []seam.OpaqueID) seam.TypedError {
 	if !isContextSummaryFailure(cause) {
+		step, named := contextPrepStep(cause)
+		token := step.step
+		if !named {
+			token = prepStepUnclassified
+		}
 		var typed seam.TypedError
 		if errors.As(cause, &typed) && typed.Message != "" {
+			if typed.UnderlyingCause.Reason == "" {
+				typed.UnderlyingCause = seam.UnderlyingCause{Source: "message.context", Type: token, Reason: token, Message: typed.Message}
+			}
 			return typed
 		}
 		return seam.TypedError{Code: seam.CodeProtocolUnqualified, Phase: seam.PhaseValidation,
 			Retryability: seam.RetryReconcileFirst, Fallback: seam.FallbackNever,
 			Resumption: seam.ResumptionReconcileBeforeRetry, Presentation: seam.PresentationOperatorAttention,
-			Message: "Conversation context could not be prepared. The conversation request was not sent; the original transcript and input are retained."}
+			Message: "Conversation context could not be prepared. The conversation request was not sent; the original transcript and input are retained.",
+			UnderlyingCause: seam.UnderlyingCause{Source: "message.context", Type: token, Reason: token, Message: cause.Error()}}
 	}
 	reason := contextSummaryFailureReason(cause)
 	message := outcome.ContextSummaryFailureMessage(reason, len(attempts) > 0)

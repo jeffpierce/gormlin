@@ -2,7 +2,6 @@ package message
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -54,11 +53,11 @@ func (a *Authority) prepareBudgetedContext(ctx context.Context, job *dispatchJob
 	}
 	checkpoint, err := store.LoadContextCheckpoint(ctx, target)
 	if err != nil {
-		return req, fmt.Errorf("load prepared conversation context: %w", err)
+		return req, prepStep(prepStepLoadCheckpoint, fmt.Errorf("load prepared conversation context: %w", err))
 	}
 	projected, err := contextplan.Project(req, checkpoint)
 	if err != nil {
-		return req, err
+		return req, prepStep(prepStepProjectContext, err)
 	}
 	job.preserveSentHarnessKeyframe(&projected)
 	if checkpoint != nil {
@@ -138,7 +137,7 @@ func (a *Authority) prepareBudgetedContext(ctx context.Context, job *dispatchJob
 	plan := selection.plan
 	a.logContextSummaryPlan(job, target, measurement, budget, bodyTokens, toolTokens, keepTail, selection, plan, err)
 	if err != nil {
-		return req, err
+		return req, prepStep(prepStepPlanSource, err)
 	}
 	if strings.TrimSpace(plan.Source) == "" {
 		if job.contextOverflow != nil {
@@ -164,7 +163,7 @@ func (a *Authority) prepareBudgetedContext(ctx context.Context, job *dispatchJob
 		"covered_working_sequence", plan.CoveredWorkingSequence)
 	outputTokens, err := contextSummaryOutputReserve(window)
 	if err != nil {
-		return req, err
+		return req, prepStep(prepStepOutputReserve, err)
 	}
 	a.log.Info("message: context summary output reserve selected", "module", "message", "receipt", true,
 		"operation_id", job.op.operationID, "decision", "reserve_summary_output", "cause", "minimum_2048_or_quarter_window",
@@ -174,14 +173,14 @@ func (a *Authority) prepareBudgetedContext(ctx context.Context, job *dispatchJob
 	summary, attempts, err := a.summarizeContextSource(ctx, job, adapter, projected, plan, checkpoint,
 		window, outputTokens, before, observed, attempts, manual)
 	if err != nil {
-		return req, err
+		return req, prepStep(prepStepSummarizeSource, err)
 	}
 	if summary == "" {
 		return req, errContextSummaryUnusable
 	}
 	summary, err = contextplan.SealRetainedSummary(summary, plan.RetainedSource)
 	if err != nil {
-		return req, fmt.Errorf("retain exact context source: %w", err)
+		return req, prepStep(prepStepSealRetainedSrc, fmt.Errorf("retain exact context source: %w", err))
 	}
 	a.logRetainedContextSource(job, plan, summary)
 	created := seam.ContextCheckpoint{ID: seam.NewOpaqueID(), ConversationID: target.ConversationID,
@@ -203,11 +202,11 @@ func (a *Authority) prepareBudgetedContext(ctx context.Context, job *dispatchJob
 		created.SourceWorkingRevision = target.WorkingRevision
 	}
 	if created.CoveredGeneration != target.Generation {
-		return req, errors.New("context preparation did not cover the accepted history head")
+		return req, prepStep(prepStepCoverageMismatch, fmt.Errorf("context preparation did not cover the accepted history head: summary covers generation %d, accepted head is generation %d", created.CoveredGeneration, target.Generation))
 	}
 	prepared, err := contextplan.Project(req, &created)
 	if err != nil {
-		return req, err
+		return req, prepStep(prepStepProjectCheckpoint, err)
 	}
 	candidate := prepared
 	candidate.ContextCheckpointFact = created.HostFact()
@@ -220,7 +219,7 @@ func (a *Authority) prepareBudgetedContext(ctx context.Context, job *dispatchJob
 		return req, contextStillTooLarge{estimated: created.EstimatedTokensAfter, budget: fitLimit, window: window, route: req.Binding.RouteTypeID}
 	}
 	if err := store.SaveContextCheckpoint(ctx, target, created); err != nil {
-		return req, fmt.Errorf("save prepared conversation context: %w", err)
+		return req, prepStep(prepStepSaveCheckpoint, fmt.Errorf("save prepared conversation context: %w", err))
 	}
 	job.preparedEstimate = created.EstimatedTokensAfter
 	a.noteContextOverflowCompacted(ctx, job, created)
