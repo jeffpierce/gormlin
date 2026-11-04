@@ -50,6 +50,7 @@ type Service struct {
 	answers  answerLedger
 
 	wake     chan struct{}
+	sink     stateSinkRef
 	grantsMu sync.Mutex // serializes read-modify-write of the grants section
 	forgetMu sync.Mutex // makes a forget and its idempotency record one step
 	index    *indexWriter

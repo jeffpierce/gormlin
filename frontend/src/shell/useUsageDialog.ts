@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { IdleBackoff, observeReply } from '../bridge/idleBackoff';
+import { subscribePushedRead } from '../bridge/stateTopic';
+import type { HostClient } from '../bridge/client';
 import type { UseShellStateResult } from './useShellState';
 import type { UsageSummaryClient } from '../usage/usageClient';
 import type { SubscriptionComparisonClient } from '../usage/subscriptionClient';
@@ -31,7 +32,7 @@ function todayQuery(conversationId?: string, routeModel?: RouteModelChoice): Usa
 export interface UsageDialogOptions {
   readonly shell: UseShellStateResult;
   readonly client?: UsageSummaryClient & SubscriptionComparisonClient & BillingReportPageClient & UsageHistoryClient;
-  readonly policyClient?: Pick<RequestPolicyClient, 'readConfig'>;
+  readonly policyClient?: Pick<RequestPolicyClient, 'readConfig'> & Pick<HostClient, 'subscribeEvents' | 'uiEvent'>;
   readonly selectedRouteModel?: RouteModelChoice;
   readonly topology?: ProviderTopologyObservation;
   /** Synchronous fallback for the lane pill before a live reply confirms it. */
@@ -140,20 +141,14 @@ export function useUsageDialog(value: UsageDialogOptions | UseShellStateResult) 
   }, []);
 
   useEffect(() => {
-    if (client === undefined) return;
+    if (client === undefined || policyClient === undefined) return;
+    // The summary is read once and again whenever the host reports that usage or work moved.
     let disposed = false;
-    let timer: number | undefined; const idle = new IdleBackoff(30_000, 120_000);
-    const poll = async (): Promise<void> => {
-      if (disposed) return;
-      await refreshAmbient();
-      observeReply(idle, ambientReplyRef.current);
-      if (disposed) return;
-      const active = (activeOperations ?? ambientReplyRef.current?.live.active_operations ?? 0) > 0 || (ambientReplyRef.current?.live.active_sessions ?? 0) > 0;
-      timer = window.setTimeout(() => { void poll(); }, active ? 5_000 : idle.delayMs());
-    };
-    void poll();
-    return () => { disposed = true; generation.current += 1; if (timer !== undefined) window.clearTimeout(timer); };
-  }, [activeOperations, client, conversationId, operationsRevision, modalOpen, refreshAmbient, selectedRouteModel]);
+    const stop = subscribePushedRead(policyClient, ['usage', 'global_work'], async () => {
+      if (!disposed) await refreshAmbient();
+    }, { minGapMs: 1000 });
+    return () => { disposed = true; generation.current += 1; stop(); };
+  }, [client, policyClient, conversationId, modalOpen, refreshAmbient, selectedRouteModel]);
 
   const open = useCallback(() => {
     // Keyboard shortcuts can reach this callback while the strip button is disabled.

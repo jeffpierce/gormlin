@@ -47,6 +47,7 @@ func (s *Store) appendDeliveryLine(line deliveryLine) error {
 	}
 	s.log.Info("alerts delivery line written", "module", "alerts", "receipt", true, "path", path, "event_id", line.EventID,
 		"event_kind", line.EventKind, "channel", line.Channel, "state", line.State, "remote_id_present", line.RemoteID != "", "cause", line.Cause)
+	s.changed()
 	return nil
 }
 

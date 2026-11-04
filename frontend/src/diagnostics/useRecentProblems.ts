@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { IdleBackoff, observeReply } from '../bridge/idleBackoff';
+import { subscribePushedRead } from '../bridge/stateTopic';
 import type { HostClient } from '../bridge/client';
 import type { HostDiagnosticsReply } from '../bridge/generated/hostDiagnostics.gen';
 
@@ -26,12 +26,11 @@ export function useRecentProblems(client: HostClient, active: boolean) {
   const [unseenWarnings, setUnseenWarnings] = useState(0);
   const seen = useRef<{ session: string; seq: number } | null>(null);
   useEffect(() => {
-    let live = true; let timer: ReturnType<typeof setTimeout> | undefined; const idle = new IdleBackoff(10_000, 30_000);
+    let live = true;
     let inFlight = false; let again = false;
     const poll = async () => {
       if (inFlight) { again = true; return; }
       inFlight = true;
-      if (timer) { clearTimeout(timer); timer = undefined; }
       try {
         const cursor = seen.current ? Math.max(seen.current.seq, storedSeen(seen.current.session)) : 0;
         let result = await client.hostDiagnostics({ after_seq: 0, limit: active ? 200 : 0, count_errors_after_seq: cursor });
@@ -49,16 +48,16 @@ export function useRecentProblems(client: HostClient, active: boolean) {
           if (advanced) window.dispatchEvent(new Event(SEEN_EVENT));
           setUnseen(0); setUnseenWarnings(0);
         } else { setUnseen(result.recent.errors_after); setUnseenWarnings(result.recent.warnings_after); }
-        observeReply(idle, [result.recent.newest_seq, result.recent.errors_after, result.recent.warnings_after]); setReply(result); setError(null);
+        setReply(result); setError(null);
       } catch (cause) { if (live) setError(cause instanceof Error ? cause.message : 'Host diagnostics could not be read.'); }
       finally { inFlight = false; }
-      if (live) timer = setTimeout(() => void poll(), again ? 0 : active ? 2000 : idle.delayMs());
-      again = false;
+      if (live && again) { again = false; void poll(); }
     };
     const onSeen = () => { if (!active) void poll(); };
     window.addEventListener(SEEN_EVENT, onSeen);
-    void poll();
-    return () => { live = false; window.removeEventListener(SEEN_EVENT, onSeen); if (timer) clearTimeout(timer); };
+    // A new warning or error row in the host's ring is the push; the first read is made on subscribing.
+    const stop = subscribePushedRead(client, 'diagnostics', poll);
+    return () => { live = false; window.removeEventListener(SEEN_EVENT, onSeen); stop(); };
   }, [client, active]);
   return { reply, error, unseen, unseenWarnings };
 }

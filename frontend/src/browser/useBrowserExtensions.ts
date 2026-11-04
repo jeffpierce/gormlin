@@ -38,6 +38,7 @@ export function useBrowserExtensions(): BrowserExtensionsApi {
 
   useEffect(() => client.subscribeEvents((event) => {
     if (event.schema_version !== BROWSER_EXTENSIONS) return;
+    if (!mounted.current) return;
     try { setExtensions(extensionsFromEvent(event.payload)); pushes.current += 1; } catch (cause) { setError(messageOf(cause)); }
   }), [client]);
 
@@ -58,7 +59,7 @@ export function useBrowserExtensions(): BrowserExtensionsApi {
 
   const run = useCallback(async (key: string, work: () => Promise<void>): Promise<void> => {
     setBusy(key); setError('');
-    try { await work(); } catch (cause) { setError(messageOf(cause)); } finally { setBusy(null); }
+    try { await work(); } catch (cause) { if (mounted.current) setError(messageOf(cause)); } finally { if (mounted.current) setBusy(null); }
   }, []);
 
   const refresh = useCallback((): void => {
@@ -66,7 +67,7 @@ export function useBrowserExtensions(): BrowserExtensionsApi {
     void run('list', async () => {
       const reply = await send({ action: 'list' });
       // A push that arrived while this request was in flight is newer than this reply.
-      if (pushes.current === seen && reply.extensions !== undefined) setExtensions(reply.extensions);
+      if (mounted.current && pushes.current === seen && reply.extensions !== undefined) setExtensions(reply.extensions);
     });
   }, [run, send]);
 

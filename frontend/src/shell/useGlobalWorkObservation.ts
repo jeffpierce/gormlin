@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { IdleBackoff, observeReply, scheduleIdle } from '../bridge/idleBackoff';
+import { subscribePushedRead } from '../bridge/stateTopic';
 import type { HostClient, HostReady } from '../bridge/client';
 import { withLiveOperations, type ConversationController } from './conversationControllerState';
 import type { ActiveWorkItem } from '../bridge/generated/globalWork.gen';
@@ -11,7 +11,6 @@ export function useGlobalWorkObservation(client: HostClient, ready: HostReady | 
   controllers: Readonly<Record<string, ConversationController>>,
   write: (update: (items: Record<string, ConversationController>) => Record<string, ConversationController>) => void) {
   const [counts, setCounts] = useState<HostReady['global_work_counts']>();
-  const [freshnessTick, setFreshnessTick] = useState(0);
   const apply = useCallback((value: HostReady['global_work_counts'] | undefined) => {
     const observations = (value?.operations ?? []) as readonly ActiveWorkItem[];
     write((items) => {
@@ -27,27 +26,17 @@ export function useGlobalWorkObservation(client: HostClient, ready: HostReady | 
     if (ready === null) return undefined;
     setCounts(ready.global_work_counts); apply(ready.global_work_counts);
     let disposed = false;
-    let inFlight = false; const idle = new IdleBackoff(5000, 15_000);
-    const refresh = () => {
-      setFreshnessTick((tick) => tick + 1);
-      if (inFlight) return;
-      inFlight = true;
-      void client.globalWorkCounts().then((value) => {
-        if (disposed) return;
-        observeReply(idle, value); setCounts(value); apply(value);
-      }).catch(() => {
-        // A failed background read keeps the last observed counts; their observed_at ages them out
-        // (globalWorkFreshnessMs) and the bridge already logged the cause.
-      }).finally(() => {
-        inFlight = false;
-      });
-    };
-    refresh();
-    const stop = scheduleIdle(idle, refresh);
+    // The count is read once and again whenever the host reports that work moved. Between pushes it is current by
+    // construction, so the observation is stamped with the time it was received rather than aging out on a timer.
+    const stop = subscribePushedRead(client, 'global_work', async () => {
+      const value = await client.globalWorkCounts();
+      if (disposed) return;
+      setCounts(value); apply(value);
+    }, { minGapMs: 1000 });
     return () => { disposed = true; stop(); };
   }, [apply, client, ready]);
   useEffect(() => {
     if (ready !== null) apply(counts);
-  }, [apply, controllers, counts, freshnessTick, ready]);
+  }, [apply, controllers, counts, ready]);
   return counts;
 }

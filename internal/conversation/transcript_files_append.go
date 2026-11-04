@@ -9,6 +9,14 @@ import (
 )
 
 func (f *TranscriptFiles) appendLine(conversationID string, line transcriptFileLine) (TranscriptFileRef, error) {
+	ref, err := f.appendLineLocked(conversationID, line)
+	if err == nil {
+		notifyActivity(conversationID)
+	}
+	return ref, err
+}
+
+func (f *TranscriptFiles) appendLineLocked(conversationID string, line transcriptFileLine) (TranscriptFileRef, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	state, path, transcriptID, err := f.state(conversationID)

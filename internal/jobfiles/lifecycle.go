@@ -98,6 +98,7 @@ func (s *Store) move(id, from, to string) error {
 	if s.active != nil && from == Folder {
 		delete(s.active, id)
 	}
+	s.changed("")
 	return nil
 }
 
@@ -131,6 +132,7 @@ func (s *Store) Delete(id, by string) error {
 		delete(s.active, id)
 	}
 	s.log.Info("job deleted", "module", "jobs", "job_id", id, "kind", job.Kind, "title", job.Title, "by", by)
+	s.changed(job.Kind)
 	return nil
 }
 

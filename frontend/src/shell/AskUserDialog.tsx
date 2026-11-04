@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { IdleBackoff, observeReply, scheduleIdle } from '../bridge/idleBackoff';
+import { subscribePushedRead } from '../bridge/stateTopic';
 import type { HostClient } from '../bridge/client';
 import type { AskUserAnswer, AskUserQuestion } from '../bridge/askUserClient';
 import { Modal } from '../primitives/modal/Modal';
@@ -23,13 +23,12 @@ export function AskUserDialog({ client, enabled }: { readonly client: HostClient
   const textInput = useRef<HTMLTextAreaElement | HTMLInputElement | null>(null);
   const active = questions[0];
   const reading = useRef(false);
-  const idle = useRef(new IdleBackoff(2000, 6000));
 
   const refresh = useCallback(async () => {
     if (!enabled || reading.current) return;
     reading.current = true;
     try {
-      const next = await client.askUserPending(); observeReply(idle.current, next); setQuestions(next);
+      setQuestions(await client.askUserPending());
     } catch {
       // A failed background poll keeps the last observed questions; the bridge already logged the cause.
     } finally {
@@ -39,8 +38,7 @@ export function AskUserDialog({ client, enabled }: { readonly client: HostClient
   useEffect(() => {
     if (!enabled) { setQuestions([]); return; }
     void refresh();
-    idle.current.reset();
-    return scheduleIdle(idle.current, () => { void refresh(); });
+    return subscribePushedRead(client, 'ask_user.pending', refresh);
   }, [enabled, refresh]);
   useEffect(() => {
     setSelected([]); setMode(active?.freeform_only ? 'typed' : 'options'); setText(active?.secret ? '' : active?.suggested_answer ?? '');

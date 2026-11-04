@@ -30,6 +30,7 @@ type Store struct {
 	// loadOnce folds the alert delivery home (alerts/<YYYY-MM>.jsonl) into
 	// deliveries and discord at the first prime.
 	loadOnce sync.Once
+	sink     stateSinkRef
 }
 
 func NewStore(l *homes.Homes, log *slog.Logger) *Store {

@@ -67,6 +67,7 @@ func decodeBody(body string, into any) error {
 // process decodes and applies one message. A body that fails decoding or
 // validation is dropped with its cause; it never changes state.
 func (s *Service) process(msg seam.WebMCPPageMessage) {
+	defer s.changed()
 	var err error
 	switch msg.Type {
 	case internalReleased:

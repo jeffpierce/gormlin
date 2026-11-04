@@ -169,3 +169,6 @@ func bound(value string, max int) string {
 	}
 	return value[:max]
 }
+
+// SetStateChangeSink gives the diagnostics ring the sink the host diagnostics view is pushed through.
+func (s *Service) SetStateChangeSink(sink seam.StateChangeSink) { s.ring.SetStateChangeSink(sink) }

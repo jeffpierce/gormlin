@@ -52,6 +52,7 @@ func storeJournalFrame(frame seam.ConversationFrame) (seam.ConversationFrame, er
 		"conversation_id", frame.ConversationID, "sequence", frame.ConversationSequence, "schema", frame.SchemaVersion)
 	recordActionFrame(frame)
 	notifyState(seam.StateTopicConversationFrames, conv, frame.ConversationSequence)
+	notifyActivity(conv)
 	return frame, nil
 }
 

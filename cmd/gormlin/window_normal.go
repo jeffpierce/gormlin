@@ -280,6 +280,12 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 		return nil, fmt.Errorf("compose Discord operator transport: %w", err)
 	}
 	normal.deps.AskUser, normal.deps.Plan, normal.deps.WebMCP = questions, planService, browser.webmcpOperator()
+	// Owners of pushed topics (internal/bridge/state_push.go): each reports its own changes once the router publishes.
+	normal.deps.StateSources = append(normal.deps.StateSources, questions, toastDelivery.store, d.homes.Jobs, usageStore)
+	normal.deps.StateSources = append(normal.deps.StateSources, d.diagnostics, configStateSource{authority: d.configAuthority})
+	if browser.webmcp != nil {
+		normal.deps.StateSources = append(normal.deps.StateSources, browser.webmcp)
+	}
 	if err := w.wireNormalPermissions(d, normal, questions, browser); err != nil {
 		return nil, err
 	}

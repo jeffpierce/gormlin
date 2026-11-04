@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type Ref } from 'react';
-import { IdleBackoff } from '../bridge/idleBackoff';
+import { subscribePushedRead } from '../bridge/stateTopic';
 import type { ReactNode } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { DAGHoldAction, DAGHoldMutation, DAGHoldRulingCommand, DAGHoldSnapshot, DAGSnapshot } from '../bridge/generated/dag.gen';
@@ -106,7 +106,7 @@ export function DAGHolds({ client, runId, projection, onRefreshProjection, proje
   }, [active, expanded, focusAttemptId, focusHold, focusTaskId, focusedHold?.can_reply, focusedHold?.hold_id, runId]);
   const [after, setAfter] = useState<number | undefined>(); const [showSettled, setShowSettled] = useState(false); const [drafts, setDrafts] = useState<Record<string, string>>({}); const [retained, setRetained] = useState<Retained | null>(null);
   const [queryBusy, setQueryBusy] = useState(false); const [busy, setBusy] = useState(false); const [queryError, setQueryError] = useState<string | null>(null); const [mutationError, setMutationError] = useState<string | null>(null); const [status, setStatus] = useState<string | null>(null);
-  const mounted = useRef(true); const queryToken = useRef(0); const mutationToken = useRef(0); const queryInFlight = useRef(false); const mutationInFlight = useRef(false); const inspectRef = useRef<() => void>(() => undefined); const idleRef = useRef(new IdleBackoff(2000, 10_000)); const queryKeyRef = useRef('');
+  const mounted = useRef(true); const queryToken = useRef(0); const mutationToken = useRef(0); const queryInFlight = useRef(false); const mutationInFlight = useRef(false); const inspectRef = useRef<() => void>(() => undefined); const queryKeyRef = useRef('');
   const queryKey = `${runId ?? ''}:${after ?? 0}:${showSettled ? 'settled' : 'active'}`; queryKeyRef.current = queryKey;
   const inspect = useCallback(async () => {
     if (external) { onRefreshProjection?.(); return; }
@@ -115,7 +115,7 @@ export function DAGHolds({ client, runId, projection, onRefreshProjection, proje
     try {
       const next = await client.queryDAG({ ...(runId ? { run_id: runId } : {}), ...(after === undefined ? {} : { holds_after_sequence: after }), hold_limit: 32, ...(showSettled ? { include_settled_holds: true } : {}) });
       if (mounted.current && queryToken.current === token && queryKeyRef.current === key) {
-        setSnapshot(next); setQueryError(null); idleRef.current.observe(next.revision);
+        setSnapshot(next); setQueryError(null);
       }
     } catch { /* A failed background read keeps the last observed snapshot; the bridge already logged the cause. */ }
     finally { queryInFlight.current = false; if (mounted.current && queryToken.current === token) setQueryBusy(false); if (mounted.current && queryKeyRef.current !== key && expanded && !mutationInFlight.current) inspectRef.current(); }
@@ -125,10 +125,8 @@ export function DAGHolds({ client, runId, projection, onRefreshProjection, proje
   useEffect(() => {
     queryToken.current += 1;
     if (external) return;
-    if (!expanded) return; setSnapshot(null); setQueryError(null); inspectRef.current();
-    idleRef.current.reset(); let timer: number | undefined;
-    const again = () => { timer = window.setTimeout(() => { inspectRef.current(); again(); }, idleRef.current.delayMs()); }; again();
-    return () => window.clearTimeout(timer);
+    if (!expanded) return; setSnapshot(null); setQueryError(null);
+    return subscribePushedRead(client, 'dag', async () => { inspectRef.current(); });
   }, [client, expanded, external, queryKey]);
   const rule = useCallback(async (command: DAGHoldRulingCommand, hold: DAGHoldSnapshot, replay = false) => {
     if (mutationInFlight.current || (!replay && retained !== null)) return;

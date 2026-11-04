@@ -43,7 +43,11 @@ func TestFrameStoreReportsAppendedFrame(t *testing.T) {
 	}
 	rec.mu.Lock()
 	defer rec.mu.Unlock()
-	if len(rec.seen) == 0 || rec.seen[len(rec.seen)-1] != "conversation.frames/push-conv" {
+	found := false
+	for _, item := range rec.seen {
+		found = found || item == "conversation.frames/push-conv"
+	}
+	if !found {
 		t.Fatalf("seen = %v, want a frames push for the conversation", rec.seen)
 	}
 }

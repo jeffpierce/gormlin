@@ -64,6 +64,7 @@ type Store struct {
 	log    *slog.Logger
 	mu     sync.Mutex
 	active map[string]Job // nil until loaded
+	sink   stateSinkRef
 }
 
 func New(files *filestore.Store, log *slog.Logger) *Store {
@@ -103,6 +104,7 @@ func (s *Store) Write(job Job) error {
 		s.active[job.ID] = job
 	}
 	s.log.Info("job file written", "module", "jobs", "job_id", job.ID, "kind", job.Kind, "state", job.State, "cause", job.Cause)
+	s.changed(job.Kind)
 	return nil
 }
 

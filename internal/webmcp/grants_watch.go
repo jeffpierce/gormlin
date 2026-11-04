@@ -35,6 +35,7 @@ func (s *Service) observeGrants(set grantSet) *seam.WebMCPError {
 	if len(changes) == 0 {
 		return nil
 	}
+	defer s.changed()
 	overridden, werr := s.overriddenOrigins()
 	if werr != nil {
 		return werr

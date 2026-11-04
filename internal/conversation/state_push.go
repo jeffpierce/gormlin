@@ -29,5 +29,15 @@ func notifyInbox(conversationID seam.OpaqueID) {
 	notifyState(seam.StateTopicConversationInbox, string(conversationID), 0)
 }
 
+// notifyActivity reports that something happened in a conversation that the host-wide summaries (global work,
+// usage) and the per-conversation context status are derived from. Every transcript line and every journal frame
+// passes one of its two callers, so it is a superset of the changes those views can show; the page limits how often
+// it re-reads (see subscribePushedRead).
+func notifyActivity(conversationID string) {
+	notifyState(seam.StateTopicGlobalWork, seam.StateScopeGlobal, 0)
+	notifyState(seam.StateTopicUsage, seam.StateScopeGlobal, 0)
+	notifyState(seam.StateTopicContextStatus, conversationID, 0)
+}
+
 // modelChoiceEverywhere is the scope of a change every conversation's model choice may reflect (the settings default).
 const modelChoiceEverywhere = "*"
