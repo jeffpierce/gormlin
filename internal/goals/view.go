@@ -116,7 +116,7 @@ func (g *goal) detailView() seam.GoalView {
 	children := append([]childRecord(nil), g.body.Children...)
 	sort.SliceStable(children, func(i, j int) bool { return children[i].WorkOriginID < children[j].WorkOriginID })
 	for _, c := range children {
-		view.ChildOriginRefs = append(view.ChildOriginRefs, seam.GoalChildOriginReference{WorkOriginID: c.WorkOriginID, ParentOperationID: c.ParentOperationID, State: c.State})
+		view.ChildOriginRefs = append(view.ChildOriginRefs, seam.GoalChildOriginReference{WorkOriginID: c.WorkOriginID, ParentOperationID: c.ParentOperationID, State: c.State, Cause: c.CancelCause})
 		if c.State == "outstanding" {
 			view.ChildWorkOrigins = append(view.ChildWorkOrigins, c.WorkOriginID)
 		}

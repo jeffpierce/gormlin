@@ -60,10 +60,10 @@ export function GoalCard({ goal, busy, onEdit, onReopen, onEfficiency, onAction 
         ? <><button type="button" className="goals__button goals__button--primary" onClick={() => onReopen(goal)} disabled={busy}>Reopen as new goal</button>
           <button type="button" className="goals__button" onClick={() => onEfficiency(goal)} disabled={busy}>Efficiency comparison</button></>
         : <button type="button" className="goals__button" onClick={() => onEdit(goal)} disabled={busy}>Edit</button>}
-      {goal.state === 'active' && <button type="button" className="goals__button" onClick={() => onAction(goal, 'pause')} disabled={busy}>Pause</button>}
+      {goal.state === 'active' && <button type="button" className="goals__button" onClick={() => onAction(goal, 'pause')} title="Pauses the goal; running work finishes, nothing new starts" disabled={busy}>Pause</button>}
       {['paused', 'stopped', 'blocked', 'budget_exhausted'].includes(goal.state) && <button type="button" className="goals__button" onClick={() => onAction(goal, 'resume')} disabled={busy}>Resume</button>}
       {!['stopped', 'completed'].includes(goal.state) && <button type="button" className="goals__button goals__stop" onClick={() => onAction(goal, 'stop')}
-        aria-label={`Stop ${goal.spec.objective}; request cancellation of active work and attributed descendants`} disabled={busy}>Stop goal + attributed descendants</button>}
+        title="Stops the goal and cancels its running work" aria-label={`Stop ${goal.spec.objective}; stops the goal and cancels its running work`} disabled={busy}>Stop goal</button>}
     </div>
     <details><summary>Receipts and cancellation observations</summary>
       {goal.receipts.map((receipt) => <div key={receipt.receipt_id}>

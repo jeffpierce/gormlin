@@ -34,6 +34,8 @@ type Runtime struct {
 	operationStateReader     seam.GoalOperationStateReader
 	accountingChangeObserver func(context.Context, seam.OpaqueID)
 	stopChildren             func(context.Context, seam.OpaqueID, []seam.GoalChildOriginReference) error
+	cancelJob                ChildJobCanceller
+	stopRun                  DAGRunStopper
 	stopEffectsContext       func(context.Context) (context.Context, func())
 	kickoff                  func(context.Context, seam.GoalReceipt, seam.GoalCommandContext) error
 	runs                     seam.GoalRunLister
@@ -197,44 +199,19 @@ func (r *Runtime) ApplyGoal(ctx context.Context, command seam.GoalCommand, calle
 		_, snapshotErr := r.RecordCompletionAccounting(ctx, caller.PrincipalID, receipt.GoalID, receipt.ReceiptID, false)
 		err = errors.Join(err, snapshotErr)
 		r.notifyAccountingChange(ctx, receipt.GoalID)
+		if receipt.State == seam.GoalCompleted {
+			effectsCtx, releaseEffects := r.stopEffectsContextFor(ctx)
+			endErr := r.endCompletedGoalWork(effectsCtx, receipt.GoalID, caller.PrincipalID)
+			releaseEffects()
+			err = errors.Join(err, endErr)
+		}
 	}
 	if command.Action == seam.GoalStop {
 		effectsCtx, releaseEffects := r.stopEffectsContextFor(ctx)
 		defer releaseEffects()
-		for _, ref := range receipt.OperationRefs {
-			if ref.OperationID == "" || ref.Role == "delegated" {
-				continue
-			}
-			observation := seam.GoalCancellationObservation{GoalID: receipt.GoalID, OperationID: ref.OperationID, ObservedAt: time.Now().UTC()}
-			var state seam.GoalOperationState
-			var stateErr error
-			if r.operationStateReader != nil {
-				state, stateErr = r.operationStateReader.ReadGoalOperationState(effectsCtx, caller.PrincipalID, ref.OperationID)
-			}
-			if stateErr == nil && state.Known && state.Terminal {
-				observation.State, observation.Cause = "already_terminal", state.State
-				if recordErr := r.store.RecordGoalCancellation(effectsCtx, observation); recordErr != nil {
-					err = errors.Join(err, recordErr)
-				}
-				continue
-			}
-			if r.cancel == nil {
-				observation.State, observation.Cause = "unavailable", "message cancellation authority is not composed"
-			} else {
-				outcome, cancelErr := r.cancel.Cancel(effectsCtx, ref.OperationID)
-				observation.State = string(outcome)
-				if cancelErr != nil {
-					observation.Cause = cancelErr.Error()
-				}
-			}
-			if recordErr := r.store.RecordGoalCancellation(effectsCtx, observation); recordErr != nil {
-				err = errors.Join(err, recordErr)
-			}
-		}
-		if r.stopChildren != nil && len(receipt.ChildOriginRefs) > 0 {
-			if stopErr := r.stopChildren(effectsCtx, receipt.GoalID, r.conversationChildRefs(effectsCtx, receipt.GoalID, receipt.ChildOriginRefs)); stopErr != nil {
-				err = errors.Join(err, stopErr)
-			}
+		err = errors.Join(err, r.cancelStoppedOperations(effectsCtx, receipt, caller.PrincipalID))
+		if endErr := r.endOutstandingWork(effectsCtx, receipt.GoalID, caller.PrincipalID, receipt.ChildOriginRefs, CauseGoalStopped); endErr != nil {
+			err = errors.Join(err, endErr)
 		}
 	}
 	if r.kickoff != nil && !caller.DeferKickoff && (receipt.Action == seam.GoalCreate || receipt.Action == seam.GoalResume) && receipt.State == seam.GoalActive {

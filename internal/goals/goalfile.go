@@ -85,6 +85,9 @@ type childRecord struct {
 	// background command job, whose work origin is its job id.
 	Kind         string        `json:"kind,omitempty"`
 	JobAttemptID seam.OpaqueID `json:"job_attempt_id,omitempty"`
+	// CancelCause is why the goal asked this child to stop while it was still
+	// outstanding (goal_stopped, goal_completed).
+	CancelCause string `json:"cancel_cause,omitempty"`
 }
 
 // goal is one loaded goal file.

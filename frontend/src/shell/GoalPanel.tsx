@@ -23,9 +23,9 @@ export function GoalPanel({ active, onOpenRun }: { readonly active: ActiveGoal; 
       <GoalRuns runs={goal.runs ?? []} runsMore={goal.runs_more === true} onOpenRun={onOpenRun} />
       {active.error ? <p className="planCard__error" role="alert">{active.error}</p> : null}
       <div className="goalPanel__actions">
-        {goal.state === 'active' && <button type="button" className="target-size" disabled={active.busy} onClick={() => active.control('pause')}>Pause</button>}
+        {goal.state === 'active' && <button type="button" className="target-size" disabled={active.busy} title="Pauses the goal; running work finishes, nothing new starts" onClick={() => active.control('pause')}>Pause</button>}
         {['paused', 'blocked', 'budget_exhausted'].includes(goal.state) && <button type="button" className="target-size" disabled={active.busy} onClick={() => active.control('resume')}>Resume</button>}
-        <button type="button" className="target-size" disabled={active.busy} onClick={() => active.control('stop')}>Stop goal</button>
+        <button type="button" className="target-size" disabled={active.busy} title="Stops the goal and cancels its running work" onClick={() => active.control('stop')}>Stop goal</button>
       </div>
     </div>}
   </section>;
