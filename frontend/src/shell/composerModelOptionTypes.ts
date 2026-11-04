@@ -24,6 +24,9 @@ export interface ComposerModelOption {
     readonly inventoryStatus?: 'reading' | 'absent' | 'unavailable';
 }
 
+/** Sets the conversation's next-message choice; resolves to the refusal the operator should read, or null once saved. */
+export type SelectRouteModel = (choice: RouteModelChoice) => Promise<string | null>;
+
 export interface ComposerManualRoute {
     readonly routeId: string;
     readonly shortname: string;

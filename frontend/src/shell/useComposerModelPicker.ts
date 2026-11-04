@@ -5,7 +5,7 @@ import { poolRouteChoice } from '../bridge/routeModelChoiceClient';
 import { ROUTE_POOLS_CHANGED, type RoutePool } from '../bridge/routePoolsClient';
 import type { RouteModelChoice } from './routeModelChoice';
 import type { ComposerModelOption } from './composerModelOptionTypes';
-import { useComposerModelOptions } from './useComposerModelOptions';
+import { useComposerModelOptions, type SelectRouteModel } from './useComposerModelOptions';
 
 export const poolOptionKey = (poolId: string) => `pool:${poolId}`;
 
@@ -17,26 +17,34 @@ export function poolModelOption(pool: RoutePool): ComposerModelOption {
     modelNote: `Picks one member per message: ${members}` };
 }
 
+/** The saved pool choice when the pool list does not hold it: still reading, unreadable, or deleted. */
+function savedPoolOption(poolId: string, read: PoolRead | null): ComposerModelOption {
+  const row = { ...poolModelOption({ pool_id: poolId, name: 'Route pool', members: [] }), key: `saved:${poolOptionKey(poolId)}` };
+  if (!read) return { ...row, modelNote: 'Reading route pools…', inventoryStatus: 'reading' };
+  if (read.cause) return { ...row, unavailableReason: `Route pools could not be read: ${read.cause}`, inventoryStatus: 'unavailable' };
+  return { ...row, label: 'Deleted pool', unavailableReason: 'This pool no longer exists. Choose a model or another pool.' };
+}
+
+type PoolRead = { readonly pools: readonly RoutePool[]; readonly cause: string };
+
 /** The composer's model options plus the operator's route pools (Admin › Route pools). */
 export function useComposerModelPicker(client: HostClient, topology: ProviderTopologyObservation, refreshTopology: () => Promise<unknown>,
-  selectedChoice: RouteModelChoice | null, selectRouteModel: (choice: RouteModelChoice) => void,
+  selectedChoice: RouteModelChoice | null, selectRouteModel: SelectRouteModel,
   activeConversationId: string | null, activeAgentId: string | null, allowPreference: boolean) {
-  const picker = useComposerModelOptions(client, topology, refreshTopology, selectedChoice, selectRouteModel, activeConversationId, activeAgentId, allowPreference);
-  const [pools, setPools] = useState<readonly RoutePool[]>([]);
+  const [read, setRead] = useState<PoolRead | null>(null);
   useEffect(() => {
     let live = true;
-    const load = () => { void client.routePoolsList().then((list) => { if (live) setPools(list); }).catch(() => { if (live) setPools([]); }); };
+    const load = () => { void client.routePoolsList().then((pools) => { if (live) setRead({ pools, cause: '' }); })
+      .catch((error: unknown) => { if (live) setRead({ pools: [], cause: error instanceof Error ? error.message : 'host unavailable' }); }); };
     load();
     window.addEventListener(ROUTE_POOLS_CHANGED, load);
     return () => { live = false; window.removeEventListener(ROUTE_POOLS_CHANGED, load); };
   }, [client]);
-  const options = useMemo(() => {
-    const poolRows = pools.map(poolModelOption);
-    // A saved pool choice that no longer exists must read as missing, not as a removed provider.
-    const missing = selectedChoice?.pool_id && !pools.some((pool) => pool.pool_id === selectedChoice.pool_id)
-      ? [{ ...poolModelOption({ pool_id: selectedChoice.pool_id, name: 'Deleted pool', members: [] }), key: `saved:${poolOptionKey(selectedChoice.pool_id)}`,
-        unavailableReason: 'This pool no longer exists. Choose a model or another pool.' }] : [];
-    return [...picker.options.filter((option) => !option.routeModel?.pool_id), ...poolRows, ...missing];
-  }, [picker.options, pools, selectedChoice]);
-  return { ...picker, options };
+  const savedPoolId = selectedChoice?.pool_id;
+  // Pool rows join the route rows inside the one option list, so the menu, the chip and choose() all see the same rows.
+  const poolRows = useMemo(() => {
+    const rows = (read?.pools ?? []).map(poolModelOption);
+    return savedPoolId && !rows.some((row) => row.routeModel?.pool_id === savedPoolId) ? [...rows, savedPoolOption(savedPoolId, read)] : rows;
+  }, [read, savedPoolId]);
+  return useComposerModelOptions(client, topology, refreshTopology, selectedChoice, selectRouteModel, activeConversationId, activeAgentId, allowPreference, poolRows);
 }

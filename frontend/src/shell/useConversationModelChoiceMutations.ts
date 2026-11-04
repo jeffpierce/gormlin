@@ -20,25 +20,31 @@ export function useConversationModelChoiceMutations(client: HostClient, current:
     return result;
   }, []);
 
-  const selectRouteModel = useCallback((choice: RouteModelChoice) => {
+  // Resolves to the refusal text for the picker's notice (null once saved, or once the operator moved to another conversation).
+  const selectRouteModel = useCallback((choice: RouteModelChoice): Promise<string | null> => {
     const id = activeID.current;
     const item = id === null ? undefined : current.current[id];
-    if (id === null || item?.attachment == null) return;
-    const attachment = item.attachment;
-    mutate(id, markModelChoiceEditing);
-    void enqueue(id, () => client.conversationModelChoiceSet({ attachment_id: attachment.attachment_id,
-      conversation_id: id }, choice)).then((saved) => {
-      if (!sameAttachment(current.current[id]?.attachment ?? null, attachment)) return;
-      mutate(id, (latest) => ({ ...observedModelChoice(latest, saved),
-        modelChoiceEpoch: latest.modelChoiceEpoch + 1 }));
-      announceRef.current?.('polite', `Model: ${choice.vendor_model_id}`);
-    }).catch((error: unknown) => {
-      const typed = typedErrorOf(error);
-      const cause = typed?.code ?? 'untyped_host_error';
-      const text = typed ? `${typed.code}: ${typed.message}` : 'The host did not acknowledge the model change. The current choice will refresh automatically.';
+    const refused = (text: string, cause: string, conversationId: string | null) => {
       announceRef.current?.('assertive', text);
       void client.uiEvent({ level: 'warn', event: 'conversation.model_choice.set_failed',
-        surface: 'chat', conversation_id: id, cause }).catch(() => undefined);
+        surface: 'chat', ...(conversationId ? { conversation_id: conversationId } : {}), cause }).catch(() => undefined);
+      return activeID.current === conversationId ? text : null;
+    };
+    if (id === null) return Promise.resolve(refused('No conversation is open, so the model was not changed. Open or start a conversation and choose again.', 'no_active_conversation', id));
+    if (item?.attachment == null) return Promise.resolve(refused('This conversation is not attached to Chat yet, so the model was not changed. Open it in Chat and choose again.', 'conversation_detached', id));
+    const attachment = item.attachment;
+    mutate(id, markModelChoiceEditing);
+    return enqueue(id, () => client.conversationModelChoiceSet({ attachment_id: attachment.attachment_id,
+      conversation_id: id }, choice)).then((saved) => {
+      if (!sameAttachment(current.current[id]?.attachment ?? null, attachment)) return null;
+      mutate(id, (latest) => ({ ...observedModelChoice(latest, saved),
+        modelChoiceEpoch: latest.modelChoiceEpoch + 1 }));
+      announceRef.current?.('polite', choice.pool_id ? 'Model: route pool' : `Model: ${choice.vendor_model_id}`);
+      return null;
+    }).catch((error: unknown) => {
+      const typed = typedErrorOf(error);
+      return refused(typed ? `${typed.code}: ${typed.message}` : 'The host did not acknowledge the model change. The current choice will refresh automatically.',
+        typed?.code ?? 'untyped_host_error', id);
     });
   }, [activeID, announceRef, client, current, enqueue, mutate]);
 

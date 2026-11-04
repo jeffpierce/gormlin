@@ -171,7 +171,7 @@ export function BindingChipSelect({ bindings, options = [], selectedRouteModel, 
     && sameRouteModelSelection(option.routeModel, selectedRouteModel)) ?? options.find((option) => selectedRouteModel && !option.routeModel
       && option.accountId === selectedRouteModel.account_id && option.routeId === selectedRouteModel.route_instance_id
       && option.modelId === selectedRouteModel.vendor_model_id && option.mode === selectedRouteModel.execution_mode);
-  const model = selectedRouteModel?.vendor_model_id || 'Choose model';
+  const model = selectedRouteModel?.vendor_model_id || (selectedRouteModel?.pool_id ? selectedOption?.label ?? 'Route pool' : 'Choose model');
   const modelLabel = selectedOption?.label || model;
   const account = selectedRouteModel ? selectedOption?.shortname ?? selectedRouteModel.account_id : undefined;
   // Inventory is advisory (contract v2): Send still sends this exact model.
@@ -256,7 +256,11 @@ export function BindingChipSelect({ bindings, options = [], selectedRouteModel, 
         {prefs.error && <p className="gormlinComposer__modelEmpty" role="alert">{prefs.error}</p>}
         <ModelPickerList entries={shown} selectedKey={selectedKey} pins={prefs.pins} optionRefs={optionRefs}
           onNavigate={optionKeyDown} onTogglePin={prefs.pin}
-          onSelect={(choice, key) => { prefs.use(choice.account_id, choice.vendor_model_id); onChange?.(key); close(true); }} />
+          onSelect={(choice, key) => {
+            // Recents name a provider account's model (the host checks the account); a pool has none and keeps its own group.
+            if (!choice.pool_id) prefs.use(choice.account_id, choice.vendor_model_id);
+            onChange?.(key); close(true);
+          }} />
         {arranged.entries.length > shown.length && <button type="button" className="gormlinComposer__modelAdmin target-size"
           onClick={() => setVisibleCount((value) => value + MODEL_PAGE)}>Show more models ({arranged.entries.length - shown.length})</button>}
         {onSetDefault && selectedRouteModel && <button type="button" className="gormlinComposer__modelAdmin target-size"

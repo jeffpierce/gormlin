@@ -13,9 +13,12 @@ import type { AgentModelPreference } from './agentModelPreference';
 import { useComposerAgentPreference } from './useComposerAgentPreference';
 import { activateComposerModelOption, composerModelOption, composerModelOptionKey as optionKey, MODEL_PROVIDER_DISABLED_NOTICE, MODEL_PROVIDER_REMOVED_NOTICE, MODEL_ROUTE_REMOVED_NOTICE } from './composerModelOption';
 import { isChatCapableModel } from './composerModelReason';
-import { composerPickerEvents, pickerDebugSelected } from './composerModelDiagnostics';
-export type { ComposerManualRoute, ComposerModelOption } from './composerModelOptionTypes';
-export function useComposerModelOptions(client: HostClient, topology: ProviderTopologyObservation, refreshTopology: () => Promise<unknown>, selectedChoice: RouteModelChoice | null, selectRouteModel: (choice: RouteModelChoice) => void, activeConversationId: string | null, activeAgentId: string | null, allowPreference: boolean) {
+import { composerPickerEvents, pickerDebugSelected, pickerRefusalEvent } from './composerModelDiagnostics';
+import type { SelectRouteModel } from './composerModelOptionTypes';
+export type { ComposerManualRoute, ComposerModelOption, SelectRouteModel } from './composerModelOptionTypes';
+const NO_EXTRA_OPTIONS: readonly ComposerModelOption[] = [];
+/** extraOptions are rows the host config defines outside provider inventory (route pools); they are choosable like any row. */
+export function useComposerModelOptions(client: HostClient, topology: ProviderTopologyObservation, refreshTopology: () => Promise<unknown>, selectedChoice: RouteModelChoice | null, selectRouteModel: SelectRouteModel, activeConversationId: string | null, activeAgentId: string | null, allowPreference: boolean, extraOptions: readonly ComposerModelOption[] = NO_EXTRA_OPTIONS) {
     const [shortnames, setShortnames] = useState<ReadonlyMap<string, string>>(new Map());
     const [preference, setPreference] = useState<AgentModelPreference | null>(null);
     const [inventories, setInventories] = useState<ReadonlyMap<string, Inventory>>(new Map());
@@ -57,7 +60,7 @@ export function useComposerModelOptions(client: HostClient, topology: ProviderTo
     }), [currentScope, listedScope, view]);
     const options = useMemo(() => {
         if (!view)
-            return [] as ComposerModelOption[];
+            return [...extraOptions];
         const result: ComposerModelOption[] = [];
         for (const route of view.routes) {
             const account = view.accounts.find((item) => item.account_id === route.account_id);
@@ -131,6 +134,7 @@ export function useComposerModelOptions(client: HostClient, topology: ProviderTo
                     } : inventory?.reuseNote ? { ...option, modelNote: inventory.reuseNote } : option);
                 }
         }
+        result.push(...extraOptions);
         if (selectedChoice && !result.some((option) => option.routeModel && sameRouteModelSelection(option.routeModel, selectedChoice))) {
             const route = view.routes.find((candidate) => candidate.route_instance_id === selectedChoice.route_instance_id);
             const account = view.accounts.find((candidate) => candidate.account_id === selectedChoice.account_id);
@@ -155,7 +159,7 @@ export function useComposerModelOptions(client: HostClient, topology: ProviderTo
             });
         }
         return result;
-    }, [currentScope, inventories, listedScope, selectedChoice, shortnames, topology.stale, view]);
+    }, [currentScope, extraOptions, inventories, listedScope, selectedChoice, shortnames, topology.stale, view]);
     // One decision record per distinct option rebuild, only while ui.events debug is selected.
     useEffect(() => {
         if (!pickerDebug) {
@@ -219,9 +223,7 @@ export function useComposerModelOptions(client: HostClient, topology: ProviderTo
         });
     }, [currentScope, inventories, listedScope, shortnames, topology.stale, view]);
     const preferred = useComposerAgentPreference(client, options, view, allowPreference ? preference : null, activeConversationId, activeAgentId, listedScope === currentScope && !loading, topology.stale, inventories);
-    const load = useCallback(async () => {
-        await observer.current?.refresh(true);
-    }, []);
+    const load = useCallback(async () => { await observer.current?.refresh(true); }, []);
     useEffect(() => {
         if (!view)
             return;
@@ -244,11 +246,7 @@ export function useComposerModelOptions(client: HostClient, topology: ProviderTo
         observerClient.current = client;
         owner.start();
     }, [client, view]);
-    useEffect(() => () => {
-        observer.current?.stop();
-        observer.current = undefined;
-        observerClient.current = null;
-    }, []);
+    useEffect(() => () => { observer.current?.stop(); observer.current = undefined; observerClient.current = null; }, []);
     // This only changes how an old configuration error is displayed. Composer
     // does not use it to disable Send; the host owns admission and provenance.
     const selectedReady = preferred.choice !== null || (!topology.stale && selectedChoice !== null && options.some((option) => !option.key.startsWith('saved:') && option.routeModel
@@ -265,15 +263,17 @@ export function useComposerModelOptions(client: HostClient, topology: ProviderTo
     const inventoryRefreshNotice = !view || loading ? '' : listedScope !== currentScope
         ? 'Provider routes changed since this model list was read.'
         : failedRoutes.length ? `${failedRoutes.join(', ')} model list could not be read. Refresh models to try again.` : '';
+    // Every pick either reaches the host or leaves its cause in the chat notice; none is dropped silently.
+    const commit = useCallback((choice: RouteModelChoice) => {
+        setError('');
+        void selectRouteModel(choice).then((refusal) => { if (refusal) setError(refusal); });
+    }, [selectRouteModel]);
     const choose = useCallback((key: string) => {
         const option = options.find((item) => item.key === key);
-        if (!option)
-            return;
-        if (!activateComposerModelOption(option, (choice) => { setError(''); selectRouteModel(choice); })) {
-            setError(`${option.label}: ${option.unavailableReason ?? 'Model provenance is unavailable.'}`);
-            return;
-        }
-    }, [options, selectRouteModel]);
+        const refuse = (text: string, cause: string) => { setError(text); void client.uiEvent(pickerRefusalEvent(activeConversationId, key, cause, options.length)).catch(() => undefined); };
+        if (!option) refuse('That choice is no longer in the model list (the list changed while the menu was open). Choose again.', 'option_not_listed');
+        else if (!activateComposerModelOption(option, commit)) refuse(`${option.label}: ${option.unavailableReason ?? 'Model provenance is unavailable.'}`, 'option_unavailable');
+    }, [activeConversationId, client, commit, options]);
     const chooseManual = useCallback((routeId: string, modelId: string, mode: 'ordinary' | 'native_agent'): boolean => {
         const route = view?.routes.find((item) => item.route_instance_id === routeId);
         const reply = inventories.get(routeId)?.reply;
@@ -288,10 +288,9 @@ export function useComposerModelOptions(client: HostClient, topology: ProviderTo
             setError(route ? routeCause(route) ?? 'Current route details are being observed.' : 'The selected route is no longer configured.');
             return false;
         }
-        setError('');
-        selectRouteModel(choice);
+        commit(choice);
         return true;
-    }, [currentScope, inventories, listedScope, manualRoutes, selectRouteModel, view]);
+    }, [commit, currentScope, inventories, listedScope, manualRoutes, view]);
     return {
         options, manualRoutes, load, choose, chooseManual, loading, busy: loading, error, selectedReady,
         inventoryNotice, inventoryRefreshNotice,

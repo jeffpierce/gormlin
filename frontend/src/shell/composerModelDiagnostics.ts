@@ -56,10 +56,16 @@ export function composerPickerEvents(options: readonly ComposerModelOption[], vi
     && sameRouteModelSelection(option.routeModel, selected));
   const { primary } = splitModelChoices(ordered, shown, real?.key);
   events.push({ level: 'debug', event: 'composer.model_picker_selection', surface: 'chat', fields: {
-    selected_key: selected ? `${selected.route_instance_id}|${selected.vendor_model_id}|${selected.execution_mode}` : null,
+    selected_key: !selected ? null : selected.pool_id ? `pool:${selected.pool_id}` : `${selected.route_instance_id}|${selected.vendor_model_id}|${selected.execution_mode}`,
     selected_found: real !== undefined,
     selected_in: !selected ? 'none' : !real ? 'saved_fallback' : primary.some((option) => option.key === real.key) ? 'top' : 'more',
     selected_image_input: selected ? imageInputSupport(real?.capabilities) : null,
     options_total: options.length } });
   return events;
+}
+
+/** A pick the shell refused before reaching the host. Warn level is a receipt, so it is logged without --debug. */
+export function pickerRefusalEvent(conversationId: string | null, optionKey: string, cause: string, optionsTotal: number): UIEventInput {
+  return { level: 'warn', event: 'composer.model_choice.refused', surface: 'chat', ...(conversationId ? { conversation_id: conversationId } : {}),
+    cause, fields: { option_key: optionKey, options_total: optionsTotal } };
 }
