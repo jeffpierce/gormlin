@@ -15,7 +15,7 @@ export const ADMIN_SEARCH_KEYWORDS: Readonly<Record<AdminSection, readonly strin
   memory: ['Memory Bank', 'Databases', 'Create database', 'Recall', 'Semantic search', 'Index', 'Graph', 'Relationships', 'Memories', 'Archived'],
   tools: ['Editor executable', 'Editor arguments', 'Exec runtimes', 'Security', 'Sandbox', 'Egress', 'Permissions', 'Site permissions', 'Permission rules', 'Conversation grants', 'Agent sandboxes', 'Agent egress', 'Container runtime', 'Review attribution', 'Co-author', 'Registered tools'],
   secureBrowsing: ['Secure browsing', 'SSO', 'Single sign-on', 'Sign in', 'Sign out', 'Issuer', 'Client ID', 'Redirect URI', 'Entra', 'Roles', 'Reach', 'Origins'],
-  integrations: ['Web search (Brave)', 'Brave API key', 'web_search', 'Palace tool faces', 'Palace profiles', 'MCP servers', 'Discord', 'Skills directories', 'Providers observed'],
+  integrations: ['Route pools', 'Pool', 'Fallback', 'Web search (Brave)', 'Brave API key', 'web_search', 'Palace tool faces', 'Palace profiles', 'MCP servers', 'Discord', 'Skills directories', 'Providers observed'],
   credentials: ['Credential references', 'Add credential', 'Replace key', 'Remove', 'Secure storage', 'OAuth', 'API key'],
   diagnostics: ['Recent problems', 'Errors', 'Logs', 'Host diagnostics'],
   usage: ['Request limits', 'Time limits', 'Money limits', 'Pricing', 'Ceilings', 'Attribution', 'Usage'],
