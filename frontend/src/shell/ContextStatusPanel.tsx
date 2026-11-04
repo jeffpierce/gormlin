@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { IdleBackoff, observeReply, scheduleIdle } from '../bridge/idleBackoff';
 import type { HostClient } from '../bridge/client';
 import type { ContextStatusReply } from '../bridge/generated/contextStatus.gen';
 import type { ConversationController } from './conversationControllerState';
@@ -50,18 +51,19 @@ export function useContextStatusPanel({ client, conversation, onSendIntent, onOp
 
   useEffect(() => {
     if (target === null) return;
-    let disposed = false; let inFlight = false;
+    let disposed = false; let inFlight = false; const idle = new IdleBackoff(5000, 20_000);
     const refresh = () => {
       if (inFlight || disposed) return;
       inFlight = true;
       void client.readContextStatus(target).then((reply) => {
+        observeReply(idle, reply);
         if (!disposed) setStatusSnapshot({ conversationID: target.conversation_id, status: reply, loaded: true });
       }).catch(() => {
         // A failed background read keeps the last observed status; the bridge already logged the cause.
       }).finally(() => { inFlight = false; });
     };
-    refresh(); const timer = setInterval(refresh, 5000);
-    return () => { disposed = true; clearInterval(timer); };
+    refresh(); const stop = scheduleIdle(idle, refresh);
+    return () => { disposed = true; stop(); };
   }, [client, target?.attachment_id, target?.attachment_revision, target?.conversation_id]);
 
   useEffect(() => {

@@ -8,6 +8,8 @@ import { scopeOf } from './conversationControllerState';
 import { ConversationPollScheduler } from './conversationPollScheduler';
 import { ConversationPollCadence } from './conversationPollCadence';
 
+const ANCILLARY_IDLE_MS = 15_000;
+
 const observationOf = (item: ConversationController | undefined): string => item === undefined ? '' :
   [item.scannedSequence, item.throughSequence, item.coordinate.generation, item.notices.length, item.modelChoiceRevision,
     item.attachment?.attachment_revision].join('|');
@@ -38,6 +40,7 @@ export function useConversationJournal(client: HostClient,
   const pollGeneration = useRef(0);
   const cadence = useRef(new ConversationPollCadence());
   const retainedNotices = useRef(new Set<string>());
+  const ancillaryAt = useRef(new Map<string, number>());
   const write = useCallback((update: (items: Record<string, ConversationController>) => Record<string, ConversationController>) => {
     if (!alive.current) return;
     const next = update(current.current);
@@ -111,6 +114,7 @@ export function useConversationJournal(client: HostClient,
     const isLive = () => alive.current && pollGeneration.current === generation;
     if (!isLive() || polling.current.has(id)) return;
     polling.current.add(id);
+    let moved = false;
     try {
       for (let pageNumber = 0; pageNumber < 10; pageNumber += 1) {
         const before = current.current[id]; const a = before?.attachment;
@@ -126,6 +130,7 @@ export function useConversationJournal(client: HostClient,
             || frame.conversation_sequence <= before.scannedSequence || frame.conversation_sequence > page.through_sequence)) {
           throw new Error('Saved frame replay returned an invalid scan cursor.');
         }
+        if (page.frames.length > 0 || page.through_sequence > before.scannedSequence) moved = true;
         // Merge into the latest state. A live frame or hydration may have
         // arrived while the page request was in flight.
         ingest(id, page.frames);
@@ -135,6 +140,11 @@ export function useConversationJournal(client: HostClient,
         if (!isLive()) return;
         if (!page.has_more) break;
       }
+      // Frames are the change signal. The model choice and notice list are re-read when frames moved, on the
+      // first sweep after hydration, and otherwise at most every ANCILLARY_IDLE_MS, so an idle sweep is one read.
+      const now = Date.now();
+      if (!moved && now - (ancillaryAt.current.get(id) ?? 0) < ANCILLARY_IDLE_MS) return;
+      ancillaryAt.current.set(id, now);
       await refreshChoice(id);
       if (!isLive()) return;
       const item = current.current[id]; const scope = item && scopeOf(item);

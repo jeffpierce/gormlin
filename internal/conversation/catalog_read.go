@@ -21,7 +21,7 @@ func readCoordinate(ctx context.Context, id seam.OpaqueID) (seam.ConversationCoo
 	if l == nil {
 		return c, errors.New("conversation: catalog is not bound to a data root")
 	}
-	t, err := LoadTranscript(ctx, l, string(id))
+	headID, generation, standingAgentID, err := loadCoordinate(ctx, l, string(id))
 	var missing *NotFoundError
 	if errors.As(err, &missing) {
 		return c, catalogError(seam.CodeConversationMissing, "conversation_missing", "The exact conversation has no saved head.")
@@ -29,8 +29,8 @@ func readCoordinate(ctx context.Context, id seam.OpaqueID) (seam.ConversationCoo
 	if err != nil {
 		return c, err
 	}
-	return seam.ConversationCoordinate{ConversationID: id, StandingAgentID: seam.OpaqueID(t.StandingAgentID),
-		HeadID: seam.OpaqueID(t.HeadID), Generation: int(t.Generation)}, nil
+	return seam.ConversationCoordinate{ConversationID: id, StandingAgentID: seam.OpaqueID(standingAgentID),
+		HeadID: seam.OpaqueID(headID), Generation: int(generation)}, nil
 }
 
 func standingRouteOf(ctx context.Context, key string) (seam.StandingRoute, error) {

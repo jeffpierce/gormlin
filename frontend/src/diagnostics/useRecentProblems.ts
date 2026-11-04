@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { IdleBackoff, observeReply } from '../bridge/idleBackoff';
 import type { HostClient } from '../bridge/client';
 import type { HostDiagnosticsReply } from '../bridge/generated/hostDiagnostics.gen';
 
@@ -25,7 +26,7 @@ export function useRecentProblems(client: HostClient, active: boolean) {
   const [unseenWarnings, setUnseenWarnings] = useState(0);
   const seen = useRef<{ session: string; seq: number } | null>(null);
   useEffect(() => {
-    let live = true; let timer: ReturnType<typeof setTimeout> | undefined;
+    let live = true; let timer: ReturnType<typeof setTimeout> | undefined; const idle = new IdleBackoff(10_000, 30_000);
     let inFlight = false; let again = false;
     const poll = async () => {
       if (inFlight) { again = true; return; }
@@ -48,10 +49,10 @@ export function useRecentProblems(client: HostClient, active: boolean) {
           if (advanced) window.dispatchEvent(new Event(SEEN_EVENT));
           setUnseen(0); setUnseenWarnings(0);
         } else { setUnseen(result.recent.errors_after); setUnseenWarnings(result.recent.warnings_after); }
-        setReply(result); setError(null);
+        observeReply(idle, [result.recent.newest_seq, result.recent.errors_after, result.recent.warnings_after]); setReply(result); setError(null);
       } catch (cause) { if (live) setError(cause instanceof Error ? cause.message : 'Host diagnostics could not be read.'); }
       finally { inFlight = false; }
-      if (live) timer = setTimeout(() => void poll(), again ? 0 : active ? 2000 : 10000);
+      if (live) timer = setTimeout(() => void poll(), again ? 0 : active ? 2000 : idle.delayMs());
       again = false;
     };
     const onSeen = () => { if (!active) void poll(); };
