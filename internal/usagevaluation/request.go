@@ -46,6 +46,10 @@ func (e *Evaluator) requestFor(view seam.UsageAttemptView) (seam.PricingEstimate
 			tierBasis = "provider_observed_service_tier"
 		} else if documentedDefaultStandard(view) {
 			tier, tierBasis = "standard", "documented_default_service_tier"
+		} else if view.HostEstimate != nil {
+			// No tier was requested and the provider returned none: price the
+			// estimate at the standard rate and say so.
+			tier, tierBasis = "standard", "host_estimate_default_tier"
 		} else {
 			return seam.PricingEstimateRequest{}, "unavailable", "provider_service_tier_not_observed"
 		}

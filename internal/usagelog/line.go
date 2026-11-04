@@ -74,6 +74,9 @@ type Request struct {
 	seam.UsageCounters
 
 	Cost *Cost `json:"cost,omitempty"`
+	// HostEstimate is present when the counters above are the host's estimate
+	// for a request the provider never counted.
+	HostEstimate *seam.UsageHostEstimate `json:"host_estimate,omitempty"`
 
 	CredentialRef        seam.CredentialReferenceID `json:"credential_ref,omitempty"`
 	CredentialGeneration int64                      `json:"credential_generation,omitempty"`

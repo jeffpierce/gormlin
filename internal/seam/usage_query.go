@@ -100,6 +100,9 @@ type UsageAttemptView struct {
 	// finished. Only a view rebuilt from a usage line has one; valuation
 	// returns it instead of re-pricing the request at today's rates.
 	RecordedCost *UsageRecordedCost `json:"recorded_cost,omitempty"`
+	// HostEstimate is set when Counters are the host's estimate, not the
+	// provider's count (Coverage is then "estimated").
+	HostEstimate *UsageHostEstimate `json:"host_estimate,omitempty"`
 }
 
 // UsageRecordedCost is the estimated money a finished request was valued at.

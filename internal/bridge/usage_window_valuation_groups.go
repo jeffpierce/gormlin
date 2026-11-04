@@ -63,12 +63,12 @@ func (s *usageGroupSums) rows() []seam.UsageGroupValuation {
 	for key, sum := range s.sums {
 		row := seam.UsageGroupValuation{Dimension: key.dimension, ID: key.id, Kind: key.kind, Currency: sum.row.Currency,
 			AttemptCount: sum.row.AttemptCount, ValuedAttempts: sum.row.ValuedAttempts, UnpricedAttempts: sum.row.UnpricedAttempts,
-			PartialAttempts: sum.row.PartialAttempts, ValuedSubtotal: sum.sum.String(), Coverage: "unavailable", VendorIDs: sortedVendorIDs(sum.vendors),
+			PartialAttempts: sum.row.PartialAttempts, EstimatedAttempts: sum.row.EstimatedAttempts, ValuedSubtotal: sum.sum.String(), Coverage: "unavailable", VendorIDs: sortedVendorIDs(sum.vendors),
 			RateVendorIDs: sortedVendorIDs(sum.rateVendors)}
 		if s.mixed[key] {
 			// Unlike currencies are never added: no subtotal, no amount.
 			sum.reasons["mixed_currency"] = struct{}{}
-			row.Currency, row.ValuedSubtotal, row.ValuedAttempts, row.PartialAttempts = "", "0", 0, 0
+			row.Currency, row.ValuedSubtotal, row.ValuedAttempts, row.PartialAttempts, row.EstimatedAttempts = "", "0", 0, 0, 0
 			row.UnpricedAttempts = row.AttemptCount
 		}
 		row.UnpricedReasons = sortedUsageValuationReasons(sum.reasons)

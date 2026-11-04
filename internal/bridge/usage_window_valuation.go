@@ -133,6 +133,7 @@ func finishUsageTotal(out *seam.UsageWindowValuation, kind string) {
 		total.ValuedAttempts += model.ValuedAttempts
 		total.UnpricedAttempts += model.UnpricedAttempts
 		total.PartialAttempts += model.PartialAttempts
+		total.EstimatedAttempts += model.EstimatedAttempts
 		if model.Currency == "" {
 			continue
 		}

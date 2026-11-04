@@ -110,6 +110,9 @@ type UsageAttemptResult struct {
 	// before UsageObserver.BeforeEffect was ever called. It is not inferred
 	// from a failed, cancelled, or timed-out outcome.
 	NoEffectQualified bool `json:"no_effect_qualified"`
+	// HostEstimate is the host's own measurement of the request, used only
+	// when the request reached the provider and the provider reported no usage.
+	HostEstimate *UsageHostEstimate `json:"host_estimate,omitempty"`
 }
 
 // BeforeEffect commits the possible request before HTTP Do or native turn/start;

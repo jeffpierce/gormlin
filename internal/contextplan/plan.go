@@ -174,9 +174,13 @@ func Estimate(req seam.DispatchRequest) int64 {
 	if !hasAcceptedInput {
 		writeJSON(req.Command.Input)
 	}
-	n := int64(b.Len())
-	return (n+2)/3 + int64(24+len(req.History.Entries)*4)
+	return EstimateBytes(b.Len()) + int64(24+len(req.History.Entries)*4)
 }
+
+// EstimateBytes is the one bytes-to-tokens rule: one token per three bytes
+// (the same rule as seam.EstimateToolDefinitionTokens). Request estimates and
+// the streamed-output estimate of a request the provider never counted use it.
+func EstimateBytes(n int) int64 { return (int64(n) + 2) / 3 }
 
 // Prepare projects any prior checkpoint, then removes oldest whole committed
 // entries and closed current-operation tool cohorts until the requested tail

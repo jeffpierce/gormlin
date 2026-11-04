@@ -30,6 +30,9 @@ func tokenCounterGaps(v seam.UsageAttemptView) (bool, bool) {
 	if v.EffectAt == nil && v.DispatchedAt == nil {
 		return false, false // No provider effect was reserved for this admission.
 	}
+	if v.HostEstimate != nil {
+		return false, false // the host estimate fills both counters; the row is marked estimated
+	}
 	inputGap := v.Counters.InputTokens == nil
 	outputGap := v.Counters.OutputTokens == nil
 	o := v.LastObservation
