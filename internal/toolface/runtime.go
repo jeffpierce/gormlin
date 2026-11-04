@@ -167,7 +167,8 @@ func (r *Runtime) bindLocked() error {
 	})
 	listening, err := server.Start(address)
 	if err != nil {
-		return r.refuseLocked("tool face could not bind", err, "address", address)
+		return r.refuseLocked("tool face could not bind", err,
+			append([]any{"address", address}, holderAttrs(err, address)...)...)
 	}
 
 	r.server = server
