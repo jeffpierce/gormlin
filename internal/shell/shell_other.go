@@ -31,6 +31,11 @@ func (s *Shell) PostToPage(_ string, _ any) error {
 	return ErrUnsupportedPlatform
 }
 
+// PostToPageIn fails typed on a non-Windows build.
+func (s *Shell) PostToPageIn(_ seam.ModuleName, _ string, _ any) error {
+	return ErrUnsupportedPlatform
+}
+
 // OnPageMessage discards handler; there is no engine to deliver from.
 func (s *Shell) OnPageMessage(_ func(kind string, raw json.RawMessage)) {}
 

@@ -20,3 +20,10 @@ type PageChannel interface {
 	// acting on either.
 	OnPageMessage(handler func(kind string, raw json.RawMessage))
 }
+
+// ModulePageChannel is a PageChannel that can post a message under a named debug
+// module, so the dispatch lines of routine polling replies log there.
+type ModulePageChannel interface {
+	PageChannel
+	PostToPageIn(module ModuleName, kind string, payload any) error
+}

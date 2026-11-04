@@ -10,8 +10,9 @@ import (
 )
 
 type Router struct {
-	ch  seam.PageChannel
-	log *slog.Logger
+	ch    seam.PageChannel
+	log   *slog.Logger
+	lanes *Lanes
 }
 
 // Attach registers ch.OnPageMessage and returns the Router that owns
@@ -24,7 +25,7 @@ func Attach(ch seam.PageChannel, deps Deps) *Router {
 	if log == nil {
 		log = slog.Default()
 	}
-	r := &Router{ch: ch, log: log}
+	r := &Router{ch: ch, log: log, lanes: deps.Lanes}
 	r.subscribeBrowserExtensions(deps)
 	ch.OnPageMessage(func(kind string, raw json.RawMessage) {
 		r.handle(kind, raw, deps)
@@ -52,8 +53,12 @@ func (r *Router) handle(kind string, raw json.RawMessage, deps Deps) {
 		r.post(replyKind, payload, "")
 		return
 	}
-	log := r.log.With("module", string(seam.ModuleBridge), "correlation_id", env.CorrelationID)
-	beginPollLog(env)
+	module := seam.ModuleBridge
+	if pollingQuery(env) && deps.Lanes != nil {
+		module = seam.ModulePoll
+		deps.Lanes.MarkPoll(env.CorrelationID)
+	}
+	log := r.log.With("module", string(module), "correlation_id", env.CorrelationID)
 	log.Info("bridge: receive", "kind", env.Kind, "schema", env.SchemaVersion, "bytes", len(raw))
 	if !KnownSchema(env.Kind, env.SchemaVersion) {
 		typed := UnknownSchemaError(env)

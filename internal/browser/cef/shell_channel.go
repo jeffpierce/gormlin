@@ -15,7 +15,6 @@ import (
 	"sync"
 	"unicode/utf8"
 
-	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -86,6 +85,12 @@ func (h *Host) BindShellChannel(handle Handle,
 // and generation again at send time; this refuses a stale or navigated-away
 // shell.
 func (h *Host) PostShellMessage(handle Handle, message string) error {
+	return h.PostShellMessageIn(handle, message, "")
+}
+
+// PostShellMessageIn posts like PostShellMessage; module names the debug module
+// the dispatch lines of this message log under ("" keeps browser).
+func (h *Host) PostShellMessageIn(handle Handle, message string, module string) error {
 	if h == nil || !utf8.ValidString(message) || len(message) > 128<<20 {
 		return fmt.Errorf("cef: invalid or oversized shell message")
 	}
@@ -100,11 +105,7 @@ func (h *Host) PostShellMessage(handle Handle, message string) error {
 	if len(units) > maxShellWireUnits {
 		return fmt.Errorf("cef: shell message exceeds shared-memory wire limit: units=%d", len(units))
 	}
-	ctx := context.Background()
-	if corr := diag.PolledCorrelation(message); corr != "" {
-		ctx = diag.WithCorrelation(ctx, corr)
-	}
-	err := h.DoContext(ctx, func() error {
+	err := h.DoContext(withDispatchModule(context.Background(), module), func() error {
 		rc := C.shim_shell_post(C.int(handle), u16ptr(units), C.int(len(units)))
 		if rc != 0 {
 			if rc == 2 {

@@ -28,7 +28,7 @@ func (s *Shell) AttachCEFPageChannel() error {
 	return nil
 }
 
-func (s *Shell) postToCEFPage(kind, message string) error {
+func (s *Shell) postToCEFPage(module, kind, message string) error {
 	attachMu.Lock()
 	a := attachment
 	attachMu.Unlock()
@@ -41,7 +41,7 @@ func (s *Shell) postToCEFPage(kind, message string) error {
 	if s.pageChannelRetired.Load() {
 		return cefPageChannelClosedError(kind)
 	}
-	return a.pageState.post(a.host, a.shellHandle, kind, message, s.logReceipt)
+	return a.pageState.postIn(module, a.host, a.shellHandle, kind, message, s.logReceipt)
 }
 
 // RetireCEFPageChannel fences sends and discards retained state as soon as the

@@ -17,7 +17,7 @@ func (l *Lanes) trackJob(which seam.AdmissionLane, j laneJob) (uint64, time.Time
 	jobID := l.nextJobID
 	l.active[jobID] = activeLaneJob{lane: which, corr: j.corr, recovery: j.recovery}
 	l.mu.Unlock()
-	l.log.Info("job.started", "module", string(seam.ModuleBridge), "lane", string(which),
+	l.log.Info("job.started", "module", j.logModule(), "lane", string(which),
 		"correlation_id", j.corr, "recovery", j.recovery)
 	return jobID, startedAt
 }
@@ -26,9 +26,10 @@ func (l *Lanes) settleJob(jobID uint64, which seam.AdmissionLane, j laneJob, sta
 	ctxErr := l.jobCtx.Err()
 	l.mu.Lock()
 	delete(l.active, jobID)
+	delete(l.polls, j.corr)
 	l.pendingJobs--
 	l.mu.Unlock()
-	l.log.Info("job.settled", "module", string(seam.ModuleBridge), "lane", string(which),
+	l.log.Info("job.settled", "module", j.logModule(), "lane", string(which),
 		"correlation_id", j.corr, "recovery", j.recovery,
 		"elapsed_ms", time.Since(startedAt).Milliseconds(), "context_canceled", ctxErr != nil)
 }

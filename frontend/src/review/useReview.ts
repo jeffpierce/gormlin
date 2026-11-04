@@ -14,6 +14,7 @@ import type { ReviewActionReceipt, ReviewFileDiff, ReviewProposal } from '../bri
 import type { ReviewOpenTarget } from '../bridge/reviewProposal';
 import { useReviewCommandJournal } from './useReviewCommandJournal';
 import { canApproveReview, resolveReviewRequestedFile, reviewFileKey, reviewManifest, type ReviewManifestFile } from './reviewManifest';
+import { IdleBackoff } from '../bridge/idleBackoff';
 import { useReviewControlFlight } from './useReviewControlFlight';
 import { useReviewOfferDiagnostics } from './useReviewOfferDiagnostics';
 
@@ -107,9 +108,9 @@ export function useReview(client: HostClient, enabled: boolean, runId: string, o
   useEffect(() => {
     if (!qualified || !runId) return;
     let alive = true; let busy = false; // Per-effect flight: an old completion cannot release a newer scope's flight.
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined; const idle = new IdleBackoff(2000, 10_000);
     const current = () => alive && isCurrent(view, selected);
-    const schedule = () => { if (alive) timer = setTimeout(() => void poll(), 2000); };
+    const schedule = () => { if (alive) timer = setTimeout(() => void poll(), idle.delayMs()); };
     const poll = async () => {
       if (!alive || busy) return;
       busy = true;

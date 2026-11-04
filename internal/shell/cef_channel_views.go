@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 func (s *Shell) AttachCEFPageChannel() error {
@@ -33,6 +34,11 @@ func (s *Shell) cefShell() (*cef.Host, cef.Handle, bool) {
 }
 
 func (s *Shell) PostToPage(kind string, payload any) error {
+	return s.PostToPageIn("", kind, payload)
+}
+
+// PostToPageIn posts under the named debug module for the reply's dispatch lines.
+func (s *Shell) PostToPageIn(module seam.ModuleName, kind string, payload any) error {
 	message, err := marshalPageEnvelope(kind, payload)
 	if err != nil {
 		return err
@@ -47,7 +53,7 @@ func (s *Shell) PostToPage(kind string, payload any) error {
 	if s.pageChannelRetired.Load() {
 		return cefPageChannelClosedError(kind)
 	}
-	return s.pageState.post(host, handle, kind, message, s.logReceipt)
+	return s.pageState.postIn(string(module), host, handle, kind, message, s.logReceipt)
 }
 
 // RetireCEFPageChannel fences sends and discards retained state as soon as the

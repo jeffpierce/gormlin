@@ -111,6 +111,18 @@ func cefWindowClosing(host cefPagePoster) bool {
 }
 
 func (p *cefPageState) post(host cefPagePoster, handle cef.Handle, kind, message string, receipt func(string, ...any)) error {
+	return p.postIn("", host, handle, kind, message, receipt)
+}
+
+// moduleShellPoster is a host that can log the dispatch of one message under a
+// named debug module (the poll module, for a routine polling reply).
+type moduleShellPoster interface {
+	PostShellMessageIn(handle cef.Handle, message string, module string) error
+}
+
+// postIn is post with the debug module the reply's dispatch lines log under; ""
+// keeps the ordinary module.
+func (p *cefPageState) postIn(module string, host cefPagePoster, handle cef.Handle, kind, message string, receipt func(string, ...any)) error {
 	if schema, operationID := deferredCEFStateIdentity(kind, message); schema != "" {
 		p.mu.Lock()
 		defer p.mu.Unlock()
@@ -144,7 +156,11 @@ func (p *cefPageState) post(host cefPagePoster, handle cef.Handle, kind, message
 		p.retire()
 		return cefPageChannelClosedError(kind)
 	}
-	if err := host.PostShellMessage(handle, message); err != nil {
+	send := func() error { return host.PostShellMessage(handle, message) }
+	if poster, ok := host.(moduleShellPoster); ok && module != "" {
+		send = func() error { return poster.PostShellMessageIn(handle, message, module) }
+	}
+	if err := send(); err != nil {
 		if p.isRetired() || cefWindowClosing(host) {
 			p.retire()
 			return cefPageChannelClosedError(kind)
@@ -153,7 +169,11 @@ func (p *cefPageState) post(host cefPagePoster, handle cef.Handle, kind, message
 	}
 	// Routine bridge replies are transport diagnostics, not durable operation
 	// receipts. A polling page can post several per second.
-	slog.Debug("shell.cef.page.posted", seam.LogKeyModule, string(seam.ModuleShell),
+	logModule := string(seam.ModuleShell)
+	if module != "" {
+		logModule = module
+	}
+	slog.Debug("shell.cef.page.posted", seam.LogKeyModule, logModule,
 		"kind", kind, "handle", handle)
 	return nil
 }

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
+import { IdleBackoff } from '../bridge/idleBackoff';
 import type { HostClient } from '../bridge/client';
 import type { InboxItem } from '../bridge/conversationInboxClient';
 import type { ContentBlock } from '../bridge/generated/conversationInbox.gen';
@@ -53,6 +54,7 @@ export function useConversationInbox(client: HostClient, journal: ConversationJo
   const changed = () => rerender((revision) => revision + 1);
   const refreshing = useRef(new Set<string>());
   const backoff = useRef(new Map<string, { failures: number; after: number }>());
+  const idle = useRef(new Map<string, { backoff: IdleBackoff; at: number }>());
   const refresh = useCallback(async (id: string) => {
     const controller = current.current[id]; const scope = controller && scopeOf(controller);
     if (!scope || !controller.hydrated || refreshing.current.has(id)) return;
@@ -63,6 +65,8 @@ export function useConversationInbox(client: HostClient, journal: ConversationJo
       for (const item of items) if (item.state === 'delivered' && item.operation_id
         && ['pending', 'preparing'].includes((current.current[id]?.inbox ?? []).find((row) => row.item_id === item.item_id)?.state ?? '')) awaiting.current.add(item.operation_id);
       backoff.current.delete(id);
+      const quiet = idle.current.get(id) ?? { backoff: new IdleBackoff(1000, 5000), at: 0 };
+      quiet.backoff.observe(items.map((item) => `${item.item_id}:${item.state}`).join('|')); quiet.at = Date.now(); idle.current.set(id, quiet);
       const previous = new Map((current.current[id]?.inbox ?? []).map((item) => [item.item_id, item.state]));
       const settled = items.some((item) => ['delivered', 'failed'].includes(item.state)
         && ['pending', 'preparing'].includes(previous.get(item.item_id) ?? ''));
@@ -86,10 +90,13 @@ export function useConversationInbox(client: HostClient, journal: ConversationJo
   useEffect(() => {
     const tick = () => {
       for (const [id, controller] of Object.entries(current.current)) {
-        const needed = id === activeID.current || hasActiveConversationWork(controller)
+        const busy = hasActiveConversationWork(controller)
           || controller.inbox.some((item) => ['pending', 'preparing'].includes(item.state))
           || [...held.current.values()].some((local) => local.chip.item.conversation_id === id);
-        if (needed && Date.now() >= (backoff.current.get(id)?.after ?? 0)) void refresh(id);
+        // An idle open conversation re-reads at the idle backoff (1 s up to 5 s); work in flight stays at the 1 s tick.
+        const quiet = idle.current.get(id);
+        const due = busy || quiet === undefined || Date.now() - quiet.at >= quiet.backoff.delayMs();
+        if ((busy || id === activeID.current) && due && Date.now() >= (backoff.current.get(id)?.after ?? 0)) void refresh(id);
       }
     };
     tick(); const timer = setInterval(tick, 1000);

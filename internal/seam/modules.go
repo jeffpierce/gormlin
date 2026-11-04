@@ -30,8 +30,12 @@ const (
 	ModuleBilling           ModuleName = "billing"
 	ModuleJobs              ModuleName = "jobs"
 	ModuleBridge            ModuleName = "bridge"
-	ModuleShell             ModuleName = "shell"
-	ModuleAssets            ModuleName = "assets"
+	// ModulePoll carries the per-request lines of routine reads the page repeats on a timer
+	// (bridge receive/enqueue/job lines and the CEF dispatch of their reply), so an idle window
+	// is quiet unless --debug=poll asks for them.
+	ModulePoll   ModuleName = "poll"
+	ModuleShell  ModuleName = "shell"
+	ModuleAssets ModuleName = "assets"
 	// Wave-5a tool families: "tools" is the shared surface (policy
 	// decisions, artifact store, workspace-root receipt); the two family
 	// modules carry per-action diagnostics.
@@ -123,6 +127,7 @@ var registry = []ModuleName{
 	ModuleBilling,
 	ModuleJobs,
 	ModuleBridge,
+	ModulePoll,
 	ModuleShell,
 	ModuleAssets,
 	ModuleTools,

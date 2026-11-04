@@ -10,11 +10,16 @@ import (
 )
 
 func (s *Shell) PostToPage(kind string, payload any) error {
+	return s.PostToPageIn("", kind, payload)
+}
+
+// PostToPageIn posts under the named debug module for the reply's dispatch lines.
+func (s *Shell) PostToPageIn(module seam.ModuleName, kind string, payload any) error {
 	message, err := marshalPageEnvelope(kind, payload)
 	if err != nil {
 		return err
 	}
-	return s.postToCEFPage(kind, message)
+	return s.postToCEFPage(string(module), kind, message)
 }
 
 func (s *Shell) OnPageMessage(handler func(kind string, raw json.RawMessage)) {
