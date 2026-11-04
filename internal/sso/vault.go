@@ -65,6 +65,7 @@ func (a *Authority) notePersist(subject string, err error) {
 		a.persistErr = err.Error()
 	}
 	a.mu.Unlock()
+	a.changed() // the session panel shows the persist error (view.go)
 	if err != nil {
 		a.log.Warn("sso: refresh token not sealed; the session ends when Gormlin exits", "effect", "the sign-in session ends when Gormlin exits and must be repeated at next start", "receipt", true,
 			"subject", subject, "error", err.Error())

@@ -26,10 +26,21 @@ const (
 	StateTopicConversationActivity StateTopic = "conversation.activity"
 	StateTopicHeartbeat            StateTopic = "heartbeat"
 	StateTopicComputerUse          StateTopic = "computer_use"
-	StateTopicDiagnostics             StateTopic = "diagnostics"
-	StateTopicCaptureRefusals         StateTopic = "child_capture_refusals"
-	StateTopicConfig                  StateTopic = "config"
-	StateTopicUsage                   StateTopic = "usage"
+	StateTopicSecureBrowsing       StateTopic = "secure_browsing"
+	// StateTopicWorkspacePicker says a native folder picker closed. Its scope is the picker's command id.
+	StateTopicWorkspacePicker StateTopic = "workspace_picker"
+	// StateTopicPalaceIndex says an index run of one Palace database moved. Its scope is the database name.
+	StateTopicPalaceIndex  StateTopic = "palace.index"
+	StateTopicCodexInstall StateTopic = "codex.install"
+	// StateTopicLocalModels says a local model operation (a pull, an Ollama install or embedding setup) moved. Its
+	// scope is the operation id.
+	StateTopicLocalModels StateTopic = "onboarding.local"
+	// StateTopicImageImport says an image import left the processing state. Its scope is the upload id.
+	StateTopicImageImport     StateTopic = "image.import"
+	StateTopicDiagnostics     StateTopic = "diagnostics"
+	StateTopicCaptureRefusals StateTopic = "child_capture_refusals"
+	StateTopicConfig          StateTopic = "config"
+	StateTopicUsage           StateTopic = "usage"
 )
 
 // StateScopeGlobal is the scope of a topic that has one state for the whole host.

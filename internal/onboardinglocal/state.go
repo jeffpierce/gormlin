@@ -14,6 +14,7 @@ func (m *Manager) setStatus(op *operation, status, cause string) {
 			cause = "cancel_requested"
 		}
 		op.view.Status, op.view.Cause, op.view.ObservedAt = seam.LocalModelOperationStatus(status), cause, now()
+		m.changed(op.id)
 	}
 	m.mu.Unlock()
 }
@@ -23,6 +24,7 @@ func (m *Manager) progress(op *operation, digest string, completed, total int64)
 	shouldLog := false
 	if op.view.Status != "cancelled" && !op.cancelRequested {
 		op.view.Digest, op.view.Completed, op.view.Total, op.view.ObservedAt = digest, completed, total, now()
+		m.changed(op.id)
 		if time.Since(op.lastProgress) >= 500*time.Millisecond || completed == total {
 			op.lastProgress, shouldLog = time.Now(), true
 		}
@@ -37,6 +39,7 @@ func (m *Manager) fail(op *operation, cause string) {
 	m.mu.Lock()
 	if op.view.Status != "cancelled" {
 		op.view.Status, op.view.Cause, op.view.ObservedAt = "failed", cause, now()
+		m.changed(op.id)
 	}
 	m.mu.Unlock()
 	m.log.Warn("onboarding local model pull failed", "effect", "the model was not downloaded; the operator sees the failure and can retry", "operation_id", op.id, "cause", cause, "receipt", true)
@@ -53,6 +56,7 @@ func (m *Manager) cancelled(op *operation) {
 			interruptCause = "host_shutdown"
 		}
 		op.view.Status, op.view.Cause, op.view.ObservedAt = "cancelled", interruptCause, now()
+		m.changed(op.id)
 	}
 	m.mu.Unlock()
 }

@@ -1,3 +1,4 @@
+import { subscribePushedRead } from '../bridge/stateTopic';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import { PALACE_INDEX_PAGE_SIZE } from '../bridge/palaceConstants';
@@ -85,11 +86,8 @@ export function useMemoryIndexController(client: HostClient | null, memory: Memo
 
   useEffect(() => {
     if (!enabled || !client || !memory.database) return;
-    let disposed = false;
-    let timer: number | undefined;
-    const schedule = () => { if (!isLive(statusRef.current?.run ?? null)) return; timer = window.setTimeout(async () => { if (disposed) return; await read(); if (!disposed) schedule(); }, 1500); };
-    void read().finally(() => { if (!disposed) schedule(); });
-    return () => { disposed = true; if (timer !== undefined) window.clearTimeout(timer); };
+    // The status is read when shown and whenever the host saves an index run of this database.
+    return subscribePushedRead(client, 'palace.index', async () => { await read(); }, { scope: memory.database, minGapMs: 500 });
   }, [client, enabled, memory.database, pollKick, read]);
 
   const applyFailure = useCallback((cause: unknown) => {

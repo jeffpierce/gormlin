@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 
@@ -33,7 +34,13 @@ type Manager struct {
 	closed     bool
 	sequence   uint64
 	selections map[string]*selection
+	sink       atomic.Pointer[sinkBox]
 }
+
+type sinkBox struct{ sink seam.StateChangeSink }
+
+// SetStateChangeSink gives the manager the sink a closed picker is reported through.
+func (m *Manager) SetStateChangeSink(sink seam.StateChangeSink) { m.sink.Store(&sinkBox{sink: sink}) }
 
 func New(ctx context.Context, read ConfigReader, pick Picker, log *slog.Logger) *Manager {
 	ctx, stop := context.WithCancel(ctx)
@@ -152,6 +159,10 @@ func (m *Manager) run(ctx context.Context, item *selection, initial string) {
 		attrs = append(attrs, "error", failure)
 	}
 	m.log.Info("repository picker finished", attrs...)
+	// The native dialog has closed and its result is in the selection: tell the page, which no longer polls for it.
+	if box := m.sink.Load(); box != nil && box.sink != nil {
+		box.sink.Changed(seam.StateTopicWorkspacePicker, item.view.CommandID, 0)
+	}
 }
 
 func resolveSelection(ctx context.Context, path string) (string, string, error) {

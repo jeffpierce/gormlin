@@ -1,3 +1,4 @@
+import { subscribePushedRead } from '../bridge/stateTopic';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { WorkspaceCommand, WorkspaceScope } from '../bridge/conversationWorkspaceClient';
@@ -79,11 +80,12 @@ export function useConversationWorkspace(client: HostClient, principal: string, 
   useEffect(() => { if (loaded) void read(); }, [loaded, observe]);
   const choosing = picker?.selection?.status === 'choosing';
   const readRef = useRef(read); readRef.current = read;
+  const pickerId = picker?.selection?.command_id;
   useEffect(() => {
-    if (!choosing) return;
-    const timer = window.setInterval(() => void readRef.current(), 1000);
-    return () => window.clearInterval(timer);
-  }, [choosing]);
+    if (!choosing || !pickerId) return;
+    // The native dialog's result is one host event when it closes, scoped to this picker's command id.
+    return subscribePushedRead(client, 'workspace_picker', async () => { await readRef.current(); }, { scope: pickerId });
+  }, [choosing, client, pickerId]);
   useEffect(() => {
     if (!busy && picker?.selection?.status === 'selected' && intent && !intent.command) void readRef.current();
   }, [busy, picker?.selection?.status, intent]);

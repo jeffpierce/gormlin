@@ -32,6 +32,7 @@ type Service struct {
 	current   *operation
 	last      seam.CodexInstallObservation
 	closed    bool
+	sink      stateSinkRef
 }
 
 type operation struct {
@@ -85,6 +86,7 @@ func (s *Service) Install(ctx context.Context) (seam.CodexInstallObservation, er
 		CommandID: id, State: seam.CodexInstallStarting, ObservedAt: nowText()}
 	s.current = op
 	s.last = cloneObservation(op.observation)
+	s.changed()
 	s.mu.Unlock()
 	go s.prepareAndLaunch(op)
 	return s.snapshot(op), nil
@@ -149,6 +151,7 @@ func (s *Service) Cancel(ctx context.Context, id seam.OpaqueID) (seam.CodexInsta
 	op.observation.State = seam.CodexInstallCancelling
 	op.observation.ObservedAt = nowText()
 	s.last = cloneObservation(op.observation)
+	s.changed()
 	proc := op.process
 	if proc == nil {
 		out := cloneObservation(op.observation)
@@ -164,6 +167,7 @@ func (s *Service) Cancel(ctx context.Context, id seam.OpaqueID) (seam.CodexInsta
 			op.observation.CauseType = seam.CodexInstallCauseTerminationFailed
 			op.observation.ObservedAt = nowText()
 			s.last = cloneObservation(op.observation)
+			s.changed()
 		}
 		out := cloneObservation(op.observation)
 		s.mu.Unlock()
@@ -192,6 +196,7 @@ func (s *Service) Close() error {
 	op.observation.CauseType = seam.CodexInstallCauseShutdown
 	op.observation.ObservedAt = nowText()
 	s.last = cloneObservation(op.observation)
+	s.changed()
 	proc := op.process
 	s.mu.Unlock()
 	if proc != nil {

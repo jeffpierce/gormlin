@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/jobprocess"
@@ -53,6 +54,7 @@ type Manager struct {
 	ownedProcesses      map[seam.JobProcess]struct{}
 	closed              bool
 	wg                  sync.WaitGroup
+	sink                atomic.Pointer[stateSinkBox]
 }
 
 func New(parent context.Context, readConfig seam.LocalModelConfig, log *slog.Logger) *Manager {
@@ -173,6 +175,7 @@ func (m *Manager) Cancel(ctx context.Context, operationID string) (seam.LocalMod
 		process = op.process
 		op.cancelRequested = true
 		op.view.Cause, op.view.ObservedAt = "cancel_requested", now()
+		m.changed(op.id)
 		op.cancel()
 	}
 	m.mu.Unlock()
@@ -246,8 +249,10 @@ func (m *Manager) run(op *operation) {
 			completed := op.view.Status != "cancelled" && !op.cancelRequested
 			if completed {
 				op.view.Status, op.view.Digest, op.view.ObservedAt = "succeeded", model.Digest, now()
+				m.changed(op.id)
 			} else if op.view.Status != "cancelled" {
 				op.view.Status, op.view.Cause, op.view.ObservedAt = "cancelled", "cancel_requested", now()
+				m.changed(op.id)
 			}
 			m.mu.Unlock()
 			if completed {

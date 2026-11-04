@@ -39,6 +39,8 @@ export function useDAGJobsArtifacts(client: HostClient, options: {
 
   useEffect(() => {
     if (!qualified || !active) return;
+    // DECLARED EXCEPTION (same reason as Review): the run artifacts view includes review proposals and their git diffs,
+    // which no host owner reports changes to, so it is still read on a timer while the run is shown.
     let alive = true; let timer: ReturnType<typeof setTimeout> | undefined;
     const current = () => alive && live.current.scope === scope && live.current.active;
     const read = async () => {

@@ -78,6 +78,7 @@ func (s *Service) process(ss *session) {
 	ss.mu.Unlock()
 	s.markNotLive(ss)
 	s.trimTerminals()
+	s.finished(ss.id)
 	s.log.Info("attachment import", "module", "imageimport", "outcome", "ready", "upload_id", ss.id,
 		"filename", logName(ss.filename), "kind", string(info.kind), "media_type", info.mediaType,
 		"bytes", ref.Size, "digest", ref.Digest, "width", info.width, "height", info.height)
@@ -96,6 +97,7 @@ func (s *Service) fail(ss *session, code, message string) {
 	ss.mu.Unlock()
 	s.markNotLive(ss)
 	s.trimTerminals()
+	s.finished(ss.id)
 	s.log.Info("attachment import", "module", "imageimport", "outcome", "refused", "upload_id", ss.id,
 		"filename", logName(ss.filename), "bytes", ss.size, "error_code", normalizeCode(code), "reason", message)
 }

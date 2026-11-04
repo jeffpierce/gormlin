@@ -1,3 +1,5 @@
+import { subscribeStateTopic } from '../bridge/stateTopic';
+import type { HostClient } from '../bridge/client';
 import type { UsageSummaryClient } from '../usage/usageClient';
 import type { UsageSummaryView } from '../usage/usageClient';
 
@@ -13,31 +15,32 @@ export interface JobsUsageReading {
   readonly error: string | null;
   readonly loading: boolean;
 }
+type TopicClient = Pick<HostClient, 'subscribeEvents' | 'uiEvent'>;
 interface Clock {
   now(): string;
-  after(delay: number, callback: () => void): () => void;
+  /** Calls back whenever the host reports that usage moved; returns the unsubscribe. */
+  changed(callback: () => void): () => void;
 }
-const clock: Clock = {
+const hostClock = (client: TopicClient): Clock => ({
   now: () => new Date().toISOString(),
-  after: (delay, callback) => { const timer = globalThis.setTimeout(callback, delay); return () => globalThis.clearTimeout(timer); },
-};
+  changed: (callback) => subscribeStateTopic(client, 'usage', () => callback()),
+});
 export const jobsUsageScopeKey = (scope: Pick<JobsUsageScope, 'conversationId' | 'since'>) => JSON.stringify([scope.conversationId, scope.since]);
 export const emptyJobsUsageReading: JobsUsageReading = { scope: '', reply: null, error: null, loading: false };
 
 /** One selected attempt's serial reads. Lifecycle invalidation queues behind an
  * outstanding read; its superseded reply cannot overwrite the newer scope.
  * Terminal settlement retries are bounded, and never depend on billing data. */
-export function createJobsUsageReader(client: UsageSummaryClient, publish: (reading: JobsUsageReading) => void, timing: Clock = clock) {
+export function createJobsUsageReader(client: UsageSummaryClient & TopicClient, publish: (reading: JobsUsageReading) => void, timing: Clock = hostClock(client)) {
   let scope: JobsUsageScope | undefined;
   let reading = emptyJobsUsageReading;
   let generation = 0;
   let inFlight = false;
   let queued = false;
   let disposed = false;
-  let terminalReads = 0;
-  let cancelTimer: (() => void) | undefined;
+  let unsubscribe: (() => void) | undefined;
   const emit = (next: JobsUsageReading) => { reading = next; publish(next); };
-  const cancelPoll = () => { cancelTimer?.(); cancelTimer = undefined; };
+  const stopListening = () => { unsubscribe?.(); unsubscribe = undefined; };
   const settled = () => {
     const reply = reading.reply;
     if (!reply || reading.error || reply.totals.attempts === 0) return false;
@@ -47,7 +50,6 @@ export function createJobsUsageReader(client: UsageSummaryClient, publish: (read
   const refresh = async (): Promise<void> => {
     if (disposed || !scope) return;
     if (inFlight) { queued = true; return; }
-    cancelPoll();
     inFlight = true;
     const selected = scope;
     const version = generation;
@@ -66,10 +68,6 @@ export function createJobsUsageReader(client: UsageSummaryClient, publish: (read
       inFlight = false;
       if (!disposed) {
         if (queued) { queued = false; void refresh(); }
-        else if (scope && version === generation) {
-          if (!selected.active) terminalReads++;
-          if (scope.active || (!settled() && terminalReads < 4)) cancelTimer = timing.after(5_000, () => { void refresh(); });
-        }
       }
     }
   };
@@ -78,11 +76,14 @@ export function createJobsUsageReader(client: UsageSummaryClient, publish: (read
       if (disposed) return;
       if (scope && jobsUsageScopeKey(scope) === jobsUsageScopeKey(next) && scope.lifecycle === next.lifecycle && scope.active === next.active) return;
       const changedScope = !scope || jobsUsageScopeKey(scope) !== jobsUsageScopeKey(next);
-      generation++; scope = next; terminalReads = 0; cancelPoll();
+      generation++; scope = next;
+      // An active attempt, or a finished one whose usage is not complete yet, is read again when the host reports usage
+      // moving; a settled attempt reads nothing more.
+      unsubscribe ??= timing.changed(() => { if (scope && (scope.active || !settled())) void refresh(); });
       if (changedScope) emit({ ...emptyJobsUsageReading, scope: jobsUsageScopeKey(next), loading: true });
       void refresh();
     },
-    dispose() { disposed = true; generation++; queued = false; cancelPoll(); },
+    dispose() { disposed = true; generation++; queued = false; stopListening(); },
   };
 }
 

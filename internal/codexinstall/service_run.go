@@ -20,6 +20,7 @@ func (s *Service) prepareAndLaunch(op *operation) {
 	applyDiscovery(&op.observation, discovery)
 	op.observation.ObservedAt = nowText()
 	s.last = cloneObservation(op.observation)
+	s.changed()
 	if op.cancelRequested || s.closed || op.ctx.Err() != nil {
 		s.finishBeforeStartLocked(op)
 		s.mu.Unlock()
@@ -29,6 +30,7 @@ func (s *Service) prepareAndLaunch(op *operation) {
 		op.observation.State = seam.CodexInstallAlreadyPresent
 		op.observation.ObservedAt = nowText()
 		s.last = cloneObservation(op.observation)
+		s.changed()
 		op.cancel()
 		close(op.done)
 		s.mu.Unlock()
@@ -47,6 +49,7 @@ func (s *Service) finishBeforeStartLocked(op *operation) {
 	}
 	op.observation.ObservedAt = nowText()
 	s.last = cloneObservation(op.observation)
+	s.changed()
 	op.cancel()
 	close(op.done)
 }
@@ -87,6 +90,7 @@ func (s *Service) launch(ctx context.Context, op *operation) (seam.CodexInstallO
 	op.observation.StartedAt = nowText()
 	op.observation.ObservedAt = nowText()
 	s.last = cloneObservation(op.observation)
+	s.changed()
 	s.mu.Unlock()
 	if startErr != nil {
 		s.recordStartFailure(op, startErr)
@@ -169,6 +173,7 @@ func (s *Service) finish(op *operation, waitErr error, exit seam.JobProcessExit,
 		op.observation.TerminationError = op.terminationErr
 	}
 	s.last = cloneObservation(op.observation)
+	s.changed()
 	op.cancel()
 	close(op.done)
 	s.log.Info("codex install observed", "module", "codexinstall", "command_id", op.commandID,
@@ -197,6 +202,7 @@ func (s *Service) finishWithoutProcess(op *operation, cause seam.CodexInstallCau
 	applyDiscovery(&op.observation, discovery)
 	op.observation.ObservedAt = nowText()
 	s.last = cloneObservation(op.observation)
+	s.changed()
 	op.cancel()
 	close(op.done)
 	s.mu.Unlock()

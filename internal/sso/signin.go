@@ -47,6 +47,7 @@ func (a *Authority) SignIn(ctx context.Context) error {
 		return fmt.Errorf("sign_in_pending: a sign-in is already waiting until %s; cancel it or finish it first", held.deadline.Local().Format(time.TimeOnly))
 	}
 	a.pending = p
+	a.changed()
 	a.mu.Unlock()
 
 	entry, err := a.providerFor(ctx, policy.issuer)
@@ -181,6 +182,7 @@ func (a *Authority) failSignIn(p *pendingSignIn, cause, detail string) {
 	if current {
 		a.pending = nil
 		a.cause = cause + ": " + detail
+		a.changed()
 	}
 	a.mu.Unlock()
 	p.cancel(errors.New(cause))
