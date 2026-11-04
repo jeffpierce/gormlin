@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -24,9 +25,23 @@ type document struct {
 // Store keeps pools in the route_pools section of settings.json. One mutex
 // serializes read-modify-write so two Admin edits never lose each other.
 type Store struct {
-	sec Section
-	log *slog.Logger
-	mu  sync.Mutex
+	sec  Section
+	log  *slog.Logger
+	mu   sync.Mutex
+	sink atomic.Pointer[poolSinkBox]
+}
+
+type poolSinkBox struct{ sink seam.StateChangeSink }
+
+// SetStateChangeSink gives the store the sink pool changes are reported through. A conversation whose agent
+// preference or default names a pool resolves to a different choice when the pool changes, so every conversation's
+// model choice may have moved (scope "*").
+func (s *Store) SetStateChangeSink(sink seam.StateChangeSink) { s.sink.Store(&poolSinkBox{sink: sink}) }
+
+func (s *Store) changed() {
+	if box := s.sink.Load(); box != nil && box.sink != nil {
+		box.sink.Changed(seam.StateTopicConversationModelChoice, "*", 0)
+	}
 }
 
 func NewStore(sec Section, log *slog.Logger) *Store {
@@ -106,6 +121,7 @@ func (s *Store) Save(_ context.Context, pool Pool) (Pool, error) {
 	}
 	s.log.Info("routing: pool saved", "receipt", true, "pool_id", pool.ID, "pool", pool.Name,
 		"members", len(pool.Members), "on_failure", pool.OnFailure, "created", created)
+	s.changed()
 	return pool, nil
 }
 
@@ -131,5 +147,6 @@ func (s *Store) Delete(_ context.Context, id string) error {
 		return fmt.Errorf("write route pools: %w", err)
 	}
 	s.log.Info("routing: pool deleted", "receipt", true, "pool_id", id)
+	s.changed()
 	return nil
 }

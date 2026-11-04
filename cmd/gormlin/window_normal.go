@@ -288,6 +288,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 	if browser.webmcp != nil {
 		normal.deps.StateSources = append(normal.deps.StateSources, browser.webmcp)
 	}
+	normal.deps.StateSources = append(normal.deps.StateSources, pools)
 	if err := w.wireNormalPermissions(d, normal, questions, browser); err != nil {
 		return nil, err
 	}

@@ -13,5 +13,8 @@ func (c configStateSource) SetStateChangeSink(sink seam.StateChangeSink) {
 	c.authority.Subscribe(func(snapshot config.Snapshot) {
 		sink.Changed(seam.StateTopicConfig, seam.StateScopeGlobal, int64(snapshot.Revision))
 		sink.Changed(seam.StateTopicDAG, seam.StateScopeGlobal, int64(snapshot.Revision))
+		// The effective model choice is resolved through the agent definition (its model default or binding) and the
+		// provider routes, all of which live in the applied config, so every conversation's choice may have moved.
+		sink.Changed(seam.StateTopicConversationModelChoice, "*", int64(snapshot.Revision))
 	})
 }
