@@ -2,6 +2,13 @@
  * At 900px, the 380px rail + 112px gutters leave just 408px for the form.
  * Reflow the rail below that boundary; never scale down the source type.
  * Specificity keeps these adaptations independent of the base import order. */
+/* At 1024px the main column is 644px: Skip, Change provider or model and the
+ * continue button no longer fit one row, so the footer wraps instead of
+ * clipping the continue button at the right edge. */
+@media (max-width: 1280px) {
+  .onboarding .onboarding__footer { flex-wrap: wrap; padding: 16px 24px; }
+  .onboarding .onboarding__footer > .onboarding__continue { margin-inline-start: auto; }
+}
 @media (max-width: 900px) {
   .layout--onboarding .onboarding { flex-direction: column; }
   .onboarding .onboarding__rail { display: grid; grid-template-columns: 52px minmax(0, 1fr); align-items: start; gap: 12px 16px; width: 100%; flex: 0 1 auto; max-height: 35%; padding: 16px 24px; border-inline-end: 0; border-bottom: 1px solid var(--color-shell-border); }

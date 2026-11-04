@@ -51,6 +51,14 @@ const groups: Record<DAGJobsArtifactGroupKind, { readonly label: string; readonl
   evidence: { label: 'LOGS & TRANSCRIPTS', note: 'evidence only \u2014 nothing to decide' },
 };
 
+/** The committed group's wording follows what the run actually landed: no rows means no commit yet. */
+function groupHeading(group: DAGJobsArtifactGroup): { readonly label: string; readonly note: string } {
+  if (group.kind !== 'committed') return groups[group.kind];
+  if (group.rows.length === 0) return { label: 'NOT COMMITTED YET', note: 'nothing from this run has been committed' };
+  if (group.rows.some((row) => row.state?.kind !== 'committed')) return { label: 'COMMITTED THIS RUN', note: 'commit not confirmed for every file' };
+  return groups.committed;
+}
+
 export function DAGJobsArtifacts({ model, canReviewAll, reviewAllUnavailable, reviewAllPending, reviewAllError, onReviewAll, onDiff, onOpen }: DAGJobsArtifactsProps) {
   const reviewDisabled = canReviewAll !== true || !onReviewAll || reviewAllPending === true;
   return <section className="dagArtifacts" aria-label="Run artifacts">
@@ -64,7 +72,7 @@ export function DAGJobsArtifacts({ model, canReviewAll, reviewAllUnavailable, re
       <button {...getFocusRingProps('dagArtifacts__review target-size')} type="button" disabled={reviewDisabled} title={reviewDisabled && !reviewAllPending ? reviewAllUnavailable || undefined : undefined} onClick={onReviewAll}>Review as one change</button>
     </header>
     <div className="dagArtifacts__list">{model.groups.map((group, index) => {
-      const heading = groups[group.kind];
+      const heading = groupHeading(group);
       return <section className="dagArtifacts__group" data-group={group.kind} aria-label={heading.label} key={`${group.kind}:${index}`}>
         <header className="dagArtifacts__groupHeader"><i aria-hidden="true" /><span className="dagArtifacts__groupLabel">{heading.label}</span><span className="dagArtifacts__groupNote">{heading.note}</span></header>
         <div role="list">{group.rows.map((row) => <ArtifactRow key={row.id} row={row} onDiff={onDiff} onOpen={onOpen} />)}</div>
