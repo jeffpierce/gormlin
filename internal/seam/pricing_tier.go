@@ -18,7 +18,9 @@ func BoundedObservedServiceTier(value string) string {
 
 // PricingServiceTierID returns the exact normalized tier identifier shared by
 // official pricing rows and observed provider response tiers. Unknown values
-// remain unknown; request intent is never used as a substitute.
+// remain unknown; request intent is never used as a substitute. The one
+// exception is a host-estimated row (usagevaluation/request.go), priced at
+// standard by Jeff's 2026-11-04 ruling.
 func PricingServiceTierID(vendor, value string) (string, bool) {
 	value = strings.ToLower(strings.TrimSpace(value))
 	switch vendor {
