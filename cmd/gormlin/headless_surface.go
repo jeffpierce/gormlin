@@ -78,7 +78,7 @@ func (s *headlessSurface) pump() {
 			s.log.Info("headless browser load failed", "module", "browser", "operation_id", s.operation,
 				"handle", s.session.Handle(), "net_error_code", ev.FetchAux)
 		case cef.EventFetchRenderGone:
-			s.log.Warn("headless browser renderer gone", "module", "browser", "receipt", true,
+			s.log.Warn("headless browser renderer gone", "effect", "agent_browser_page_lost", "cause", "renderer_process_terminated", "module", "browser", "receipt", true,
 				"operation_id", s.operation, "handle", s.session.Handle(), "termination_status", ev.FetchAux)
 		}
 		if ev.Kind == cef.EventFetchClosed {

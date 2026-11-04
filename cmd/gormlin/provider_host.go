@@ -26,7 +26,7 @@ func startHostProviders(ctx context.Context, authority *config.Authority, db *ho
 		}
 		var typed seam.TypedError
 		if errors.As(err, &typed) {
-			log.Error("provider host startup retry failed", "module", "config", "receipt", true, "code", typed.Code, "phase", typed.Phase, "cause_source", typed.UnderlyingCause.Source, "cause_type", typed.UnderlyingCause.Type)
+			log.Error("provider host startup retry failed", "effect", "provider_calls_unavailable", "module", "config", "receipt", true, "code", typed.Code, "phase", typed.Phase, "cause_source", typed.UnderlyingCause.Source, "cause_type", typed.UnderlyingCause.Type)
 		} else {
 			log.Error("provider host startup retry failed", "module", "config", "receipt", true, "cause_type", fmt.Sprintf("%T", err), "cause", err.Error())
 		}
@@ -83,7 +83,7 @@ func closeHostProviders(resources *providerhost.Resources, log *slog.Logger) err
 	err := resources.Close(ctx)
 	if err != nil {
 		log.Error("provider host shutdown failed", append([]any{"module", "config", "receipt", true,
-			"cause", err.Error()}, resources.ShutdownProgress()...)...)
+			"cause", err.Error(), "effect", "some_provider_resources_may_not_have_closed"}, resources.ShutdownProgress()...)...)
 	} else {
 		log.Info("provider host shutdown complete", append([]any{"module", "config", "receipt", true},
 			resources.ShutdownProgress()...)...)

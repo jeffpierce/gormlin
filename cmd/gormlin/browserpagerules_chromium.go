@@ -39,7 +39,7 @@ func chromiumKeepsName(k cef.ChromiumKeeps) string {
 // then every later revision until ctx ends.
 func (b *browserWiring) startPageRuleMirror(ctx context.Context, host *cef.Host) {
 	if b.pageAccess.current == nil || b.pageAccess.subscribe == nil {
-		b.log.Warn("browser page permission chromium mirror unavailable", "module", string(seam.ModuleBrowser),
+		b.log.Warn("browser page permission chromium mirror unavailable", "effect", "stored_page_permissions_not_applied_in_chromium", "module", string(seam.ModuleBrowser),
 			"receipt", true, "cause", "configuration authority is not wired to the browser")
 		return
 	}

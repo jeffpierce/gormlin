@@ -184,7 +184,7 @@ func startToolFace(c faceComposition, log *slog.Logger) *toolface.FaceSet {
 		// Each face already logged its own refusal with its own cause; this is the
 		// one line that says the LIST did not fully come up, and that its siblings
 		// are unaffected.
-		log.Error("tool faces did not all come up", "module", string(seam.ModulePalaceToolFace), "receipt", true,
+		log.Error("tool faces did not all come up", "effect", "some_tool_faces_unavailable", "module", string(seam.ModulePalaceToolFace), "receipt", true,
 			"faces", len(faces), "source", source, "cause_type", fmt.Sprintf("%T", err), "cause", err.Error())
 	}
 	// Watch palace_tool_faces for a live edit. Registered even when a bind

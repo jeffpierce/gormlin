@@ -57,11 +57,11 @@ func observeCEFShell(host *cef.Host, handle cef.Handle, sh *shell.Shell, log *sl
 					"result", "navigation_cancelled_for_download")
 				return
 			}
-			log.Warn("shell.cef.navigation.failed", "module", string(seam.ModuleShell),
+			log.Warn("shell.cef.navigation.failed", "effect", "window_page_failed_to_load", "module", string(seam.ModuleShell),
 				"receipt", true, "handle", handle,
 				"url", shell.RedactNavigationURL(ev.LoadError.URL), "code", ev.LoadError.Code)
 		case cef.EventRenderGone:
-			log.Warn("shell.cef.renderer.gone", "module", string(seam.ModuleShell),
+			log.Warn("shell.cef.renderer.gone", "effect", "window_page_reloading", "cause", "renderer_process_gone", "module", string(seam.ModuleShell),
 				"receipt", true, "handle", handle,
 				"status", ev.RenderGone.StatusName())
 			if recovery != nil {

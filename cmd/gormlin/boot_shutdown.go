@@ -34,7 +34,7 @@ func shutdown(log *slog.Logger, l *homes.Homes, fileSink *diag.FileSinkSlot, std
 	log.Info("shutdown receipt", "module", "cli", "receipt", true, "stage", "shutdown-diag",
 		"dropped", fileSink.Dropped(), "stderr_dropped", stderrSink.Dropped())
 	if err := fileSink.Close(); err != nil {
-		log.Error("shutdown failed", "module", "cli", "receipt", true, "stage", "shutdown-diag",
+		log.Error("shutdown failed", "effect", "diagnostic_log_may_be_missing_its_tail", "module", "cli", "receipt", true, "stage", "shutdown-diag",
 			"error_type", fmt.Sprintf("%T", err), "error", err.Error())
 		code = exitFailure
 	}
@@ -58,7 +58,7 @@ func failBoot(log *slog.Logger, stage string, err error, l *homes.Homes, fileSin
 		log.Info("boot cancelled", "module", "cli", "receipt", true, "stage", stage,
 			"reason", "application-exit-requested")
 	} else {
-		log.Error("boot failed", "module", "cli", "receipt", true, "stage", stage,
+		log.Error("boot failed", "effect", "gormlin_did_not_start", "module", "cli", "receipt", true, "stage", stage,
 			"error_type", fmt.Sprintf("%T", err), "error", err.Error())
 	}
 	for _, closeOwner := range afterHomesClose {

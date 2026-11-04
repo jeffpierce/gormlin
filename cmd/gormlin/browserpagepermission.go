@@ -193,7 +193,7 @@ func (b *browserWiring) decidePagePermission(ctx context.Context, cmd bridge.Bro
 	if stored != "" && stored != "session_only" {
 		for _, name := range p.prompt.Permissions {
 			if err := b.storePagePermission(ctx, seam.PagePermissionEdit{Origin: p.prompt.Origin, Permission: name, Decision: seam.PagePermissionChoice(stored)}); err != nil {
-				b.log.Warn("browser page permission store failed", "module", string(seam.ModuleBrowser), "receipt", true,
+				b.log.Error("browser page permission store failed", "effect", "permission_choice_not_remembered", "module", string(seam.ModuleBrowser), "receipt", true,
 					"request_id", p.requestID, "origin", p.prompt.Origin, "permission", name, "decision", stored, "error", err.Error())
 				return "page_permission_store_failed", err
 			}
@@ -206,7 +206,7 @@ func (b *browserWiring) decidePagePermission(ctx context.Context, cmd bridge.Bro
 		"origin", p.prompt.Origin, "permissions", p.prompt.Permissions, "action", cmd.Action, "stored", stored,
 		"chromium_keeps", chromiumKeepsName(keep), "source", "operator", "secure", secure, "waited_ms", time.Since(p.asked).Milliseconds()}
 	if respondErr != nil {
-		b.log.Warn("browser page permission answer failed", append(args, "error", respondErr.Error())...)
+		b.log.Warn("browser page permission answer failed", append(args, "effect", "page_permission_prompt_not_answered", "error", respondErr.Error())...)
 		return "page_permission_gone", respondErr
 	}
 	b.log.Info("browser page permission decided", args...)
@@ -216,7 +216,7 @@ func (b *browserWiring) decidePagePermission(ctx context.Context, cmd bridge.Bro
 // forgetPagePermission removes one stored rule so the next request asks again.
 func (b *browserWiring) forgetPagePermission(ctx context.Context, origin, permission string) error {
 	if err := b.storePagePermission(ctx, seam.PagePermissionEdit{Origin: origin, Permission: permission}); err != nil {
-		b.log.Warn("browser page permission forget failed", "module", string(seam.ModuleBrowser), "receipt", true,
+		b.log.Error("browser page permission forget failed", "effect", "permission_rule_not_forgotten", "module", string(seam.ModuleBrowser), "receipt", true,
 			"origin", origin, "permission", permission, "error", err.Error())
 		return err
 	}

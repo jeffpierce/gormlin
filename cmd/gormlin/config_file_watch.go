@@ -51,7 +51,7 @@ func startConfigFileWatch(ctx context.Context, authority *config.Authority, path
 			if err != nil {
 				if watchCtx.Err() == nil && lastFailureDigest != digest {
 					cause := configApplyCause(err, receipt.ErrorCode)
-					log.Warn("configuration file apply pending", "module", "config", "file_digest", digest,
+					log.Warn("configuration file apply pending", "effect", "file_edit_not_applied_retrying_each_second", "module", "config", "file_digest", digest,
 						"command_id", commandID, "cause", cause)
 					lastFailureDigest = digest
 					publish(configFileStatus{FileDigest: digest, CommandID: commandID, Outcome: configFileWaiting,
@@ -75,7 +75,7 @@ func startConfigFileWatch(ctx context.Context, authority *config.Authority, path
 					if lastSeenDigest == digest {
 						lastSeenDigest = ""
 					}
-					log.Warn("configuration file apply raced another settings change; retrying against the new revision", "module", "config",
+					log.Info("configuration file apply raced another settings change; retrying against the new revision", "module", "config",
 						"file_digest", digest, "command_id", commandID, "cause", "config_stale", "expected_revision", expected,
 						"observed_revision", observed, "attempt", staleAttempts, "max_attempts", fileStaleRetries)
 					publish(configFileStatus{FileDigest: digest, CommandID: commandID, Outcome: configFileWaiting,
@@ -83,7 +83,7 @@ func startConfigFileWatch(ctx context.Context, authority *config.Authority, path
 					return true
 				}
 				lastSeenDigest, lastFailureDigest = digest, digest
-				log.Warn("configuration file edit gave up after repeated settings races", "module", "config", "receipt", true,
+				log.Warn("configuration file edit gave up after repeated settings races", "effect", "file_edit_not_applied", "module", "config", "receipt", true,
 					"file_digest", digest, "command_id", commandID, "cause", "config_stale_retries_exhausted", "attempts", fileStaleRetries,
 					"observed_revision", observed)
 				publish(configFileStatus{FileDigest: digest, CommandID: commandID, Outcome: configFileRejected,
@@ -96,7 +96,7 @@ func startConfigFileWatch(ctx context.Context, authority *config.Authority, path
 				if lastFailureDigest != digest {
 					cause := configApplyCause(nil, receipt.ErrorCode)
 					message := safeConfigMessage(receipt.Message)
-					log.Warn("configuration file edit rejected", "module", "config", "file_digest", digest,
+					log.Warn("configuration file edit rejected", "effect", "file_edit_not_applied", "module", "config", "file_digest", digest,
 						"command_id", commandID, "cause", cause, "detail", message)
 					lastFailureDigest = digest
 					publish(configFileStatus{FileDigest: digest, CommandID: commandID, Outcome: configFileRejected,
@@ -106,7 +106,7 @@ func startConfigFileWatch(ctx context.Context, authority *config.Authority, path
 			}
 			if receipt.Outcome != "applied" {
 				if watchCtx.Err() == nil && lastFailureDigest != digest {
-					log.Warn("configuration file apply pending", "module", "config", "file_digest", digest,
+					log.Warn("configuration file apply pending", "effect", "file_edit_not_applied_retrying_each_second", "module", "config", "file_digest", digest,
 						"command_id", commandID, "cause", "apply_pending")
 					lastFailureDigest = digest
 					publish(configFileStatus{FileDigest: digest, CommandID: commandID, Outcome: configFileWaiting,
@@ -128,7 +128,7 @@ func startConfigFileWatch(ctx context.Context, authority *config.Authority, path
 			} else {
 				// A degradation: the revision advanced but not everything in the
 				// file landed. The skipped keys and causes are named here.
-				log.Warn("configuration file not fully applied", "module", "config", "receipt", true, "outcome", status.Outcome,
+				log.Warn("configuration file not fully applied", "effect", "file_keys_listed_as_skipped_not_applied", "cause", "some_file_keys_invalid", "module", "config", "receipt", true, "outcome", status.Outcome,
 					"file_digest", digest, "command_id", commandID, "applied_keys", strings.Join(status.Applied, ","),
 					"skipped_keys", strings.Join(skipped, ","), "revision", revisionText(receipt.ResultingRevision))
 			}
@@ -156,7 +156,7 @@ func startConfigFileWatch(ctx context.Context, authority *config.Authority, path
 			}
 			if input.Digest != lastIssueDigest {
 				for _, issue := range report.Keys {
-					log.Warn("configuration file key skipped", "module", "config", "field", issue.Key, "cause", issue.Cause,
+					log.Warn("configuration file key skipped", "effect", "that_file_key_is_ignored", "module", "config", "field", issue.Key, "cause", issue.Cause,
 						"detail", issue.Detail, "file_digest", input.Digest)
 				}
 				lastIssueDigest = input.Digest
@@ -164,7 +164,7 @@ func startConfigFileWatch(ctx context.Context, authority *config.Authority, path
 					// Applying an unparseable file as "no keys" would erase the
 					// per-key layer and later reassert stale file values over
 					// Admin edits; the file is refused as a whole instead.
-					log.Warn("configuration file is not valid JSON", "module", "config", "file_digest", input.Digest,
+					log.Warn("configuration file is not valid JSON", "effect", "file_ignored_previous_settings_stay", "module", "config", "file_digest", input.Digest,
 						"cause", report.Invalid.Cause, "detail", report.Invalid.Detail)
 					publish(configFileStatus{FileDigest: input.Digest, Outcome: configFileRejected,
 						Skipped: []config.FileIssue{*report.Invalid},

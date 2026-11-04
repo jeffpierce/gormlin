@@ -68,7 +68,7 @@ func (h *pricingHost) refreshDue(ctx context.Context) {
 	status, err := h.Store.Status(ctx)
 	if err != nil {
 		if ctx.Err() == nil {
-			h.log.Warn("pricing refresh status unavailable", "module", "pricing", "cause", err)
+			h.log.Warn("pricing refresh status unavailable", "effect", "prices_not_refreshed_this_cycle", "module", "pricing", "cause", err)
 		}
 		return
 	}
@@ -91,7 +91,7 @@ func (h *pricingHost) refreshDue(ctx context.Context) {
 		_, err := h.Refresh(refreshCtx, source.VendorID)
 		cancel()
 		if err != nil && ctx.Err() == nil {
-			h.log.Warn("pricing refresh did not settle", "module", "pricing", "vendor_id", source.VendorID, "cause", err)
+			h.log.Warn("pricing refresh did not settle", "effect", "prices_not_refreshed_this_cycle", "module", "pricing", "vendor_id", source.VendorID, "cause", err)
 		}
 	}
 }

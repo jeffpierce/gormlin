@@ -29,7 +29,7 @@ var openDispatchKeys = []string{"dispatch_id", "action", "native_unit", "handle"
 func reportPreviousSession(log *slog.Logger, path string, bootStarted time.Time, sessionID string, owner, crashReported bool) {
 	sessions, err := diag.ScanPreviousSessions(path, diag.PreviousLogReadLimit, bootStarted, sessionID)
 	if err != nil {
-		log.Warn("previous session evidence unreadable", "module", "cli", "receipt", true,
+		log.Error("previous session evidence unreadable", "effect", "previous_session_crash_cannot_be_reported", "module", "cli", "receipt", true,
 			"path", path, "cause", err.Error())
 		return
 	}
@@ -87,7 +87,7 @@ func reportUncleanExit(log *slog.Logger, subject diag.PreviousSession, ended, ow
 			"reason", reason)
 		return
 	}
-	log.Warn("previous session ended without a clean shutdown", "module", "cli", "receipt", true,
+	log.Warn("previous session ended without a clean shutdown", "effect", "previous_session_may_have_crashed_or_been_killed", "module", "cli", "receipt", true,
 		"cause", "records_stop_without_shutdown", "previous_session_id", subject.SessionID,
 		"previous_main_pid", pidText(subject.MainPID),
 		"previous_first_record_at", evidenceStamp(subject.FirstRecordAt),
@@ -129,7 +129,7 @@ func reportOpenDispatch(log *slog.Logger, subject diag.PreviousSession, ended bo
 		log.Info(message, append(args, "may_still_be_running", "true")...)
 		return
 	}
-	log.Warn(message, args...)
+	log.Warn(message, append(args, "effect", "previous_session_may_have_crashed_or_been_killed")...)
 }
 
 // reportStaleInstanceSocket repeats, through the file-backed logger, what the

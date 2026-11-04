@@ -30,7 +30,7 @@ func secureOrigin(raw string) string { return origin.Of(raw) }
 // logSecureRefused writes the one receipt for a refusal at its decision point.
 func (b *browserWiring) logSecureRefused(ctx context.Context, feature, cause, rawURL string) {
 	execution := tools.ExecutionContextFrom(ctx)
-	b.log.Warn("browser.secure.refused", "module", string(seam.ModuleBrowser), "receipt", true,
+	b.log.Info("browser.secure.refused", "module", string(seam.ModuleBrowser), "receipt", true,
 		"feature", feature, "cause", cause, "origin", secureOrigin(rawURL),
 		"operation_id", execution.OperationID, "tool_call_id", execution.ToolCallID)
 }

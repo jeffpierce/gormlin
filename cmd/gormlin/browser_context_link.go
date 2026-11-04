@@ -16,14 +16,14 @@ func (b *browserWiring) openContextLinkTab(ev cef.Event) {
 	secure := b.tabSecure(ev.Handle)
 	parsed, err := url.Parse(ev.LinkURL)
 	if err != nil || parsed.Host == "" || (parsed.Scheme != "https" && parsed.Scheme != "http") {
-		b.log.Warn("browser context link refused", "module", string(seam.ModuleBrowser),
+		b.log.Info("browser context link refused", "module", string(seam.ModuleBrowser),
 			"receipt", true, "handle", ev.Handle, "reason", "unsupported_link_url",
 			"url", secureLogURL(secure, ev.LinkURL))
 		return
 	}
 	owner := b.ownerSnapshot()
 	if owner.State != "human" {
-		b.log.Warn("browser context link refused", "module", string(seam.ModuleBrowser),
+		b.log.Info("browser context link refused", "module", string(seam.ModuleBrowser),
 			"receipt", true, "handle", ev.Handle, "reason", "human_does_not_own_input")
 		return
 	}
@@ -31,7 +31,7 @@ func (b *browserWiring) openContextLinkTab(ev cef.Event) {
 	active := b.activeHandle == ev.Handle && b.tabs[ev.Handle] != nil && !b.shuttingDown
 	b.mu.Unlock()
 	if !active {
-		b.log.Warn("browser context link refused", "module", string(seam.ModuleBrowser),
+		b.log.Info("browser context link refused", "module", string(seam.ModuleBrowser),
 			"receipt", true, "handle", ev.Handle, "reason", "stale_tab")
 		return
 	}
@@ -41,7 +41,7 @@ func (b *browserWiring) openContextLinkTab(ev cef.Event) {
 		ctx = cef.WithInputGuard(ctx, b.ownership.HumanGuard(owner.Revision))
 		tabID, err := b.createTabWith(ctx, ev.LinkURL, false, tabCreateOptions{secure: secure, cause: causeContextMenuLink})
 		if err != nil {
-			b.log.Warn("browser context link tab failed", "module", string(seam.ModuleBrowser),
+			b.log.Warn("browser context link tab failed", "effect", "link_not_opened_in_a_new_tab", "module", string(seam.ModuleBrowser),
 				"receipt", true, "handle", ev.Handle, "secure", secure,
 				"url", secureLogURL(secure, ev.LinkURL), "error", err)
 			return

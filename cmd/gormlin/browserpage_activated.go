@@ -23,7 +23,7 @@ func (b *browserWiring) observePageActivation(ev cef.Event) {
 	cause := seam.BrowserPageActivation(ev.PageActivation)
 	switch {
 	case cause != seam.BrowserPageActivatedPointerDown && cause != seam.BrowserPageActivatedFocus:
-		b.log.Warn("browser page activation not published", append(fields, "decision", "unknown_cause")...)
+		b.log.Warn("browser page activation not published", append(fields, "effect", "page_activation_not_reported", "decision", "unknown_cause")...)
 		return
 	case tab == nil:
 		b.log.Debug("browser page activation not published", append(fields, "decision", "not_a_tab")...)

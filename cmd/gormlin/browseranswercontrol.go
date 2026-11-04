@@ -22,7 +22,7 @@ func (b *browserWiring) controlAnswerReference(ctx context.Context, cmd bridge.B
 	}
 	if err != nil {
 		result.Outcome, result.ErrorCode, result.Error = "rejected", "answer_reference_failed", err.Error()
-		b.log.Warn("browser answer reference failed", "module", "browser", "action", cmd.Action,
+		b.log.Info("browser answer reference failed", "module", "browser", "action", cmd.Action,
 			"answer_id", cmd.AnswerID, "operation_id", cmd.OperationID, "error", err.Error())
 		return result
 	}

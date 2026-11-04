@@ -11,11 +11,13 @@ package main
 //     that makes the click possible in the first place.
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"os"
+	"runtime"
 	"sync"
 	"time"
 
@@ -82,11 +84,17 @@ func openActivationRoute(relay *activationRelay, holder *singleinstance.Holder, 
 
 	executable, execErr := os.Executable()
 	if execErr != nil {
-		log.Warn("activation protocol not registered", "module", "alerts", "receipt", true,
+		log.Warn("activation protocol not registered", "effect", "notification_clicks_do_not_activate_gormlin", "module", "alerts", "receipt", true,
 			"stage", "activation-protocol", "error_type", fmt.Sprintf("%T", execErr), "error", execErr.Error())
 	} else if registration, regErr := alerts.RegisterActivationProtocol(executable, launchRoot, log); regErr != nil {
-		log.Warn("activation protocol not registered", "module", "alerts", "receipt", true,
-			"stage", "activation-protocol", "key", registration.Key,
+		// A host with no protocol handler to register (Linux) is a designed state;
+		// on Windows or macOS the same error means notification clicks cannot activate Gormlin.
+		level := slog.LevelWarn
+		if runtime.GOOS != "windows" && runtime.GOOS != "darwin" {
+			level = slog.LevelInfo
+		}
+		log.Log(context.Background(), level, "activation protocol not registered", "module", "alerts", "receipt", true,
+			"stage", "activation-protocol", "key", registration.Key, "effect", "notification_clicks_do_not_activate_gormlin",
 			"error_type", fmt.Sprintf("%T", regErr), "error", regErr.Error())
 	} else {
 		log.Info("boot receipt", "module", "cli", "receipt", true, "stage", "activation-protocol",
@@ -102,7 +110,7 @@ func openActivationRoute(relay *activationRelay, holder *singleinstance.Holder, 
 	return func() {
 		once.Do(func() {
 			if closeErr := holder.Close(); closeErr != nil {
-				log.Warn("single instance release failed", "module", "singleinstance", "receipt", true,
+				log.Warn("single instance release failed", "effect", "single_instance_claim_released_by_process_exit_instead", "module", "singleinstance", "receipt", true,
 					"error_type", fmt.Sprintf("%T", closeErr), "error", closeErr.Error())
 				return
 			}

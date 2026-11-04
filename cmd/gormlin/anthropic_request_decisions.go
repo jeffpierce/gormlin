@@ -29,28 +29,28 @@ func logAnthropicRequestDecisions(log *slog.Logger, req seam.DispatchRequest, re
 	if log == nil {
 		return
 	}
-	ids := []any{"module", "provider.anthropic", "operation_id", string(req.Command.OperationID),
+	ids := []any{"module", "provider.anthropic", "receipt", true, "operation_id", string(req.Command.OperationID),
 		"trace_id", string(req.Command.TraceID), "account_id", string(req.Binding.AccountID),
 		"route_type_id", string(req.Binding.RouteTypeID), "model_id", req.Binding.VendorModelID,
 		"config_revision", req.Command.ConfigRevision.String()}
 	if report.MaxTokens.Clamped {
-		log.Warn("anthropic max_tokens lowered to the model's output limit", append(ids,
+		log.Info("anthropic max_tokens lowered to the model's output limit", append(ids,
 			"decision", "max_tokens_clamped", "max_tokens_requested", report.MaxTokens.Requested,
 			"max_tokens_sent", report.MaxTokens.Sent, "output_token_limit", report.MaxTokens.OutputLimit)...)
 	}
 	if report.Temperature.Degraded() {
-		log.Warn("anthropic temperature setting not applied", append(ids,
+		log.Info("anthropic temperature setting not applied", append(ids,
 			"decision", "temperature_omitted", "reason", report.Temperature.Reason,
 			"temperature_requested", *report.Temperature.Requested)...)
 	}
 	thinking := report.Thinking
 	if thinking.NotApplied {
-		log.Warn("anthropic thinking preference not applied", append(ids,
+		log.Info("anthropic thinking preference not applied", append(ids,
 			"decision", "thinking_not_applied", "thinking_requested", thinking.Requested,
 			"thinking_mode", thinking.Mode, "reason", thinking.Reason, "purpose", req.Purpose)...)
 	}
 	if report.Effort.Lowered() {
-		log.Warn("anthropic effort lowered for this request", append(ids,
+		log.Info("anthropic effort lowered for this request", append(ids,
 			"decision", "effort_lowered", "reason", report.Effort.Reason, "purpose", req.Purpose,
 			"effort_requested", report.Effort.Requested, "effort_sent", report.Effort.Sent,
 			"max_tokens_sent", report.MaxTokens.Sent)...)

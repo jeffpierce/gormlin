@@ -171,7 +171,7 @@ func (b *browserWiring) logNativeOcclusion(handle cef.Handle, tabID, phase strin
 	}
 	rb, err := b.adapter.host.WindowReadback(handle)
 	if err != nil {
-		b.log.Warn("browser occlusion readback failed", "module", string(seam.ModuleBrowser),
+		b.log.Warn("browser occlusion readback failed", "effect", "occlusion_not_verified", "module", string(seam.ModuleBrowser),
 			"receipt", true, "phase", phase, "handle", handle, "tab_id", tabID,
 			"requested_occlusions", requested, "error", err.Error())
 		return

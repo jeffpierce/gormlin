@@ -17,7 +17,7 @@ func installProcessObserver(log *slog.Logger) {
 			"executable", e.Executable, "argc", e.Argc}
 		switch e.Phase {
 		case "spawn_failed":
-			log.Warn("process spawn failed", append(attrs, "setpgid", e.Setpgid, "cause", e.Err)...)
+			log.Warn("process spawn failed", append(attrs, "effect", "command_not_started", "setpgid", e.Setpgid, "cause", e.Err)...)
 		case "spawned":
 			log.Debug("process spawned", append(attrs, "pid", e.Pid, "setpgid", e.Setpgid)...)
 		default:

@@ -41,7 +41,7 @@ func (b *browserWiring) observeNativeNavigation(ev cef.Event) {
 	if tab != nil && tab.NativeBrowserID != 0 && int(n.BrowserID) != tab.NativeBrowserID {
 		expectedBrowserID := tab.NativeBrowserID
 		b.mu.Unlock()
-		b.log.Warn("browser native observation target rejected", "module", "browser",
+		b.log.Warn("browser native observation target rejected", "effect", "native_event_ignored_for_the_wrong_browser", "module", "browser",
 			"reason", "native_browser_id_mismatch", "handle", ev.Handle,
 			"native_browser_id", n.BrowserID, "expected_browser_id", expectedBrowserID,
 			"phase", n.Phase)

@@ -70,14 +70,14 @@ func (p *headlessBrowsers) lease(ctx context.Context) (*headlessLease, error) {
 		return lease, nil
 	}
 	if len(p.leases) >= headlessMaxBrowsers {
-		p.log.Warn("headless browser pool full", "module", "browser", "receipt", true,
+		p.log.Info("headless browser pool full", "module", "browser", "receipt", true,
 			"operation_id", execution.OperationID, "open", len(p.leases), "limit", headlessMaxBrowsers)
 		return nil, fmt.Errorf("headless browser: %d agent browsers are already open; retry when another agent run ends", len(p.leases))
 	}
 	started := time.Now()
 	session, err := p.host.OpenAgentBrowser(ctx, "about:blank")
 	if err != nil {
-		p.log.Warn("headless browser open failed", "module", "browser", "receipt", true,
+		p.log.Warn("headless browser open failed", "effect", "agent_browser_not_opened", "module", "browser", "receipt", true,
 			"operation_id", execution.OperationID, "cause", err)
 		return nil, fmt.Errorf("headless browser: open: %w", err)
 	}
@@ -111,7 +111,7 @@ func (p *headlessBrowsers) release(operation seam.OpaqueID, done <-chan struct{}
 	open := len(p.leases)
 	p.mu.Unlock()
 	if err != nil {
-		p.log.Warn("headless browser close not confirmed", "module", "browser", "receipt", true,
+		p.log.Warn("headless browser close not confirmed", "effect", "agent_browser_may_stay_open", "module", "browser", "receipt", true,
 			"operation_id", operation, "handle", lease.surface.session.Handle(), "cause", err)
 		return
 	}

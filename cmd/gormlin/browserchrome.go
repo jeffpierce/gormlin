@@ -89,7 +89,7 @@ func (b *browserWiring) observeDownload(ev cef.Event) {
 	if !known {
 		if len(b.chrome.downloads) >= maxBrowserDownloads && !b.dropOldestFinishedDownloadLocked() {
 			b.mu.Unlock()
-			b.log.Warn("browser download not listed: list is full of unfinished downloads", "module", string(seam.ModuleBrowser),
+			b.log.Warn("browser download not listed: list is full of unfinished downloads", "effect", "download_not_shown_in_the_list", "cause", "download_list_full", "module", string(seam.ModuleBrowser),
 				"download_id", d.ID, "limit", maxBrowserDownloads)
 			return
 		}
@@ -160,7 +160,7 @@ func (b *browserWiring) controlChrome(ctx context.Context, cmd bridge.BrowserCon
 	switch cmd.Action {
 	case bridge.BrowserActionDownloadCancel:
 		if err := b.adapter.host.CancelDownload(id); err != nil {
-			b.log.Warn("browser download cancel refused", "module", string(seam.ModuleBrowser), "download_id", id, "state", d.State, "error", err)
+			b.log.Warn("browser download cancel refused", "effect", "download_keeps_running", "module", string(seam.ModuleBrowser), "download_id", id, "state", d.State, "error", err)
 			return "download_cancel_failed", err
 		}
 		b.log.Info("browser download cancel requested", "module", string(seam.ModuleBrowser), "download_id", id)
@@ -178,7 +178,7 @@ func (b *browserWiring) controlChrome(ctx context.Context, cmd bridge.BrowserCon
 			err = host.ResumeDownload(id)
 		}
 		if err != nil {
-			b.log.Warn("browser download pause/resume refused", "module", string(seam.ModuleBrowser), "download_id", id, "pause", pause, "error", err)
+			b.log.Warn("browser download pause/resume refused", "effect", "download_state_unchanged", "module", string(seam.ModuleBrowser), "download_id", id, "pause", pause, "error", err)
 			return "download_pause_failed", err
 		}
 		b.log.Info("browser download pause/resume requested", "module", string(seam.ModuleBrowser), "download_id", id, "pause", pause)
@@ -189,7 +189,7 @@ func (b *browserWiring) controlChrome(ctx context.Context, cmd bridge.BrowserCon
 		}
 		reveal := cmd.Action == bridge.BrowserActionDownloadShow
 		if err := openDownloadedFile(d.Path, reveal); err != nil {
-			b.log.Warn("browser download file action failed", "module", string(seam.ModuleBrowser), "download_id", id, "reveal", reveal, "error", err)
+			b.log.Warn("browser download file action failed", "effect", "downloaded_file_not_opened", "module", string(seam.ModuleBrowser), "download_id", id, "reveal", reveal, "error", err)
 			return "download_file_action_failed", err
 		}
 		b.log.Info("browser download file action issued", "module", string(seam.ModuleBrowser), "download_id", id, "reveal", reveal)
@@ -230,7 +230,7 @@ func (b *browserWiring) closeOtherTabs(ctx context.Context, keepID string) error
 	closed := 0
 	for _, id := range victims {
 		if _, err := b.closeTab(ctx, id); err != nil {
-			b.log.Warn("browser close-others stopped", "module", string(seam.ModuleBrowser), "keep_tab_id", keepID,
+			b.log.Warn("browser close-others stopped", "effect", "remaining_tabs_left_open", "module", string(seam.ModuleBrowser), "keep_tab_id", keepID,
 				"closed", closed, "of", len(victims), "failed_tab_id", id, "error", err)
 			return err
 		}

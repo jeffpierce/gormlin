@@ -128,7 +128,7 @@ func showBootAlert(log bootAlertLogger, stage string, err error, root string, st
 		cause = "no_alert_tool"
 	}
 	if log != nil {
-		log.Warn("boot alert unavailable", "module", "cli", "stage", stage, "cause", cause)
+		log.Warn("boot alert unavailable", "effect", "boot_failure_shown_only_in_logs_and_stderr", "module", "cli", "stage", stage, "cause", cause)
 	}
 	if stderr != nil {
 		fmt.Fprintf(stderr, "gormlin: boot alert unavailable cause=%s\n", cause)

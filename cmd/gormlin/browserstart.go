@@ -22,7 +22,7 @@ func (b *browserWiring) Start(ctx context.Context, reg *tools.Registry, dataRoot
 		b.mu.Lock()
 		b.reason = ErrCodeBrowserEngineMissing + ": " + b.gate.Reason
 		b.mu.Unlock()
-		b.log.Warn("browser wiring degraded", "module", string(seam.ModuleBrowser), "receipt", true,
+		b.log.Warn("browser wiring degraded", "effect", "browser_unavailable_until_engine_is_present", "module", string(seam.ModuleBrowser), "receipt", true,
 			"stage", "browser-wiring", "engine_missing", true, "reason", b.gate.Reason)
 		b.postState()
 		return nil
@@ -36,7 +36,7 @@ func (b *browserWiring) Start(ctx context.Context, reg *tools.Registry, dataRoot
 		}
 		saved = loaded
 		if saved.BookmarksTruncated || saved.HistoryTruncated {
-			b.log.Warn("browser library list truncated", "module", string(seam.ModuleBrowser), "receipt", true,
+			b.log.Warn("browser library list truncated", "effect", "bookmarks_or_history_beyond_the_limit_not_loaded", "cause", "list_limit_reached", "module", string(seam.ModuleBrowser), "receipt", true,
 				"bookmarks_truncated", saved.BookmarksTruncated, "history_truncated", saved.HistoryTruncated)
 		}
 	} else {
@@ -50,7 +50,7 @@ func (b *browserWiring) Start(ctx context.Context, reg *tools.Registry, dataRoot
 		b.mu.Lock()
 		b.reason = err.Error()
 		b.mu.Unlock()
-		b.log.Error("browser wiring missing CEF view", "module", string(seam.ModuleBrowser),
+		b.log.Error("browser wiring missing CEF view", "effect", "browser_unavailable", "module", string(seam.ModuleBrowser),
 			"receipt", true, "stage", "browser-wiring", "error", err)
 		b.postState()
 		return fmt.Errorf("browser wiring: %w", err)
@@ -87,7 +87,7 @@ func (b *browserWiring) Start(ctx context.Context, reg *tools.Registry, dataRoot
 	b.logHistoryOutcome("initial_load", historyLoadStarted, saved.HistoryReadError)
 	b.startPageRuleMirror(ctx, host) // Chromium holds only what the stored rules allow
 	if err := host.RequestStageRemeasure(); err != nil {
-		b.log.Warn("browser initial geometry remeasure unavailable", "module", "browser", "cause", err)
+		b.log.Warn("browser initial geometry remeasure unavailable", "effect", "page_view_size_set_on_next_remeasure", "module", "browser", "cause", err)
 	}
 
 	// Registration mirrors toolwiring.go's stamp: policy first inside the
@@ -111,7 +111,7 @@ func (b *browserWiring) Start(ctx context.Context, reg *tools.Registry, dataRoot
 		return err
 	}
 	if err := b.ensureRendererViewport(ctx, handle); err != nil {
-		b.log.Warn("browser initial renderer viewport unavailable", "module", "browser", "cause", err, "retry", "stage_or_mutation")
+		b.log.Warn("browser initial renderer viewport unavailable", "effect", "page_view_size_set_on_next_stage_or_mutation", "module", "browser", "cause", err, "retry", "stage_or_mutation")
 	}
 	// WebMCP comes up before any family is registered or any page loads.
 	if err := b.startWebMCP(ctx, reg, host); err != nil {
@@ -181,7 +181,7 @@ func (b *browserWiring) Start(ctx context.Context, reg *tools.Registry, dataRoot
 	// hidden; restoring tabs can take focus from the shell view.
 	if !stageVisible {
 		if err := b.sh.FocusInitialCEFShell(ctx); err != nil {
-			b.log.Warn("browser initial shell focus unavailable", "module", string(seam.ModuleBrowser),
+			b.log.Warn("browser initial shell focus unavailable", "effect", "page_view_may_hold_focus", "module", string(seam.ModuleBrowser),
 				"receipt", true, "reason", err.Error())
 		}
 	} else {

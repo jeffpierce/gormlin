@@ -37,6 +37,10 @@ func retryHeadlessProviderStartup(ctx context.Context, log *slog.Logger, current
 		}
 		resources, err := start(ctx)
 		if err == nil {
+			if attempt > 1 {
+				log.Info("headless provider startup recovered", "module", string(seam.ModuleProviderHost), "receipt", true,
+					"stage", "provider-host-startup", "attempts", attempt, "configuration_revision", currentRevision())
+			}
 			return resources, nil
 		}
 		if ctx.Err() != nil {
@@ -44,10 +48,16 @@ func retryHeadlessProviderStartup(ctx context.Context, log *slog.Logger, current
 		}
 
 		attributes := headlessStartupFailureAttributes(err)
-		log.Error("headless provider startup will retry", append([]any{
+		// Warn once on the transition to failing; the identical retries that follow are DEBUG.
+		level := slog.LevelDebug
+		if attempt == 1 {
+			level = slog.LevelWarn
+		}
+		log.Log(ctx, level, "headless provider startup will retry", append([]any{
 			"module", string(seam.ModuleProviderHost), "receipt", true,
 			"stage", "provider-host-startup", "attempt", attempt,
 			"configuration_revision", currentRevision(), "retry_ms", delay.Milliseconds(),
+			"effect", "headless_provider_calls_unavailable_until_start_succeeds",
 		}, attributes...)...)
 		if !waitStartupRetry(ctx, delay) {
 			return nil, ctx.Err()

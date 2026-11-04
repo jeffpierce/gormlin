@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"fmt"
+	"log/slog"
+	"sync/atomic"
 	"time"
 
 	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
@@ -89,6 +91,9 @@ func (b *browserWiring) restoreSavedTabs(ctx context.Context, host *cef.Host, sa
 	return nil
 }
 
+// librarySaveFailing is true while the session save is failing, so only the transition is logged at ERROR.
+var librarySaveFailing atomic.Bool
+
 func (b *browserWiring) saveLibrary() error {
 	if b.libraryStore == nil {
 		return fmt.Errorf("browser library store unavailable")
@@ -128,8 +133,16 @@ func (b *browserWiring) saveLibrary() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	sessionErr := b.libraryStore.SaveSession(ctx, snapshot)
+	// ERROR on the transition to failing, DEBUG on repeats (this saves on every tab change), INFO on recovery.
+	if sessionErr == nil && librarySaveFailing.CompareAndSwap(true, false) {
+		b.log.Info("browser library save recovered", "module", string(seam.ModuleBrowser))
+	}
 	if sessionErr != nil {
-		b.log.Warn("browser library save failed", "module", string(seam.ModuleBrowser), "error", sessionErr.Error())
+		level := slog.LevelDebug
+		if librarySaveFailing.CompareAndSwap(false, true) {
+			level = slog.LevelError
+		}
+		b.log.Log(context.Background(), level, "browser library save failed", "effect", "browser_session_not_saved_tabs_may_not_restore", "module", string(seam.ModuleBrowser), "error", sessionErr.Error())
 	}
 	// A history storage failure must not undo an independently committed answer.
 	b.saveHistory(ctx, snapshot.History)

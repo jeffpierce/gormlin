@@ -30,7 +30,7 @@ func (b *browserWiring) StageRect(ev bridge.StageRectEvent) {
 	if host != nil && handle != 0 && !ev.Visible {
 		hideErr := host.host.Show(handle, false)
 		if hideErr != nil {
-			b.log.Warn("browser stage hide failed", "module", "browser", "handle", handle, "visibility_cause", cause, "cause", hideErr)
+			b.log.Warn("browser stage hide failed", "effect", "tab_may_stay_visible", "module", "browser", "handle", handle, "visibility_cause", cause, "cause", hideErr)
 		}
 		b.mu.Lock()
 		b.stageVisible, b.surfaceVisible = false, false
@@ -46,7 +46,7 @@ func (b *browserWiring) StageRect(ev bridge.StageRectEvent) {
 		var epoch uint64
 		zoom, epoch, err = host.host.AppliedShellZoom(context.Background())
 		if err != nil {
-			b.log.Warn("browser stage zoom observation unavailable", "module", string(seam.ModuleBrowser), "cause", err, "retry", "current_shell_remeasure")
+			b.log.Warn("browser stage zoom observation unavailable", "effect", "page_zoom_may_be_out_of_step_with_the_shell", "module", string(seam.ModuleBrowser), "cause", err, "retry", "current_shell_remeasure")
 			return
 		}
 		if ev.Visible && (ev.ProjectionEpoch != strconv.FormatUint(epoch, 10) || ev.ProjectionZoom != zoom) {
@@ -83,7 +83,7 @@ func (b *browserWiring) StageRect(ev bridge.StageRectEvent) {
 	}
 	renderer, source, resolveErr := b.resolveRendererRect(context.Background(), host.host, rect)
 	if resolveErr != nil {
-		b.log.Warn("browser renderer viewport unavailable", "module", "browser", "handle", handle, "cause", resolveErr)
+		b.log.Warn("browser renderer viewport unavailable", "effect", "page_view_not_placed", "module", "browser", "handle", handle, "cause", resolveErr)
 		_ = host.host.Show(handle, false)
 		b.mu.Lock()
 		b.surfaceVisible = false
@@ -92,12 +92,12 @@ func (b *browserWiring) StageRect(ev bridge.StageRectEvent) {
 	}
 	err, presentationErr := host.host.ApplyPresentation(handle, renderer, holes, zoom, ev.Visible)
 	if err != nil {
-		b.log.Warn("browser stage apply failed", "module", string(seam.ModuleBrowser), "handle", handle, "tab_id", tabID, "cause", err)
+		b.log.Warn("browser stage apply failed", "effect", "page_view_not_updated_remeasure_requested", "module", string(seam.ModuleBrowser), "handle", handle, "tab_id", tabID, "cause", err)
 		_ = host.host.RequestStageRemeasure()
 		return
 	}
 	if presentationErr != nil {
-		b.log.Warn("browser stage presentation pending", "module", string(seam.ModuleBrowser), "handle", handle, "tab_id", tabID, "cause", presentationErr, "retry", "automatic")
+		b.log.Warn("browser stage presentation pending", "effect", "tab_not_yet_shown_retrying", "module", string(seam.ModuleBrowser), "handle", handle, "tab_id", tabID, "cause", presentationErr, "retry", "automatic")
 	}
 	effectiveVisible := ev.Visible
 	if runtime.GOOS != "darwin" {
@@ -134,11 +134,11 @@ func (b *browserWiring) applyTabPresentation(handle cef.Handle, rect cef.Rect, h
 	}
 	err, presentationErr := b.adapter.host.ApplyPresentation(handle, renderer, holes, zoom, visible)
 	if runtime.GOOS == "darwin" && errors.Is(err, cef.ErrStageMeasurementPending) {
-		b.log.Warn("browser selected tab awaiting current geometry", "module", "browser", "handle", handle, "cause", err, "retry", "current_shell_remeasure")
+		b.log.Debug("browser selected tab awaiting current geometry", "module", "browser", "handle", handle, "cause", err, "retry", "current_shell_remeasure")
 		return nil
 	}
 	if presentationErr != nil {
-		b.log.Warn("browser tab presentation pending", "module", string(seam.ModuleBrowser), "handle", handle, "cause", presentationErr, "retry", "automatic")
+		b.log.Warn("browser tab presentation pending", "effect", "tab_not_yet_shown_retrying", "module", string(seam.ModuleBrowser), "handle", handle, "cause", presentationErr, "retry", "automatic")
 		if runtime.GOOS != "darwin" {
 			return presentationErr
 		}

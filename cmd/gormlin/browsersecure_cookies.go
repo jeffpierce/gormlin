@@ -65,7 +65,7 @@ func (b *browserWiring) loadSealedCookies(ctx context.Context) {
 	args := []any{"module", string(seam.ModuleBrowser), "receipt", true, "saved", len(saved),
 		"set", set, "failed", failed, "wait_ms", time.Since(started).Milliseconds()}
 	if err != nil || failed > 0 {
-		b.log.Warn("browser.secure.cookies_loaded", append(args, "error", err)...)
+		b.log.Warn("browser.secure.cookies_loaded", append(args, "effect", "some_saved_secure_cookies_not_restored", "error", err)...)
 	} else {
 		b.log.Info("browser.secure.cookies_loaded", args...)
 	}
@@ -110,7 +110,7 @@ func (b *browserWiring) saveSecureCookies(ctx context.Context, why string) {
 			return
 		}
 	}
-	b.log.Warn("browser.secure.cookies_save_failed", "module", string(seam.ModuleBrowser), "receipt", true,
+	b.log.Warn("browser.secure.cookies_save_failed", "effect", "secure_cookies_since_last_save_lost_on_exit", "module", string(seam.ModuleBrowser), "receipt", true,
 		"why", why, "error", err, "wait_ms", time.Since(started).Milliseconds())
 }
 

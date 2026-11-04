@@ -40,11 +40,11 @@ func reportPreviousCrashReports(log *slog.Logger, since time.Time, _ int) {
 	}
 	for _, report := range reports {
 		if report.Err != nil {
-			log.Warn("previous crash report unreadable", "module", "cli", "receipt", true,
+			log.Warn("previous crash report unreadable", "effect", "that_crash_report_is_not_summarized", "module", "cli", "receipt", true,
 				"file", report.File, "modified", evidenceStamp(report.Modified), "cause", report.Err.Error())
 			continue
 		}
-		log.Warn("previous crash report", "module", "cli", "receipt", true,
+		log.Warn("previous crash report", "effect", "previous_session_crashed_see_report", "cause", "previous_session_crashed", "module", "cli", "receipt", true,
 			"file", report.File, "modified", evidenceStamp(report.Modified),
 			"exception_type", report.ExceptionType, "signal", report.Signal,
 			"crashed_thread", strconv.Itoa(report.CrashedThread), "crashed_thread_name", report.ThreadName,

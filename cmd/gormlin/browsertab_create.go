@@ -108,11 +108,11 @@ func (b *browserWiring) createTabWith(ctx context.Context, url string, pinned bo
 		}
 		b.presentationMu.Unlock()
 		if closeErr != nil {
-			b.log.Warn("browser tab create cleanup close failed", "module", string(seam.ModuleBrowser),
+			b.log.Warn("browser tab create cleanup close failed", "effect", "stray_browser_view_may_remain", "module", string(seam.ModuleBrowser),
 				"receipt", true, "handle", handle, "error", closeErr)
 		}
 		if restoreErr != nil {
-			b.log.Warn("browser tab create restore failed", "module", string(seam.ModuleBrowser),
+			b.log.Warn("browser tab create restore failed", "effect", "previous_tab_may_stay_hidden", "module", string(seam.ModuleBrowser),
 				"receipt", true, "handle", old, "error", restoreErr)
 		}
 		b.postState()

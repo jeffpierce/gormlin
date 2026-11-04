@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -98,7 +99,7 @@ func harvestCrashOutput(log *slog.Logger, logsDir, path string) (reported, kept 
 		return false, true
 	}
 	if err != nil {
-		log.Warn("previous crash output unreadable", "module", "cli", "receipt", true,
+		log.Error("previous crash output unreadable", "effect", "previous_crash_not_analyzed", "module", "cli", "receipt", true,
 			"path", path, "cause", err.Error())
 		return false, true
 	}
@@ -113,7 +114,12 @@ func harvestCrashOutput(log *slog.Logger, logsDir, path string) (reported, kept 
 		// Windows refuses a rename while another process (an editor, a
 		// scanner) has the file open; a copy usually still works.
 		copyErr := copyCrashFile(path, archived)
-		log.Warn("previous crash output could not be archived by rename", "module", "cli", "receipt", true,
+		// Evidence still copied: archival degraded (WARN). Neither rename nor copy worked: a durable write failed (ERROR).
+		level := slog.LevelWarn
+		if copyErr != nil {
+			level = slog.LevelError
+		}
+		log.Log(context.Background(), level, "previous crash output could not be archived by rename", "effect", "previous_crash_output_kept_unarchived", "module", "cli", "receipt", true,
 			"path", path, "archive", archived, "cause", err.Error(), "copied", copyErr == nil,
 			"copy_cause", errorText(copyErr))
 		if copyErr != nil {
@@ -121,7 +127,7 @@ func harvestCrashOutput(log *slog.Logger, logsDir, path string) (reported, kept 
 		}
 	}
 	pruneCrashArchives(log, logsDir)
-	log.Warn("previous session crashed", "module", "cli", "receipt", true,
+	log.Warn("previous session crashed", "effect", "previous_session_crashed", "module", "cli", "receipt", true,
 		"cause", "go_runtime_"+summary.kind, "crash_kind", summary.kind,
 		"crash_message", summary.message, "crash_goroutine", summary.goroutine,
 		"crash_frame", summary.frame, "crash_location", summary.location,

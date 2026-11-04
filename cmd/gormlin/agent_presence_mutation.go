@@ -70,7 +70,7 @@ func (r *agentPresenceRuntime) withdraw(ctx context.Context, id seam.OpaqueID, a
 }
 
 func (r *agentPresenceRuntime) failure(action string, id seam.OpaqueID, err error) {
-	r.log.Warn("agent.presence.failed", "module", "shell", "action", action,
+	r.log.Warn("agent.presence.failed", "effect", "agent_presence_change_not_applied", "module", "shell", "action", action,
 		"agent_id", id, "endpoint_id", r.endpoint.EndpointID,
 		"cause", err.Error())
 }

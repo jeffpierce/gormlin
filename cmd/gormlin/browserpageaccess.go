@@ -174,7 +174,7 @@ func (b *browserWiring) closePopupsWithTab(handle cef.Handle, tabID, reason stri
 	b.mu.Unlock()
 	issued, err := host.ClosePagePopups(handle)
 	if err != nil {
-		b.log.Warn("browser popups closing with tab failed", "module", string(seam.ModuleBrowser), "receipt", true,
+		b.log.Warn("browser popups closing with tab failed", "effect", "popups_may_outlive_their_tab", "module", string(seam.ModuleBrowser), "receipt", true,
 			"tab_id", tabID, "opener_handle", handle, "reason", reason, "popup_browser_ids", ids, "error", err)
 		return
 	}

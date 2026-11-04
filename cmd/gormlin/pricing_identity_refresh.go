@@ -10,7 +10,7 @@ import (
 func (h *pricingHost) refreshForIdentityGap(ctx context.Context, source seam.PricingStatus) {
 	need, err := h.Store.IdentityRefreshNeed(ctx, source.VendorID)
 	if err != nil {
-		h.log.Warn("pricing identity coverage unavailable", "module", "pricing",
+		h.log.Warn("pricing identity coverage unavailable", "effect", "model_price_coverage_not_checked", "module", "pricing",
 			"vendor_id", source.VendorID, "snapshot_id", string(source.SnapshotID),
 			"cause", err)
 		return
@@ -37,7 +37,7 @@ func (h *pricingHost) refreshForIdentityGap(ctx context.Context, source seam.Pri
 	_, err = h.Refresh(refreshCtx, source.VendorID)
 	cancel()
 	if err != nil && ctx.Err() == nil {
-		h.log.Warn("pricing identity mapping refresh did not settle", "module", "pricing",
+		h.log.Warn("pricing identity mapping refresh did not settle", "effect", "model_prices_may_be_missing", "module", "pricing",
 			"vendor_id", source.VendorID, "snapshot_id", string(need.SnapshotID), "cause", err)
 	}
 }

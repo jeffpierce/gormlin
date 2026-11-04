@@ -38,7 +38,7 @@ func (b *browserWiring) focusNativeTab(ctx context.Context, host *cef.Host, hand
 	err := host.FocusContext(focusCtx, handle)
 	if err != nil {
 		args = append(args, "outcome", "rejected", "error", err.Error())
-		b.log.Warn("browser native focus attempt", args...)
+		b.log.Warn("browser native focus attempt", append(args, "effect", "address_bar_focus_not_moved_to_the_page_view")...)
 		return err
 	}
 	args = append(args, "outcome", "requested")

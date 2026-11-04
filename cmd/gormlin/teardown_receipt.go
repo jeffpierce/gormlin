@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"log/slog"
 	"time"
 )
@@ -23,12 +24,18 @@ func timedTeardown(log *slog.Logger, step string, fn func(), progress ...func() 
 	go func() {
 		tick := time.NewTicker(teardownWatchInterval)
 		defer tick.Stop()
+		warned := false
 		for {
 			select {
 			case <-done:
 				return
 			case <-tick.C:
-				log.Warn("teardown still waiting", teardownAttrs(step, started, progress)...)
+				// Warn once when the step first overruns; later ticks repeat at DEBUG.
+				level := slog.LevelDebug
+				if !warned {
+					warned, level = true, slog.LevelWarn
+				}
+				log.Log(context.Background(), level, "teardown still waiting", append(teardownAttrs(step, started, progress), "effect", "shutdown_delayed_until_step_finishes")...)
 			}
 		}
 	}()

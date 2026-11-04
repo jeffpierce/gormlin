@@ -105,7 +105,7 @@ func (b *browserWiring) reconcileClosedTabLocked(handle cef.Handle, source strin
 		b.mu.Lock()
 		b.stateError = presentationErr.Error()
 		b.mu.Unlock()
-		b.log.Warn("browser surviving tab presentation failed", "module", string(seam.ModuleBrowser),
+		b.log.Warn("browser surviving tab presentation failed", "effect", "surviving_tab_not_shown", "module", string(seam.ModuleBrowser),
 			"receipt", true, "source", source, "tab_id", next.ID, "native_handle", next.Handle,
 			"error", presentationErr)
 	}

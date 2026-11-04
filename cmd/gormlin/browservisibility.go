@@ -79,7 +79,7 @@ func (b *browserWiring) logNativeVisibility(handle cef.Handle, tabID, phase, cau
 	}
 	rb, err := b.adapter.host.WindowReadback(handle)
 	if err != nil {
-		b.log.Warn("browser native visibility readback failed", "module", string(seam.ModuleBrowser),
+		b.log.Warn("browser native visibility readback failed", "effect", "visibility_not_verified", "module", string(seam.ModuleBrowser),
 			"receipt", true, "phase", phase, "visibility_cause", cause, "handle", handle, "tab_id", tabID,
 			"requested", requested, "error", err.Error())
 		return

@@ -75,7 +75,7 @@ func buildProviderRegistries(cfg config.Config, registry *tools.Registry, log *s
 				CodexHome: cfg.CodexHome, Logger: log,
 			})
 		default:
-			log.Warn("window: no adapter for route type", "module", "cli",
+			log.Warn("window: no adapter for route type", "effect", "route_type_unusable", "cause", "no_adapter_registered", "module", "cli",
 				"route_type_id", string(coord.RouteTypeID), "model_binding_id", string(coord.ModelBindingID))
 		}
 	}
@@ -145,7 +145,7 @@ func (c anthropicRequestCodec) EncodeBodyWithAdjustments(req seam.DispatchReques
 	historyTurns, projection := provanthropic.ProjectTranscriptHistory(
 		provanthropic.TurnsFromTranscript(req.History), req.Binding)
 	if projection.Omitted > 0 && c.logger != nil {
-		c.logger.Warn("anthropic history omitted non-replayable thinking parts", "module", "provider.anthropic",
+		c.logger.Info("anthropic history omitted non-replayable thinking parts", "module", "provider.anthropic", "receipt", true,
 			"operation_id", string(req.Command.OperationID), "trace_id", string(req.Command.TraceID),
 			"account_id", string(req.Binding.AccountID), "route_instance_id", string(req.Binding.RouteInstanceID),
 			"model_id", req.Binding.VendorModelID, "omitted_count", projection.Omitted,

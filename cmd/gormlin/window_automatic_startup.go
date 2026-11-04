@@ -81,7 +81,7 @@ func (w *windowStartup) watchLateEnvironment() {
 					w.log.Info("late login environment preparation completed", "module", "providerhost", "configuration_revision", w.d.configAuthority.Current().Revision)
 					break
 				}
-				w.log.Warn("late login environment preparation retry", "module", "providerhost", "cause_type", "provider_reprepare_failed", "retry_ms", delay.Milliseconds())
+				w.log.Warn("late login environment preparation retry", "effect", "provider_login_environment_not_ready_retrying", "module", "providerhost", "cause_type", "provider_reprepare_failed", "retry_ms", delay.Milliseconds())
 				if !waitStartupRetry(w.ctx, delay) {
 					return
 				}
