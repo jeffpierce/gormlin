@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/objects"
@@ -40,6 +41,19 @@ type Service struct {
 	sessions map[string]*session
 	requests map[string]string
 	wg       sync.WaitGroup
+	sink     atomic.Pointer[sinkBox]
+}
+
+type sinkBox struct{ sink seam.StateChangeSink }
+
+// SetStateChangeSink gives the service the sink a finished import is reported through.
+func (s *Service) SetStateChangeSink(sink seam.StateChangeSink) { s.sink.Store(&sinkBox{sink: sink}) }
+
+// finished reports that an upload left processing, so the page that waits for it reads it once.
+func (s *Service) finished(uploadID string) {
+	if box := s.sink.Load(); box != nil && box.sink != nil {
+		box.sink.Changed(seam.StateTopicImageImport, uploadID, 0)
+	}
 }
 
 type session struct {

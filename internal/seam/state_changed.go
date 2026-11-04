@@ -34,7 +34,9 @@ const (
 	StateTopicCodexInstall StateTopic = "codex.install"
 	// StateTopicLocalModels says a local model operation (a pull, an Ollama install or embedding setup) moved. Its
 	// scope is the operation id.
-	StateTopicLocalModels     StateTopic = "onboarding.local"
+	StateTopicLocalModels StateTopic = "onboarding.local"
+	// StateTopicImageImport says an image import left the processing state. Its scope is the upload id.
+	StateTopicImageImport     StateTopic = "image.import"
 	StateTopicDiagnostics     StateTopic = "diagnostics"
 	StateTopicCaptureRefusals StateTopic = "child_capture_refusals"
 	StateTopicConfig          StateTopic = "config"

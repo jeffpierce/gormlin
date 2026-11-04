@@ -1,3 +1,4 @@
+import { subscribePushedRead } from '../bridge/stateTopic';
 import { useCallback, useRef, type MutableRefObject } from 'react';
 import type { HostClient, HostReady } from '../bridge/client';
 import type { ImageImportReply } from '../bridge/generated/imageImport.gen';
@@ -115,13 +116,25 @@ export function useComposerImages(
       if (committed.state === 'failed' || committed.state === 'aborted') throw replyError(committed);
       update(image, (current) => ({ ...current, state: committed.state, offset: committed.offset }));
       let status = committed;
-      const deadline = Date.now() + 120_000;
-      while (status.state === 'processing' && Date.now() < deadline) {
-        await new Promise((resolve) => setTimeout(resolve, 250));
-        if (!owned(image)) throw new StaleImport();
-        status = await client.imageImport({ action: 'status', ...coordinate, upload_id: begin.upload_id });
-        if (!owned(image)) throw new StaleImport();
-        update(image, (current) => ({ ...current, state: status.state, offset: status.offset }));
+      if (status.state === 'processing') {
+        // The host reports the upload leaving processing as one event scoped to its id; nothing is polled. The wait is
+        // bounded by the same 120 s deadline as before.
+        status = await new Promise<typeof status>((resolve, reject) => {
+          let stop: (() => void) | undefined; let done = false;
+          const finish = (result: typeof status, failure?: unknown) => { if (done) return; done = true; clearTimeout(limit); stop?.(); if (failure !== undefined) reject(failure); else resolve(result); };
+          const limit = setTimeout(() => finish(status), 120_000);
+          stop = subscribePushedRead(client, 'image.import', async () => {
+            if (done) return;
+            if (!owned(image)) { finish(status, new StaleImport()); return; }
+            try {
+              const next = await client.imageImport({ action: 'status', ...coordinate, upload_id: begin.upload_id });
+              if (!owned(image)) { finish(status, new StaleImport()); return; }
+              update(image, (current) => ({ ...current, state: next.state, offset: next.offset }));
+              if (next.state !== 'processing') finish(next);
+            } catch (cause) { finish(status, cause ?? new Error('The import status could not be read.')); }
+          }, { scope: begin.upload_id });
+          if (done) stop();
+        });
       }
       if (status.state !== 'ready' || status.attachment === undefined) throw replyError(status);
       terminal = true;

@@ -290,7 +290,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 	if browser.webmcp != nil {
 		normal.deps.StateSources = append(normal.deps.StateSources, browser.webmcp)
 	}
-	normal.deps.StateSources = append(normal.deps.StateSources, pools, heartbeatStore, palaceIndex, localModels)
+	normal.deps.StateSources = append(normal.deps.StateSources, pools, heartbeatStore, palaceIndex, localModels, imports)
 	if identity != nil {
 		normal.deps.StateSources = append(normal.deps.StateSources, identity)
 	}

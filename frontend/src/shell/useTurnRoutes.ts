@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { subscribeStateTopic } from '../bridge/stateTopic';
 import type { HostClient } from '../bridge/client';
 import type { TurnRoute } from '../bridge/generated/turnRoute.gen';
 import type { TranscriptMessage } from './Transcript';
@@ -6,8 +7,8 @@ import type { TranscriptMessage } from './Transcript';
 /**
  * Which account/payer and model answered each shown assistant turn, read from
  * the usage attempts recorded at admission. It re-reads when the set of shown
- * turns changes, and once more when a shown turn has no record yet (a turn
- * still being admitted). A failed read leaves turns unlabeled and logs nothing
+ * turns changes, and when the host reports usage moving while a shown turn has
+ * no record yet (a turn still being admitted). A failed read leaves turns unlabeled and logs nothing
  * to the page: the label is evidence, never a guess.
  */
 export function useTurnRoutes(client: HostClient, conversationId: string | undefined,
@@ -26,6 +27,7 @@ export function useTurnRoutes(client: HostClient, conversationId: string | undef
   const key = `${conversationId ?? ''}|${operations.join(',')}`;
   const [routes, setRoutes] = useState<ReadonlyMap<string, TurnRoute>>(new Map());
   const [attempt, setAttempt] = useState(0);
+  const [awaiting, setAwaiting] = useState(false);
   useEffect(() => {
     if (!conversationId || operations.length === 0) { setRoutes(new Map()); return; }
     let alive = true;
@@ -35,12 +37,18 @@ export function useTurnRoutes(client: HostClient, conversationId: string | undef
       const latest = turns.find((turn) => turn.operation_id === operations[operations.length - 1]);
       // A subscription turn's allowance arrives with its first usage snapshot, which can land just after this read.
       const missingLatest = !latest || (latest.intended_class.includes('subscription') && !latest.allowance);
-      if (missingLatest && attempt < 3) setTimeout(() => { if (alive) setAttempt((value) => value + 1); }, 4000);
+      setAwaiting(missingLatest);
     }).catch(() => { if (alive) setRoutes(new Map()); });
     return () => { alive = false; };
     // key captures conversation and shown operations; attempt re-reads a turn still being admitted.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [client, key, attempt]);
-  useEffect(() => { setAttempt(0); }, [key]);
+  useEffect(() => { setAttempt(0); setAwaiting(false); }, [key]);
+  // A turn still being admitted has no usage record yet, and a subscription turn's allowance lands with its first usage
+  // snapshot: read again when the host reports usage moving, not on a timer.
+  useEffect(() => {
+    if (!awaiting) return undefined;
+    return subscribeStateTopic(client, 'usage', () => setAttempt((value) => value + 1));
+  }, [awaiting, client]);
   return routes;
 }
