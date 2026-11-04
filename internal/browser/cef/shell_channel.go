@@ -8,12 +8,14 @@ package cef
 import "C"
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"runtime"
 	"sync"
 	"unicode/utf8"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -98,7 +100,11 @@ func (h *Host) PostShellMessage(handle Handle, message string) error {
 	if len(units) > maxShellWireUnits {
 		return fmt.Errorf("cef: shell message exceeds shared-memory wire limit: units=%d", len(units))
 	}
-	err := h.Do(func() error {
+	ctx := context.Background()
+	if corr := diag.PolledCorrelation(message); corr != "" {
+		ctx = diag.WithCorrelation(ctx, corr)
+	}
+	err := h.DoContext(ctx, func() error {
 		rc := C.shim_shell_post(C.int(handle), u16ptr(units), C.int(len(units)))
 		if rc != 0 {
 			if rc == 2 {

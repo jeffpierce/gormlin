@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"sync/atomic"
 	"time"
+
+	"github.com/jeffpierce/gormlin/internal/diag"
 )
 
 // DispatchError distinguishes refusal before the callback from an interrupted effect
@@ -119,7 +121,7 @@ func (h *Host) doContext(ctx context.Context, fn func() error, duringShutdown, c
 	select {
 	case h.cmdCh <- r:
 		h.dispatchMu.Unlock()
-		h.log.Debug("cef.dispatch.queued", "module", moduleBrowser, "dispatch_id", r.id, "depth", len(h.cmdCh), "capacity", cap(h.cmdCh))
+		h.log.Debug("cef.dispatch.queued", append(diag.CorrelationAttrs(r.ctx), "module", moduleBrowser, "dispatch_id", r.id, "depth", len(h.cmdCh), "capacity", cap(h.cmdCh))...)
 	default:
 		h.dispatchMu.Unlock()
 		h.log.Warn("cef.host.queue_full", "module", moduleBrowser, "dispatch_id", r.id, "depth", len(h.cmdCh), "cap", cap(h.cmdCh))
@@ -213,7 +215,7 @@ func (h *Host) executeRequest(r *doRequest) {
 		return
 	default:
 	}
-	h.log.Debug("cef.dispatch.started", "module", moduleBrowser, "dispatch_id", r.id, "queue_wait_ms", time.Since(r.queuedAt).Milliseconds(), "depth", len(h.cmdCh))
+	h.log.Debug("cef.dispatch.started", append(diag.CorrelationAttrs(r.ctx), "module", moduleBrowser, "dispatch_id", r.id, "queue_wait_ms", time.Since(r.queuedAt).Milliseconds(), "depth", len(h.cmdCh))...)
 	err := invokeDispatch(r.fn)
 	h.completeRequest(r, err, true)
 }
@@ -243,7 +245,7 @@ func (h *Host) completeRequest(r *doRequest, err error, started bool) {
 		outcome = dispatchErr.Code
 		started = dispatchErr.EffectStarted
 	}
-	h.log.Info("cef.dispatch.settled", "module", moduleBrowser, "dispatch_id", r.id, "outcome", outcome, "effect_started", started, "elapsed_ms", time.Since(r.queuedAt).Milliseconds(), "depth", len(h.cmdCh))
+	h.log.Info("cef.dispatch.settled", append(diag.CorrelationAttrs(r.ctx), "module", moduleBrowser, "dispatch_id", r.id, "outcome", outcome, "effect_started", started, "elapsed_ms", time.Since(r.queuedAt).Milliseconds(), "depth", len(h.cmdCh))...)
 }
 
 func (h *Host) cancelQueued(r *doRequest, cause error) {

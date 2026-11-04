@@ -47,7 +47,6 @@ type HostProbe =
   | { state: 'host'; channel: NativeHostChannel }
   | { state: 'no-host'; reason: string };
 
-type MessageDirection = 'in' | 'out';
 
 const ownProperty = Object.prototype.hasOwnProperty;
 
@@ -112,18 +111,10 @@ function inboundByteLength(data: unknown): number {
   }
 }
 
-function debugMessage(
-  direction: MessageDirection,
-  env: Pick<FlatEnvelope, 'kind' | 'schema_version' | 'correlation_id'>,
-  bytes: number,
-): void {
-  console.debug('bridge.transport.message', {
-    direction,
-    kind: env.kind,
-    schema_version: env.schema_version,
-    correlation_id: env.correlation_id,
-    byte_length: bytes,
-  });
+// Per-message traffic is not written to the page console: the host's bridge debug module already records every
+// receive and reply with its correlation id, and a console line per message turned an idle window into ~70 lines/s.
+function noHostSend(env: Pick<FlatEnvelope, 'kind' | 'schema_version' | 'correlation_id'>): void {
+  console.warn('bridge.transport.no_host', { kind: env.kind, schema_version: env.schema_version, correlation_id: env.correlation_id });
 }
 
 function warnMalformed(bytes: number, reason: string): void {
@@ -200,7 +191,6 @@ export function createTransport(): Transport {
         warnMalformed(bytes, 'invalid envelope');
         return;
       }
-      debugMessage('in', env, bytes);
       if (env.kind === 'event' && env.schema_version === 'gormlin.host.ready.v1') {
         lastHostReady = env;
       }
@@ -211,7 +201,7 @@ export function createTransport(): Transport {
   const transport: Transport = {
     send(env: FlatEnvelope): SendResult {
       if (hostState.state === 'no-host') {
-        debugMessage('out', env, 0);
+        noHostSend(env);
         return { ok: false, code: 'no-host' };
       }
 
@@ -226,7 +216,6 @@ export function createTransport(): Transport {
       if (typeof message !== 'string') {
         throw new Error('bridge transport could not serialize envelope');
       }
-      debugMessage('out', env, byteLength(message));
       hostState.post(message);
       return { ok: true };
     },

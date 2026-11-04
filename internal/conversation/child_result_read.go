@@ -43,7 +43,7 @@ func (s *Store) ReadChildResult(ctx context.Context, producer *WorkProducer, res
 	}
 	out, err := readChildResult(ctx, producer, resultID)
 	if err == nil {
-		s.log.Info("conversation.child.result_read", "module", "conversation", "result_id", out.ResultID, "receipt_id", out.ReceiptID, "child_origin_id", out.ChildWorkOriginID, "source_receipt_id", out.Source.ReceiptID, "outcome", out.Outcome)
+		s.log.Debug("conversation.child.result_read", "module", "conversation", "result_id", out.ResultID, "receipt_id", out.ReceiptID, "child_origin_id", out.ChildWorkOriginID, "source_receipt_id", out.Source.ReceiptID, "outcome", out.Outcome)
 	}
 	return out, err
 }

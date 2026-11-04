@@ -34,6 +34,8 @@ type Handler struct {
 	module    string
 	hasModule bool
 	receipt   bool
+
+	correlation string
 }
 
 // The warning is process-wide rather than per Handler: constructing more than
@@ -91,6 +93,8 @@ func (h *Handler) Handle(ctx context.Context, r slog.Record) error {
 		module:    h.module,
 		hasModule: h.hasModule,
 		receipt:   h.receipt,
+
+		correlation: h.correlation,
 	}
 	r.Attrs(func(attr slog.Attr) bool {
 		state.apply(attr)
@@ -105,6 +109,9 @@ func (h *Handler) Handle(ctx context.Context, r slog.Record) error {
 		return nil
 	}
 
+	if state.correlation != "" && r.Level < slog.LevelWarn && !state.receipt && polls.hold(h, ctx, r, state.correlation) {
+		return nil
+	}
 	return h.forward(ctx, r)
 }
 
@@ -193,9 +200,10 @@ func has(set map[string]struct{}, key string) bool {
 }
 
 type filterState struct {
-	module    string
-	hasModule bool
-	receipt   bool
+	module      string
+	hasModule   bool
+	receipt     bool
+	correlation string
 }
 
 func (s *filterState) apply(attr slog.Attr) {
@@ -217,6 +225,10 @@ func (s *filterState) apply(attr slog.Attr) {
 		if value.Kind() == slog.KindString {
 			s.module = value.String()
 		}
+	case "correlation_id":
+		if value := attr.Value.Resolve(); value.Kind() == slog.KindString {
+			s.correlation = value.String()
+		}
 	case AttrReceipt:
 		value := attr.Value.Resolve()
 		s.receipt = value.Kind() == slog.KindBool && value.Bool()
@@ -235,19 +247,22 @@ func (h *Handler) WithAttrs(attrs []slog.Attr) slog.Handler {
 		module:    h.module,
 		hasModule: h.hasModule,
 		receipt:   h.receipt,
+
+		correlation: h.correlation,
 	}
 	for i, sink := range h.next {
 		if sink != nil {
 			clone.next[i] = sink.WithAttrs(attrs)
 		}
 	}
-	state := filterState{module: clone.module, hasModule: clone.hasModule, receipt: clone.receipt}
+	state := filterState{module: clone.module, hasModule: clone.hasModule, receipt: clone.receipt, correlation: clone.correlation}
 	for _, attr := range attrs {
 		state.apply(attr)
 	}
 	clone.module = state.module
 	clone.hasModule = state.hasModule
 	clone.receipt = state.receipt
+	clone.correlation = state.correlation
 	return clone
 }
 
@@ -263,6 +278,8 @@ func (h *Handler) WithGroup(name string) slog.Handler {
 		module:    h.module,
 		hasModule: h.hasModule,
 		receipt:   h.receipt,
+
+		correlation: h.correlation,
 	}
 	for i, sink := range h.next {
 		if sink != nil {

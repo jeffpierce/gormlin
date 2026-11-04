@@ -99,6 +99,7 @@ func (r *Router) replyRejection(env Envelope, rej *seam.Rejection, log *slog.Log
 // post posts one outbound message and logs a post failure rather than
 // propagating it: page delivery is best-effort, not a data-safety operation.
 func (r *Router) post(kind string, payload any, corr string) {
+	decidePollLog(payload, corr)
 	if err := r.ch.PostToPage(kind, payload); err != nil {
 		if errors.Is(err, io.ErrClosedPipe) {
 			r.log.Info("bridge.page_closed", "module", string(seam.ModuleBridge),
