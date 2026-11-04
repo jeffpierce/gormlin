@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/jeffpierce/gormlin/contracts/catalog"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -40,13 +41,7 @@ func compactionSlashMethod(content seam.Content) string {
 		}
 		text.WriteString(block.Text)
 	}
-	switch strings.TrimSpace(text.String()) {
-	case "/compact", "/compact controlled":
-		return "controlled"
-	case "/compact summarize":
-		return "summarize"
-	}
-	return ""
+	return catalog.HostSlashMethod(strings.TrimSpace(text.String()))
 }
 
 func (a *Authority) applyCompactionIntent(job *dispatchJob, req *seam.DispatchRequest) {
