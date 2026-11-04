@@ -235,7 +235,7 @@ func (s *PageSink) post(schema string, operationID, traceID seam.OpaqueID, seque
 	defer s.postMu.Unlock()
 
 	kind, payload := OutboundWire(KindEvent, schema, s.correlationID, ev)
-	if err := s.ch.PostToPage(kind, payload); err != nil {
+	if err := s.ch.PostToPage(seam.ModuleBrowser, kind, payload); err != nil {
 		s.postFailure.Add(1)
 		if errors.Is(err, io.ErrClosedPipe) {
 			s.log.Info("bridge.page_closed",

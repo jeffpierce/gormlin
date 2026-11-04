@@ -29,7 +29,7 @@ type pageSinkChannel struct {
 	err   error
 }
 
-func (c *pageSinkChannel) PostToPage(kind string, payload any) error {
+func (c *pageSinkChannel) PostToPage(_ seam.ModuleName, kind string, payload any) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.posts = append(c.posts, pageSinkPost{kind: kind, payload: payload})

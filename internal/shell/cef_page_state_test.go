@@ -5,6 +5,7 @@ package shell
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/jeffpierce/gormlin/internal/seam"
 	"testing"
 
 	"github.com/jeffpierce/gormlin/internal/bridge"
@@ -18,7 +19,7 @@ type pageStateHostStub struct {
 	messages []string
 }
 
-func (h *pageStateHostStub) PostShellMessage(_ cef.Handle, message string) error {
+func (h *pageStateHostStub) PostShellMessage(_ cef.Handle, message string, _ seam.ModuleName) error {
 	if !h.active {
 		return cef.ErrShellNotReady
 	}
@@ -42,7 +43,7 @@ func TestConfigFileStatusDefersBeforeActivationAndReplaysLatestOnce(t *testing.T
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := state.post(host, 1, kind, message, receipt); err != nil {
+		if err := state.post(seam.ModuleBrowser, host, 1, kind, message, receipt); err != nil {
 			t.Fatalf("config status before activation: %v", err)
 		}
 	}
@@ -59,7 +60,7 @@ func TestConfigFileStatusDefersBeforeActivationAndReplaysLatestOnce(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := state.post(host, 1, kind, message, receipt); err != nil {
+	if err := state.post(seam.ModuleBrowser, host, 1, kind, message, receipt); err != nil {
 		t.Fatalf("config status before activation callback: %v", err)
 	}
 	if err := state.flush(host, 1, receipt); err != nil {

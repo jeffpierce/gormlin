@@ -172,7 +172,7 @@ func (s *StartupSession) handle(kind string, raw json.RawMessage) {
 
 func (s *StartupSession) replyFixed(env Envelope, code seam.Code, msg string) {
 	kind, payload := ErrorReply(env.CorrelationID, code, msg, env)
-	if err := s.ch.PostToPage(kind, payload); err != nil {
+	if err := s.ch.PostToPage(seam.ModuleBrowser, kind, payload); err != nil {
 		if errors.Is(err, io.ErrClosedPipe) {
 			s.log.Info("bridge.page_closed", "module", string(seam.ModuleBridge),
 				"op_id", env.CorrelationID, "decision", "page_closed", "cause", "io.ErrClosedPipe",

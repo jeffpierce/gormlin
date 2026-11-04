@@ -147,7 +147,7 @@ func (w *windowStartup) routeShellContextMenu(host *cef.Host, handle cef.Handle,
 	w.pendingClipboard[requestID] = action
 	w.mu.Unlock()
 	kind, body := bridge.OutboundWire(bridge.KindEvent, bridge.SchemaClipboardRequest, requestID, payload)
-	if err := w.sh.PostToPage(kind, body); err != nil {
+	if err := w.sh.PostToPage(seam.ModuleBrowser, kind, body); err != nil {
 		w.mu.Lock()
 		delete(w.pendingClipboard, requestID)
 		w.mu.Unlock()
@@ -174,7 +174,7 @@ func (w *windowStartup) postShellContextMenuNotice(handle cef.Handle, operationI
 			"decision", "rejected", "cause", "page_channel_unavailable")
 		return
 	}
-	if err := w.sh.PostToPage(kind, body); err != nil {
+	if err := w.sh.PostToPage(seam.ModuleBrowser, kind, body); err != nil {
 		w.log.Warn("shell.context_menu.surface_notice", "module", string(seam.ModuleShell),
 			"receipt", true, "operation_id", operationID, "handle", handle,
 			"decision", "rejected", "cause", "page_channel_unavailable")
@@ -219,7 +219,7 @@ func (w *windowStartup) routeShellContextMenuCommand(handle cef.Handle, ev cef.E
 			w.mu.Unlock()
 			performed = false
 			cause = "page_channel_unavailable"
-		} else if err := w.sh.PostToPage(kind, body); err != nil {
+		} else if err := w.sh.PostToPage(seam.ModuleBrowser, kind, body); err != nil {
 			w.mu.Lock()
 			delete(w.pendingClipboard, requestID)
 			w.mu.Unlock()

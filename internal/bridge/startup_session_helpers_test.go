@@ -17,7 +17,7 @@ type startupPage struct {
 	registrations int
 }
 
-func (p *startupPage) PostToPage(kind string, payload any) error {
+func (p *startupPage) PostToPage(_ seam.ModuleName, kind string, payload any) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.posts = append(p.posts, postedMessage{kind: kind, payload: payload})

@@ -13,8 +13,10 @@ import "encoding/json"
 // shortcut.
 type PageChannel interface {
 	// PostToPage sends one typed message to the page. payload must marshal to
-	// JSON; it never carries credential material.
-	PostToPage(kind string, payload any) error
+	// JSON; it never carries credential material. module is the debug module
+	// the post's dispatch lines log under: ModuleBrowser for ordinary posts,
+	// ModulePoll for the reply to a routine polling read.
+	PostToPage(module ModuleName, kind string, payload any) error
 	// OnPageMessage registers the handler for inbound page messages. Page
 	// content is untrusted input: the handler validates kind and raw before
 	// acting on either.

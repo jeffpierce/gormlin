@@ -35,7 +35,7 @@ type cefPageState struct {
 }
 
 type cefPagePoster interface {
-	PostShellMessage(cef.Handle, string) error
+	PostShellMessage(handle cef.Handle, message string, module seam.ModuleName) error
 	WindowClosing() <-chan struct{}
 	WindowClosed() <-chan struct{}
 }
@@ -110,7 +110,8 @@ func cefWindowClosing(host cefPagePoster) bool {
 	}
 }
 
-func (p *cefPageState) post(host cefPagePoster, handle cef.Handle, kind, message string, receipt func(string, ...any)) error {
+// post sends one page message. module is the debug module its dispatch lines log under.
+func (p *cefPageState) post(module seam.ModuleName, host cefPagePoster, handle cef.Handle, kind, message string, receipt func(string, ...any)) error {
 	if schema, operationID := deferredCEFStateIdentity(kind, message); schema != "" {
 		p.mu.Lock()
 		defer p.mu.Unlock()
@@ -123,7 +124,7 @@ func (p *cefPageState) post(host cefPagePoster, handle cef.Handle, kind, message
 			p.deferStateLocked(schema, operationID, handle, message, receipt)
 			return nil
 		}
-		if err := host.PostShellMessage(handle, message); err != nil {
+		if err := host.PostShellMessage(handle, message, seam.ModuleBrowser); err != nil {
 			if cefWindowClosing(host) {
 				p.retired = true
 				p.pending = nil
@@ -144,7 +145,7 @@ func (p *cefPageState) post(host cefPagePoster, handle cef.Handle, kind, message
 		p.retire()
 		return cefPageChannelClosedError(kind)
 	}
-	if err := host.PostShellMessage(handle, message); err != nil {
+	if err := host.PostShellMessage(handle, message, module); err != nil {
 		if p.isRetired() || cefWindowClosing(host) {
 			p.retire()
 			return cefPageChannelClosedError(kind)
@@ -153,7 +154,11 @@ func (p *cefPageState) post(host cefPagePoster, handle cef.Handle, kind, message
 	}
 	// Routine bridge replies are transport diagnostics, not durable operation
 	// receipts. A polling page can post several per second.
-	slog.Debug("shell.cef.page.posted", seam.LogKeyModule, string(seam.ModuleShell),
+	logModule := string(seam.ModuleShell)
+	if module == seam.ModulePoll {
+		logModule = string(module)
+	}
+	slog.Debug("shell.cef.page.posted", seam.LogKeyModule, logModule,
 		"kind", kind, "handle", handle)
 	return nil
 }
@@ -191,7 +196,7 @@ func (p *cefPageState) flush(host cefPagePoster, handle cef.Handle, receipt func
 		if message == "" {
 			continue
 		}
-		if err := host.PostShellMessage(handle, message); err != nil {
+		if err := host.PostShellMessage(handle, message, seam.ModuleBrowser); err != nil {
 			if cefWindowClosing(host) {
 				p.retired = true
 				p.pending = nil

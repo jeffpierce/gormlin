@@ -8,6 +8,7 @@ package cef
 import "C"
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"runtime"
@@ -83,7 +84,8 @@ func (h *Host) BindShellChannel(handle Handle,
 // main frame. Native code checks binding, context, a gormlin://shell/ frame URL
 // and generation again at send time; this refuses a stale or navigated-away
 // shell.
-func (h *Host) PostShellMessage(handle Handle, message string) error {
+// module names the debug module the dispatch lines of this message log under.
+func (h *Host) PostShellMessage(handle Handle, message string, module seam.ModuleName) error {
 	if h == nil || !utf8.ValidString(message) || len(message) > 128<<20 {
 		return fmt.Errorf("cef: invalid or oversized shell message")
 	}
@@ -98,7 +100,7 @@ func (h *Host) PostShellMessage(handle Handle, message string) error {
 	if len(units) > maxShellWireUnits {
 		return fmt.Errorf("cef: shell message exceeds shared-memory wire limit: units=%d", len(units))
 	}
-	err := h.Do(func() error {
+	err := h.DoContext(withDispatchModule(context.Background(), string(module)), func() error {
 		rc := C.shim_shell_post(C.int(handle), u16ptr(units), C.int(len(units)))
 		if rc != 0 {
 			if rc == 2 {

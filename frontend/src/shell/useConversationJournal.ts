@@ -6,6 +6,11 @@ import { hydrateController, mergeControllerFrames, sameAttachment, sameModelChoi
 import { mergeNoticeHistory, noticeFromRow } from './conversationNotices';
 import { scopeOf } from './conversationControllerState';
 import { ConversationPollScheduler } from './conversationPollScheduler';
+import { ConversationPollCadence } from './conversationPollCadence';
+
+const observationOf = (item: ConversationController | undefined): string => item === undefined ? '' :
+  [item.scannedSequence, item.throughSequence, item.coordinate.generation, item.notices.length, item.modelChoiceRevision,
+    item.attachment?.attachment_revision].join('|');
 
 /**
  * A failed or expired background read (a typed host failure such as reply-timeout) keeps the last observed
@@ -31,6 +36,7 @@ export function useConversationJournal(client: HostClient,
   const hydrating = useRef(new Set<string>());
   const alive = useRef(true);
   const pollGeneration = useRef(0);
+  const cadence = useRef(new ConversationPollCadence());
   const retainedNotices = useRef(new Set<string>());
   const write = useCallback((update: (items: Record<string, ConversationController>) => Record<string, ConversationController>) => {
     if (!alive.current) return;
@@ -156,6 +162,8 @@ export function useConversationJournal(client: HostClient,
   const poll = useCallback((id: string) => {
     if (!alive.current || current.current[id]?.attachment == null) return Promise.resolve();
     const generation = pollGeneration.current;
+    // An explicit poll means something just happened: the conversation is active again, so its idle backoff restarts.
+    cadence.current.record(id, true, Date.now());
     return pollScheduler.current!.schedule(id, selectedConversation.current, () => pollSweep(id, generation));
   }, [pollSweep]);
   useEffect(() => {
@@ -163,8 +171,15 @@ export function useConversationJournal(client: HostClient,
     const generation = ++pollGeneration.current;
     const tick = () => {
       if (!alive.current) return;
-      const ids = Object.keys(current.current).filter((id) => current.current[id]?.attachment != null);
-      pollScheduler.current!.scheduleBatch(ids, selectedConversation.current, (id) => pollSweep(id, generation));
+      const attached = Object.keys(current.current).filter((id) => current.current[id]?.attachment != null);
+      cadence.current.retain(new Set(attached));
+      const selected = selectedConversation.current, now = Date.now();
+      const ids = attached.filter((id) => cadence.current.due(id, id === selected, now));
+      pollScheduler.current!.scheduleBatch(ids, selected, async (id) => {
+        const before = observationOf(current.current[id]);
+        await pollSweep(id, generation);
+        cadence.current.record(id, observationOf(current.current[id]) !== before, Date.now());
+      });
     };
     pollScheduler.current!.resume();
     const timer = window.setInterval(tick, 1500);

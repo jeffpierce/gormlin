@@ -15,6 +15,7 @@ type laneJob struct {
 	fn         func(context.Context)
 	enqueuedAt time.Time
 	recovery   bool
+	module     seam.ModuleName
 }
 
 type activeLaneJob struct {
@@ -52,6 +53,7 @@ type Lanes struct {
 	active       map[uint64]activeLaneJob
 	recoveryWg   sync.WaitGroup
 	drainWg      sync.WaitGroup
+	polls        map[string]struct{}
 }
 
 func NewLanes(log *slog.Logger) *Lanes {
@@ -99,12 +101,16 @@ func (l *Lanes) Submit(which seam.AdmissionLane, corr string, job func(context.C
 		l.mu.Unlock()
 		return false, l.reject(which, corr, seam.RejectShuttingDown, depth)
 	}
-	ln.queue = append(ln.queue, laneJob{corr: corr, fn: job, enqueuedAt: time.Now()})
+	module := seam.ModuleBridge
+	if _, poll := l.polls[corr]; poll {
+		module = seam.ModulePoll
+	}
+	ln.queue = append(ln.queue, laneJob{corr: corr, fn: job, enqueuedAt: time.Now(), module: module})
 	l.pendingJobs++
 	depth := len(ln.queue)
 	notify(ln)
 	l.mu.Unlock()
-	l.log.Info("enqueue", seam.LogKeyModule, string(seam.ModuleBridge),
+	l.log.Info("enqueue", seam.LogKeyModule, string(module),
 		"lane", string(which), "correlation_id", corr, "depth", depth, "bound", 0)
 	return true, nil
 }
@@ -132,7 +138,7 @@ func (l *Lanes) drain(ln *lane) {
 			ln.queue[0] = laneJob{}
 			ln.queue = ln.queue[1:]
 			l.mu.Unlock()
-			l.log.Info("dequeue-start", seam.LogKeyModule, string(seam.ModuleBridge),
+			l.log.Info("dequeue-start", seam.LogKeyModule, j.logModule(),
 				"lane", string(ln.name), "correlation_id", j.corr,
 				"queue_depth", l.depth(ln), "wait_ms", time.Since(j.enqueuedAt).Milliseconds())
 			l.runJob(ln.name, j)

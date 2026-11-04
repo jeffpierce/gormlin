@@ -62,7 +62,7 @@ func (s *Store) logApply(receipt seam.GoalReceipt, outcome string, cause error) 
 		if isRefusal(cause) {
 			// The caller's command was refused and the reason went back to
 			// the caller; this is not a host fault.
-			s.log.Info("goal command observed", append(attrs, "refusal", true)...)
+			s.log.Info("goal command observed", append(attrs, "refusal", true, "receipt", true)...)
 			return
 		}
 		s.log.Warn("goal command observed", attrs...)

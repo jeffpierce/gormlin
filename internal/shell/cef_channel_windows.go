@@ -9,12 +9,12 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func (s *Shell) PostToPage(kind string, payload any) error {
+func (s *Shell) PostToPage(module seam.ModuleName, kind string, payload any) error {
 	message, err := marshalPageEnvelope(kind, payload)
 	if err != nil {
 		return err
 	}
-	return s.postToCEFPage(kind, message)
+	return s.postToCEFPage(module, kind, message)
 }
 
 func (s *Shell) OnPageMessage(handler func(kind string, raw json.RawMessage)) {
