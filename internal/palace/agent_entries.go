@@ -74,8 +74,12 @@ func (s *Store) ListStandingAgents(ctx context.Context) ([]seam.StandingAgentDef
 			readErr = duplicateAgentDefs(seam.OpaqueID(id), defs)
 		}
 		if readErr != nil {
-			refusals = append(refusals, seam.StandingAgentRefusal{StandingAgentID: seam.OpaqueID(id), Revision: uint64(defs[0].ID),
-				Code: seam.CodeAgentUnavailable, Cause: readErr.Error()})
+			refusal := seam.StandingAgentRefusal{StandingAgentID: seam.OpaqueID(id), Revision: uint64(defs[0].ID),
+				Code: seam.CodeAgentUnavailable, Cause: readErr.Error()}
+			if len(defs) == 1 {
+				refusal.AgentDefEntry = defs[0].ID
+			}
+			refusals = append(refusals, refusal)
 			continue
 		}
 		agents = append(agents, *agent)

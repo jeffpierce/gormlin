@@ -60,6 +60,9 @@ type StandingAgentRefusal struct {
 	Revision        uint64   `json:"revision"`
 	Code            Code     `json:"code"`
 	Cause           string   `json:"cause"`
+	// AgentDefEntry is the one agent_def entry this agent has, the entry Admin's
+	// Delete removes. It is absent when several agent_def entries conflict.
+	AgentDefEntry int64 `json:"agent_def_entry,omitempty"`
 }
 
 func (d *StandingAgentDefinition) EffectiveInstructions() string {

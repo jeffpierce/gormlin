@@ -58,6 +58,7 @@ type palaceComposition struct {
 	backup      palaceBackupWiring
 	citations   palaceCitationsWiring
 	bootstrap   palaceBootstrapWiring
+	agentDefs   agentDefDeleteReceipts
 }
 
 // composeWindowPalace builds all four over one open Palace store and mounts every
@@ -100,6 +101,7 @@ func composeWindowPalace(registry *tools.Registry, palace *palacestore.Store,
 	// configuration surface projects and edits this one registry.
 	out.bootstrap = composePalaceBootstrap(palace, d.configAuthority, log)
 	out.bootstrap.registerBootstrapTool(registry, log)
+	out.agentDefs = agentDefDeleteReceipts{configuration: d.configAuthority, log: log}
 	if err := toolspalace.Register(registry); err != nil {
 		log.Error("Palace in-app family unavailable", "effect", "palace_tools_unavailable", "module", "tools", "cause", err)
 	}
@@ -139,4 +141,5 @@ func (p palaceComposition) applyDeps(deps *bridge.Deps, palace *palacestore.Stor
 	// dependency stamps its own route kind (palace_route_writer.go): Memory
 	// Bank / Admin = memory-bank-gui, repair = maintenance-repair.
 	stampRouteWriters(deps)
+	deps.PalaceMemory = p.agentDefs.wrap(deps.PalaceMemory) // names the agent an agent_def delete removes (agent_def_delete_receipt.go)
 }
