@@ -446,6 +446,19 @@ export interface HostProcessIdentity {
 
 export type InboxBoundary = 'tool_round';
 
+export interface InboxChildResult {
+  readonly kind: InboxChildResultKind;
+  readonly result_id: string;
+  readonly title?: string;
+  readonly agent: string;
+  readonly outcome: Outcome;
+  readonly final_text?: string;
+  readonly final_text_note?: string;
+  readonly tool_calls: number;
+}
+
+export type InboxChildResultKind = 'child_result.v1';
+
 export interface InboxItem {
   readonly provenance?: TranscriptProvenance;
   readonly item_id: string;
@@ -455,6 +468,7 @@ export interface InboxItem {
   readonly transport?: string;
   readonly edited_by?: string;
   readonly source_ref?: string;
+  readonly child_result?: InboxChildResult;
   readonly content: Content;
   readonly state: InboxState;
   readonly revision: number;
@@ -1374,6 +1388,7 @@ export interface WorkingTurnControlLink {
   readonly inbox_delivery_state?: InboxState;
   readonly inbox_origin?: InboxOrigin;
   readonly inbox_source_ref?: string;
+  readonly inbox_child_result?: InboxChildResult;
   readonly inbox_transport?: string;
   readonly inbox_block_start?: number;
   readonly inbox_block_count?: number;

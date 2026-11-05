@@ -5,7 +5,7 @@ import { VerifiedImageView } from './VerifiedImageView';
 import { TranscriptFileChip } from './TranscriptFileChip';
 import { GeneratedImageView } from './GeneratedImageView';
 import type { GeneratedImageInfo } from './generatedImage';
-import { renderChildResultInput, type ChildResultOpenRequest } from './ChildResultInput';
+import { ChildResultCard, type ChildResultOpenRequest } from './ChildResultInput';
 import { AppliedAgentInstructions, type AppliedAgentDefinition } from './AppliedAgentInstructions';
 import { DiscordMark } from './DiscordMark';
 import { onMessageNavKeyDown } from './transcriptMessageNav';
@@ -83,6 +83,8 @@ export interface TranscriptFileSegment { readonly kind: 'file'; readonly id: str
 export interface TranscriptInboxSegment {
   readonly kind: 'inbox'; readonly id: string; readonly itemIDs: readonly string[];
   readonly origin: string; readonly sourceRef?: string; readonly editedBy?: string; readonly transport?: string; readonly text: string;
+  /** The host's child-result declaration, when it made one; never inferred from text. */
+  readonly childResult?: unknown;
   readonly images: readonly Extract<ToolResultBlock, { kind: 'image' }>[];
   readonly files?: readonly ToolResultFileBlock[];
   readonly deliveryState?: string;
@@ -106,6 +108,7 @@ export type TranscriptSegment<TToolCall = unknown> =
 export interface TranscriptInputItemSegment<TToolCall = unknown> {
   readonly kind: 'input-item'; readonly id: string; readonly itemID: string;
   readonly origin: string; readonly sourceRef?: string; readonly editedBy?: string; readonly transport?: string;
+  readonly childResult?: unknown;
   readonly segments: readonly TranscriptSegment<TToolCall>[];
 }
 
@@ -172,16 +175,7 @@ function MessageTime({ createdAt }: { createdAt?: string }) {
   </time>;
 }
 
-function TranscriptSegmentView<TToolCall>({
-  segment,
-  renderToolCall,
-  parentConversationId,
-  parentMessageId,
-  toolCallContext,
-  onOpenChildResult,
-  onOpenLink,
-  thinkingDefaultOpen, failed, plain,
-}: {
+function TranscriptSegmentView<TToolCall>({ segment, renderToolCall, parentConversationId, parentMessageId, toolCallContext, onOpenChildResult, onOpenLink, thinkingDefaultOpen, failed, plain }: {
   segment: TranscriptSegment<TToolCall>;
   renderToolCall: TranscriptProps<TToolCall>['renderToolCall'];
   thinkingDefaultOpen: boolean;
@@ -200,7 +194,9 @@ function TranscriptSegmentView<TToolCall>({
       data-context-menu-message-content=""
       data-context-menu-message-id={segment.itemID} data-context-menu-markdown={markdownText(segment.segments)} data-context-menu-failed={failed ? 'true' : 'false'}>
       <strong>{label}{segment.transport === 'discord' && <DiscordMark />}</strong>
-      {segment.segments.map((part) => <TranscriptSegmentView key={part.id} segment={part} renderToolCall={renderToolCall}
+      {segment.childResult !== undefined ? <ChildResultCard declaration={segment.childResult} itemID={segment.itemID} rawText={markdownText(segment.segments)}
+        onOpen={onOpenChildResult} parentConversationId={parentConversationId} parentMessageId={parentMessageId} onOpenLink={onOpenLink} />
+        : segment.segments.map((part) => <TranscriptSegmentView key={part.id} segment={part} renderToolCall={renderToolCall}
         parentConversationId={parentConversationId} parentMessageId={parentMessageId} onOpenChildResult={onOpenChildResult}
         onOpenLink={onOpenLink} thinkingDefaultOpen={thinkingDefaultOpen} failed={failed}
         plain={segment.origin === 'operator'} toolCallContext={toolCallContext} />)}
@@ -208,7 +204,7 @@ function TranscriptSegmentView<TToolCall>({
   }
 
   if (segment.kind === 'text') {
-    return renderChildResultInput(segment.text, onOpenChildResult, parentConversationId, parentMessageId) ?? (plain ? <TranscriptPlainText text={segment.text} /> : <TranscriptMarkdown text={segment.text} onOpenLink={onOpenLink} />);
+    return plain ? <TranscriptPlainText text={segment.text} /> : <TranscriptMarkdown text={segment.text} onOpenLink={onOpenLink} />;
   }
 
   if (segment.kind === 'thinking') {
@@ -230,7 +226,9 @@ function TranscriptSegmentView<TToolCall>({
       {segment.transport === 'discord' && <strong><DiscordMark /></strong>}
       {segment.deliveryState !== 'delivered' && <strong>Delivery unconfirmed</strong>}
       {segment.origin !== 'operator' && <strong>{segment.origin === 'agent' ? 'Worker result' : segment.origin === 'job' ? 'Job result' : 'Automated input'}{segment.editedBy ? ' · edited by you' : ''}</strong>}
-      {segment.origin === 'operator' ? <TranscriptPlainText text={segment.text} /> : <TranscriptMarkdown text={segment.text} onOpenLink={onOpenLink} />}
+      {segment.childResult !== undefined ? <ChildResultCard declaration={segment.childResult} itemID={segment.itemIDs[0] ?? segment.id} rawText={segment.text}
+        onOpen={onOpenChildResult} parentConversationId={parentConversationId} parentMessageId={parentMessageId} onOpenLink={onOpenLink} />
+        : segment.origin === 'operator' ? <TranscriptPlainText text={segment.text} /> : <TranscriptMarkdown text={segment.text} onOpenLink={onOpenLink} />}
       {segment.images.map((image) => <VerifiedImageView key={image.uri} image={image} alt={image.filename || 'Attached image'} />)}
       {(segment.files ?? []).map((file) => <TranscriptFileChip key={file.uri ?? file.filename} block={file} />)}
     </aside>;

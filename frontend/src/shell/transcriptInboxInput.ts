@@ -24,6 +24,7 @@ export function inboxInputRows(batch: unknown, fallback: unknown, contentRows: (
     sourceRef: typeof item.source_ref === 'string' ? item.source_ref : undefined,
     transport: typeof item.transport === 'string' ? item.transport : undefined,
     editedBy: typeof item.edited_by === 'string' ? item.edited_by : undefined,
+    ...('child_result' in item ? { childResult: item.child_result } : {}),
     segments: contentRows(reviewFeedbackContent(item)).flatMap((row) => row.segments).map((segment, index) => ({ ...segment, id: `inbox-${item.item_id}-${index}` })),
   }));
   return [{ id: `inbox-input-${items[0].item_id}`, role: 'user', accumulatedInput: true, inboxItemIDs: items.map((item) => item.item_id as string), segments }];

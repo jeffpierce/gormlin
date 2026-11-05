@@ -19,6 +19,9 @@ func (s *Store) insertWakeInbox(f *flightMemory, producer seam.WorkProducerIdent
 	if origin != "agent" && origin != "job" && origin != "wake" && !goalProducer && !(origin == "operator" && producer.Kind == "review.feedback") {
 		return admissionProtocol("inbox_origin", "Invalid producer inbox origin.")
 	}
+	if cmd.InboxChildResult != nil && (origin != "agent" || cmd.InboxChildResult.Kind != seam.InboxChildResultV1) {
+		return admissionProtocol("inbox_child_result", "Only an agent wake may declare a child result, and only of a known kind.")
+	}
 	if source == "" {
 		source = fmt.Sprintf("%s %s", producer.Kind, producer.ResourceID)
 	}
@@ -33,12 +36,12 @@ func (s *Store) insertWakeInbox(f *flightMemory, producer seam.WorkProducerIdent
 		send.ExecutionMode = choice.ExecutionMode
 	}
 	sequence := f.nextInboxSequence()
-	item := seam.InboxItem{ItemID: wake.WorkOriginID, ConversationID: coordinate.ConversationID, Origin: origin, SourceRef: source,
+	item := seam.InboxItem{ItemID: wake.WorkOriginID, ConversationID: coordinate.ConversationID, Origin: origin, SourceRef: source, ChildResult: cmd.InboxChildResult,
 		Content: cmd.Input, State: "pending", Revision: 1, ArrivalSequence: sequence, CreatedAt: wake.CreatedAt, Send: &send}
 	f.inbox[wake.WorkOriginID] = &inboxRecord{item: item, principal: producer.PrincipalID}
 	notifyInbox(item.ConversationID)
 	s.log.Info("conversation.inbox.wake_queued", "module", "conversation", "item_id", wake.WorkOriginID, "conversation_id", coordinate.ConversationID,
-		"origin", origin, "producer_kind", producer.Kind, "arrival_sequence", sequence)
+		"origin", origin, "producer_kind", producer.Kind, "arrival_sequence", sequence, "child_result_marker", cmd.InboxChildResult != nil)
 	return nil
 }
 

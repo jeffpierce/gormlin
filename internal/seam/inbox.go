@@ -64,6 +64,7 @@ type InboxItem struct {
 	Transport            string                `json:"transport,omitempty"`
 	EditedBy             OpaqueID              `json:"edited_by,omitempty"`
 	SourceRef            string                `json:"source_ref,omitempty"`
+	ChildResult          *InboxChildResult     `json:"child_result,omitempty"`
 	Content              Content               `json:"content"`
 	State                InboxState            `json:"state"`
 	Revision             int64                 `json:"revision"`
