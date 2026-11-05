@@ -132,7 +132,7 @@ func (r *agentPresenceRuntime) reportAgentRefusals(observed configuredAgentRoute
 	}
 	for id, was := range r.reported {
 		if _, still := next[id]; !still {
-			r.log.Info("agent.presence.refusal_cleared", "module", "agents", "standing_agent_id", id,
+			r.log.Info("agent.presence.cause_cleared", "module", "agents", "receipt", true, "standing_agent_id", id,
 				"config_revision", observed.configRevision, "catalog_revision", observed.catalogRevision, "previous", was)
 		}
 	}
