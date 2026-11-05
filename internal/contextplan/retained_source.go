@@ -7,88 +7,91 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"regexp"
 	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-const retainedEnvelopeFormat = "gormlin-retained-source-v1"
-const retainedEnvelopeLimit = 256 << 10
-
-// RetainedSourceExcerpt is an exact, host-carried historical source paragraph.
-// Source identifies the canonical source digest and the original text field.
+// RetainedSourceExcerpt is one exact span of historical source the host
+// carries verbatim. ⟦R<ID>⟧ names it in the summarizer's view and narrative.
+// Source identifies the canonical source digest and the original text field;
+// Part locates the span inside that field: json:<pointer>; steps into JSON
+// text, then bytes:<start>-<end>, or json:<pointer> alone for a JSON number.
+// A v1 paragraph excerpt has no Part.
 type RetainedSourceExcerpt struct {
+	ID     int    `json:"id"`
 	Source string `json:"source"`
+	Part   string `json:"part,omitempty"`
 	Text   string `json:"text"`
 }
 
-type textSpan struct{ start, end int }
+func (e RetainedSourceExcerpt) coordinate() string {
+	if e.Part == "" {
+		return e.Source
+	}
+	return e.Source + "#" + e.Part
+}
 
-var (
-	retainedDigit  = regexp.MustCompile(`[0-9]`)
-	retainedRecord = regexp.MustCompile(`^\s*[^:=\s][^:=]*[:=]\s*\S`)
-	retainedPath   = regexp.MustCompile(`(?:^|\s)(?:[A-Za-z]:[\\/]|/)[^\s]+`)
-)
-
-// prepareRetainedSource separates exact-looking historical data from prose.
-// priorSealed must come from host checkpoint metadata; model text cannot mark
-// itself as a trusted envelope.
-func prepareRetainedSource(canonical string, priorSealed bool) (string, []RetainedSourceExcerpt, error) {
+// prepareRetainedSource replaces each exact span of the removed source with
+// its placeholder and returns the view, the carried and new excerpts, and the
+// carried drop record. priorSealed must come from host checkpoint metadata;
+// model text cannot mark itself as a trusted envelope.
+func prepareRetainedSource(canonical string, priorSealed bool) (string, []RetainedSourceExcerpt, *RetainedDrop, error) {
 	if canonical == "" {
-		return "", nil, nil
+		return "", nil, nil, nil
 	}
 	var root map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(canonical), &root); err != nil || root == nil {
-		return "", nil, errors.New("canonical summary source is not an object")
+		return "", nil, nil, errors.New("canonical summary source is not an object")
 	}
 	var prior string
 	if raw := root["prior_summary"]; len(raw) != 0 {
 		if err := json.Unmarshal(raw, &prior); err != nil {
-			return "", nil, errors.New("canonical prior summary is not text")
+			return "", nil, nil, errors.New("canonical prior summary is not text")
 		}
 	}
 	digest := sha256.Sum256([]byte(canonical))
-	sourceID := hex.EncodeToString(digest[:])
-	var retained []RetainedSourceExcerpt
+	sourceID := "sha256:" + hex.EncodeToString(digest[:])
+	r := &spanRetainer{}
+	var dropped *RetainedDrop
 	if priorSealed {
 		sealed, err := decodeRetainedEnvelope(prior)
 		if err != nil {
-			return "", nil, err
+			return "", nil, nil, err
 		}
-		prior = sealed.Narrative
-		retained = append(retained, sealed.Retained...)
+		prior, dropped = sealed.Narrative, sealed.Dropped
+		r.out, r.next = append(r.out, sealed.Retained...), sealed.lastID()
 	} else {
-		prior = retainText(prior, "prior_summary", sourceID, &retained)
+		prior = r.text(prior, sourceID+"#prior_summary", "")
 	}
 	priorJSON, _ := json.Marshal(prior)
 	root["prior_summary"] = priorJSON
 	rows, err := decodeRawArray(root["removed_source_data"])
 	if err != nil {
-		return "", nil, fmt.Errorf("removed_source_data: %w", err)
+		return "", nil, nil, fmt.Errorf("removed_source_data: %w", err)
 	}
 	for i := range rows {
-		rows[i], err = retainSourceRow(rows[i], i, sourceID, &retained)
+		rows[i], err = retainSourceRow(rows[i], i, sourceID, r)
 		if err != nil {
-			return "", nil, fmt.Errorf("removed_source_data[%d]: %w", i, err)
+			return "", nil, nil, fmt.Errorf("removed_source_data[%d]: %w", i, err)
 		}
 	}
 	rowsJSON, _ := json.Marshal(rows)
 	root["removed_source_data"] = rowsJSON
 	prepared, err := json.Marshal(root)
 	if err != nil {
-		return "", nil, errors.New("could not encode prepared summary source")
+		return "", nil, nil, errors.New("could not encode prepared summary source")
 	}
-	if retained == nil {
-		retained = []RetainedSourceExcerpt{}
+	if r.out == nil {
+		r.out = []RetainedSourceExcerpt{}
 	}
-	return string(prepared), retained, nil
+	return string(prepared), r.out, dropped, nil
 }
 
-func retainSourceRow(raw json.RawMessage, index int, digest string, retained *[]RetainedSourceExcerpt) (json.RawMessage, error) {
+func retainSourceRow(raw json.RawMessage, index int, sourceID string, r *spanRetainer) (json.RawMessage, error) {
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) > 0 && trimmed[0] == '[' {
-		return retainTurnArray(trimmed, index, digest, "", retained)
+		return retainTurnArray(trimmed, index, sourceID, "", r)
 	}
 	var row map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &row); err != nil {
@@ -101,8 +104,8 @@ func retainSourceRow(raw json.RawMessage, index int, digest string, retained *[]
 			return nil, err
 		}
 		for i := range blocks {
-			coordinate := fmt.Sprintf("removed_source_data[%d].%s[%d].text%s", index, key, i, entryMeta)
-			blocks[i], err = retainTextBlock(blocks[i], coordinate, digest, retained)
+			coordinate := fmt.Sprintf("%s#removed_source_data[%d].%s[%d].text%s", sourceID, index, key, i, entryMeta)
+			blocks[i], err = retainTextBlock(blocks[i], coordinate, r)
 			if err != nil {
 				return nil, err
 			}
@@ -127,8 +130,8 @@ func retainSourceRow(raw json.RawMessage, index int, digest string, retained *[]
 		}
 		turnMeta := entryMeta + metadataCoordinate(turn, "role", "sequence")
 		for j := range blocks {
-			coordinate := fmt.Sprintf("removed_source_data[%d].turn_data[%d].quoted_data[%d].text%s", index, i, j, turnMeta)
-			blocks[j], err = retainTextBlock(blocks[j], coordinate, digest, retained)
+			coordinate := fmt.Sprintf("%s#removed_source_data[%d].turn_data[%d].quoted_data[%d].text%s", sourceID, index, i, j, turnMeta)
+			blocks[j], err = retainTextBlock(blocks[j], coordinate, r)
 			if err != nil {
 				return nil, err
 			}
@@ -144,7 +147,7 @@ func retainSourceRow(raw json.RawMessage, index int, digest string, retained *[]
 	return json.Marshal(row)
 }
 
-func retainTurnArray(raw json.RawMessage, sourceIndex int, digest, parentMeta string, retained *[]RetainedSourceExcerpt) (json.RawMessage, error) {
+func retainTurnArray(raw json.RawMessage, sourceIndex int, sourceID, parentMeta string, r *spanRetainer) (json.RawMessage, error) {
 	turns, err := decodeRawArray(raw)
 	if err != nil {
 		return nil, err
@@ -160,8 +163,8 @@ func retainTurnArray(raw json.RawMessage, sourceIndex int, digest, parentMeta st
 		}
 		meta := parentMeta + metadataCoordinate(turn, "role", "sequence")
 		for j := range blocks {
-			coordinate := fmt.Sprintf("removed_source_data[%d][%d].quoted_data[%d].text%s", sourceIndex, i, j, meta)
-			blocks[j], err = retainTextBlock(blocks[j], coordinate, digest, retained)
+			coordinate := fmt.Sprintf("%s#removed_source_data[%d][%d].quoted_data[%d].text%s", sourceID, sourceIndex, i, j, meta)
+			blocks[j], err = retainTextBlock(blocks[j], coordinate, r)
 			if err != nil {
 				return nil, err
 			}
@@ -187,7 +190,10 @@ func metadataCoordinate(values map[string]json.RawMessage, keys ...string) strin
 	return "{source_metadata:" + strings.Join(parts, ",") + "}"
 }
 
-func retainTextBlock(raw json.RawMessage, coordinate, digest string, retained *[]RetainedSourceExcerpt) (json.RawMessage, error) {
+// retainTextBlock leaves reasoning for the summarizer to compress. Any other
+// block's text is retained by its declared shape: a quoted tool or media block
+// is JSON and is walked by field; plain text is lexed.
+func retainTextBlock(raw json.RawMessage, coordinate string, r *spanRetainer) (json.RawMessage, error) {
 	var block map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &block); err != nil {
 		return nil, err
@@ -201,88 +207,17 @@ func retainTextBlock(raw json.RawMessage, coordinate, digest string, retained *[
 	if len(block["text"]) == 0 || json.Unmarshal(block["text"], &text) != nil {
 		return raw, nil
 	}
-	coordinate += metadataCoordinate(block, "type")
-	block["text"], _ = json.Marshal(retainText(text, coordinate, digest, retained))
+	source := coordinate + metadataCoordinate(block, "type")
+	view, structured := r.json(text, source, "")
+	switch {
+	case structured:
+	case blockType == "quoted_structured_data" && text != "":
+		view = r.keep(source, "", text) // declared structure that is not JSON: one unit
+	default:
+		view = r.text(text, source, "")
+	}
+	block["text"], _ = json.Marshal(view)
 	return json.Marshal(block)
-}
-
-func retainText(text, coordinate, digest string, retained *[]RetainedSourceExcerpt) string {
-	spans := paragraphSpans(text)
-	if len(spans) == 0 {
-		return text
-	}
-	var out strings.Builder
-	last := 0
-	for i, span := range spans {
-		out.WriteString(text[last:span.start])
-		paragraph := text[span.start:span.end]
-		if looksExactData(paragraph) {
-			*retained = append(*retained, RetainedSourceExcerpt{
-				Source: fmt.Sprintf("sha256:%s#%s#paragraph=%d", digest, coordinate, i+1), Text: paragraph,
-			})
-			out.WriteString(fmt.Sprintf("[host-retained historical source paragraph %d; see retained_source_data]", i+1))
-		} else {
-			out.WriteString(paragraph)
-		}
-		last = span.end
-	}
-	out.WriteString(text[last:])
-	return out.String()
-}
-
-func paragraphSpans(text string) []textSpan {
-	var spans []textSpan
-	start, lineStart, fence := 0, 0, byte(0)
-	for lineStart < len(text) {
-		lineEnd := strings.IndexByte(text[lineStart:], '\n')
-		if lineEnd < 0 {
-			lineEnd = len(text)
-		} else {
-			lineEnd += lineStart
-		}
-		contentEnd := lineEnd
-		if contentEnd > lineStart && text[contentEnd-1] == '\r' {
-			contentEnd--
-		}
-		line := text[lineStart:contentEnd]
-		trimmed := strings.TrimSpace(line)
-		if fence == 0 && len(trimmed) >= 3 && (strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~")) {
-			fence = trimmed[0]
-		} else if fence != 0 && strings.HasPrefix(trimmed, strings.Repeat(string(fence), 3)) {
-			fence = 0
-		}
-		if fence == 0 && strings.TrimSpace(line) == "" {
-			if start < lineStart {
-				spans = append(spans, textSpan{start, lineStart})
-			}
-			start = lineEnd
-			if lineEnd < len(text) {
-				start++
-			}
-		}
-		if lineEnd == len(text) {
-			lineStart = len(text)
-		} else {
-			lineStart = lineEnd + 1
-		}
-	}
-	if start < len(text) {
-		spans = append(spans, textSpan{start, len(text)})
-	}
-	return spans
-}
-
-func looksExactData(paragraph string) bool {
-	if retainedDigit.MatchString(paragraph) || strings.Contains(paragraph, "`") || strings.Contains(paragraph, "~~~") || strings.Contains(paragraph, "|") ||
-		strings.Contains(paragraph, "://") || retainedPath.MatchString(paragraph) {
-		return true
-	}
-	for _, line := range strings.Split(paragraph, "\n") {
-		if retainedRecord.MatchString(strings.TrimSuffix(line, "\r")) {
-			return true
-		}
-	}
-	return false
 }
 
 func decodeRawArray(raw json.RawMessage) ([]json.RawMessage, error) {

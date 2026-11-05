@@ -3,10 +3,8 @@ package message
 import (
 	"errors"
 	"fmt"
-	"strings"
 	"testing"
 
-	"github.com/jeffpierce/gormlin/internal/contextplan"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -23,16 +21,5 @@ func TestUnqualifiedPreparationFailureKeepsStepAndMessage(t *testing.T) {
 	}
 	if bare := contextPreparationFailure(errors.New("x"), nil); bare.UnderlyingCause.Reason != prepStepUnclassified {
 		t.Fatalf("unnamed step reason=%q", bare.UnderlyingCause.Reason)
-	}
-}
-
-func TestRetainedEnvelopeOverLimitIsNamedSummaryFailure(t *testing.T) {
-	_, err := contextplan.SealRetainedSummary("n", []contextplan.RetainedSourceExcerpt{{Source: "s", Text: strings.Repeat("x", 300<<10)}})
-	typed := contextPreparationFailure(prepStep(prepStepSealRetainedSrc, fmt.Errorf("retain exact context source: %w", err)), nil)
-	if typed.Code != seam.CodeContextSummaryFailed || typed.UnderlyingCause.Reason != "retained_source_too_large" {
-		t.Fatalf("code=%s cause=%+v", typed.Code, typed.UnderlyingCause)
-	}
-	if !strings.Contains(typed.Message, "262,144") || !strings.Contains(typed.Message, "smaller reads") {
-		t.Fatalf("message=%q", typed.Message)
 	}
 }

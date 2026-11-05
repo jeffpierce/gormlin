@@ -22,7 +22,7 @@ func requalifyPolicySummarySource(cursor policySummaryCursor, state policyCheckp
 	job *dispatchJob) (contextplan.Plan, seam.DispatchRequest, error) {
 	views := []string{cursor.SourceView}
 	if cursor.SourceView == "" {
-		views = []string{contextplan.SourceViewOpaque, contextplan.SourceViewCanonical, contextplan.SourceViewHistorical}
+		views = []string{contextplan.SourceViewCanonical, contextplan.SourceViewHistorical}
 	}
 	var selected *contextplan.Plan
 	var selectedPending seam.DispatchRequest

@@ -178,12 +178,11 @@ func (a *Authority) prepareBudgetedContext(ctx context.Context, job *dispatchJob
 	if summary == "" {
 		return req, errContextSummaryUnusable
 	}
-	summary, err = contextplan.SealRetainedSummary(summary, plan.RetainedSource)
+	summary, err = a.sealContextSummary(job, plan, summary)
 	if err != nil {
 		return req, prepStep(prepStepSealRetainedSrc, fmt.Errorf("retain exact context source: %w", err))
 	}
-	a.logRetainedContextSource(job, plan, summary)
-	created := seam.ContextCheckpoint{ID: seam.NewOpaqueID(), ConversationID: target.ConversationID,
+	created :=seam.ContextCheckpoint{ID: seam.NewOpaqueID(), ConversationID: target.ConversationID,
 		Method: seam.ContextRetainedSummaryMethod, Trigger: "auto-threshold",
 		CoveredHeadID: target.HeadID, CoveredGeneration: plan.CoveredGeneration,
 		SourceDigest: plan.SourceDigest, Summary: summary, CreatedByOperationID: target.OperationID,
