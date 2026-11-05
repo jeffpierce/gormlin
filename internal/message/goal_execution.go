@@ -166,3 +166,24 @@ func goalHumanSource(job *dispatchJob, latest seam.OpaqueID) seam.OpaqueID {
 	}
 	return ""
 }
+
+// terminalGoalExecution is the goal snapshot an operation's boundary observes:
+// the one captured at dispatch, or, when a goal_create tool call in this
+// operation made the goal, the one the goal owner adopted it under.
+func (a *Authority) terminalGoalExecution(op *opState) *seam.GoalExecutionSnapshot {
+	if op.goalExecution != nil || a.goalExecutions == nil {
+		return op.goalExecution
+	}
+	reply, err := a.goalExecutions.GoalExecutionForOperation(context.Background(), op.operationID)
+	if err != nil {
+		a.logWith(op.operationID, op.traceID).Warn("message: goal adoption unreadable at the boundary", "effect", "this operation's boundary is not observed for a goal it created",
+			"decision_point", "goal_continuation", "cause_type", typedCauseType(err), "cause", err.Error())
+		return nil
+	}
+	if !reply.Selected {
+		return nil
+	}
+	a.logWith(op.operationID, op.traceID).Info("message: goal created by this operation observed at its boundary", "decision_point", "goal_continuation",
+		"goal_id", reply.Snapshot.GoalID, "goal_revision", reply.Snapshot.GoalRevision, "work_role", reply.Snapshot.WorkRole)
+	return &reply.Snapshot
+}

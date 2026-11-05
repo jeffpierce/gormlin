@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/conversation"
@@ -75,4 +76,22 @@ func (r *Runtime) ObserveCommandBoundary(ctx, lifetime context.Context, store co
 		return nil
 	}
 	return err
+}
+
+// creatingOperationObserves reports whether the operation whose tool call
+// created this goal now runs under it (the goal store adopts it at the create
+// revision). That operation's own terminal boundary then decides the first
+// continuation, after the work it starts later in the turn is linked, so the
+// create command kicks none off now.
+func (r *Runtime) creatingOperationObserves(ctx context.Context, receipt seam.GoalReceipt, caller seam.GoalCommandContext) bool {
+	if receipt.Action != seam.GoalCreate || caller.SourceOperationID == "" {
+		return false
+	}
+	reply, err := r.store.GoalExecutionForOperation(ctx, caller.SourceOperationID)
+	if err != nil || !reply.Selected || reply.Snapshot.GoalID != receipt.GoalID {
+		return false
+	}
+	slog.Default().Info("goal create kickoff left to the creating operation's boundary", "module", "goals", "goal_id", receipt.GoalID,
+		"goal_revision", receipt.Revision, "operation_id", caller.SourceOperationID)
+	return true
 }
