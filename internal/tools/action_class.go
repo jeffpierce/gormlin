@@ -71,7 +71,7 @@ var actionClassTable = map[ActionKey]ActionClassName{
 	{"introspect", "compact_controlled"}: ActionExternal, {"introspect", "compact_summarize"}: ActionExternal,
 	{"jobs", "goal_read"}: ActionRead, {"jobs", "goal_create"}: ActionExternal, {"jobs", "goal_revise"}: ActionExternal,
 	{"jobs", "goal_progress"}: ActionExternal, {"jobs", "goal_block"}: ActionExternal, {"jobs", "goal_complete"}: ActionExternal,
-	{"jobs", "goal_pause"}: ActionExternal, {"jobs", "goal_stop"}: ActionExternal, {"jobs", "goal_resume"}: ActionExternal,
+	{"jobs", "goal_pause"}: ActionExternal, {"jobs", "goal_stop"}: ActionExternal, {"jobs", "goal_resume"}: ActionExternal, {"jobs", "goal_tag"}: ActionExternal,
 	{"agents", "schedule_list"}: ActionRead, {"agents", "schedule_create"}: ActionExternal, {"agents", "schedule_update"}: ActionExternal,
 	{"agents", "schedule_pause_all"}: ActionExternal, {"agents", "schedule_resume_all"}: ActionExternal, {"agents", "schedule_delete"}: ActionExternal,
 	{"agents", "list"}: ActionRead, {"agents", "get"}: ActionRead, {"agents", "retired"}: ActionRead,
