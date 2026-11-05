@@ -54,7 +54,7 @@ func (l *Launcher) Start(ctx context.Context, spec seam.JobProcessSpec, sink sea
 			windows.CloseHandle(job)
 		}
 	}()
-	attributes, err := windows.NewProcThreadAttributeList(1)
+	attributes, err := windows.NewProcThreadAttributeList(2)
 	if err != nil {
 		return nil, failure("attribute_list", err)
 	}
@@ -62,6 +62,17 @@ func (l *Launcher) Start(ctx context.Context, spec seam.JobProcessSpec, sink sea
 	handles := []windows.Handle{io.input, io.outWrite, io.errWrite}
 	if err = attributes.Update(windows.PROC_THREAD_ATTRIBUTE_HANDLE_LIST, unsafe.Pointer(&handles[0]), uintptr(len(handles))*unsafe.Sizeof(job)); err != nil {
 		return nil, failure("stdio_handle_list", err)
+	}
+	// A packaged root, such as a Microsoft Store pwsh reached through its App
+	// Execution Alias, is already in its package's job when ours is assigned,
+	// so ours nests inside that one. By default such a root creates its
+	// children outside the package's desktop app environment, which takes them
+	// out of every job, ours included, still holding the inherited output
+	// pipes. Keeping the tree inside that environment keeps it in our job.
+	// For an unpackaged root the policy changed nothing observable.
+	policy := uint32(desktopAppBreakawayDisableProcessTree)
+	if err = attributes.Update(procThreadAttributeDesktopAppPolicy, unsafe.Pointer(&policy), unsafe.Sizeof(policy)); err != nil {
+		return nil, failure("desktop_app_policy", err)
 	}
 	si := windows.StartupInfoEx{ProcThreadAttributeList: attributes.List()}
 	si.Cb = uint32(unsafe.Sizeof(si))
@@ -112,7 +123,7 @@ func (l *Launcher) Start(ctx context.Context, spec seam.JobProcessSpec, sink sea
 	p := newProcess(job, pi.Process, id, io, sink, l.log)
 	l.log.Info("job process created", "module", "jobs", "pid", id.PID, "creation_token", id.CreationToken,
 		"containment", "suspended_job_assign", "kill_on_close", true, "confinement", string(spec.Confinement),
-		"elapsed_ms", time.Since(started).Milliseconds())
+		"root_packaged", packaged(pi.Process), "elapsed_ms", time.Since(started).Milliseconds())
 	if identityErr != nil {
 		return p, failure("root_identity_after_creation", identityErr)
 	}
@@ -120,6 +131,21 @@ func (l *Launcher) Start(ctx context.Context, spec seam.JobProcessSpec, sink sea
 		return p, failure("thread_handle_close_after_creation", threadErr)
 	}
 	return p, nil
+}
+
+const (
+	procThreadAttributeDesktopAppPolicy   = 0x00020012 // PROC_THREAD_ATTRIBUTE_DESKTOP_APP_POLICY
+	desktopAppBreakawayDisableProcessTree = 0x02       // PROCESS_CREATION_DESKTOP_APP_BREAKAWAY_DISABLE_PROCESS_TREE
+)
+
+var procGetPackageFullName = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetPackageFullName")
+
+// packaged reports whether process runs with package identity, as a
+// Microsoft Store app does; its package's job then encloses ours.
+func packaged(process windows.Handle) bool {
+	var length uint32
+	r, _, _ := procGetPackageFullName.Call(uintptr(process), uintptr(unsafe.Pointer(&length)), 0)
+	return windows.Errno(r) == windows.ERROR_INSUFFICIENT_BUFFER
 }
 
 func createJob() (windows.Handle, error) {
