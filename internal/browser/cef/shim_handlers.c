@@ -251,7 +251,7 @@ void shim_client_init(void) {
   g_client->get_download_handler = get_download_handler;
   shim_download_install(g_download);
   shim_find_install(g_client);
-  g_client->get_keyboard_handler = shim_get_keyboard_handler;
+  shim_keyboard_install(g_client);
 #if defined(_WIN32)
   shim_focus_owner_install_client(g_client);
 #endif

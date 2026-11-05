@@ -176,7 +176,7 @@ func (b *browserWiring) routeKeyboardShortcut(ev cef.Event) {
 	case "move_tab_right":
 		err = b.moveTabBy(tabID, 1)
 	case "page_zoom_in", "page_zoom_out", "page_zoom_reset":
-		err = b.applyPageZoom(ctx, ev.Handle, action, receipt.ReceiptID)
+		err = b.applyPageZoom(ctx, ev.Handle, action, receipt.ReceiptID, keyboardZoomSource(ev))
 	default:
 		err = b.runChromeShortcut(ctx, action, tabID, owner.Revision, binding)
 	}

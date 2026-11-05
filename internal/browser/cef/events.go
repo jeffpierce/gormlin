@@ -217,7 +217,7 @@ func decodeEvent(handle Handle, kind int, str string, aux int64) Event {
 		EventPopupAborted, EventPopupAddress, EventPopupTitle:
 		ev.Popup = decodePopupEvent(ev.Kind, str, aux)
 	case EventKeyboard:
-		ev.Keyboard = KeyboardShortcutInfo{WindowsKeyCode: aux & 0xffff, Modifiers: (aux >> 16) & 0xffff}
+		ev.Keyboard = KeyboardShortcutInfo{WindowsKeyCode: aux & 0xffff, Modifiers: (aux >> 16) & 0xffff, Source: str}
 	case EventRenderGone:
 		ev.RenderGone = decodeRenderGone(str, aux)
 	case EventOpenLinkTab:

@@ -138,6 +138,22 @@ void shim_keyboard_init(void) {
   if (g_keyboard != NULL) g_keyboard->on_key_event = on_key_event;
 }
 
+/* The same packed key event, raised by Chrome's command layer instead of the
+ * page's key event; Go logs the tag as the zoom source. */
+void shim_emit_chrome_command_key(int handle, int packed) {
+  static const unsigned short tag[] = {'c', 'h', 'r', 'o', 'm', 'e', '_', 'c', 'o', 'm', 'm', 'a', 'n', 'd'};
+  cef_string_t source;
+  shim_set_str(&source, tag, (int)(sizeof(tag) / sizeof(tag[0])));
+  shim_emit_event(handle, SHIM_EV_KEYBOARD, &source, packed);
+}
+
+void shim_keyboard_install(cef_client_t* client) {
+  client->get_keyboard_handler = shim_get_keyboard_handler;
+#if !defined(__APPLE__)
+  shim_zoom_command_install(client); /* macOS: shim_mac_command_darwin.m */
+#endif
+}
+
 cef_keyboard_handler_t* CEF_CALLBACK shim_get_keyboard_handler(cef_client_t* self) {
   (void)self;
   if (g_keyboard == NULL) return NULL;

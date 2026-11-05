@@ -64,6 +64,7 @@ int shim_linux_create_content(int x, int y, int w, int h,
   window_info.bounds.width = w; window_info.bounds.height = h;
   memset(&browser_settings, 0, sizeof(browser_settings));
   browser_settings.size = sizeof(browser_settings);
+  shim_page_no_zoom_bubble(&browser_settings);
   shim_set_str(&target, url, url_len);
   client = shim_client();
   client->base.add_ref(&client->base);
