@@ -42,13 +42,18 @@
 .generalPanel__toggleRow strong { color: var(--color-text-primary); font-size: var(--font-size-13); font-weight: var(--font-weight-regular); }
 .generalPanel__toggleRow small { max-width: 620px; margin-top: 3px; color: var(--color-text-emphasis); font-size: var(--font-size-12); line-height: 1.45; }
 .generalPanel__sectionBadge { display: inline-flex; align-items: center; min-height: 18px; margin-inline-start: 8px; padding: 0 6px; border: 1px solid var(--color-info); border-radius: 999px; color: var(--color-info); font-size: var(--font-size-12); font-weight: var(--font-weight-regular); vertical-align: 1px; }
-.generalPanel__footer { position: sticky; bottom: -26px; z-index: 2; display: flex; align-items: center; gap: 10px; min-height: 54px; margin: 26px -26px -26px; padding: 0 26px; border-top: 1px solid var(--color-border-default); background: var(--color-surface-raised); color: var(--color-text-emphasis); font-size: var(--font-size-12-5); }
+.generalPanel__footer { position: sticky; bottom: -26px; z-index: 2; display: flex; align-items: center; gap: 10px; min-height: 54px; margin: 26px calc(-1 * var(--admin-body-inline, 26px)) -26px; padding: 0 var(--admin-body-inline, 26px); border-top: 1px solid var(--color-border-default); background: var(--color-surface-raised); color: var(--color-text-emphasis); font-size: var(--font-size-12-5); }
 .generalPanel__footerDot { width: 7px; height: 7px; border-radius: 50%; background: var(--color-border-default); }
 .generalPanel__footerDot--dirty { background: var(--color-info); }
 .generalPanel__footerNote { margin-inline-start: auto; color: var(--color-text-emphasis); }
 .generalPanel__footer button { min-height: var(--target-min); padding: 0 12px; border: 1px solid var(--color-border-default); border-radius: var(--radius-control); color: var(--color-text-primary); background: var(--color-surface-sunken); font: inherit; }
 .generalPanel__footer button:last-child { border-color: var(--color-action-primary-background); color: var(--color-action-primary-text); background: var(--color-action-primary-background); }
 .generalPanel__footer button:disabled { cursor: not-allowed; opacity: .55; }
-@media (max-width: 900px) { .generalPanel__sectionHead { align-items: flex-start; flex-direction: column; gap: 4px; } .generalPanel__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .generalPanel__toggleRow { grid-column: span 2; } }
-@media (max-width: 520px) { .generalPanel__grid { grid-template-columns: 1fr; } .generalPanel__field, .generalPanel__toggleRow { grid-column: span 1 !important; } }
+/* The embeddings setup panel follows the Memory palace grid; give its heading air. */
+.generalPanel .setup__question { margin-top: 24px; }
+/* admin-body is the settings column (adminSections.css): 650px is where a
+ * 900px compact window used to switch, and one field per row below 400px.
+ * Fields carry inline six-column spans, so two-up overrides them to one. */
+@container admin-body (max-width: 650px) { .generalPanel__sectionHead { align-items: flex-start; flex-direction: column; gap: 4px; } .generalPanel__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .generalPanel__grid > * { grid-column: span 1 !important; } .generalPanel__toggleRow { grid-column: span 2 !important; } }
+@container admin-body (max-width: 400px) { .generalPanel__grid { grid-template-columns: 1fr; } .generalPanel__field, .generalPanel__toggleRow { grid-column: span 1 !important; } }
 @media (forced-colors: active) { .generalPanel__control, .generalPanel__capability { border-color: CanvasText; } .generalPanel__toggle { border: 1px solid CanvasText; background: Canvas; } .generalPanel__toggle span { background: CanvasText; } .generalPanel__toggle[aria-checked="true"] { background: Highlight; } .generalPanel__toggle:disabled { border-color: GrayText; } .generalPanel__toggle:disabled span { background: GrayText; } }

@@ -15,5 +15,5 @@
 .palaceInstruction__createForm textarea { min-height: 6rem; resize: vertical; }
 .palaceInstruction button:disabled { cursor: not-allowed; opacity: .6; }
 .palaceInstruction button:focus-visible, .palaceInstruction input:focus-visible, .palaceInstruction textarea:focus-visible, .palaceInstruction select:focus-visible { outline: var(--focus-outline-width) solid var(--color-border-focus); outline-offset: var(--focus-outline-offset); box-shadow: 0 0 0 var(--focus-shadow-spread) var(--color-text-primary); }
-@media (max-width: 48rem) { .palaceInstruction__controls { grid-template-columns: minmax(0, 1fr); } }
+@container stage-panel (max-width: 48rem) { .palaceInstruction__controls { grid-template-columns: minmax(0, 1fr); } }
 @media (forced-colors: active) { .palaceInstruction__createForm input, .palaceInstruction__createForm textarea, .palaceInstruction button { border-color: ButtonText; background: Canvas; color: CanvasText; } .palaceInstruction button:focus-visible, .palaceInstruction input:focus-visible, .palaceInstruction textarea:focus-visible, .palaceInstruction select:focus-visible { outline-color: Highlight; box-shadow: none; } }

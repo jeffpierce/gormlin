@@ -25,8 +25,8 @@
 .requestPolicy__counts dl div { padding: var(--space-sm); border: 1px solid var(--color-border-subtle); border-radius: var(--radius-control); background: var(--color-surface-sunken); }
 .requestPolicy__counts dt { color: var(--color-text-secondary); font-size: .75rem; }
 .requestPolicy__counts dd { margin: var(--space-xs) 0 0; color: var(--color-text-primary); font-size: 1.1rem; font-variant-numeric: tabular-nums; }
-@media (max-width: 64rem) { .requestPolicy__counts dl { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@media (max-width: 48rem) { .requestPolicy__header { flex-direction: column; } .requestPolicy__form { grid-template-columns: 1fr; } .requestPolicy__counts dl { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container stage-panel (max-width: 64rem) { .requestPolicy__counts dl { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@container stage-panel (max-width: 48rem) { .requestPolicy__header { flex-direction: column; } .requestPolicy__form { grid-template-columns: 1fr; } .requestPolicy__counts dl { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 /* Short row labels, not one long paragraph: each fact gets its own dt/dd row. */
 dl.requestPolicy__note { display: grid; gap: var(--space-xs); margin: 0; }
 .requestPolicy__note > div { display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--space-sm); }

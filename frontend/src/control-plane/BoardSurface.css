@@ -41,8 +41,9 @@
 .boardSurface__dismissalNotice { color: var(--color-warning-text); }
 .boardLane__dismissReason { grid-column: 2 / -1; margin: -4px 0 8px; }
 .boardSurface__laneTable { border: 1px solid var(--color-shell-border); border-radius: 10px; background: var(--color-shell-control); overflow: hidden; }
-.boardSurface__laneHeader, .boardLane__row { display: grid; grid-template-columns: 8px 142px 82px minmax(0, 1fr) 140px 54px 148px; align-items: center; gap: 13px; padding-inline: 15px; }
+.boardSurface__laneHeader, .boardLane__row { display: grid; grid-template-columns: 8px 142px 82px minmax(104px, 1fr) 140px 54px 148px; align-items: center; gap: 13px; padding-inline: 15px; }
 .boardSurface__laneHeader { min-height: 32px; background: var(--color-shell-chip); border-bottom: 1px solid var(--color-shell-border); font-size: 11.5px; font-weight: 700; letter-spacing: .08em; color: var(--color-text-secondary); }
+.boardSurface__laneHeader > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .boardLane { border-bottom: 1px solid var(--color-shell-border); background: var(--color-shell-control); }
 .boardLane:last-child { border-bottom: 0; }
 .boardLane__row { min-height: 44px; }
@@ -69,21 +70,25 @@
 .boardLane__details li button, .boardSurface__unbound li button { min-height: 38px; padding-block: 4px; }
 .boardSurface__unbound { margin-block-start: 10px; padding: 0 12px; border: 1px solid var(--color-shell-border); background: var(--color-shell-control); }
 .boardSurface__unbound summary { color: var(--color-warning-text); }
-@media (max-width: 900px) {
+/* The column rows need 941px of Board pane (fixed columns plus a 104px current
+ * task). Narrower, a lane stacks: name; state and task; progress and elapsed;
+ * its actions beside, or below them at 520px. BoardWork.css shares the shape. */
+@container board-pane (max-width: 940px) {
   .boardSurface__laneHeader { display: none; }
-  .boardLane__row { grid-template-columns: 8px minmax(0, 1fr) auto; gap: 10px; padding-block: 7px; }
-  .boardLane__state, .boardLane__task, .boardLane__progress, .boardLane__elapsed { grid-column: 2; }
-  .boardLane__task { grid-row: 2; }
-  .boardLane__progress { grid-row: 3; }
-  .boardLane__elapsed { grid-row: 3; margin-inline-start: 100px; }
-  .boardLane__actions { grid-column: 3; grid-row: 1 / span 3; }
+  .boardLane__row { grid-template-columns: 8px minmax(0, 140px) minmax(0, 1fr) fit-content(220px); gap: 4px 10px; padding-block: 7px; }
+  .boardLane__glyph { grid-column: 1; grid-row: 1; }
+  .boardLane__agent { grid-column: 2 / 4; grid-row: 1; }
+  .boardLane__state { grid-column: 2; grid-row: 2; }
+  .boardLane__task { grid-column: 3; grid-row: 2; }
+  .boardLane__progress { grid-column: 2; grid-row: 3; }
+  .boardLane__elapsed { grid-column: 3; grid-row: 3; text-align: start; }
+  .boardLane__actions { grid-column: 4; grid-row: 1 / span 3; }
 }
-@media (max-width: 520px) {
+@container board-pane (max-width: 520px) {
   .boardSurface { padding: var(--space-sm); }
   .boardSurface__runSelect { width: 100%; margin-inline-start: 0; }
-  .boardLane__row { grid-template-columns: 8px minmax(0, 1fr); }
-  .boardLane__actions { grid-column: 2; grid-row: 4; justify-content: flex-start; }
-  .boardLane__elapsed { margin-inline-start: 0; }
+  .boardLane__row { grid-template-columns: 8px minmax(0, 110px) minmax(0, 1fr); }
+  .boardLane__actions { grid-column: 2 / -1; grid-row: 4; justify-content: flex-start; }
 }
 @media (forced-colors: active) {
   .boardSurface button, .boardSurface select { color: ButtonText; background: ButtonFace; border-color: ButtonText; }

@@ -65,7 +65,7 @@
 .reviewPane__recoveryStatus strong { min-width: 0; overflow-wrap: anywhere; }
 .reviewPane__recovery code { display: block; }
 .reviewPane--recovering .reviewPane__scroll { flex: 1 0 28%; }
-.reviewPane--empty { align-items: flex-start; justify-content: center; padding: 16px 18px; }
+.reviewPane--empty { align-items: flex-start; justify-content: flex-start; padding: 16px 18px; }
 .reviewPane--empty h2 { margin: 0; font-size: var(--font-size-13-5); }
 .reviewPane--empty p { font-size: var(--font-size-13-5); }
 .reviewPane--embedded { max-width: 940px; margin: 3px auto 0; border: 1px solid var(--color-panel-border); border-radius: var(--radius-card); background: var(--color-review-background); }
