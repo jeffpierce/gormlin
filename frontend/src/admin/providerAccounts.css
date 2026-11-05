@@ -108,7 +108,7 @@
 .providerAccounts__identity dd { margin: 0; min-width: 0; font-size: var(--font-size-12-5); overflow-wrap: anywhere; }
 .providerAccounts__raw > summary { display: flex; align-items: center; min-height: var(--target-min); color: var(--color-text-secondary); font-size: var(--font-size-12-5); }
 
-@media (max-width: 48rem) {
+@container stage-panel (max-width: 48rem) {
   .providerAccounts__header .providerAccounts__refresh { margin-inline-start: 0; }
   .providerAccounts__rowActions, .providerAccounts__routeHeader button { margin-inline-start: 0; }
   .providerAccounts__identity dl > div { grid-template-columns: 1fr; }

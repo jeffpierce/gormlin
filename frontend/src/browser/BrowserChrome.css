@@ -1,7 +1,7 @@
 @import "./BrowserTabs.css";
 @import "../primitives/target-size/target-size.css";
 .browser-chrome { display: flex; min-width: 0; flex: 0 0 auto; border-bottom: 1px solid var(--color-shell-divider); background: var(--color-shell-stage-chrome); color: var(--color-shell-control-text); }
-.browser-chrome__main { position: relative; min-width: 0; flex: 1 1 auto; }
+.browser-chrome__main { position: relative; min-width: 0; flex: 1 1 auto; container: browser-main / inline-size; }
 .browser-chrome__tab-count { color: var(--color-shell-grip); font-size: 0.6875rem; }
 .browser-chrome__history-toggle { flex: 0 0 auto; min-width: 44px; min-height: 44px; padding: 0 8px; border: 0; border-radius: 7px 7px 0 0; background: oklch(.158 .008 260); color: oklch(.88 .01 260); font: inherit; font-size: .6875rem; cursor: pointer; }
 .browser-chrome__history-toggle:hover { background: oklch(.20 .04 272); }
@@ -79,6 +79,16 @@
 @media (prefers-reduced-motion: reduce) { .browser-chrome__spinner { animation: none; border-color: var(--color-chat-prime); } }
 @container stage-panel (max-width: 980px) { .browser-chrome__toolbar { min-height: 54px; padding: 7px 10px; } }
 @container stage-panel (max-width: 980px) { .browser-one-field__popup { top: 98px; left: 18px; right: 18px; } }
+/* browser-main is the page column beside the Trail. Below 731px the one row
+ * would squeeze the address under about 12 characters, so navigation and page
+ * tools share the first row and the address takes the whole second row; the
+ * suggestions then open under the toolbar at whatever height it wrapped to. */
+@container browser-main (max-width: 730px) {
+  .browser-chrome__toolbar { flex-wrap: wrap; column-gap: 4px; row-gap: 6px; }
+  .browser-chrome__nav-buttons { margin-inline-end: auto; }
+  .browser-chrome__chatbar { order: 1; flex: 1 1 100%; }
+  .browser-one-field__popup { top: auto; }
+}
 @media (forced-colors: active) { .browser-chrome__icon-button, .browser-chrome__send, .browser-chrome__new-tab, .browser-chrome__mode, .browser-chrome__menu summary, .browser-chrome__menu-panel button { border: 1px solid CanvasText; } }
 
 /* C2 computed typing/resting values; focus still uses the shared two-ring recipe. */

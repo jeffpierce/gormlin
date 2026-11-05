@@ -1,6 +1,8 @@
 .boardReviewLayout { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; height: 100%; overflow: hidden; background: var(--color-panel-content); }
 .boardReviewLayout--side { flex-direction: row; }
-.boardReviewLayout__board { flex: 1 1 0; min-width: 0; min-height: 0; overflow: auto; }
+/* The Board pane is its own size container: beside the diff or under a wide
+ * Chat it is far narrower than the stage, and its tables reflow on its width. */
+.boardReviewLayout__board { flex: 1 1 0; min-width: 0; min-height: 0; overflow: auto; container: board-pane / inline-size; }
 .boardReviewLayout__review { display: flex; flex: 1 1 0; min-width: 0; min-height: 0; overflow: hidden; }
 .boardReviewLayout__review > .reviewPane { flex: 1 1 0; }
 .boardReviewLayout__splitter { position: relative; z-index: 2; display: flex; flex: 0 0 8px; align-items: center; justify-content: center; touch-action: none; background: var(--color-shell-divider); border-block: 1px solid var(--color-panel-border); cursor: row-resize; }
