@@ -7,6 +7,19 @@ export type { ExecutionMode, RouteModelIntent };
 
 export const SchemaPools = "gormlin.routing.pools.v1";
 
+export interface AutoExclusion {
+  readonly model_id: string;
+  readonly reason: string;
+}
+
+export interface AutoView {
+  readonly pool: Pool;
+  readonly tier_source: string;
+  readonly cause?: string;
+  readonly unavailable?: string;
+  readonly excluded?: readonly AutoExclusion[];
+}
+
 export type FailureMode = 'fail' | 'next';
 
 export interface Member {
@@ -24,12 +37,13 @@ export interface Pool {
 
 export type PoolTier = 'quick' | 'standard' | 'deep';
 
-export type PoolsAction = 'list' | 'save' | 'delete';
+export type PoolsAction = 'list' | 'save' | 'delete' | 'auto';
 
 export interface PoolsReply {
   readonly schema_version: string;
   readonly command_id: string;
   readonly pools: readonly Pool[];
+  readonly auto?: AutoView;
 }
 
 export interface PoolsRequest {
@@ -37,4 +51,5 @@ export interface PoolsRequest {
   readonly command_id?: string;
   readonly pool_id?: string;
   readonly pool?: Pool;
+  readonly route_model?: RouteModelIntent;
 }

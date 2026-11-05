@@ -125,7 +125,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 		adapters, resolvers = buildProviderRegistries(d.cfg, w.registry, w.log)
 	}
 	questions, secretInput := composeAskUser(w.registry)
-	planService, pools := composePlan(w.registry, d.configAuthority, w.log), composeRoutePools(d, w.log)
+	planService, pools := composePlan(w.registry, d.configAuthority, w.log), composeRoutingPools(d, w)
 	cfg := message.Config{
 		PolicyParks:               true,
 		SecretInput:               secretInput,

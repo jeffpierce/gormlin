@@ -12,6 +12,9 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+// autoTaskRefusal: Auto is built per chat message from the chat's account route; a DAG task names a model or a saved pool.
+const autoTaskRefusal = "Auto without a named pool routes chat messages only. Name a model or a route pool for this task."
+
 // PoolSource resolves a pool reference named by a DAG task.
 type PoolSource interface {
 	Get(ctx context.Context, id string) (routing.Pool, bool, error)
@@ -31,6 +34,9 @@ func (p taskAdmissionPlan) taskEffort(own string) string {
 func (s *Store) validateTaskRoute(ctx context.Context, revision uint64, choice seam.RouteModelCoordinate) error {
 	if !choice.IsPool() {
 		return s.configuration.ValidateWorkRouteModel(ctx, revision, choice)
+	}
+	if choice.IsAutoPool() {
+		return invalid("task_pool_auto_chat_only", autoTaskRefusal)
 	}
 	if s.pools == nil {
 		return invalid("task_pool_unavailable", "Route pools are unavailable, so a task cannot name a pool.")
@@ -56,6 +62,9 @@ func (s *Store) resolveTaskPool(ctx context.Context, run *runDoc, task *taskDoc,
 	fail := func(cause, message string) (seam.RouteModelCoordinate, string, []string, error) {
 		log.Warn("routing: pool unusable", "receipt", true, "decision_point", "dag_task", "pool_id", ref.PoolID, "cause", cause, "effect", "task held")
 		return seam.RouteModelCoordinate{}, "", nil, held(cause, message)
+	}
+	if ref.IsAutoPool() {
+		return fail("task_pool_auto_chat_only", autoTaskRefusal)
 	}
 	if s.pools == nil {
 		return fail("task_pool_unavailable", "Route pools are unavailable, so this task's pool cannot be resolved.")

@@ -47,7 +47,8 @@ export function NativeCatalogRefresh({ client, ready, selectedBinding, selectedR
   const generation = ready?.conversation_generation ?? -1;
   const attachmentId = ready?.attachment?.attachment_id ?? '';
   const attachmentRevision = ready?.attachment?.attachment_revision ?? -1;
-  const routeChoice = selectedRouteModel?.execution_mode === 'native_agent' ? selectedRouteModel : undefined;
+  // A pool reference (a saved pool or Auto) names no native model until the host picks one for a message.
+  const routeChoice = selectedRouteModel?.execution_mode === 'native_agent' && !selectedRouteModel.pool_id ? selectedRouteModel : undefined;
   const bindingId = selectedRouteModel == null && selectedBinding?.execution_mode === 'native_agent' ? selectedBinding.model_binding_id : '';
   const query = useMemo<NativeCatalogQuery | null>(() => attachmentId === '' || attachmentRevision < 0 || (bindingId === '' && routeChoice === undefined) || conversationId === '' || headId === '' || generation < 0 ? null : {
     attachment_id: attachmentId, attachment_revision: attachmentRevision, conversation_id: conversationId,

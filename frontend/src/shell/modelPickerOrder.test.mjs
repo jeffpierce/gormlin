@@ -14,7 +14,7 @@ const catalog = [
 ];
 
 test('the exported rule sentence is stable', () => {
-  assert.equal(MODEL_PICKER_ORDER_RULE, 'Pinned first, then recently used, then A-Z by vendor with the newest releases first.');
+  assert.equal(MODEL_PICKER_ORDER_RULE, 'Auto first, then pinned, then recently used, then A-Z by vendor with the newest releases first.');
 });
 
 test('vendors sort alphabetically case-insensitively; no-slash ids sort under the account vendor', () => {

@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { ProviderTopologyObservation } from '../admin/providerTopologyObservation';
-import { poolRouteChoice } from '../bridge/routeModelChoiceClient';
+import { AUTO_POOL_ID, poolRouteChoice } from '../bridge/routeModelChoiceClient';
 import { ROUTE_POOLS_CHANGED, type RoutePool } from '../bridge/routePoolsClient';
 import type { RouteModelChoice } from './routeModelChoice';
 import type { ComposerModelOption } from './composerModelOptionTypes';
+import { useAutoRouteOption } from './useAutoRouteOption';
 import { useComposerModelOptions, type SelectRouteModel } from './useComposerModelOptions';
 
 export const poolOptionKey = (poolId: string) => `pool:${poolId}`;
@@ -27,7 +28,7 @@ function savedPoolOption(poolId: string, read: PoolRead | null): ComposerModelOp
 
 type PoolRead = { readonly pools: readonly RoutePool[]; readonly cause: string };
 
-/** The composer's model options plus the operator's route pools (Admin › Route pools). */
+/** The composer's model options plus Auto (always offered) and the operator's route pools (Admin › Route pools). */
 export function useComposerModelPicker(client: HostClient, topology: ProviderTopologyObservation, refreshTopology: () => Promise<unknown>,
   selectedChoice: RouteModelChoice | null, selectRouteModel: SelectRouteModel,
   activeConversationId: string | null, activeAgentId: string | null, allowPreference: boolean) {
@@ -40,11 +41,19 @@ export function useComposerModelPicker(client: HostClient, topology: ProviderTop
     window.addEventListener(ROUTE_POOLS_CHANGED, load);
     return () => { live = false; window.removeEventListener(ROUTE_POOLS_CHANGED, load); };
   }, [client]);
-  const savedPoolId = selectedChoice?.pool_id;
-  // Pool rows join the route rows inside the one option list, so the menu, the chip and choose() all see the same rows.
+  // The observation of the model list this menu shows for the selected route: when it changes, Auto is read again,
+  // so an Auto read that raced the first listing after start does not stay "not read yet".
+  const [routeObservation, setRouteObservation] = useState('');
+  const auto = useAutoRouteOption(client, topology.view, selectedChoice, routeObservation);
+  const savedPoolId = selectedChoice?.pool_id === AUTO_POOL_ID ? undefined : selectedChoice?.pool_id;
+  // Auto and the pool rows join the route rows inside the one option list, so the menu, the chip and choose() all see the same rows.
   const poolRows = useMemo(() => {
-    const rows = (read?.pools ?? []).map(poolModelOption);
+    const rows = [auto, ...(read?.pools ?? []).map(poolModelOption)];
     return savedPoolId && !rows.some((row) => row.routeModel?.pool_id === savedPoolId) ? [...rows, savedPoolOption(savedPoolId, read)] : rows;
-  }, [read, savedPoolId]);
-  return useComposerModelOptions(client, topology, refreshTopology, selectedChoice, selectRouteModel, activeConversationId, activeAgentId, allowPreference, poolRows);
+  }, [auto, read, savedPoolId]);
+  const picker = useComposerModelOptions(client, topology, refreshTopology, selectedChoice, selectRouteModel, activeConversationId, activeAgentId, allowPreference, poolRows);
+  const observed = picker.options.find((option) => option.routeModel && !option.routeModel.pool_id && !option.unavailableReason
+    && option.routeModel.route_instance_id === selectedChoice?.route_instance_id)?.routeModel?.observation_id ?? '';
+  useEffect(() => { setRouteObservation(observed); }, [observed]);
+  return picker;
 }

@@ -1,6 +1,6 @@
 /** Deterministic ordering and filtering for the composer model picker. Pure: no React, no storage. */
 
-export const MODEL_PICKER_ORDER_RULE = 'Pinned first, then recently used, then A-Z by vendor with the newest releases first.';
+export const MODEL_PICKER_ORDER_RULE = 'Auto first, then pinned, then recently used, then A-Z by vendor with the newest releases first.';
 export const NO_TOOL_CALLING_REASON = 'No tool calling - agents need tools';
 
 export interface PickerPrice { readonly input_per_million: string; readonly output_per_million: string }
@@ -33,7 +33,9 @@ export const MIN_CONTEXT_PRESETS: readonly { readonly value: number; readonly la
   { value: 0, label: 'Any' }, { value: 32000, label: '32K' }, { value: 128000, label: '128K' },
   { value: 200000, label: '200K' }, { value: 1000000, label: '1M' },
 ];
-export type PickerTier = 'pinned' | 'recent' | 'rest';
+/** The chat menu's Auto row (useAutoRouteOption): always first, never hidden by a capability filter. */
+export const AUTO_PICKER_KEY = 'auto';
+export type PickerTier = 'auto' | 'pinned' | 'recent' | 'rest';
 export interface PickerEntry<M extends PickerModel = PickerModel> {
   readonly model: M;
   readonly tier: PickerTier;
@@ -101,10 +103,11 @@ export function arrangeModels<M extends PickerModel>(models: readonly M[], conte
   for (const model of [...models].sort((a, b) => cmp(a.key, b.key) || cmp(a.modelId, b.modelId))) {
     if (!unique.has(model.key)) unique.set(model.key, model);
   }
-  const pinned: PickerEntry<M>[] = [], recent: PickerEntry<M>[] = [], rest: PickerEntry<M>[] = [];
+  const auto: PickerEntry<M>[] = [], pinned: PickerEntry<M>[] = [], recent: PickerEntry<M>[] = [], rest: PickerEntry<M>[] = [];
   let hiddenByFilters = 0;
   for (const model of unique.values()) {
     if (!matchesQuery(model, context.query)) continue;
+    if (model.key === AUTO_PICKER_KEY) { auto.push({ model, tier: 'auto', vendor: vendorOf(model) }); continue; }
     if (failsKnownFilter(model, context.filters)) { hiddenByFilters += 1; continue; }
     const id = pinKey(model.accountId, model.modelId);
     const tier: PickerTier = context.pins.has(id) ? 'pinned' : context.recents.has(id) ? 'recent' : 'rest';
@@ -116,7 +119,7 @@ export function arrangeModels<M extends PickerModel>(models: readonly M[], conte
   pinned.sort((a, b) => cmp(fold(a.model.label), fold(b.model.label)) || cmp(a.model.key, b.model.key));
   recent.sort((a, b) => used(b) - used(a) || cmp(a.model.key, b.model.key));
   rest.sort(compareRest);
-  return { entries: [...pinned, ...recent, ...rest], hiddenByFilters };
+  return { entries: [...auto, ...pinned, ...recent, ...rest], hiddenByFilters };
 }
 
 /** 128000 -> '128K', 1000000 -> '1M', undefined -> 'context unknown'. */

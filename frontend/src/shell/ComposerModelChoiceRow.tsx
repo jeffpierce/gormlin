@@ -19,10 +19,12 @@ export function ComposerModelChoiceRow({ option, selected, duplicateDisplayLabel
 }) {
   const choose = () => { if (!extraReason) activateComposerModelOption(option, onSelect); };
   const released = releaseDateOf(option);
-  const chronology = released ? `Released · ${released.slice(0, 10)}` : 'Release date unavailable';
+  // A pool row (a saved pool or Auto) is not one model: it has no release date or image facts of its own.
+  const model = !option.routeModel?.pool_id;
+  const chronology = !model ? '' : released ? `Released · ${released.slice(0, 10)}` : 'Release date unavailable';
   const caption = [facts, extraReason, chronology, option.routeModel?.explicit_unverified ? 'Unverified model ID' : '',
     option.mode ? option.mode === 'native_agent' ? 'Native agent' : 'Ordinary' : '',
-    option.modelId ? imageInputLabel[imageInputSupport(option.capabilities)] : '',
+    option.modelId && model ? imageInputLabel[imageInputSupport(option.capabilities)] : '',
     duplicateDisplayLabel && option.modelId ? `Model ID: ${option.modelId}` : option.modelId !== option.label ? option.modelId : '',
     composerModelReason(option.unavailableReason) ?? composerModelNote(option.modelNote)].filter(Boolean).join(' · ');
   return <button type="button" className="gormlinComposer__modelChoice" tabIndex={0}

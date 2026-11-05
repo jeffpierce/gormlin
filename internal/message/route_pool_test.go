@@ -15,8 +15,11 @@ import (
 
 type fixedPools struct{ pool routing.Pool }
 
-func (f fixedPools) Get(_ context.Context, id string) (routing.Pool, bool, error) {
-	return f.pool, id == f.pool.ID, nil
+func (f fixedPools) Resolve(_ context.Context, choice seam.RouteModelIntent) (routing.Pool, error) {
+	if choice.PoolID != f.pool.ID {
+		return routing.Pool{}, &routing.RefError{Cause: "route_pool_missing", Message: "missing"}
+	}
+	return f.pool, nil
 }
 
 // noticeStore adds the two store seams a GUI-origin send reads and writes.

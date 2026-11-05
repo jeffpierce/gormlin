@@ -56,7 +56,7 @@ export function composerPickerEvents(options: readonly ComposerModelOption[], vi
     && sameRouteModelSelection(option.routeModel, selected));
   const { primary } = splitModelChoices(ordered, shown, real?.key);
   events.push({ level: 'debug', event: 'composer.model_picker_selection', surface: 'chat', fields: {
-    selected_key: !selected ? null : selected.pool_id ? `pool:${selected.pool_id}` : `${selected.route_instance_id}|${selected.vendor_model_id}|${selected.execution_mode}`,
+    selected_key: !selected ? null : selected.pool_id ? `pool:${selected.pool_id}${selected.account_id ? `|${selected.route_instance_id}|${selected.execution_mode}` : ''}` : `${selected.route_instance_id}|${selected.vendor_model_id}|${selected.execution_mode}`,
     selected_found: real !== undefined,
     selected_in: !selected ? 'none' : !real ? 'saved_fallback' : primary.some((option) => option.key === real.key) ? 'top' : 'more',
     selected_image_input: selected ? imageInputSupport(real?.capabilities) : null,

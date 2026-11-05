@@ -5,7 +5,7 @@ import { ComposerModelChoiceRow } from './ComposerModelChoiceRow';
 import { formatContext, formatPrice, pinKey, type PickerEntry, type PickerTier } from './modelPickerOrder';
 
 export type PickerOption = ComposerModelOption;
-const tierTitle: Readonly<Record<PickerTier, string>> = { pinned: 'Pinned', recent: 'Recently used', rest: '' };
+const tierTitle: Readonly<Record<PickerTier, string>> = { auto: 'Automatic routing', pinned: 'Pinned', recent: 'Recently used', rest: '' };
 
 /** Headings appear where the tier or (in the rest tier) the vendor changes. */
 function headingFor(entry: PickerEntry<PickerOption>, previous: PickerEntry<PickerOption> | undefined): string | undefined {
@@ -35,7 +35,7 @@ export function ModelPickerList({ entries, selectedKey, pins, optionRefs, onNavi
         {heading && <div className="gormlinComposer__modelGroup">{heading}</div>}
         <div className="gormlinComposer__modelEntryRow">
           <ComposerModelChoiceRow option={option} selected={option.key === selectedKey} extraReason={entry.disabledReason}
-            facts={`${formatContext(option.inputTokenLimit)} · ${formatPrice(option.listedPrice)}`}
+            facts={option.routeModel?.pool_id ? undefined : `${formatContext(option.inputTokenLimit)} · ${formatPrice(option.listedPrice)}`}
             duplicateDisplayLabel={(labelCount.get(`${option.accountId}\u0000${option.label}`)?.size ?? 0) > 1}
             optionRef={(node) => { if (node) optionRefs.current.set(option.key, node); else optionRefs.current.delete(option.key); }}
             onNavigate={onNavigate} onSelect={onSelect} />

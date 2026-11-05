@@ -32,11 +32,20 @@ type RouteModelIntent struct {
 	// (internal/routing) instead of one exact model. A pool reference carries no
 	// other field; the host picks one member per accepted user message and the
 	// frozen coordinate is always the member's exact route and model.
+	// AutoPoolID is the one exception: Auto names no saved pool, so it carries
+	// the account, route, credential reference, payer and mode it stays on
+	// (never a model), and the host builds its members from that route's models.
 	PoolID string `json:"pool_id,omitempty"`
 }
 
+// AutoPoolID is the pool reference of the chat model menu's Auto choice.
+const AutoPoolID = "auto"
+
 // IsPool reports whether this choice names a route pool.
 func (r RouteModelIntent) IsPool() bool { return r.PoolID != "" }
+
+// IsAutoPool reports whether this choice is Auto: one account route, models picked per message.
+func (r RouteModelIntent) IsAutoPool() bool { return r.PoolID == AutoPoolID }
 
 func (r RouteModelIntent) Complete() bool {
 	return r.AccountID != "" && r.RouteInstanceID != "" && r.RouteTypeID != "" &&
@@ -49,11 +58,18 @@ func (r RouteModelIntent) Complete() bool {
 // generations, configuration revisions and listing observations are captured
 // by the host at send; they do not decide whether a preference can be saved.
 func (r RouteModelIntent) SelectionComplete() bool {
+	if r.IsAutoPool() {
+		return r.VendorModelID == "" && r.accountRouteComplete()
+	}
 	if r.IsPool() {
 		return r.AccountID == "" && r.RouteInstanceID == "" && r.VendorModelID == ""
 	}
+	return r.VendorModelID != "" && r.accountRouteComplete()
+}
+
+func (r RouteModelIntent) accountRouteComplete() bool {
 	return r.AccountID != "" && r.RouteInstanceID != "" && r.RouteTypeID != "" &&
-		r.CredentialReference != "" && r.BillingLaneID != "" && r.VendorModelID != "" && r.ExecutionMode.Valid()
+		r.CredentialReference != "" && r.BillingLaneID != "" && r.ExecutionMode.Valid()
 }
 
 // RouteModelCoordinate is the host-qualified coordinate frozen at acceptance.
