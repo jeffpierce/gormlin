@@ -51,9 +51,9 @@
 .generalPanel__footer button:disabled { cursor: not-allowed; opacity: .55; }
 /* The embeddings setup panel follows the Memory palace grid; give its heading air. */
 .generalPanel .setup__question { margin-top: 24px; }
-/* admin-body is the settings column (adminSections.css): 650px is where a
+/* admin-body is the settings column (adminSections.css): 660px is where a
  * 900px compact window used to switch, and one field per row below 400px.
  * Fields carry inline six-column spans, so two-up overrides them to one. */
-@container admin-body (max-width: 650px) { .generalPanel__sectionHead { align-items: flex-start; flex-direction: column; gap: 4px; } .generalPanel__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .generalPanel__grid > * { grid-column: span 1 !important; } .generalPanel__toggleRow { grid-column: span 2 !important; } }
+@container admin-body (max-width: 660px) { .generalPanel__sectionHead { align-items: flex-start; flex-direction: column; gap: 4px; } .generalPanel__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .generalPanel__grid > * { grid-column: span 1 !important; } .generalPanel__toggleRow { grid-column: span 2 !important; } }
 @container admin-body (max-width: 400px) { .generalPanel__grid { grid-template-columns: 1fr; } .generalPanel__field, .generalPanel__toggleRow { grid-column: span 1 !important; } }
 @media (forced-colors: active) { .generalPanel__control, .generalPanel__capability { border-color: CanvasText; } .generalPanel__toggle { border: 1px solid CanvasText; background: Canvas; } .generalPanel__toggle span { background: CanvasText; } .generalPanel__toggle[aria-checked="true"] { background: Highlight; } .generalPanel__toggle:disabled { border-color: GrayText; } .generalPanel__toggle:disabled span { background: GrayText; } }

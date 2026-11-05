@@ -43,7 +43,7 @@
 .boardSurface__laneTable { border: 1px solid var(--color-shell-border); border-radius: 10px; background: var(--color-shell-control); overflow: hidden; }
 .boardSurface__laneHeader, .boardLane__row { display: grid; grid-template-columns: 8px 142px 82px minmax(104px, 1fr) 140px 54px 148px; align-items: center; gap: 13px; padding-inline: 15px; }
 .boardSurface__laneHeader { min-height: 32px; background: var(--color-shell-chip); border-bottom: 1px solid var(--color-shell-border); font-size: 11.5px; font-weight: 700; letter-spacing: .08em; color: var(--color-text-secondary); }
-.boardSurface__laneHeader > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.boardSurface__laneHeader > span:nth-child(4) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .boardLane { border-bottom: 1px solid var(--color-shell-border); background: var(--color-shell-control); }
 .boardLane:last-child { border-bottom: 0; }
 .boardLane__row { min-height: 44px; }
