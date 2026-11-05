@@ -112,9 +112,10 @@ func (s *Store) SetConversationModelChoice(ctx context.Context, cmd seam.SetConv
 }
 
 func missingRouteModelField(choice seam.RouteModelIntent) string {
-	if choice.IsPool() {
+	if choice.IsPool() && !choice.IsAutoPool() {
 		return "" // a pool reference names no account or model; the host picks a member per message
 	}
+	// Auto names the account route it stays on, and never a model.
 	switch {
 	case choice.AccountID == "":
 		return "account_id"
@@ -126,7 +127,7 @@ func missingRouteModelField(choice seam.RouteModelIntent) string {
 		return "credential_reference_id"
 	case choice.BillingLaneID == "":
 		return "billing_lane_id"
-	case choice.VendorModelID == "":
+	case choice.VendorModelID == "" && !choice.IsAutoPool():
 		return "vendor_model_id"
 	case !choice.ExecutionMode.Valid():
 		return "execution_mode"

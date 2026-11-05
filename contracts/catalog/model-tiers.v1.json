@@ -1,0 +1,39 @@
+{
+  "schema_version": "model-tiers.v1",
+  "catalog_id": "model-tiers",
+  "description": "The routing tier (quick, standard or deep) of each chat model, for Auto in the Chat model menu (internal/routing). No provider listing carries a tier, so this table is the only source; model names are never read for one. Exact model IDs only. Within a tier, earlier rows are preferred: Auto uses, for each tier, the first row the selected account route lists. A listed chat model with no row here is left out of Auto. Each basis quotes the vendor page it was read from.",
+  "fetched": "2026-11-05",
+  "sources": {
+    "anthropic": "https://platform.claude.com/docs/en/models/overview",
+    "openai": "https://developers.openai.com/api/docs/models/all"
+  },
+  "models": [
+    { "id": "claude-haiku-5-5", "tier": "quick", "basis": "anthropic: Haiku 5.5, fastest; for high-volume, latency-sensitive tasks" },
+    { "id": "claude-opus-5-5", "tier": "standard", "basis": "anthropic: Opus 5.5, the page's starting point for most workloads" },
+    { "id": "claude-sonnet-5-5", "tier": "standard", "basis": "anthropic: Sonnet 5.5, the best combination of speed and intelligence" },
+    { "id": "claude-opus-5", "tier": "standard", "basis": "anthropic: legacy Opus line" },
+    { "id": "claude-sonnet-5", "tier": "standard", "basis": "anthropic: legacy Sonnet line" },
+    { "id": "claude-opus-4-8", "tier": "standard", "basis": "anthropic: legacy Opus line" },
+    { "id": "claude-opus-4-7", "tier": "standard", "basis": "anthropic: legacy Opus line" },
+    { "id": "claude-opus-4-6", "tier": "standard", "basis": "anthropic: legacy Opus line" },
+    { "id": "claude-sonnet-4-6", "tier": "standard", "basis": "anthropic: legacy Sonnet line" },
+    { "id": "claude-fable-5-1", "tier": "deep", "basis": "anthropic: Fable 5.1, for demanding reasoning and long-horizon agentic work" },
+    { "id": "claude-fable-5", "tier": "deep", "basis": "anthropic: legacy Fable line" },
+
+    { "id": "gpt-6-luna", "tier": "quick", "basis": "openai: most efficient model, for focused, high-volume tasks" },
+    { "id": "gpt-6.1-terra", "tier": "quick", "basis": "openai: quick, economical model for visual reasoning, computer use and writing" },
+    { "id": "gpt-5.6-luna", "tier": "quick", "basis": "openai: optimized for cost-sensitive workloads" },
+    { "id": "gpt-5.4-mini", "tier": "quick", "basis": "openai: strongest mini model for coding, computer use and subagents" },
+    { "id": "gpt-6.1-sol", "tier": "standard", "basis": "openai: nearly Astra-level performance at lower cost; the page's pick to balance intelligence and cost" },
+    { "id": "gpt-6-sol", "tier": "standard", "basis": "openai: built for complex coding and agentic workflows" },
+    { "id": "gpt-5.6-sol", "tier": "standard", "basis": "openai: flagship for complex professional work (previous generation)" },
+    { "id": "gpt-5.6-terra", "tier": "standard", "basis": "openai: balances intelligence and cost" },
+    { "id": "gpt-5.5", "tier": "standard", "basis": "openai: coding and professional work" },
+    { "id": "gpt-5.4", "tier": "standard", "basis": "openai: more affordable model for coding and professional work" },
+    { "id": "gpt-5.2", "tier": "standard", "basis": "openai: previous flagship for professional work" },
+    { "id": "gpt-6-astra", "tier": "deep", "basis": "openai: top-tier model for the most demanding work" },
+    { "id": "gpt-5.5-pro", "tier": "deep", "basis": "openai: higher-precision GPT-5.5 with more compute" },
+    { "id": "gpt-5.4-pro", "tier": "deep", "basis": "openai: higher-precision GPT-5.4 with more compute" },
+    { "id": "gpt-5.2-pro", "tier": "deep", "basis": "openai: previous pro model with more precise responses" }
+  ]
+}

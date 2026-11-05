@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboa
 import { effortLevelLabel, type EffortChoice } from '../bridge/modelCapabilities';
 import { ModelPickerList } from './ModelPickerList';
 import { ModelPickerControls } from './ModelPickerControls';
-import { arrangeModels, DEFAULT_PICKER_FILTERS, type PickerFilters } from './modelPickerOrder';
+import { arrangeModels, AUTO_PICKER_KEY, DEFAULT_PICKER_FILTERS, type PickerFilters } from './modelPickerOrder';
 import type { ModelPickerPrefsController } from './useModelPickerPrefs';
 
 /** No host connected: nothing is pinned or recent and nothing can be saved. */
@@ -195,6 +195,8 @@ export function BindingChipSelect({ bindings, options = [], selectedRouteModel, 
   const selectedKey = selectedOption?.key;
   const arranged = useMemo(() => arrangeModels(options, { pins: prefs.pins, recents: prefs.recents, filters, query }), [options, prefs.pins, prefs.recents, filters, query]);
   const shown = useMemo(() => arranged.entries.slice(0, visibleCount), [arranged, visibleCount]);
+  // Auto is always offered; the menu is still empty when no provider model or pool sits beside it.
+  const noModels = options.every((option) => option.key === AUTO_PICKER_KEY);
   const navigableChoices = useMemo(() => shown.filter((entry) => !entry.disabledReason).map((entry) => entry.model), [shown]);
   const requestOptionFocus = (key: string | undefined) => { menuFocus.current.request(key ?? ''); setFocusRequest((value) => value + 1); };
   const begin = (edge: 'first' | 'last' | 'selected' = 'selected') => {
@@ -266,8 +268,8 @@ export function BindingChipSelect({ bindings, options = [], selectedRouteModel, 
         {onSetDefault && selectedRouteModel && <button type="button" className="gormlinComposer__modelAdmin target-size"
           onClick={() => { onSetDefault(); close(true); }}>Use as default for new chats</button>}
         {/* Typed model IDs are not offered (AMENDMENTS: Model picker, L09). */}
-        {options.length === 0 && <div className="gormlinComposer__modelEmpty" role="status">{loading ? 'Looking for models…' : 'No models observed'}</div>}
-        {onOpenAdmin && options.length === 0 && !loading && <button type="button" className="gormlinComposer__modelAdmin target-size" onClick={onOpenAdmin}>Set up a provider in Admin</button>}
+        {noModels && <div className="gormlinComposer__modelEmpty" role="status">{loading ? 'Looking for models…' : 'No models observed'}</div>}
+        {onOpenAdmin && noModels && !loading && <button type="button" className="gormlinComposer__modelAdmin target-size" onClick={onOpenAdmin}>Set up a provider in Admin</button>}
       </div>}
     </div>
   );

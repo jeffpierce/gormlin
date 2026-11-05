@@ -2,6 +2,7 @@ package message
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -10,9 +11,11 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// RoutePoolSource resolves a pool reference at send time.
+// RoutePoolSource resolves a pool reference at send time (routing.Pools): a
+// saved pool by ID, or Auto built from its account route. An unusable
+// reference is a *routing.RefError naming the cause.
 type RoutePoolSource interface {
-	Get(ctx context.Context, id string) (routing.Pool, bool, error)
+	Resolve(ctx context.Context, choice seam.RouteModelIntent) (routing.Pool, error)
 }
 
 // poolStep is one fallback activation: member from could not run, so to took over.
@@ -52,18 +55,20 @@ func (a *Authority) selectRouteForSend(ctx context.Context, cmd *seam.SendComman
 	fail := func(cause, message string) (currentRouteSelection, *poolPick) {
 		typed := poolRefusal(cause, message)
 		log.Info("routing: pool unusable", "receipt", true, "effect", "the send is refused and the chat says why", "decision_point", "route_choice",
-			"pool_id", cmd.RouteModel.PoolID, "cause", cause, "config_revision", revision)
+			"pool_id", cmd.RouteModel.PoolID, "account_id", cmd.RouteModel.AccountID, "route_instance_id", cmd.RouteModel.RouteInstanceID,
+			"cause", cause, "config_revision", revision)
 		return currentRouteSelection{revision: revision, settings: settings, failure: &typed}, nil
 	}
 	if a.routePools == nil {
 		return fail("route_pool_unavailable", "Route pools are unavailable, so this pool choice cannot be resolved.")
 	}
-	pool, found, err := a.routePools.Get(ctx, cmd.RouteModel.PoolID)
+	pool, err := a.routePools.Resolve(ctx, *cmd.RouteModel)
 	if err != nil {
+		var refusal *routing.RefError
+		if errors.As(err, &refusal) {
+			return fail(refusal.Cause, refusal.Message)
+		}
 		return fail("route_pool_unreadable", "The route pool could not be read.")
-	}
-	if !found {
-		return fail("route_pool_missing", "The selected route pool no longer exists. Pick a model or another pool.")
 	}
 	sig := routing.SignalsFrom(*cmd)
 	decision, err := routing.Choose(pool, sig, func(i int) bool { return a.memberReportsNoImage(ctx, revision, pool, i, log) })

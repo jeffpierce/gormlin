@@ -3,6 +3,7 @@ import type { HostClient } from '../bridge/client';
 import { markModelChoiceEditing, observedModelChoice, sameAttachment, type ConversationController } from './conversationControllerState';
 import { typedErrorOf } from './transcriptModel';
 import type { RouteModelChoice } from './routeModelChoice';
+import { AUTO_POOL_ID } from '../bridge/routeModelChoiceClient';
 
 type ConversationRef = MutableRefObject<Record<string, ConversationController>>;
 type Mutate = (id: string, update: (item: ConversationController) => ConversationController) => void;
@@ -39,7 +40,7 @@ export function useConversationModelChoiceMutations(client: HostClient, current:
       if (!sameAttachment(current.current[id]?.attachment ?? null, attachment)) return null;
       mutate(id, (latest) => ({ ...observedModelChoice(latest, saved),
         modelChoiceEpoch: latest.modelChoiceEpoch + 1 }));
-      announceRef.current?.('polite', choice.pool_id ? 'Model: route pool' : `Model: ${choice.vendor_model_id}`);
+      announceRef.current?.('polite', choice.pool_id === AUTO_POOL_ID ? 'Model: Auto' : choice.pool_id ? 'Model: route pool' : `Model: ${choice.vendor_model_id}`);
       return null;
     }).catch((error: unknown) => {
       const typed = typedErrorOf(error);

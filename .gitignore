@@ -70,6 +70,7 @@ packages/
 !/contracts/catalog/openai-effort-capabilities.v1.json
 !/contracts/catalog/slash-commands.v1.json
 !/contracts/catalog/mcp-remote-reviewed.v1.json
+!/contracts/catalog/model-tiers.v1.json
 /tools/design-preview/
 /internal/shell/ADMISSION-REPORT.md
 /CLAUDE.md
