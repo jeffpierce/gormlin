@@ -150,7 +150,7 @@ func (b *browserWiring) controlChrome(ctx context.Context, cmd bridge.BrowserCon
 		b.mu.Lock()
 		handle := b.activeHandle
 		b.mu.Unlock()
-		return "page_zoom_failed", b.applyPageZoom(ctx, handle, string(cmd.Action), string(seam.NewOpaqueID()))
+		return "page_zoom_failed", b.applyPageZoom(ctx, handle, string(cmd.Action), string(seam.NewOpaqueID()), "browser_chrome")
 	}
 	id := *cmd.DownloadID
 	d, ok := b.downloadByID(id)

@@ -121,6 +121,9 @@ static int CEF_CALLBACK on_before_popup(
   }
   shim_popup_request_note(opener, handle, popup_id, target_url);
   if (settings != NULL) settings->background_color = 0xFFFFFFFF; /* web default canvas */
+  /* Only a popup adopted as a tab has the address-bar badge; a framed or
+   * default popup window keeps Chrome's transient zoom bubble. */
+  if (settings != NULL && as_tab) shim_page_no_zoom_bubble(settings);
   return 0;
 }
 

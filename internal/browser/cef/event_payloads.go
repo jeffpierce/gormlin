@@ -21,4 +21,7 @@ type LoadErrorInfo struct {
 type KeyboardShortcutInfo struct {
 	WindowsKeyCode int64
 	Modifiers      int64
+	// Source is empty for the page's own key event and "chrome_command" when
+	// Chrome's command layer raised it (Ctrl+wheel zoom, macOS accelerators).
+	Source string
 }

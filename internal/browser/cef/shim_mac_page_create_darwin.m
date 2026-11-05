@@ -166,6 +166,7 @@ int shim_mac_content_create(int x, int y, int w, int h,
   memset(&settings, 0, sizeof(settings));
   settings.size = sizeof(settings);
   settings.background_color = 0xFFFFFFFF; /* web default canvas */
+  shim_page_no_zoom_bubble(&settings);
   shim_set_str(&target, url, len);
   cef_client_t* client = shim_client();
   client->base.add_ref(&client->base);

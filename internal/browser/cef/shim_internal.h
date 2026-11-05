@@ -257,6 +257,13 @@ void CEF_CALLBACK shim_on_loading_state_change(cef_load_handler_t* self,
 cef_client_t* shim_client(void);
 void shim_keyboard_init(void);
 cef_keyboard_handler_t* CEF_CALLBACK shim_get_keyboard_handler(cef_client_t* self);
+/* Keyboard handler plus, on Windows/Linux, Chrome's zoom commands (shim_zoom_command.c). */
+void shim_keyboard_install(cef_client_t* client);
+void shim_zoom_command_install(cef_client_t* client);
+/* SHIM_EV_KEYBOARD raised by Chrome's command layer, tagged source=chrome_command. */
+void shim_emit_chrome_command_key(int handle, int packed);
+/* Gormlin's address-bar badge is the one page-zoom indicator: no Chrome zoom bubble. */
+static inline void shim_page_no_zoom_bubble(cef_browser_settings_t* s) { s->chrome_zoom_bubble = STATE_DISABLED; }
 int CEF_CALLBACK shim_on_do_close(cef_life_span_handler_t* self, cef_browser_t* browser);
 cef_browser_process_handler_t* shim_browser_process_handler(void);
 

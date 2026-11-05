@@ -46,7 +46,7 @@ static int CEF_CALLBACK on_chrome_command(cef_command_handler_t* self,
   if (handle <= 0 || !shim_mac_content_is_handle(handle)) return 0;
   NSLog(@"[gormlin cef mac command] chrome_command command_id=%d handle=%d key=0x%x modifiers=0x%x routed=shortcut_table",
         command_id, handle, key, mods);
-  shim_emit_event(handle, SHIM_EV_KEYBOARD, NULL, key | (mods << 16));
+  shim_emit_chrome_command_key(handle, key | (mods << 16));
   return 1;
 }
 

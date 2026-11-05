@@ -15,7 +15,8 @@ import (
 // applyPageZoom serializes a keyboard zoom with tab changes and presentation
 // updates. The CEF call carries the exact human ownership revision to the
 // native effect boundary, where it is checked again immediately before zoom.
-func (b *browserWiring) applyPageZoom(ctx context.Context, handle cef.Handle, action, receiptID string) error {
+// source is page_key, chrome_command or browser_chrome (keyboardZoomSource).
+func (b *browserWiring) applyPageZoom(ctx context.Context, handle cef.Handle, action, receiptID, source string) error {
 	b.presentationMu.Lock()
 	defer b.presentationMu.Unlock()
 
@@ -28,7 +29,7 @@ func (b *browserWiring) applyPageZoom(ctx context.Context, handle cef.Handle, ac
 	adapter := b.adapter
 	b.mu.Unlock()
 	fields := []any{"module", string(seam.ModuleBrowser), "receipt", true,
-		"receipt_id", receiptID, "action", action, "handle", handle,
+		"receipt_id", receiptID, "action", action, "source", source, "handle", handle,
 		"tab_id", tabID, "target_id", targetID, "generation", generation,
 		"owner_state", owner.State, "owner_revision", owner.Revision, "stage_visible", visible}
 	if !active || tab.Handle != handle {
@@ -63,14 +64,31 @@ func (b *browserWiring) applyPageZoom(ctx context.Context, handle cef.Handle, ac
 		"old_epoch", before.Epoch, "new_level", after.Level, "new_factor", after.Factor,
 		"new_epoch", after.Epoch, "outcome", "applied")
 	b.log.Info("browser page zoom decision", fields...)
+	// Page browsers run with Chrome's zoom bubble off (shim_page_no_zoom_bubble),
+	// so the address-bar badge fed by recordTabZoom is the only zoom indicator.
+	b.log.Debug("browser page zoom indicator", "module", string(seam.ModuleBrowser), "receipt_id", receiptID,
+		"tab_id", tabID, "handle", handle, "source", source, "old_percent", zoomPercent(before.Factor),
+		"new_percent", zoomPercent(after.Factor), "indicator", "address_bar_badge", "chromium_zoom_bubble", "disabled")
 	b.recordTabZoom(handle, after.Factor, "zoom_step")
 	return nil
 }
 
+// keyboardZoomSource names the layer a zoom shortcut came from: the page's own
+// key event, or Chrome's command layer (Ctrl+wheel on Windows/Linux, macOS
+// menu accelerators).
+func keyboardZoomSource(ev cef.Event) string {
+	if ev.Keyboard.Source != "" {
+		return ev.Keyboard.Source
+	}
+	return "page_key"
+}
+
+func zoomPercent(factor float64) int { return int(math.Round(factor * 100)) }
+
 // recordTabZoom stores the browser-reported zoom on its tab and publishes it
 // when it changed. The tab's identity travels with it in the tabs list.
 func (b *browserWiring) recordTabZoom(handle cef.Handle, factor float64, cause string) {
-	percent := int(math.Round(factor * 100))
+	percent := zoomPercent(factor)
 	b.mu.Lock()
 	tab := b.tabs[handle]
 	changed := tab != nil && tab.ZoomPercent != percent
