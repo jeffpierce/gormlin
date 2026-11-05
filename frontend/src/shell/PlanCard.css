@@ -16,10 +16,10 @@
 
 .goalPanel { margin: 0 var(--space-md) var(--space-sm); border: 1px solid var(--color-border-default); border-radius: var(--radius-control); background: var(--color-surface-raised); }
 .goalPanel__toggle { display: flex; justify-content: space-between; gap: var(--space-md); width: 100%; box-sizing: border-box; padding: var(--space-sm) var(--space-md); border: 0; background: transparent; color: var(--color-text-emphasis); font: inherit; font-weight: 600; cursor: pointer; text-align: left; }
-.goalPanel__title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.goalPanel__summary { color: var(--color-text-secondary); font-weight: 400; white-space: nowrap; }
+.goalPanel__title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.goalPanel__summary { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--color-text-secondary); font-weight: 400; white-space: nowrap; }
 .goalPanel__body { display: grid; gap: var(--space-md); max-height: 30vh; overflow: auto; padding: 0 var(--space-md) var(--space-md); }
-.goalPanel__now, .goalPanel__empty { margin: 0; color: var(--color-text-secondary); }
+.goalPanel__now, .goalPanel__empty, .goalPanel__cause { margin: 0; color: var(--color-text-secondary); }
 .goalPanel__actions { display: flex; flex-wrap: wrap; gap: var(--space-md); }
 .goalPanel__actions button { min-height: 44px; padding: var(--space-sm) var(--space-lg); border: 1px solid var(--color-border-default); border-radius: var(--radius-control); background: var(--color-surface-raised); color: var(--color-text-primary); font: inherit; cursor: pointer; }
 .goalPanel__actions button:disabled { cursor: not-allowed; opacity: .6; }
