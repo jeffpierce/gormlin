@@ -256,6 +256,7 @@ func (h *Host) Shutdown(ctx context.Context) error {
 	}
 
 	if err := h.Do(func() error {
+		h.pump.starve.beginTeardown("native_shutdown")
 		C.shim_shutdown()
 		return nil
 	}); err != nil && !errors.Is(err, ErrHostClosed) {

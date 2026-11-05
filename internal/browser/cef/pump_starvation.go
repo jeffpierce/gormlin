@@ -2,6 +2,7 @@ package cef
 
 import (
 	"log/slog"
+	"sync/atomic"
 	"time"
 )
 
@@ -21,13 +22,21 @@ const (
 
 // starvationTracker turns per-fire lag samples into episodes: one WARN on the
 // transition to starving, repeats at DEBUG, and one INFO when a fire is on time
-// again. Owner thread only (the thread that calls the pump's fire).
+// again. Owner thread only (the thread that calls the pump's fire), except
+// teardown, which any thread may set.
 type starvationTracker struct {
 	starving   bool
 	repeats    int
 	lastWarn   time.Time
 	episodeMax time.Duration
+	// teardown names why the host began tearing down (the window close was
+	// accepted, or native shutdown started). Page and engine teardown run on
+	// the owner thread, so lag after it is expected and an INFO receipt.
+	teardown atomic.Pointer[string]
 }
+
+// beginTeardown marks every later stall as part of teardown. The first cause wins.
+func (t *starvationTracker) beginTeardown(cause string) { t.teardown.CompareAndSwap(nil, &cause) }
 
 // lag records one over-threshold fire. expected marks platform-normal stalls
 // (macOS menu tracking, live resize) that stay INFO.
@@ -36,10 +45,15 @@ func (t *starvationTracker) lag(log *slog.Logger, lag time.Duration, expected bo
 	if lag > t.episodeMax {
 		t.episodeMax = lag
 	}
+	teardown := t.teardown.Load()
+	startup := now.Sub(starvationBoot) < starvationStartupGrace
 	switch {
 	case expected:
 		log.Info("cef.pump.starvation", append(attrs, "expected_cause", "appkit_menu_tracking_or_live_resize")...)
-	case now.Sub(starvationBoot) < starvationStartupGrace:
+	case teardown != nil:
+		log.Info("cef.pump.starvation", append(attrs, "receipt", true, "phase", "teardown",
+			"teardown_cause", *teardown, "threshold_ms", starvationThreshold.Milliseconds())...)
+	case startup:
 		log.Info("cef.pump.starvation", append(attrs, "receipt", true, "phase", "startup",
 			"startup_grace_ms", starvationStartupGrace.Milliseconds(), "threshold_ms", starvationThreshold.Milliseconds())...)
 	case t.starving:
@@ -55,7 +69,7 @@ func (t *starvationTracker) lag(log *slog.Logger, lag time.Duration, expected bo
 			"effect", "page_rendering_and_input_stall_until_pump_catches_up",
 			"threshold_ms", starvationThreshold.Milliseconds())...)
 	}
-	t.starving = !expected && now.Sub(starvationBoot) >= starvationStartupGrace
+	t.starving = !expected && teardown == nil && !startup
 }
 
 // ok records an on-time fire and closes an open episode with an INFO.

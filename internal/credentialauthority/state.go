@@ -141,7 +141,7 @@ func loadState(settings *settingsfile.File, log *slog.Logger) (*credState, error
 		}
 		st.d.grants[r.ID] = byKey
 	}
-	log.Info("credential state loaded", "module", "credential", "sources", len(st.d.sources), "references", len(st.d.refs))
+	log.Info("credential state loaded", "sources", len(st.d.sources), "references", len(st.d.refs))
 	return st, nil
 }
 
@@ -157,7 +157,7 @@ func (s *credState) mutate(persist bool, fn func(d *durable, gens map[string]map
 	}
 	if persist {
 		if err := s.settings.Write(credentialsSection, next.wire()); err != nil {
-			s.log.Error("credential state write failed", "effect", "the credential change was not saved and is refused; the previous state stays in force", "module", "credential", "cause", err.Error())
+			s.log.Error("credential state write failed", "effect", "the credential change was not saved and is refused; the previous state stays in force", "cause", err.Error())
 			return storageFailure("settings_write")
 		}
 	}

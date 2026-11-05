@@ -26,6 +26,9 @@ type openPopup struct {
 	bridge.BrowserPopup
 	opener cef.Handle
 	opened time.Time
+	// secure is the popup's own profile: CEF creates a popup in its opener's
+	// request context, read when it opened. The opener may close first.
+	secure bool
 }
 
 // pageAccessState is the page-permission prompts and popups of this run,
@@ -75,6 +78,19 @@ func (b *browserWiring) tabIDLocked(handle cef.Handle) string {
 	return ""
 }
 
+// popupLocked returns the open popup with this native browser id, or nil.
+func (b *browserWiring) popupLocked(id int64) *openPopup {
+	if id == 0 {
+		return nil // requested, refused and aborted precede the popup browser
+	}
+	for i := range b.pageAccess.popups {
+		if b.pageAccess.popups[i].ID == id {
+			return &b.pageAccess.popups[i]
+		}
+	}
+	return nil
+}
+
 func (b *browserWiring) observePopup(ev cef.Event) {
 	p := ev.Popup
 	args := []any{"module", string(seam.ModuleBrowser), "receipt", true, "opener_handle", ev.Handle,
@@ -82,6 +98,9 @@ func (b *browserWiring) observePopup(ev cef.Event) {
 	b.mu.Lock()
 	openerTab := b.tabIDLocked(ev.Handle)
 	secure := b.tabs[ev.Handle] != nil && b.tabs[ev.Handle].Secure
+	if pop := b.popupLocked(p.BrowserID); pop != nil {
+		secure = pop.secure // closing with its opener, the popup outlives the opener's tab record
+	}
 	args = append(args, "opener_tab_id", openerTab, "secure", secure)
 	changed := false
 	switch ev.Kind {
@@ -103,7 +122,7 @@ func (b *browserWiring) observePopup(ev cef.Event) {
 	case cef.EventPopupAborted:
 		args = append(args, "popup_id", p.PopupID)
 	case cef.EventPopupOpened:
-		b.pageAccess.popups = append(b.pageAccess.popups, openPopup{opener: ev.Handle, opened: time.Now(),
+		b.pageAccess.popups = append(b.pageAccess.popups, openPopup{opener: ev.Handle, opened: time.Now(), secure: secure,
 			BrowserPopup: bridge.BrowserPopup{ID: p.BrowserID, OpenerTabID: openerTab, URL: shell.RedactNavigationURL(p.URL)}})
 		args = append(args, "url", secureLogURL(secure, p.URL), "url_source", p.URLSource)
 		changed = true

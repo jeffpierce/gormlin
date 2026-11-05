@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/jeffpierce/gormlin/internal/jobguard"
 )
 
 const (
@@ -33,6 +35,7 @@ type linuxCEFChildScan struct {
 	Zombies      int                   `json:"zombies"`
 	Zygotes      int                   `json:"zygotes"`
 	OtherLive    int                   `json:"other_live"`
+	JobGuards    int                   `json:"job_guards"` // not CEF: the crash guard exits with the host
 	Unidentified int                   `json:"unidentified"`
 	Targets      []linuxCEFChildTarget `json:"targets"`
 	Truncated    bool                  `json:"truncated"`
@@ -188,6 +191,13 @@ func scanCEFChildProcesses(parentPID uint32) (linuxCEFChildScan, error) {
 			appendLinuxChildTarget(&scan, linuxCEFChildTarget{PID: uint32(pid), StartTick: latest.startTick, State: latest.state, Role: "zombie"})
 			continue
 		}
+		if role == "job_guard" {
+			// Gormlin's own job crash guard (internal/jobprocess) runs this image and
+			// lives until the host exits, after this check: listed, not a CEF child.
+			scan.JobGuards++
+			appendLinuxChildTarget(&scan, linuxCEFChildTarget{PID: uint32(pid), StartTick: latest.startTick, State: latest.state, Role: role})
+			continue
+		}
 		scan.Live++
 		if role == "zygote" {
 			scan.Zygotes++
@@ -245,6 +255,9 @@ func readLinuxCEFChildRole(pid uint32) (string, error) {
 	role := "other"
 	found := false
 	for _, arg := range strings.Split(string(args), "\x00") {
+		if arg == jobguard.WorkerArg {
+			return "job_guard", nil
+		}
 		if !strings.HasPrefix(arg, "--type=") {
 			continue
 		}

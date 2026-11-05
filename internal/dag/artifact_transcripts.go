@@ -2,6 +2,7 @@ package dag
 
 import (
 	"context"
+	"errors"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -86,9 +87,25 @@ func (s *Store) ValidateRunTranscriptTarget(ctx context.Context, target seam.Run
 		}
 	}
 	if target.AttemptID == "" {
-		return invalid("artifact_transcript_parent_changed", "The exact retained parent transcript coordinate changed before export.")
+		return invalid(CauseTranscriptParentChanged, "The exact retained parent transcript coordinate changed before export.")
 	}
-	return invalid("artifact_transcript_target_changed", "The exact qualified transcript target changed before export.")
+	return invalid(CauseTranscriptTargetChanged, "The exact qualified transcript target changed before export.")
+}
+
+// The two causes ValidateRunTranscriptTarget returns when the run's transcript
+// coordinate moved between resolving it and exporting it: the parent
+// conversation advanced, or a worker accepted another invocation.
+const (
+	CauseTranscriptParentChanged = "artifact_transcript_parent_changed"
+	CauseTranscriptTargetChanged = "artifact_transcript_target_changed"
+)
+
+// TranscriptTargetMoved reports whether err is one of those two causes. Every
+// later resolve reads the moved coordinate afresh, so the export is not lost.
+func TranscriptTargetMoved(err error) bool {
+	var typed seam.TypedError
+	return errors.As(err, &typed) && typed.UnderlyingCause.Source == "internal/dag" &&
+		(typed.UnderlyingCause.Type == CauseTranscriptParentChanged || typed.UnderlyingCause.Type == CauseTranscriptTargetChanged)
 }
 
 var _ interface {

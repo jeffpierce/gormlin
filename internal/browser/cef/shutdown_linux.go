@@ -100,6 +100,7 @@ func (h *Host) Shutdown(ctx context.Context) error {
 		h.log.Info("cef.shutdown.native_started", "module", moduleBrowser,
 			"receipt", true, "thread_id", h.threadID)
 		irreversible = true
+		h.pump.starve.beginTeardown("native_shutdown")
 		C.shim_shutdown()
 		loop.markEngineRetired()
 		h.log.Info("cef.shutdown.native_returned", "module", moduleBrowser,
