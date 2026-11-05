@@ -105,4 +105,6 @@
 .adminView__badge--error { color: oklch(0.88 0.15 25); background: oklch(0.28 0.09 25); }
 .adminView__srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .adminView__unsaved { width: 8px; height: 8px; flex: 0 0 auto; margin-inline-start: auto; border-radius: 50%; background: var(--color-border-focus); }
-.adminView__match { outline: 2px solid var(--color-border-focus); outline-offset: 3px; border-radius: var(--radius-control); scroll-margin-top: 16px; }
+/* A matched heading can have its description directly under it with no margin (Route pools): the ring stays
+ * within 3px of the heading's box, which is the line's leading, never on the next line's text. */
+.adminView__match { outline: 2px solid var(--color-border-focus); outline-offset: 1px; border-radius: var(--radius-control); scroll-margin-top: 16px; }

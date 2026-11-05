@@ -81,6 +81,9 @@ function normalizeOptions(value: UsageDialogOptions | UseShellStateResult): Usag
   return 'shell' in value ? value : { shell: value };
 }
 
+const attemptsOfKind = (valuation: UsageSummaryView['window_valuation'], kind: string): number | undefined =>
+  valuation?.models.filter((model) => model.kind === kind).reduce((sum, model) => sum + model.attempt_count, 0);
+
 function causeMessage(cause: unknown): string {
   if (typeof cause === 'object' && cause !== null && 'message' in cause) return String((cause as { message: unknown }).message);
   return String(cause);
@@ -208,6 +211,10 @@ export function useUsageDialog(value: UsageDialogOptions | UseShellStateResult) 
     cost: todayCost,
     pricedAttempts: apiSpend?.valued_attempts,
     unpricedAttempts: apiSpend?.unpriced_attempts,
+    // Counted from the host's per-model rows: its totals are left out when there are none, or mixed currencies.
+    apiAttempts: attemptsOfKind(ambientTodayReply?.window_valuation, 'estimated_api_cost'),
+    subscriptionAttempts: attemptsOfKind(ambientTodayReply?.window_valuation, 'api_equivalent'),
+    totalAttempts: ambientTodayReply?.totals.attempts,
     stale: ambientTodayStale,
     asOf: ambientTodayReply?.as_of,
   });
