@@ -1111,6 +1111,7 @@ export interface StandingAgentRefusal {
   readonly revision: number;
   readonly code: Code;
   readonly cause: string;
+  readonly agent_def_entry?: number;
 }
 
 export interface StandingRoute {

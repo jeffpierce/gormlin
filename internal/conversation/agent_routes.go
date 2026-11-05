@@ -108,12 +108,14 @@ func (s *Store) EnsureConfiguredAgentRoutes(ctx context.Context) (out seam.Agent
 	for _, definition := range listed {
 		add(definition.StandingAgentID)
 	}
+	unreadable := make(map[seam.OpaqueID]bool, len(listRefusals))
 	for _, refusal := range listRefusals {
 		add(refusal.StandingAgentID)
+		unreadable[refusal.StandingAgentID] = true
 	}
 	sort.Strings(ids)
 	refuse := func(id seam.OpaqueID, cause string) {
-		out.Unaddressable = append(out.Unaddressable, seam.AgentRouteDiagnostic{StandingAgentID: id, Reason: cause})
+		out.Unaddressable = append(out.Unaddressable, seam.AgentRouteDiagnostic{StandingAgentID: id, Reason: cause, DefinitionRefused: unreadable[id]})
 	}
 	for _, rawID := range ids {
 		id := seam.OpaqueID(rawID)
