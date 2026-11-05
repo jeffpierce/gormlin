@@ -9,6 +9,7 @@
   },
   "models": [
     { "id": "claude-haiku-5-5", "tier": "quick", "basis": "anthropic: Haiku 5.5, fastest; for high-volume, latency-sensitive tasks" },
+    { "id": "claude-haiku-4-5-20251001", "tier": "quick", "basis": "anthropic: legacy Haiku line (Haiku 4.5)" },
     { "id": "claude-opus-5-5", "tier": "standard", "basis": "anthropic: Opus 5.5, the page's starting point for most workloads" },
     { "id": "claude-sonnet-5-5", "tier": "standard", "basis": "anthropic: Sonnet 5.5, the best combination of speed and intelligence" },
     { "id": "claude-opus-5", "tier": "standard", "basis": "anthropic: legacy Opus line" },
@@ -16,7 +17,9 @@
     { "id": "claude-opus-4-8", "tier": "standard", "basis": "anthropic: legacy Opus line" },
     { "id": "claude-opus-4-7", "tier": "standard", "basis": "anthropic: legacy Opus line" },
     { "id": "claude-opus-4-6", "tier": "standard", "basis": "anthropic: legacy Opus line" },
+    { "id": "claude-opus-4-5-20251101", "tier": "standard", "basis": "anthropic: legacy Opus line (Opus 4.5)" },
     { "id": "claude-sonnet-4-6", "tier": "standard", "basis": "anthropic: legacy Sonnet line" },
+    { "id": "claude-sonnet-4-5-20250929", "tier": "standard", "basis": "anthropic: legacy Sonnet line (Sonnet 4.5, listed by the subscription route)" },
     { "id": "claude-fable-5-1", "tier": "deep", "basis": "anthropic: Fable 5.1, for demanding reasoning and long-horizon agentic work" },
     { "id": "claude-fable-5", "tier": "deep", "basis": "anthropic: legacy Fable line" },
 
