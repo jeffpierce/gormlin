@@ -29,6 +29,8 @@ type childOriginRecord struct {
 	// in-process books from them.
 	Results      []seam.ChildResultObservation `json:"results,omitempty"`
 	Publications []seam.ChildResultPublication `json:"publications,omitempty"`
+	// Quiet are the results recorded without waking the parent.
+	Quiet []childQuietResult `json:"quiet,omitempty"`
 }
 
 // childState is a Store's in-process child bookkeeping. The assignment, its
@@ -41,6 +43,7 @@ type childState struct {
 	results   map[seam.OpaqueID]seam.ChildResultObservation
 	resultSeq int64
 	published map[seam.OpaqueID]seam.ChildResultPublication
+	quiet     map[seam.OpaqueID]childQuietResult
 	refusals  []seam.ChildResultCaptureRefusal
 	stops     map[seam.OpaqueID]seam.ChildStopReceipt
 }
@@ -67,7 +70,8 @@ func (s *Store) children() (*childState, error) {
 	st := childStates.byStore[s]
 	if st == nil {
 		st = &childState{origins: map[seam.OpaqueID]childOriginRecord{}, results: map[seam.OpaqueID]seam.ChildResultObservation{},
-			published: map[seam.OpaqueID]seam.ChildResultPublication{}, stops: map[seam.OpaqueID]seam.ChildStopReceipt{}}
+			published: map[seam.OpaqueID]seam.ChildResultPublication{}, quiet: map[seam.OpaqueID]childQuietResult{},
+			stops: map[seam.OpaqueID]seam.ChildStopReceipt{}}
 		childStates.byStore[s] = st
 	}
 	childStates.mu.Unlock()
@@ -80,7 +84,7 @@ func (s *Store) children() (*childState, error) {
 	if err != nil {
 		return nil, fmt.Errorf("conversation: reading child assignment jobs: %w", err)
 	}
-	nResults, nPublications := 0, 0
+	nResults, nPublications, nQuiet := 0, 0, 0
 	for _, job := range jobs {
 		var rec childOriginRecord
 		if err := json.Unmarshal(job.Body, &rec); err != nil || rec.Admission.WorkOriginID == "" {
@@ -90,13 +94,14 @@ func (s *Store) children() (*childState, error) {
 		results, publications := st.adoptChildRecords(&rec)
 		nResults += results
 		nPublications += publications
+		nQuiet += st.adoptQuietRecords(&rec)
 		registerChildWorkOrigin(rec)
 		st.origins[rec.Admission.WorkOriginID] = rec
 		recordChildWorkOrigin(rec.Admission)
 	}
 	st.loaded = true
 	childLog(s).Info("conversation.child.assignments_loaded", "module", "conversation", "children", len(st.origins),
-		"results_rebuilt", nResults, "publications_rebuilt", nPublications)
+		"results_rebuilt", nResults, "publications_rebuilt", nPublications, "quiet_rebuilt", nQuiet)
 	return st, nil
 }
 

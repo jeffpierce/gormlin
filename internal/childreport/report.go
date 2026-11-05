@@ -124,7 +124,28 @@ type compactObservation struct {
 	Hold              *compactHold      `json:"hold,omitempty"`
 	ReportTruncated   bool              `json:"report_truncated,omitempty"`
 	ReportNote        string            `json:"report_note,omitempty"`
+	// FinalText and FinalTextNote state, when the child delivered no finished
+	// answer, that fact and why; QuietTurns counts the turns the child ended
+	// without text while its own work ran, recorded without waking the parent.
+	FinalText     string        `json:"final_text,omitempty"`
+	FinalTextNote string        `json:"final_text_note,omitempty"`
+	QuietTurns    *compactQuiet `json:"quiet_turns,omitempty"`
 }
+type compactQuiet struct {
+	Count        int    `json:"count"`
+	LastResultID string `json:"last_result_id,omitempty"`
+	Note         string `json:"note,omitempty"`
+}
+
+// deliveryFacts are the host's delivery-only facts beside the observation.
+type deliveryFacts struct {
+	Transcript *struct {
+		FinalText     string `json:"final_text"`
+		FinalTextNote string `json:"final_text_note"`
+	} `json:"transcript"`
+	QuietTurns *compactQuiet `json:"quiet_turns"`
+}
+
 type compactEnvelope struct {
 	SchemaVersion   string             `json:"schema_version"`
 	ProjectionError string             `json:"projection_error,omitempty"`
@@ -180,6 +201,7 @@ func projectEnvelope(raw []byte) (string, []seam.ContentBlock, bool) {
 		response := seam.TextContent(text)
 		projected.Response = &response
 	}
+	projectDeliveryFacts(&projected, env["observation"])
 	if truncated {
 		projected.ReportNote = "Final report truncated at 32 KiB; retrieve by result_id and child conversation_id."
 	}
@@ -222,4 +244,21 @@ func boundedString(s string, max int) string {
 		cut--
 	}
 	return s[:cut]
+}
+
+// projectDeliveryFacts carries the delivery facts a parent acts on: that the
+// child delivered no finished answer, and how many quiet turns this delivery
+// folds. A finished answer adds nothing, so its projection is unchanged.
+func projectDeliveryFacts(projected *compactObservation, raw json.RawMessage) {
+	var facts deliveryFacts
+	if json.Unmarshal(raw, &facts) != nil {
+		return
+	}
+	if t := facts.Transcript; t != nil && t.FinalText != "" && t.FinalText != "present" {
+		projected.FinalText = boundedString(t.FinalText, 16)
+		projected.FinalTextNote = boundedString(t.FinalTextNote, 1024)
+	}
+	if q := facts.QuietTurns; q != nil && q.Count > 0 {
+		projected.QuietTurns = &compactQuiet{Count: q.Count, LastResultID: boundedString(q.LastResultID, 512), Note: boundedString(q.Note, 512)}
+	}
 }

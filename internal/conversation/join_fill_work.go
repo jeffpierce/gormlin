@@ -35,7 +35,7 @@ func registerChildWorkOrigin(rec childOriginRecord) {
 // joinChildOutcomeCandidates returns the retained outcome sources of a child
 // origin after a cursor key: admission decisions, provider results of its
 // invocations, conversation results that follow an invocation in the same
-// conversation, and an operator stop.
+// conversation, and an operator stop that is its own result.
 func joinChildOutcomeCandidates(_ context.Context, origin seam.OpaqueID, afterKey string, limit int) ([]seam.ChildOutcomeSource, error) {
 	var out []seam.ChildOutcomeSource
 	add := func(kind string, op, receipt, decision seam.OpaqueID) {
@@ -55,7 +55,7 @@ func joinChildOutcomeCandidates(_ context.Context, origin seam.OpaqueID, afterKe
 	ops := invocationOperationsLocked(origin)
 	registered := registeredOperationsLocked()
 	work.mu.Unlock()
-	if stopped {
+	if stopped && operatorStopOwnsResult(stop.receipt) {
 		add(childSourceOperatorStop, stop.receipt.LatestOperationID, stop.receipt.StopID, "")
 	}
 	for _, op := range ops {

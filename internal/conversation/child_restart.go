@@ -17,7 +17,7 @@ const childSourceRestart = "restart_interrupted"
 
 // Restart dispositions of one child (or one of its captured results).
 const (
-	RestartDelivered  = "delivered"   // the parent's transcript or the recorded publication already holds the result
+	RestartDelivered  = "delivered"   // the parent's transcript, the recorded publication or the quiet record already holds the result
 	RestartRepublish  = "republish"   // result captured, not in the parent's transcript
 	RestartInterrupt  = "interrupt"   // no captured result: capture an interrupted outcome and deliver it
 	RestartNoDelivery = "no_delivery" // nothing reaches the parent by design (ended without a result, or a local abandon)
@@ -51,6 +51,11 @@ func (s *Store) ClassifyChildrenAtRestart(ctx context.Context) ([]ChildRestartCa
 	}
 	published := map[seam.OpaqueID]bool{}
 	for id := range st.published {
+		published[id] = true
+	}
+	// A result recorded without a wake already has its disposition; boot does
+	// not turn it into the wake the rule withheld.
+	for id := range st.quiet {
 		published[id] = true
 	}
 	st.mu.Unlock()
