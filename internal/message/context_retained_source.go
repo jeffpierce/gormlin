@@ -3,6 +3,7 @@ package message
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/contextplan"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -19,16 +20,22 @@ func (a *Authority) sealContextSummary(job *dispatchJob, plan contextplan.Plan, 
 	if err != nil {
 		return "", err
 	}
-	a.logRetainedContextSource(job, plan, sealed, seal)
+	a.logRetainedContextSource(job, plan, narrative, sealed, seal)
 	return sealed, nil
 }
 
-// Counts and digests identify the projection without logging transcript bodies.
-// Literal retention is a host observation, not a semantic-verification claim.
-func (a *Authority) logRetainedContextSource(job *dispatchJob, plan contextplan.Plan, summary string, seal contextplan.RetainedSeal) {
+// Counts, ids and digests identify the projection without logging transcript
+// bodies. Literal retention is a host observation, not a semantic-verification claim.
+func (a *Authority) logRetainedContextSource(job *dispatchJob, plan contextplan.Plan, narrative, summary string, seal contextplan.RetainedSeal) {
+	firstKept, lastKept := 0, 0
+	if kept := plan.RetainedSource[seal.Dropped:]; len(kept) > 0 {
+		firstKept, lastKept = kept[0].ID, kept[len(kept)-1].ID
+	}
 	a.log.Debug("message: exact historical context source retained", "module", "message",
 		"operation_id", job.op.operationID, "source_digest", plan.SourceDigest,
 		"retained_excerpts", seal.Kept, "retained_source_bytes", seal.KeptBytes,
+		"first_kept_id", firstKept, "last_kept_id", lastKept,
+		"source_placeholders", strings.Count(plan.Source, "⟦R"), "narrative_placeholders", strings.Count(narrative, "⟦R"),
 		"dropped_excerpts", seal.Dropped, "chain_dropped_excerpts", seal.TotalDropped,
 		"narrative_source_bytes", len(plan.Source), "sealed_summary_bytes", len(summary), "limit_bytes", seal.Limit,
 		"summary_source_view", plan.SourceView, "summary_source_view_digest", summaryPreparationDigest(plan.Source),
