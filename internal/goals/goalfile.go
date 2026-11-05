@@ -88,6 +88,9 @@ type childRecord struct {
 	// CancelCause is why the goal asked this child to stop while it was still
 	// outstanding (goal_stopped, goal_completed).
 	CancelCause string `json:"cancel_cause,omitempty"`
+	// TagOperationID is the tool call operation that added a running command
+	// job to the goal by a tag; such a link has no parent operation.
+	TagOperationID seam.OpaqueID `json:"tag_operation_id,omitempty"`
 }
 
 // goal is one loaded goal file.

@@ -38,6 +38,6 @@ func sessionBudgetAlerts(source sessionBudgetSource) func(context.Context) []sea
 // the usage store.
 func installSessionBudgetAlerts(store *alerts.Store, policy any) {
 	if source, ok := policy.(sessionBudgetSource); ok {
-		store.SetDerivedEvents(sessionBudgetAlerts(source))
+		store.AddDerivedEvents(sessionBudgetAlerts(source))
 	}
 }

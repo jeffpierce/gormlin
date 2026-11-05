@@ -28,12 +28,13 @@ func (s *Store) Record(event seam.AlertEvent) {
 	s.log.Info("alerts event recorded", "module", "alerts", "event_id", event.ID, "event_kind", event.EventKind, "policy_park", event.PolicyParkID)
 }
 
-// SetDerivedEvents installs a source of events that its owner derives from its
-// own durable record on every read (the usage log's session-budget crossings),
-// so they are the same after a restart. Install it before the deliveries start.
-func (s *Store) SetDerivedEvents(source func(context.Context) []seam.AlertEvent) {
+// AddDerivedEvents installs a source of events that its owner derives from its
+// own durable record on every read (the usage log's session-budget crossings,
+// the goal files' blocked goals), so they are the same after a restart. Install
+// each before the deliveries start.
+func (s *Store) AddDerivedEvents(source func(context.Context) []seam.AlertEvent) {
 	s.mu.Lock()
-	s.derived = source
+	s.derived = append(s.derived, source)
 	s.mu.Unlock()
 }
 
@@ -68,9 +69,9 @@ func (s *Store) events() ([]seam.AlertEvent, error) {
 		byID[e.ID] = e
 	}
 	s.mu.Lock()
-	source := s.derived
+	sources := append([]func(context.Context) []seam.AlertEvent(nil), s.derived...)
 	s.mu.Unlock()
-	if source != nil {
+	for _, source := range sources {
 		for _, e := range source(context.Background()) {
 			byID[e.ID] = e
 		}
@@ -82,9 +83,7 @@ func (s *Store) events() ([]seam.AlertEvent, error) {
 	s.mu.Unlock()
 	out := make([]seam.AlertEvent, 0, len(byID))
 	for _, e := range byID {
-		if e.EventKind == seam.AlertTaskHolding {
-			e.NoticeTitle, e.NoticeBody = holdNotice(e.Reason)
-		}
+		e.NoticeTitle, e.NoticeBody = noticeText(e)
 		out = append(out, e)
 	}
 	sort.Slice(out, func(i, j int) bool {

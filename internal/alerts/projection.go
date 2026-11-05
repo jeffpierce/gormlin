@@ -46,7 +46,8 @@ func (s *Store) attachDiscordReceipts(events []seam.AlertEvent) {
 	}
 }
 
-// badge counts operator holds (held DAG jobs) and recorded policy parks.
+// badge counts operator holds (held DAG jobs), blocked goals and recorded
+// policy parks.
 func (s *Store) badge(preferences []seam.AlertPreference, events []seam.AlertEvent) seam.AlertBadgeObservation {
 	out := seam.AlertBadgeObservation{Observed: true}
 	if preferenceEnabled(preferences, seam.AlertTaskHolding, seam.AlertBadge) {
@@ -57,6 +58,14 @@ func (s *Store) badge(preferences []seam.AlertPreference, events []seam.AlertEve
 		}
 	} else {
 		out.Reason = "The badge preference excludes current task holds."
+	}
+	// A blocked goal waits on the operator the same way: one per block.
+	if preferenceEnabled(preferences, seam.AlertGoalBlocked, seam.AlertBadge) {
+		for _, event := range events {
+			if event.EventKind == seam.AlertGoalBlocked {
+				out.WaitingCount++
+			}
+		}
 	}
 	if !preferenceEnabled(preferences, seam.AlertCeilingReached, seam.AlertBadge) {
 		return out

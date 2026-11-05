@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 
+	"github.com/jeffpierce/gormlin/internal/alerts"
 	"github.com/jeffpierce/gormlin/internal/goalruntime"
 	"github.com/jeffpierce/gormlin/internal/provider/codex"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -12,10 +13,16 @@ import (
 	toolgoals "github.com/jeffpierce/gormlin/internal/tools/goals"
 )
 
-// registerGoalTools mounts the goal tool family and routes Codex's native plan
-// updates into the conversation's active goal.
-func registerGoalTools(registry *tools.Registry, runtime *goalruntime.Runtime, coords coordinateReader, endpoint seam.SurfaceEndpoint, log *slog.Logger) {
+// registerGoalTools mounts the goal tool family, routes Codex's native plan
+// updates into the conversation's active goal, and makes each blocked goal an
+// alert event (badge, in-app notice and toast). It runs before the alert
+// deliveries start, so a block that existed before this start is primed and not
+// toasted again.
+func registerGoalTools(registry *tools.Registry, runtime *goalruntime.Runtime, coords coordinateReader, alertStore *alerts.Store, endpoint seam.SurfaceEndpoint, log *slog.Logger) {
 	toolgoals.Register(registry)
+	if alertStore != nil {
+		alertStore.AddDerivedEvents(runtime.BlockedGoalAlerts)
+	}
 	codex.SetPlanObserver(func(ctx context.Context, conversationID string, steps []codex.PlanStep) (bool, error) {
 		return applyCodexPlan(ctx, runtime, coords, endpoint, log.With("module", "goals"), conversationID, steps)
 	})

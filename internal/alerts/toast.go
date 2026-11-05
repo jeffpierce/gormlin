@@ -170,8 +170,8 @@ func (d *ToastDelivery) deliver(ctx context.Context) {
 	}
 }
 func toastText(event seam.AlertEvent) (string, string) {
-	if event.EventKind == seam.AlertTaskHolding {
-		return holdNotice(event.Reason)
+	if event.EventKind == seam.AlertTaskHolding || event.EventKind == seam.AlertGoalBlocked {
+		return noticeText(event)
 	}
 	if event.EventKind == seam.AlertAgentNotify {
 		return event.Title, event.Reason
@@ -186,5 +186,5 @@ var _ = (*ToastDelivery)(nil)
 
 // toastSends names the event kinds the OS toast channel notifies.
 func toastSends(kind seam.AlertEventKind) bool {
-	return kind == seam.AlertTaskHolding || kind == seam.AlertCeilingReached || kind == seam.AlertSessionBudget || kind == seam.AlertAgentNotify
+	return kind == seam.AlertTaskHolding || kind == seam.AlertCeilingReached || kind == seam.AlertSessionBudget || kind == seam.AlertAgentNotify || kind == seam.AlertGoalBlocked
 }

@@ -171,7 +171,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 		goalInventory = w.providers.ModelDiscovery
 	}
 	goalHost.SetCommandKickoff(goalCommandKickoff(w.ctx, w.store, goalHost, d.configAuthority, goalInventory, w.surface.Endpoint))
-	registerGoalTools(w.registry, goalHost, w.store, w.surface.Endpoint, w.log)
+	registerGoalTools(w.registry, goalHost, w.store, toastDelivery.store, w.surface.Endpoint, w.log)
 	contextHost.register(w.registry, authority)
 	contextHost.recover(w.ctx, authority, w.surface.Endpoint)
 	configureUsageActivity(w.store, usageStore, authority)

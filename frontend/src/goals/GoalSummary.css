@@ -12,3 +12,5 @@
 .goalRuns__link { padding: 0; border: 0; background: transparent; color: var(--color-text-link, var(--color-text-emphasis)); font: inherit; text-decoration: underline; cursor: pointer; text-align: left; }
 .goalRuns__state { color: var(--color-text-secondary); white-space: nowrap; }
 .goalRuns__more { margin: 0; color: var(--color-text-secondary); font-size: var(--font-size-14); }
+.goalRuns__name { color: var(--color-text-primary); overflow-wrap: anywhere; }
+.goalRuns__tag { color: var(--color-text-secondary); }

@@ -87,6 +87,7 @@ export interface AlertEvent {
   readonly policy_park_id?: string;
   readonly operation_id?: string;
   readonly conversation_id?: string;
+  readonly goal_id?: string;
   readonly reason?: string;
   readonly title?: string;
   readonly notice_title?: string;
@@ -95,7 +96,7 @@ export interface AlertEvent {
   readonly discord_delivery?: AlertDeliveryReceipt;
 }
 
-export type AlertEventKind = 'dag:task_holding' | 'tokens:ceiling_reached' | 'dag:task_failed' | 'dag:completed' | 'tokens:budget' | 'agent:notify';
+export type AlertEventKind = 'dag:task_holding' | 'tokens:ceiling_reached' | 'dag:task_failed' | 'dag:completed' | 'tokens:budget' | 'agent:notify' | 'goal:blocked';
 
 export interface AlertMoneyCeiling {
   readonly rule: MoneyLimitRule;

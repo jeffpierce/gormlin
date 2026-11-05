@@ -33,12 +33,19 @@ type GoalStepUpdate struct {
 	Status GoalStepStatus `json:"status"`
 }
 
-// GoalRunRef is one Jobs run recorded for a goal (stamped at submission).
+// GoalRunRef is one job of a goal: a Jobs run recorded for it (stamped at
+// submission or tagged while running) or one of its command job children.
 type GoalRunRef struct {
 	RunID     OpaqueID  `json:"run_id"`
 	Title     string    `json:"title"`
 	State     string    `json:"state"`
 	CreatedAt time.Time `json:"created_at"`
+	// Kind is "command" for a command job (RunID is its job id); empty for a
+	// Jobs run.
+	Kind string `json:"kind,omitempty"`
+	// Tagged means the job was added to the goal while it ran instead of being
+	// started by the goal's own work.
+	Tagged bool `json:"tagged,omitempty"`
 }
 
 // GoalRunLister reads every Jobs run recorded for a goal, newest first, at
