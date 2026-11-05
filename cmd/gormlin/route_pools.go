@@ -56,17 +56,24 @@ func (r autoRouteInventory) AutoRoute(ctx context.Context, choice seam.RouteMode
 	if r.models == nil {
 		return out, nil
 	}
-	observed, err := r.models.ReadRoute(ctx, snapshot.Revision, modeldiscovery.RouteCoordinate{
-		AccountID: current.AccountID, RouteInstanceID: current.RouteInstanceID, RouteTypeID: current.RouteTypeID,
-		RouteGeneration: current.RouteGeneration, CredentialReference: current.CredentialReference})
-	switch {
-	case err != nil:
-		out.Cause = "model_inventory_read_failed"
-	case observed.LastSuccess == nil:
-		out.Cause = "model_list_not_read"
-	default:
+	coordinate := modeldiscovery.RouteCoordinate{AccountID: current.AccountID, RouteInstanceID: current.RouteInstanceID,
+		RouteTypeID: current.RouteTypeID, RouteGeneration: current.RouteGeneration, CredentialReference: current.CredentialReference}
+	if observed, err := r.models.ReadRoute(ctx, snapshot.Revision, coordinate); err == nil && observed.LastSuccess != nil {
 		out.Listed, out.Cause = true, ""
 		out.ObservationID, out.Models = observed.LastSuccess.ID, observed.LastSuccess.Models
+		return out, nil
+	}
+	// No list retained yet (just after start, or a listing still in flight):
+	// join or start the same exact route listing the model picker runs.
+	fresh, err := r.models.RefreshRoute(ctx, snapshot.Revision, coordinate)
+	switch {
+	case err != nil:
+		out.Cause = "model_listing_failed:" + modeldiscovery.ListingFailureCause(err)
+	case fresh.Outcome != modeldiscovery.Success:
+		out.Cause = "model_listing_" + string(fresh.Outcome) + ":" + fresh.Cause
+	default:
+		out.Listed, out.Cause = true, ""
+		out.ObservationID, out.Models = fresh.ID, fresh.Models
 	}
 	return out, nil
 }

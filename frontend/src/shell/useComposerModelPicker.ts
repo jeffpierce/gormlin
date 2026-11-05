@@ -41,12 +41,19 @@ export function useComposerModelPicker(client: HostClient, topology: ProviderTop
     window.addEventListener(ROUTE_POOLS_CHANGED, load);
     return () => { live = false; window.removeEventListener(ROUTE_POOLS_CHANGED, load); };
   }, [client]);
-  const auto = useAutoRouteOption(client, topology.view, selectedChoice);
+  // The observation of the model list this menu shows for the selected route: when it changes, Auto is read again,
+  // so an Auto read that raced the first listing after start does not stay "not read yet".
+  const [routeObservation, setRouteObservation] = useState('');
+  const auto = useAutoRouteOption(client, topology.view, selectedChoice, routeObservation);
   const savedPoolId = selectedChoice?.pool_id === AUTO_POOL_ID ? undefined : selectedChoice?.pool_id;
   // Auto and the pool rows join the route rows inside the one option list, so the menu, the chip and choose() all see the same rows.
   const poolRows = useMemo(() => {
     const rows = [auto, ...(read?.pools ?? []).map(poolModelOption)];
     return savedPoolId && !rows.some((row) => row.routeModel?.pool_id === savedPoolId) ? [...rows, savedPoolOption(savedPoolId, read)] : rows;
   }, [auto, read, savedPoolId]);
-  return useComposerModelOptions(client, topology, refreshTopology, selectedChoice, selectRouteModel, activeConversationId, activeAgentId, allowPreference, poolRows);
+  const picker = useComposerModelOptions(client, topology, refreshTopology, selectedChoice, selectRouteModel, activeConversationId, activeAgentId, allowPreference, poolRows);
+  const observed = picker.options.find((option) => option.routeModel && !option.routeModel.pool_id && !option.unavailableReason
+    && option.routeModel.route_instance_id === selectedChoice?.route_instance_id)?.routeModel?.observation_id ?? '';
+  useEffect(() => { setRouteObservation(observed); }, [observed]);
+  return picker;
 }

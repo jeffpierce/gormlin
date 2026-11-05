@@ -39,8 +39,10 @@ function autoOption(base: RouteModelChoice | null, read: AutoRead | null, view: 
 }
 
 /** The chat menu's Auto row for the selected account route. The host builds Auto (routing.Pools.Auto) from that
- * route's models with the declared tier table; it is re-read when the route's model list or the configuration changes. */
-export function useAutoRouteOption(client: HostClient, view: ProviderTopology | null, selected: RouteModelChoice | null): ComposerModelOption {
+ * route's models with the declared tier table. It is re-read when the menu's model list for that route changes
+ * (inventoryKey: its observation), when a listing reply arrives for the route, or when the configuration changes. */
+export function useAutoRouteOption(client: HostClient, view: ProviderTopology | null, selected: RouteModelChoice | null,
+  inventoryKey: string): ComposerModelOption {
   const base = autoBase(selected);
   const key = base ? JSON.stringify([base.account_id, base.route_instance_id, base.route_type_id, base.billing_lane_id, base.execution_mode]) : '';
   const baseRef = useRef(base);
@@ -60,7 +62,7 @@ export function useAutoRouteOption(client: HostClient, view: ProviderTopology | 
     load();
     const stop = subscribeRouteModelInventory((reply) => { if (reply.route_instance_id === baseRef.current?.route_instance_id) load(); });
     return () => { live = false; stop(); };
-  }, [client, key, generation, revision]);
+  }, [client, key, generation, revision, inventoryKey]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   return useMemo(() => autoOption(base, read?.key === key ? read : null, view), [key, read, view, selected]);
 }
