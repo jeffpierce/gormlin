@@ -19,8 +19,8 @@ func (s *Store) insertWakeInbox(f *flightMemory, producer seam.WorkProducerIdent
 	if origin != "agent" && origin != "job" && origin != "wake" && !goalProducer && !(origin == "operator" && producer.Kind == "review.feedback") {
 		return admissionProtocol("inbox_origin", "Invalid producer inbox origin.")
 	}
-	if cmd.InboxChildResult != nil && (origin != "agent" || cmd.InboxChildResult.Kind != seam.InboxChildResultV1) {
-		return admissionProtocol("inbox_child_result", "Only an agent wake may declare a child result, and only of a known kind.")
+	if cmd.InboxChildResult != nil && (origin != "agent" || cmd.InboxChildResult.Kind != seam.InboxChildResultV1 || cmd.InboxChildResult.ResultID == "") {
+		return admissionProtocol("inbox_child_result", "Only an agent wake may declare a child result, of a known kind and with its result id.")
 	}
 	if source == "" {
 		source = fmt.Sprintf("%s %s", producer.Kind, producer.ResourceID)

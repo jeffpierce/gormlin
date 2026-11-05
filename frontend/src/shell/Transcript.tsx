@@ -194,7 +194,7 @@ function TranscriptSegmentView<TToolCall>({ segment, renderToolCall, parentConve
       data-context-menu-message-content=""
       data-context-menu-message-id={segment.itemID} data-context-menu-markdown={markdownText(segment.segments)} data-context-menu-failed={failed ? 'true' : 'false'}>
       <strong>{label}{segment.transport === 'discord' && <DiscordMark />}</strong>
-      {segment.childResult !== undefined ? <ChildResultCard declaration={segment.childResult} itemID={segment.itemID} rawText={markdownText(segment.segments)}
+      {segment.childResult !== undefined ? <ChildResultCard declaration={segment.childResult} itemID={segment.itemID} content={markdownText(segment.segments)}
         onOpen={onOpenChildResult} parentConversationId={parentConversationId} parentMessageId={parentMessageId} onOpenLink={onOpenLink} />
         : segment.segments.map((part) => <TranscriptSegmentView key={part.id} segment={part} renderToolCall={renderToolCall}
         parentConversationId={parentConversationId} parentMessageId={parentMessageId} onOpenChildResult={onOpenChildResult}
@@ -226,7 +226,7 @@ function TranscriptSegmentView<TToolCall>({ segment, renderToolCall, parentConve
       {segment.transport === 'discord' && <strong><DiscordMark /></strong>}
       {segment.deliveryState !== 'delivered' && <strong>Delivery unconfirmed</strong>}
       {segment.origin !== 'operator' && <strong>{segment.origin === 'agent' ? 'Worker result' : segment.origin === 'job' ? 'Job result' : 'Automated input'}{segment.editedBy ? ' · edited by you' : ''}</strong>}
-      {segment.childResult !== undefined ? <ChildResultCard declaration={segment.childResult} itemID={segment.itemIDs[0] ?? segment.id} rawText={segment.text}
+      {segment.childResult !== undefined ? <ChildResultCard declaration={segment.childResult} itemID={segment.itemIDs[0] ?? segment.id} content={segment.text}
         onOpen={onOpenChildResult} parentConversationId={parentConversationId} parentMessageId={parentMessageId} onOpenLink={onOpenLink} />
         : segment.origin === 'operator' ? <TranscriptPlainText text={segment.text} /> : <TranscriptMarkdown text={segment.text} onOpenLink={onOpenLink} />}
       {segment.images.map((image) => <VerifiedImageView key={image.uri} image={image} alt={image.filename || 'Attached image'} />)}

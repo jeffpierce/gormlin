@@ -122,11 +122,7 @@ func (s *Store) LoadTranscript(ctx context.Context, conversationID seam.OpaqueID
 	if err != nil {
 		return seam.Transcript{}, err
 	}
-	out, err := transcriptToSeam(t)
-	if err == nil {
-		s.declareLegacyChildResults(ctx, &out)
-	}
-	return out, err
+	return transcriptToSeam(t)
 }
 
 // EnsureStandingMain forwards to the concrete standing authority.

@@ -1,40 +1,69 @@
-import type { InboxChildResult, InboxChildResultKind, Outcome } from '../bridge/generated/conversationInbox.gen';
+import type { InboxChildResultKind } from '../bridge/generated/conversationInbox.gen';
+import { ChildResultDeliveryShape, ChildResultInputSchema, type ChildResultInput, type Outcome } from '../bridge/generated/childResult.gen';
 import { reportActiveUIEvent } from '../diagnostic/uiEvent';
 
 const KIND: InboxChildResultKind = 'child_result.v1';
 // Exhaustive over the generated union, so a new host outcome fails tsc here.
 const OUTCOMES: Record<Outcome, true> = { completed: true, failed: true, cancelled: true, held: true, interrupted: true };
 
-export type ChildResultDeclaration =
-  | { readonly ok: true; readonly card: InboxChildResult }
+/** What the card shows, derived from the item's own Content on each render. */
+export interface ChildResultFacts {
+  readonly resultID: string;
+  readonly outcome: Outcome;
+  readonly finalText: string;
+  readonly note: string;
+  readonly toolCalls: number;
+  /** The child's standing agent id, shown until its label is read. */
+  readonly agentID: string;
+}
+
+export type ChildResultDecode =
+  | { readonly ok: true; readonly facts: ChildResultFacts }
   | { readonly ok: false; readonly cause: string; readonly resultID?: string };
 
+type Delivered = ChildResultInput['observation'];
 const object = (value: unknown): Record<string, unknown> | undefined =>
   typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
-const optionalText = (value: unknown): boolean => value === undefined || typeof value === 'string';
 const shown = (value: unknown): string => (JSON.stringify(value) ?? String(value)).slice(0, 80);
+const count = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 
-/** The host declared an inbox item a child result (InboxItem.child_result or a
- * control link's inbox_child_result). Decode that declaration; the item's own
- * text is never read to find out what it is. */
-export function decodeChildResult(value: unknown): ChildResultDeclaration {
-  const marker = object(value);
+/** The host declared an inbox item a child result (InboxItem.child_result, or a
+ * control link's inbox_child_result: kind and result_id only). Decode the
+ * item's own Content as that declared kind, the host's ChildResultInput in the
+ * final_text_only.v1 shape. Text without a declaration is never decoded. */
+export function decodeChildResult(declaration: unknown, content: string): ChildResultDecode {
+  const marker = object(declaration);
   if (marker === undefined) return { ok: false, cause: 'the declaration is not an object' };
   const id = marker.result_id;
   const resultID = typeof id === 'string' && id !== '' && id.length <= 512 ? id : undefined;
-  const fail = (cause: string): ChildResultDeclaration => ({ ok: false, cause, resultID });
+  const fail = (cause: string): ChildResultDecode => ({ ok: false, cause, resultID });
   if (marker.kind !== KIND) return fail(`unknown kind ${shown(marker.kind)}`);
   if (resultID === undefined) return fail('it has no result_id');
-  if (typeof marker.agent !== 'string' || marker.agent === '') return fail('it names no agent');
-  if (typeof marker.outcome !== 'string' || !Object.prototype.hasOwnProperty.call(OUTCOMES, marker.outcome)) return fail(`unknown outcome ${shown(marker.outcome)}`);
-  if (!optionalText(marker.title) || !optionalText(marker.final_text) || !optionalText(marker.final_text_note)) return fail('a text field is not text');
-  if (typeof marker.tool_calls !== 'number' || !Number.isSafeInteger(marker.tool_calls) || marker.tool_calls < 0) return fail('tool_calls is not a count');
-  return { ok: true, card: marker as unknown as InboxChildResult };
+  let parsed: unknown;
+  try { parsed = JSON.parse(content); } catch { return fail('its content is not the delivered JSON'); }
+  const input = object(parsed) as Partial<ChildResultInput> | undefined;
+  if (input?.schema_version !== ChildResultInputSchema) return fail(`its content has schema ${shown(input?.schema_version)}`);
+  const observation = object(input.observation) as Partial<Delivered> | undefined;
+  if (observation === undefined || observation.result_id !== resultID) return fail(`its content belongs to result ${shown(observation?.result_id)}`);
+  const outcome = observation.outcome;
+  if (typeof outcome !== 'string' || !Object.prototype.hasOwnProperty.call(OUTCOMES, outcome)) return fail(`unknown outcome ${shown(outcome)}`);
+  const transcript = object(observation.transcript) as Partial<Delivered['transcript']> | undefined;
+  if (transcript === undefined) return fail('it was delivered as the full transcript, before final_text_only.v1');
+  if (transcript.delivery !== ChildResultDeliveryShape) return fail(`unknown delivery ${shown(transcript.delivery)}`);
+  if (!count(transcript.tool_calls)) return fail('tool_calls is not a count');
+  if (transcript.final_text_note !== undefined && typeof transcript.final_text_note !== 'string') return fail('final_text_note is not text');
+  const blocks = object(observation.response)?.blocks;
+  if (observation.response !== undefined && !Array.isArray(blocks)) return fail('its response has no blocks');
+  const texts = (Array.isArray(blocks) ? blocks : []).map(object)
+    .filter((block) => block?.type === 'text' && typeof block.text === 'string').map((block) => block!.text as string);
+  const agentID = typeof object(observation.child)?.standing_agent_id === 'string' ? object(observation.child)!.standing_agent_id as string : '';
+  return { ok: true, facts: { resultID, outcome: outcome as Outcome, finalText: texts.join('\n'), note: transcript.final_text_note ?? '', toolCalls: transcript.tool_calls, agentID } };
 }
 
 const reported = new Set<string>();
 
-/** WARN receipt for a declared child result the transcript cannot draw; once per item and cause. */
+/** WARN receipt for a declared child result the transcript cannot draw; once
+ * per item and cause per session, at most 256 remembered. */
 export function reportUndecodableChildResult(itemID: string, failure: { readonly cause: string; readonly resultID?: string }): void {
   const key = `${itemID}\u0000${failure.cause}`;
   if (reported.has(key)) return;

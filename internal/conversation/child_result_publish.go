@@ -60,7 +60,7 @@ func (s *Store) PublishChildResultWithHook(ctx context.Context, producer *WorkPr
 	logChildDeliveryShape(s, obs, shaped, wakeInput)
 	childID := obs.ChildWorkOriginID
 	wakeCmd := seam.WakeCreateCommand{CommandID: seam.NewOpaqueID(), ProducerRevision: cmd.ProducerRevision, ParentWorkOriginID: &childID, Source: cmd.Parent, Destination: cmd.Parent, Binding: cmd.Binding, RouteModel: cmd.RouteModel, ExpectedConfigRevision: cmd.ExpectedConfigRevision, Input: wakeInput, OriginalAttachment: cmd.OriginalAttachment,
-		InboxOrigin: "agent", InboxSourceRef: "child result " + string(obs.ResultID), InboxChildResult: s.childResultMarker(ctx, st, obs)}
+		InboxOrigin: "agent", InboxSourceRef: "child result " + string(obs.ResultID), InboxChildResult: childResultDeclaration(obs.ResultID)}
 	// This shared helper validates actual producer, current parent CAS,
 	// and source provenance, and admits the parent inbox item.
 	wake, err := s.admitChildResultWake(ctx, producer, wakeCmd)

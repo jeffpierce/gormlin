@@ -449,12 +449,6 @@ export type InboxBoundary = 'tool_round';
 export interface InboxChildResult {
   readonly kind: InboxChildResultKind;
   readonly result_id: string;
-  readonly title?: string;
-  readonly agent: string;
-  readonly outcome: Outcome;
-  readonly final_text?: string;
-  readonly final_text_note?: string;
-  readonly tool_calls: number;
 }
 
 export type InboxChildResultKind = 'child_result.v1';

@@ -23,7 +23,7 @@ func (s *Store) HydrateConversation(ctx context.Context, coord seam.AttachmentCo
 	if err != nil {
 		return out, err
 	}
-	s.declareLegacyChildResults(ctx, &out.Transcript)
+	s.declareLegacyChildResults(&out.Transcript)
 	out.SnapshotSequence = journalLatestSequence(string(coord.ConversationID))
 	preference := s.readAgentModelPreference(ctx, coord.Endpoint, coord.ConversationID)
 	choice, err := readModelChoice(ctx, coord.ConversationID, preference, s.log)
