@@ -121,8 +121,9 @@ func (r *agentPresenceRuntime) reportAgentRefusals(observed configuredAgentRoute
 				r.log.Info("agent.presence.assignment_pending", "module", "agents", "standing_agent_id", id,
 					"config_revision", observed.configRevision, "catalog_revision", observed.catalogRevision, "cause", cause)
 			} else if _, unreadable := observed.refusals[id]; unreadable {
-				r.log.Warn(unreadableAgentAdvice(id), "effect", "agent_is_not_started_or_routed_until_its_definition_is_removed_or_fixed", "module", "agents",
-					"standing_agent_id", id, "config_revision", observed.configRevision, "catalog_revision", observed.catalogRevision, "cause", cause)
+				r.log.Warn("agent.definition.unreadable", "effect", "agent_is_not_started_or_routed_until_its_definition_is_removed_or_fixed",
+					"action", unreadableAgentAction(id), "module", "agents", "standing_agent_id", id,
+					"config_revision", observed.configRevision, "catalog_revision", observed.catalogRevision, "cause", cause)
 			} else {
 				r.log.Warn("agent.presence.assignment_refused", "effect", "standing_agent_not_assigned_a_route", "module", "agents", "standing_agent_id", id,
 					"config_revision", observed.configRevision, "catalog_revision", observed.catalogRevision, "cause", cause)
@@ -139,13 +140,13 @@ func (r *agentPresenceRuntime) reportAgentRefusals(observed configuredAgentRoute
 	r.reported = next
 }
 
-// unreadableAgentAdvice is the warning for an agent whose definition can't be
-// read, saying what the operator does about it. Admin offers no Delete for Prime.
-func unreadableAgentAdvice(id seam.OpaqueID) string {
+// unreadableAgentAction is what the operator does about an agent whose
+// definition can't be read. Admin offers no Delete for Prime.
+func unreadableAgentAction(id seam.OpaqueID) string {
 	if id == seam.StandingAgentID {
-		return "agent definition unreadable; fix its agents entry in Admin > Memory Bank"
+		return "fix its agents entry in Admin > Memory Bank"
 	}
-	return "agent definition unreadable; delete it in Admin > Agents or fix its agents entry in Admin > Memory Bank"
+	return "delete it in Admin > Agents or fix its agents entry in Admin > Memory Bank"
 }
 
 func samePresenceRoute(a, b seam.StandingRoute) bool {
