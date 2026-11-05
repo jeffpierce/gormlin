@@ -3,6 +3,7 @@ package conversation
 import (
 	"context"
 	"strings"
+	"sync"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -36,6 +37,11 @@ func (s *Store) childResultMarker(ctx context.Context, st *childState, obs seam.
 		"outcome", obs.Outcome, "title_present", title != "", "final_text_bytes", len(marker.FinalText), "final_text_note_present", marker.FinalTextNote != "", "tool_calls", marker.ToolCalls)
 	return marker
 }
+
+// legacyChildMarkers keeps each backfilled declaration by result id for the
+// process. A captured result does not change, and every model turn loads its
+// transcript, which must not reshape each child transcript again.
+var legacyChildMarkers sync.Map
 
 // declareLegacyChildResults declares, on a loaded transcript, the child results
 // this host published before inbox items carried the declaration. The authority
@@ -86,7 +92,12 @@ func (s *Store) declareLegacyChildResults(ctx context.Context, t *seam.Transcrip
 		}
 		var m *seam.InboxChildResult
 		if obs, ok := byItem[itemID]; ok {
-			m = s.childResultMarker(ctx, st, obs)
+			if cached, hit := legacyChildMarkers.Load(obs.ResultID); hit {
+				m = cached.(*seam.InboxChildResult)
+			} else {
+				m = s.childResultMarker(ctx, st, obs)
+				legacyChildMarkers.Store(obs.ResultID, m)
+			}
 		}
 		markers[itemID] = m
 		return m
