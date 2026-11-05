@@ -91,7 +91,7 @@ func (a *Authority) relaxTrustedLocalPlan(plan ActivationPlan, source SourceReco
 		return plan
 	}
 	args := []any{
-		"module", "credential", "source_kind", source.Kind,
+		"source_kind", source.Kind,
 		"credential_reference_id", safeLogID(plan.Target.ReferenceID),
 		"account_id", safeLogID(plan.Target.AccountID), "source_id", safeLogID(source.SourceID),
 		"source_revision", source.Revision,
