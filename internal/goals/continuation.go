@@ -63,7 +63,7 @@ func (s *Store) EvaluateGoalBoundary(ctx context.Context, obs seam.GoalContinuat
 		BoundaryCommandID: obs.BoundaryCommandID, Outcome: seam.GoalBoundaryContinueReady, Target: target, BudgetObservations: cloneBudgetObservations(obs.Budgets),
 		OutstandingDAGRuns: append([]seam.GoalDAGRunObservation(nil), obs.OutstandingDAGRuns...), RecordedAt: obs.ObservedAt.UTC()}
 	before := g.body.State
-	state, blocker := before, g.body.Blocker
+	state, blocker, stalled := before, g.body.Blocker, 0
 	if blocker == nil {
 		blocker = obs.Blocker
 	}
@@ -93,7 +93,12 @@ func (s *Store) EvaluateGoalBoundary(ctx context.Context, obs seam.GoalContinuat
 			decision.Outcome = seam.GoalBoundaryJoinInbox
 			decision.ExistingInboxItems = append([]seam.OpaqueID(nil), obs.PendingInboxItemIDs...)
 		default:
-			decision.ContinuationCommand = seam.NewOpaqueID()
+			if stalled = noProgressRun(g, obs.BoundaryOperationID, obs.ObservedAt.UTC()); stalled >= maxNoProgressContinuations {
+				decision.Outcome, decision.Reason = seam.GoalBoundaryNotActive, noProgressBlockerKind
+				blocker, state = noProgressBlocker(stalled), seam.GoalBlocked
+			} else {
+				decision.ContinuationCommand = seam.NewOpaqueID()
+			}
 		}
 	}
 	for _, b := range obs.Budgets {
@@ -111,7 +116,13 @@ func (s *Store) EvaluateGoalBoundary(ctx context.Context, obs seam.GoalContinuat
 		"boundary_command_id", obs.BoundaryCommandID, "outcome", decision.Outcome,
 		"reason", decision.Reason, "state", state, "pending_inbox_count", len(obs.PendingInboxItemIDs),
 		"outstanding_child_count", len(obs.OutstandingChildWork), "ended_child_dropped_count", endedChildren,
-		"outstanding_dag_run_count", len(obs.OutstandingDAGRuns))
+		"outstanding_dag_run_count", len(obs.OutstandingDAGRuns), "no_progress_count", stalled)
+	if stalled >= maxNoProgressContinuations {
+		s.log.Info("goal continuation bound reached", "module", "goals", "receipt", true, "goal_id", obs.GoalID, "goal_revision", rev,
+			"decision_id", decision.DecisionID, "boundary_operation_id", obs.BoundaryOperationID, "count", stalled,
+			"bound", maxNoProgressContinuations, "state", state, "blocker", noProgressBlockerKind,
+			"effect", "no further continuation; the goal is blocked until the operator resumes or stops it")
+	}
 	return decision, nil
 }
 

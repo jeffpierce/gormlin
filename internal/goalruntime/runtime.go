@@ -214,7 +214,7 @@ func (r *Runtime) ApplyGoal(ctx context.Context, command seam.GoalCommand, calle
 			err = errors.Join(err, endErr)
 		}
 	}
-	if r.kickoff != nil && !caller.DeferKickoff && (receipt.Action == seam.GoalCreate || receipt.Action == seam.GoalResume) && receipt.State == seam.GoalActive {
+	if r.kickoff != nil && !caller.DeferKickoff && (receipt.Action == seam.GoalCreate || receipt.Action == seam.GoalResume) && receipt.State == seam.GoalActive && !r.creatingOperationObserves(ctx, receipt, caller) {
 		if kickoffErr := r.kickoff(ctx, receipt, caller); kickoffErr != nil {
 			recordCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 			recordErr := r.store.RecordCommandContinuationFailure(recordCtx, receipt, kickoffErr.Error())
