@@ -38,9 +38,11 @@ func (s *Store) childResultMarker(ctx context.Context, st *childState, obs seam.
 	return marker
 }
 
-// legacyChildMarkers keeps each backfilled declaration by result id for the
-// process. A captured result does not change, and every model turn loads its
-// transcript, which must not reshape each child transcript again.
+// legacyChildMarkers keeps, by inbox item id, what a backfill decided for the
+// process: the declaration, or nil for an agent item no publication names (a
+// teams message). A captured result does not change, and transcripts are loaded
+// on every model turn and hydration, which must not reshape each child
+// transcript again.
 var legacyChildMarkers sync.Map
 
 // declareLegacyChildResults declares, on a loaded transcript, the child results
@@ -72,34 +74,38 @@ func (s *Store) declareLegacyChildResults(ctx context.Context, t *seam.Transcrip
 	if candidates == 0 {
 		return
 	}
-	st, err := s.children()
-	if err != nil {
-		childLog(s).Warn("conversation.child.result_marker_backfill_unavailable", "module", "conversation", "conversation_id", t.Conversation.ConversationID, "candidates", candidates, "cause", err.Error(), "effect", "older child results show as plain worker text")
-		return
-	}
-	byItem := map[seam.OpaqueID]seam.ChildResultObservation{}
-	st.mu.Lock()
-	for id, pub := range st.published {
-		if obs, ok := st.results[id]; ok {
-			byItem[pub.Wake.WorkOriginID] = obs
-		}
-	}
-	st.mu.Unlock()
-	markers := map[seam.OpaqueID]*seam.InboxChildResult{}
+	var st *childState
+	var byItem map[seam.OpaqueID]seam.ChildResultObservation
+	fresh, unavailable := 0, false
 	declare := func(itemID seam.OpaqueID) *seam.InboxChildResult {
-		if m, seen := markers[itemID]; seen {
-			return m
+		if cached, hit := legacyChildMarkers.Load(itemID); hit {
+			return cached.(*seam.InboxChildResult)
+		}
+		if unavailable {
+			return nil
+		}
+		if byItem == nil {
+			var err error
+			if st, err = s.children(); err != nil {
+				unavailable = true
+				childLog(s).Warn("conversation.child.result_marker_backfill_unavailable", "module", "conversation", "conversation_id", t.Conversation.ConversationID, "candidates", candidates, "cause", err.Error(), "effect", "older child results show as plain worker text")
+				return nil
+			}
+			byItem = map[seam.OpaqueID]seam.ChildResultObservation{}
+			st.mu.Lock()
+			for id, pub := range st.published {
+				if obs, ok := st.results[id]; ok {
+					byItem[pub.Wake.WorkOriginID] = obs
+				}
+			}
+			st.mu.Unlock()
 		}
 		var m *seam.InboxChildResult
 		if obs, ok := byItem[itemID]; ok {
-			if cached, hit := legacyChildMarkers.Load(obs.ResultID); hit {
-				m = cached.(*seam.InboxChildResult)
-			} else {
-				m = s.childResultMarker(ctx, st, obs)
-				legacyChildMarkers.Store(obs.ResultID, m)
-			}
+			m = s.childResultMarker(ctx, st, obs)
 		}
-		markers[itemID] = m
+		legacyChildMarkers.Store(itemID, m)
+		fresh++
 		return m
 	}
 	declared := 0
@@ -131,5 +137,8 @@ func (s *Store) declareLegacyChildResults(ctx context.Context, t *seam.Transcrip
 		}
 		e.WorkingTurns = &working
 	}
-	childLog(s).Debug("conversation.child.result_marker_backfilled", "module", "conversation", "conversation_id", t.Conversation.ConversationID, "candidates", candidates, "declared", declared, "undeclared", candidates-declared)
+	if fresh > 0 {
+		childLog(s).Debug("conversation.child.result_marker_backfilled", "module", "conversation", "conversation_id", t.Conversation.ConversationID,
+			"candidates", candidates, "declared", declared, "undeclared", candidates-declared, "newly_decided", fresh)
+	}
 }
