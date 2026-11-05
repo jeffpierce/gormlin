@@ -33,6 +33,8 @@ export interface BoardSurfaceProps {
   readonly rulingBannerState: RulingBannerState;
   /** The host alerts badge's waiting count when it is observed and fresh: the one count of held runs and parked ceilings. */
   readonly waitingCount?: number;
+  /** The host's running count, the top bar running chip's fact; undefined while unobserved. */
+  readonly runningCount?: number;
   /** Conversations mid-turn right now, from the shell's host work observation. */
   readonly operations?: readonly ActiveWorkItem[];
   readonly catalog?: readonly ConversationCatalogEntry[];
@@ -42,7 +44,7 @@ export interface BoardSurfaceProps {
 
 const taskTitle = (task: DAGTaskSnapshot): string => task.spec.title || task.spec.key;
 
-export function BoardSurface({ active, plane, client, onOpenConversation, onOpenJobs, dismissal, taskActions, observationBody, runEvidence, policyParkFocusId, rulingBannerState, waitingCount, operations = [], catalog = [], spendToday }: BoardSurfaceProps) {
+export function BoardSurface({ active, plane, client, onOpenConversation, onOpenJobs, dismissal, taskActions, observationBody, runEvidence, policyParkFocusId, rulingBannerState, waitingCount, runningCount, operations = [], catalog = [], spendToday }: BoardSurfaceProps) {
   const [detailOpen, setDetailOpen] = useState(false);
   const policyParks = usePolicyParks(client, active);
   const { snapshot } = plane;
@@ -73,7 +75,7 @@ export function BoardSurface({ active, plane, client, onOpenConversation, onOpen
     {run && !snapshot?.runs.some((item) => item.run_id === run.run_id) && <option value={run.run_id}>{run.title || run.run_id} · {run.state}</option>}
   </select></label>;
   return <section className="boardSurface" aria-label="Board control plane">
-    <BoardSummaryCards active={work.active} recent={work.recent} rulings={rulings} spendToday={spendToday} />
+    <BoardSummaryCards running={runningCount} recent={work.recent} rulings={rulings} spendToday={spendToday} />
     <DAGHolds client={client} runId={plane.selectedRunId || undefined} active={active} focusTaskId={plane.selectedTaskId} focusAttemptId={selectedTask?.current_attempt_id ?? null} focusHold={plane.selectedHold}
       projection={snapshot} onRefreshProjection={() => { void plane.refresh(); }} projectionLoading={plane.loading} projectionError={plane.error} globalRulings={rulingBannerState}
       initiallyExpanded holdView={plane.holdView} stuckRunCount={stuckRuns.length}

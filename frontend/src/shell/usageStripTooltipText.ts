@@ -87,6 +87,11 @@ export interface TodayStripTooltipOptions {
   readonly cost?: string;
   readonly pricedAttempts?: number;
   readonly unpricedAttempts?: number;
+  /** From the host's window valuation; undefined when no valuation was read. */
+  readonly apiAttempts?: number;
+  readonly subscriptionAttempts?: number;
+  /** Every provider request today, priced or not. */
+  readonly totalAttempts?: number;
   readonly stale?: boolean;
   readonly asOf?: string | null;
 }
@@ -109,6 +114,15 @@ export function todayStripTooltipText(options: TodayStripTooltipOptions): string
     parts.push(`Spend is shown as ${shownCost ?? 'an estimated amount'}. It is an estimate for ${priced} priced API requests${unpriced > 0 ? `; ${unpriced} requests had no available price` : ''}, not a confirmed billed amount. Local or subscription usage may have no cost evidence.`);
   } else if (shownCost) {
     parts.push(`Spend is shown as ${shownCost}. No supported API price is available for today's usage, so this is not a confirmed billed amount and unpriced does not mean free or $0.00.`);
+  } else if (options.apiAttempts === 0 && (options.totalAttempts ?? 0) > 0) {
+    // No metered API request today: there is no API spend to price, which is not a pricing failure.
+    const total = options.totalAttempts ?? 0;
+    const subscription = Math.min(options.subscriptionAttempts ?? 0, total);
+    const other = total - subscription;
+    const split = other === 0 ? `${total === 1 ? 'It' : `All ${total}`} ran on a subscription plan, which has no per-request price.`
+      : subscription > 0 ? `${subscription} ran on a subscription plan, which has no per-request price; the other ${other} used a local model or never reached a provider.`
+        : `${total === 1 ? 'It' : 'They'} used a local model or never reached a provider.`;
+    parts.push(`No API spend today: none of today's ${total} provider ${total === 1 ? 'request' : 'requests'} used a metered API account. ${split}`);
   } else {
     parts.push('Spend is unpriced, not a confirmed billed amount. No supported API price is available for today\'s usage, so unpriced does not mean free or $0.00.');
   }

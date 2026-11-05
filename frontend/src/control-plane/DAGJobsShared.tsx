@@ -44,11 +44,13 @@ export const ageText = (value: string): string => {
   return `${Math.floor(hours / 24)}d`;
 };
 
-export const elapsedText = (value: string | undefined, state: string): string => {
-  if (!value || terminalTask.has(state)) return '—';
+/** A finished task's elapsed time runs to `ended` (when the host observed its result); without one it is unknown. */
+export const elapsedText = (value: string | undefined, state: string, ended?: string): string => {
+  if (!value || (terminalTask.has(state) && !ended)) return '—';
   const start = new Date(value);
-  if (!Number.isFinite(start.valueOf())) return '—';
-  const seconds = Math.max(0, Math.floor((Date.now() - start.getTime()) / 1000));
+  const end = terminalTask.has(state) && ended ? new Date(ended).getTime() : Date.now();
+  if (!Number.isFinite(start.valueOf()) || !Number.isFinite(end)) return '—';
+  const seconds = Math.max(0, Math.floor((end - start.getTime()) / 1000));
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 };
 

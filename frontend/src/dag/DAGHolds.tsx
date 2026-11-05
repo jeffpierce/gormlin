@@ -88,6 +88,9 @@ export function DAGHolds({ client, runId, projection, onRefreshProjection, proje
       : [];
   const focusedHold = focusHold ? matchingHolds?.[0] : matchingHolds?.find(isActiveHold) ?? matchingHolds?.[0];
   const targetUnavailable = Boolean(focusHold && snapshot && (!targetMatches || exactTargetHold === undefined));
+  // "No hold on this page" is news only for a task waiting on a worker's question. A task left selected in Jobs
+  // (finished, cancelled, pending) has no hold to look for, and the Board shows no selection for it.
+  const focusTaskWaits = snapshot?.run?.tasks.some((task) => task.task_id === focusTaskId && task.state === 'held' && task.reason === 'operator_wait') === true;
   const focusTarget = useRef<HTMLElement | null>(null);
   const focusReplyTarget = useRef<HTMLTextAreaElement | null>(null);
   const requestedFocus = useRef('');
@@ -213,7 +216,7 @@ export function DAGHolds({ client, runId, projection, onRefreshProjection, proje
       {external && more && !holdView && <p className="dagRuns__warning">More holds exist beyond this page. Full hold history remains available in Admin.</p>}
       {retained && <p className="dagRuns__warning">Ruling sent without a reply, retained for hold {retained.hold.hold_id}. Retry exact command and coordinates; it will not be retargeted.</p>}
       {targetUnavailable && <p className="dagRuns__warning">The selected hold is no longer available in this observation. Refresh to check its durable state; no other hold was selected.</p>}
-      {!focusHold && focusTaskId && snapshot && !focusedHold && <p className="dagRuns__warning">The selected task has no hold on this page. Check the hold history or another page.</p>}
+      {!focusHold && focusTaskId && snapshot && !focusedHold && focusTaskWaits && <p className="dagRuns__warning">The selected task has no hold on this page. Check the hold history or another page.</p>}
       {!snapshot ? (policyParkCount ? null : <p className="dagRuns__empty">{reading ? 'Reading durable holds…' : 'No hold snapshot read yet.'}</p>) : displayHolds.length === 0 ? (policyParkCount ? null : <p className="dagRuns__empty">No worker holds on this {settled ? 'history page' : 'active page'}.</p>) : <div>{displayHolds.map((hold) => <HoldCard key={`${hold.run_id}:${hold.task_id}:${hold.attempt_id}:${hold.hold_id}:${hold.generation}`} hold={hold} targetRef={hold.hold_id === focusedHold?.hold_id && hold.run_id === focusedHold?.run_id && hold.task_id === focusedHold?.task_id && hold.attempt_id === focusedHold?.attempt_id && hold.generation === focusedHold?.generation ? focusTarget : undefined} replyRef={hold.hold_id === focusedHold?.hold_id && hold.run_id === focusedHold?.run_id && hold.task_id === focusedHold?.task_id && hold.attempt_id === focusedHold?.attempt_id && hold.generation === focusedHold?.generation && focusedHold?.can_reply && !locked ? focusReplyTarget : undefined} selected={hold.hold_id === focusedHold?.hold_id && hold.run_id === focusedHold?.run_id && hold.task_id === focusedHold?.task_id && hold.attempt_id === focusedHold?.attempt_id && hold.generation === focusedHold?.generation} reply={drafts[hold.hold_id] ?? ''} locked={locked || Boolean(globalHoldKeys.has(holdKey(hold)) && globalRulings && (!globalRulings.observed || globalRulings.loading || globalRulings.stale))} onReply={(value) => setDrafts((previous) => ({ ...previous, [hold.hold_id]: value }))} onAction={act} />)}</div>}
       {retained && <button type="button" onClick={retry} disabled={busy}>Retry exact ruling</button>}
     </div>

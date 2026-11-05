@@ -8,6 +8,9 @@ type DAGResultRef struct {
 	Sequence  int64             `json:"sequence"`
 	Source    ChildResultSource `json:"source"`
 	Outcome   Outcome           `json:"outcome"`
+	// ObservedAt is when the child's result was observed: the attempt's end.
+	// Absent when the saved result carries no readable time.
+	ObservedAt *time.Time `json:"observed_at,omitempty"`
 }
 type DAGDependencyRef struct {
 	TaskID    OpaqueID `json:"task_id"`
