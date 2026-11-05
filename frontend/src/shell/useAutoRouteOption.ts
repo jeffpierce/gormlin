@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { ProviderTopology } from '../bridge/generated/providers.gen';
-import { AUTO_POOL_ID, autoRouteChoice } from '../bridge/routeModelChoiceClient';
+import { AUTO_POOL_ID, autoRouteChoice, poolRouteChoice } from '../bridge/routeModelChoiceClient';
 import { subscribeRouteModelInventory } from '../bridge/routeModelInventoryEvents';
 import type { RouteAutoView } from '../bridge/routePoolsClient';
 import type { ComposerModelOption } from './composerModelOptionTypes';
@@ -26,10 +26,12 @@ function memberText(view: RouteAutoView): string {
 function autoOption(base: RouteModelChoice | null, read: AutoRead | null, view: ProviderTopology | null): ComposerModelOption {
   const account = base ? view?.accounts.find((item) => item.account_id === base.account_id) : undefined;
   const route = base ? view?.routes.find((item) => item.route_instance_id === base.route_instance_id) : undefined;
+  // With no account the row still carries the bare Auto reference, so the menu treats it as a pool row (no pin and
+  // no per-model facts); its unavailable reason keeps it from being chosen.
   const row: ComposerModelOption = { key: AUTO_PICKER_KEY, accountId: base?.account_id ?? AUTO_POOL_ID,
-    shortname: account?.label ?? base?.account_id ?? AUTO_LABEL, routeId: base?.route_instance_id ?? AUTO_POOL_ID,
+    shortname: account?.label ?? base?.account_id ?? 'No account', routeId: base?.route_instance_id ?? AUTO_POOL_ID,
     routeLabel: route?.label ?? 'Automatic routing', modelId: AUTO_LABEL, label: AUTO_LABEL, mode: base?.execution_mode,
-    ...(base ? { routeModel: base } : {}) };
+    routeModel: base ?? poolRouteChoice(AUTO_POOL_ID) };
   // Shown, never hidden: a row Auto cannot use says exactly why.
   if (!base) return { ...row, unavailableReason: AUTO_NEEDS_ACCOUNT };
   if (!read) return { ...row, modelNote: 'Reading this account’s models for Auto…', inventoryStatus: 'reading' };
