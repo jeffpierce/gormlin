@@ -54,7 +54,7 @@ func logRequestDispatch(log *slog.Logger, req seam.DispatchRequest, body []byte,
 	if req.ContextSummaryRetry {
 		decision, cause = "retry_context_summary", "off_or_lowest_valid_effort"
 	}
-	attrs := []any{"module", "provider.anthropic", "receipt", true,
+	attrs := []any{"receipt", true,
 		"operation_id", req.Command.OperationID, "decision", decision, "cause", cause,
 		"purpose", req.Purpose, "requested_output_cap", req.MaxTokens, "wire_output_cap", wireOutputCap,
 		"context_summary_retry", req.ContextSummaryRetry, "wire_thinking", wireThinking, "wire_effort", wireEffort,

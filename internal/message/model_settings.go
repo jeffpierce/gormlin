@@ -8,7 +8,7 @@ import (
 )
 
 func logAcceptedModelSettings(log *slog.Logger, op *opState) {
-	log.Info("message: permission tier captured", "module", "message", "receipt", true, "decision_point", "acceptance",
+	log.Info("message: permission tier captured", "receipt", true, "decision_point", "acceptance",
 		"operation_id", op.operationID, "conversation_id", op.conversationID,
 		"tier", op.permissionTier.Tier, "tier_source", op.permissionTier.Source,
 		"config_revision", op.permissionTier.ConfigRevision)

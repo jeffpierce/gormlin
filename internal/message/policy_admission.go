@@ -53,7 +53,7 @@ func (a *Authority) admitProviderBoundary(ctx context.Context, job *dispatchJob,
 		billingLaneChanged := !sameProviderRetryBillingLane(job.httpRetryBillingLane, selectedBillingLane, selectedRouteBillingLane)
 		if bindingChanged || billingLaneChanged {
 			a.logWith(job.op.operationID, job.op.traceID).Info("message: provider retry binding",
-				"module", "message", "operation_id", job.op.operationID, "config_revision", job.op.configRevision,
+				"operation_id", job.op.operationID, "config_revision", job.op.configRevision,
 				"decision", "reject_retry",
 				"cause", "selected_account_payer_or_route_changed", "expected_account_id", job.httpRetryBinding.AccountID,
 				"expected_billing_lane_id", job.httpRetryBillingLane, "expected_model_binding_id", job.httpRetryBinding.ModelBindingID,

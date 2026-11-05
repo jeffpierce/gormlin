@@ -62,7 +62,7 @@ func dispatchToolContextOn(parent context.Context, a *Authority, job *dispatchJo
 		GoalAuthority: a.goalCommands(), Admitted: job.admitted, ConversationTarget: seam.ConversationCoordinate{ConversationID: cmd.ConversationID,
 			StandingAgentID: cmd.StandingAgentID, HeadID: cmd.ConversationHeadID, Generation: cmd.ExpectedConversationGeneration}})
 	ctx = seam.WithWriter(ctx, writer)
-	a.logWith(job.op.operationID, job.op.traceID).Debug("message: palace writer stamp built", "module", "message",
+	a.logWith(job.op.operationID, job.op.traceID).Debug("message: palace writer stamp built",
 		"decision_point", "palace_writer_stamp", "writer_kind", writer.Kind, "principal", writer.Principal,
 		"origin_id", origin.ID, "decision", "principal_is_standing_agent_not_origin_id")
 	return ctx, cancel
