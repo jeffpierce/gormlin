@@ -94,3 +94,23 @@ func WithCallWriter(ctx context.Context, execution ExecutionContext, attempt sea
 	}
 	return seam.WithWriter(ctx, execution.Writer)
 }
+
+// GoalExecutionReader is the goal owner's current answer for one operation.
+type GoalExecutionReader interface {
+	GoalExecutionForOperation(context.Context, seam.OpaqueID) (seam.GoalExecutionCaptureReply, error)
+}
+
+// CurrentGoalExecution is the goal snapshot the execution's operation runs
+// under now. GoalExecution is copied when the operation starts; a goal the
+// operation creates later in the turn adopts it at the goal owner, so a
+// missing copy is read there.
+func CurrentGoalExecution(ctx context.Context, execution ExecutionContext, reader GoalExecutionReader) (*seam.GoalExecutionSnapshot, error) {
+	if execution.GoalExecution != nil || reader == nil || execution.OperationID == "" {
+		return execution.GoalExecution, nil
+	}
+	reply, err := reader.GoalExecutionForOperation(ctx, execution.OperationID)
+	if err != nil || !reply.Selected {
+		return nil, err
+	}
+	return &reply.Snapshot, nil
+}

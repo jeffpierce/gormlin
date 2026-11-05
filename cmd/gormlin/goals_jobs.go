@@ -58,12 +58,13 @@ func composeGoalChildJobs(lifetime context.Context, jobs *jobcontrol.Authority, 
 
 // goalChildJobLink links a background job by spawn_agent's rule: only a tool
 // call whose accepted operation runs under a goal snapshot links, to that exact
-// parent operation and the goal revision it captured.
+// parent operation and the goal revision it captured (or was adopted at, when
+// the same operation created the goal earlier in the turn).
 func goalChildJobLink(goals *goalruntime.Runtime) jobcontrol.AdmissionLink {
 	return func(ctx context.Context, job seam.JobRecord) error {
-		goal := tools.ExecutionContextFrom(ctx).GoalExecution
-		if goal == nil {
-			return nil
+		goal, err := tools.CurrentGoalExecution(ctx, tools.ExecutionContextFrom(ctx), goals)
+		if err != nil || goal == nil {
+			return err
 		}
 		if goal.OperationID != job.Producer.OperationID {
 			return fmt.Errorf("background job operation %s differs from the goal-bound tool call operation", job.Producer.OperationID)

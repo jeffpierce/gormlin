@@ -258,7 +258,7 @@ func (a *Authority) finalize(job *dispatchJob, outcome seam.Outcome, errCode sea
 	a.mu.Unlock()
 	retireOrdinaryInvocation(a, op.operationID, outcome)
 	a.finishControlledContext(op)
-	if goal := op.goalExecution; goal != nil && goal.WorkRole == "primary" && a.onGoalTerminal != nil {
+	if goal := a.terminalGoalExecution(op); goal != nil && goal.WorkRole == "primary" && a.onGoalTerminal != nil {
 		if err := a.onGoalTerminal(context.Background(), *goal, job.cmd, job.binding, seam.WorkBindingIntent{}, seam.CloneRouteModelCoordinate(job.routeModel), outcome, errCode, job.receiptID); err != nil {
 			a.logWith(op.operationID, op.traceID).Warn("message: goal terminal observation failed", "effect", "goal continuation is not advanced for this operation", "decision_point", "goal_continuation", "outcome", outcome, "cause_type", typedCauseType(err))
 		}

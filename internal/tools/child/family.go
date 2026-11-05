@@ -24,6 +24,7 @@ type Config struct {
 	QualifyRouteModel func(context.Context, seam.ConfigRevision, seam.RouteModelIntent) (seam.RouteModelCoordinate, seam.UsageBindingMetadata, *seam.TypedError)
 	GoalLinker        interface {
 		LinkGoalChildOriginToParentOperation(context.Context, seam.OpaqueID, seam.OpaqueID) (seam.GoalExecutionSnapshot, bool, error)
+		GoalExecutionForOperation(context.Context, seam.OpaqueID) (seam.GoalExecutionCaptureReply, error)
 	}
 }
 type params struct {
@@ -168,7 +169,11 @@ func spawn(ctx context.Context, cfg Config, call tools.ToolCall, p params, execu
 	// Source is the accepted operation, not its current view. The operation's
 	// lifetime owns the tool call; the admitted child owns independent execution.
 	var hooks []conversation.ChildAdmissionCommitHook
-	if goal := execution.GoalExecution; goal != nil && cfg.GoalLinker != nil {
+	goal, err := tools.CurrentGoalExecution(ctx, execution, cfg.GoalLinker)
+	if err != nil {
+		return nil, err
+	}
+	if goal != nil && cfg.GoalLinker != nil {
 		hooks = append(hooks, func(linkCtx context.Context, child seam.ChildAdmission) error {
 			linked, found, linkErr := cfg.GoalLinker.LinkGoalChildOriginToParentOperation(linkCtx, goal.OperationID, child.WorkOriginID)
 			if linkErr != nil {

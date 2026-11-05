@@ -93,6 +93,9 @@ func (s *Store) ApplyGoal(ctx context.Context, command seam.GoalCommand, caller 
 		return seam.GoalReceipt{}, err
 	}
 	s.logApply(receipt, "applied", nil)
+	if command.Action == seam.GoalCreate {
+		s.adoptCreatingOperation(g, caller, revision, now)
+	}
 	return receipt, nil
 }
 
