@@ -75,6 +75,7 @@ type Deps struct {
 	ChildResultNavigation      seam.ChildResultNavigationReader
 	ChildResultObservations    seam.ChildResultObservationReader
 	ChildResultCaptureRefusals seam.ChildResultCaptureRefusalReader
+	ChildResultLabels          seam.ChildResultLabelReader
 	Lanes                      *Lanes
 	// StateSources own pushed topics (state_push.go); Publish hands each the router's sink.
 	StateSources []StateSource

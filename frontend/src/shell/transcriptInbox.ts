@@ -6,8 +6,9 @@ import { reviewFeedbackText } from './reviewFeedbackInput';
 
 const object = (value: unknown): Record<string, unknown> => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 
-export function inboxSegment(item: Pick<InboxItem, 'item_id' | 'origin' | 'source_ref' | 'transport' | 'edited_by' | 'content' | 'provenance'>, deliveryState = 'delivered'): TranscriptInboxSegment {
+export function inboxSegment(item: Pick<InboxItem, 'item_id' | 'origin' | 'source_ref' | 'transport' | 'edited_by' | 'content' | 'provenance' | 'child_result'>, deliveryState = 'delivered'): TranscriptInboxSegment {
   return { kind: 'inbox', id: `inbox-${item.item_id}`, itemIDs: [item.item_id], origin: item.origin, sourceRef: item.source_ref, transport: item.transport, editedBy: item.edited_by,
+    ...('child_result' in item ? { childResult: item.child_result } : {}),
     text: reviewFeedbackText(item) ?? item.content.blocks.filter((block) => block.type === 'text').map((block) => block.text).join('\n'),
     images: resultBlocks(item.content).filter((block) => block.kind === 'image'),
     files: resultBlocks(item.content).filter((block): block is ToolResultFileBlock => block.kind === 'document'), deliveryState };
@@ -27,7 +28,7 @@ export function workingResponseContent(value: unknown): { blocks: unknown[] } | 
       for (const link of inbox) {
         const start = typeof link.inbox_block_start === 'number' ? link.inbox_block_start : 0;
         const count = typeof link.inbox_block_count === 'number' ? link.inbox_block_count : content.blocks.length;
-        blocks.push({ type: 'gormlin_inbox', item_ids: [link.inbox_item_id], origin: link.inbox_origin || 'operator', source_ref: link.inbox_source_ref, transport: link.inbox_transport, edited_by: link.inbox_edited_by, provenance: link.inbox_provenance,
+        blocks.push({ type: 'gormlin_inbox', item_ids: [link.inbox_item_id], origin: link.inbox_origin || 'operator', source_ref: link.inbox_source_ref, ...('inbox_child_result' in link ? { child_result: link.inbox_child_result } : {}), transport: link.inbox_transport, edited_by: link.inbox_edited_by, provenance: link.inbox_provenance,
           delivery_state: link.inbox_delivery_state || 'preparing', content: { blocks: content.blocks.slice(start, start + count) } });
       }
     }

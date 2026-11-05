@@ -8,50 +8,11 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// childResultDeliveryShape names the delivered payload shape so a reader of the
-// parent's inbox item can tell a final-text-only delivery from the legacy full
-// transcript delivery. The stored observation is never changed by this shape.
-const childResultDeliveryShape = "final_text_only.v1"
-
-// childTranscriptSummary is delivery-only. It tells the parent what the child
-// produced, what was delivered, and where the full transcript still lives.
-type childTranscriptSummary struct {
-	Delivery           string                  `json:"delivery"`
-	Elided             bool                    `json:"elided"`
-	TranscriptBytes    int                     `json:"transcript_bytes"`
-	Blocks             int                     `json:"transcript_blocks"`
-	ToolCalls          int                     `json:"tool_calls"`
-	ToolResults        int                     `json:"tool_results"`
-	ReasoningBlocks    int                     `json:"reasoning_blocks"`
-	TextBlocks         int                     `json:"text_blocks"`
-	OtherBlocks        int                     `json:"other_blocks"`
-	DeliveredBlocks    int                     `json:"delivered_blocks"`
-	DeliveredBytes     int                     `json:"delivered_text_bytes"`
-	FinalText          string                  `json:"final_text"`
-	FinalTextTruncated bool                    `json:"final_text_truncated,omitempty"`
-	FinalTextNote      string                  `json:"final_text_note,omitempty"`
-	FullTranscript     childTranscriptLocation `json:"full_transcript"`
-}
-
-type childTranscriptLocation struct {
-	ResultID            seam.OpaqueID `json:"result_id"`
-	ChildConversationID seam.OpaqueID `json:"child_conversation_id"`
-	HostQuerySchema     string        `json:"host_query_schema"`
-	Note                string        `json:"note"`
-}
-
-// deliveredChildResult is the parent-inbox view of an observation. The embedded
-// observation is a copy whose Response carries only the child's final text.
-type deliveredChildResult struct {
-	seam.ChildResultObservation
-	Transcript childTranscriptSummary `json:"transcript"`
-}
-
 const childFullTranscriptNote = "Full transcript not included; kept unchanged under this result_id and child conversation (operator: 'Open child conversation'; host: query the schema above)."
 
 // logChildDeliveryShape records, at the decision point, what the child produced
 // versus what the parent inbox item will carry, and why the final text is absent.
-func logChildDeliveryShape(s *Store, obs seam.ChildResultObservation, sum childTranscriptSummary, input seam.Content) {
+func logChildDeliveryShape(s *Store, obs seam.ChildResultObservation, sum seam.ChildTranscriptSummary, input seam.Content) {
 	deliveredBytes := 0
 	for _, b := range input.Blocks {
 		deliveredBytes += len(b.Text)
@@ -72,9 +33,9 @@ func logChildDeliveryShape(s *Store, obs seam.ChildResultObservation, sum childT
 // child's last assistant turn plus the elision summary. The Response of a
 // provider result is one flat assistant row (text interleaved with tool_use and
 // tool_result blocks), so the last turn is everything after the last tool block.
-func shapeChildDelivery(obs seam.ChildResultObservation) deliveredChildResult {
-	sum := childTranscriptSummary{Delivery: childResultDeliveryShape, FinalText: "absent",
-		FullTranscript: childTranscriptLocation{ResultID: obs.ResultID, ChildConversationID: obs.Child.ConversationID,
+func shapeChildDelivery(obs seam.ChildResultObservation) seam.ChildResultDelivery {
+	sum := seam.ChildTranscriptSummary{Delivery: seam.ChildResultDeliveryShape, FinalText: "absent",
+		FullTranscript: seam.ChildTranscriptLocation{ResultID: obs.ResultID, ChildConversationID: obs.Child.ConversationID,
 			HostQuerySchema: "gormlin.conversation.child-result-observation.v1", Note: childFullTranscriptNote}}
 	var final []seam.ContentBlock
 	var transcriptBlocks []seam.ContentBlock
@@ -165,5 +126,5 @@ func shapeChildDelivery(obs seam.ChildResultObservation) deliveredChildResult {
 	if hasText {
 		out.Response = &seam.Content{Blocks: final}
 	}
-	return deliveredChildResult{ChildResultObservation: out, Transcript: sum}
+	return seam.ChildResultDelivery{ChildResultObservation: out, Transcript: sum}
 }
