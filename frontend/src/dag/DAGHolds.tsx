@@ -75,6 +75,8 @@ export function DAGHolds({ client, runId, projection, onRefreshProjection, proje
   const external = projection !== undefined;
   const [expanded, setExpanded] = useState(initiallyExpanded); const [localSnapshot, setSnapshot] = useState<DAGSnapshot | null>(null);
   const snapshot = external ? projection : localSnapshot;
+  // A section that owns its read (Admin's) watches the host while collapsed too, so its chip says what the Board says.
+  const watching = expanded || !external;
   const globalHolds = globalRulings?.observedHolds ?? [];
   const holdKey = (hold: DAGHoldSnapshot) => `${hold.run_id}:${hold.task_id}:${hold.attempt_id}:${hold.hold_id}:${hold.generation}`;
   const globalHoldKeys = new Set(globalHolds.map(holdKey));
@@ -115,7 +117,7 @@ export function DAGHolds({ client, runId, projection, onRefreshProjection, proje
   const queryKey = `${runId ?? ''}:${after ?? 0}:${showSettled ? 'settled' : 'active'}`; queryKeyRef.current = queryKey;
   const inspect = useCallback(async () => {
     if (external) { onRefreshProjection?.(); return; }
-    if (!expanded || queryInFlight.current || mutationInFlight.current) return;
+    if (!watching || queryInFlight.current || mutationInFlight.current) return;
     const key = queryKey; const token = ++queryToken.current; queryInFlight.current = true; setQueryBusy(true);
     try {
       const next = await client.queryDAG({ ...(runId ? { run_id: runId } : {}), ...(after === undefined ? {} : { holds_after_sequence: after }), hold_limit: 32, ...(showSettled ? { include_settled_holds: true } : {}) });
@@ -123,16 +125,16 @@ export function DAGHolds({ client, runId, projection, onRefreshProjection, proje
         setSnapshot(next); setQueryError(null);
       }
     } catch { /* A failed background read keeps the last observed snapshot; the bridge already logged the cause. */ }
-    finally { queryInFlight.current = false; if (mounted.current && queryToken.current === token) setQueryBusy(false); if (mounted.current && queryKeyRef.current !== key && expanded && !mutationInFlight.current) inspectRef.current(); }
-  }, [after, client, expanded, external, onRefreshProjection, queryKey, runId, showSettled]);
+    finally { queryInFlight.current = false; if (mounted.current && queryToken.current === token) setQueryBusy(false); if (mounted.current && queryKeyRef.current !== key && watching && !mutationInFlight.current) inspectRef.current(); }
+  }, [after, client, watching, external, onRefreshProjection, queryKey, runId, showSettled]);
   inspectRef.current = () => { void inspect(); };
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; queryToken.current += 1; mutationToken.current += 1; }; }, []);
   useEffect(() => {
     queryToken.current += 1;
     if (external) return;
-    if (!expanded) return; setSnapshot(null); setQueryError(null);
+    if (!watching) return; setSnapshot(null); setQueryError(null);
     return subscribePushedRead(client, 'dag', async () => { inspectRef.current(); });
-  }, [client, expanded, external, queryKey]);
+  }, [client, watching, external, queryKey]);
   const rule = useCallback(async (command: DAGHoldRulingCommand, hold: DAGHoldSnapshot, replay = false) => {
     if (mutationInFlight.current || (!replay && retained !== null)) return;
     const token = ++mutationToken.current; mutationInFlight.current = true; setBusy(true); setMutationError(null);

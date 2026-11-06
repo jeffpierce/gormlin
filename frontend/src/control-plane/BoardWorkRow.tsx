@@ -38,8 +38,8 @@ export function BoardWorkRow({ row, now, recent = false, busy, stopError, fileBu
   const workerFileReason = 'A job worker has no job file of its own; archive or delete its run instead.';
   const stopReason = row.stop.kind === 'none' ? row.stop.reason : '';
   const pct = row.progress && row.progress.total > 0 ? Math.round((row.progress.done / row.progress.total) * 100) : 0;
-  const elapsed = !row.live && !row.endedAt ? 'end not reported' : elapsedText(row.startedAt, row.endedAt, now);
-  return <li className={`boardWork__row${selected ? ' boardWork__row--selected' : ''}`} aria-label={label}>
+  const elapsed = !row.live && !row.endedAt ? 'unknown' : elapsedText(row.startedAt, row.endedAt, now);
+  return <li className={`boardWork__row${recent ? ' boardWork__row--recent' : ''}${selected ? ' boardWork__row--selected' : ''}`} aria-label={label}>
     <div className="boardWork__line">
       <StatusIndicator state={row.state} showWord={false} className="boardWork__glyph" />
       <div className="boardWork__name">
@@ -61,17 +61,14 @@ export function BoardWorkRow({ row, now, recent = false, busy, stopError, fileBu
         {!recent && row.goal && onGoalAction && ['paused', 'blocked', 'budget_exhausted'].includes(row.goal.state) && <button type="button" onClick={() => onGoalAction(row, 'resume')} disabled={busy} aria-label={`Resume goal ${row.name}`}>Resume</button>}
         {!recent && <button type="button" className="boardWork__stop" onClick={() => onStop(row)} disabled={row.stop.kind === 'none' || busy}
           title={stopReason || undefined} aria-label={stopReason ? `Stop unavailable for ${row.name}: ${stopReason}` : `Stop ${row.name}`}>{busy ? 'Stopping…' : 'Stop'}</button>}
+        {recent && row.jobId === undefined && <><button type="button" disabled title={workerFileReason} aria-label={`Archive unavailable for ${row.name}: ${workerFileReason}`}>Archive</button><button type="button" disabled title={workerFileReason} aria-label={`Delete unavailable for ${row.name}: ${workerFileReason}`}>Delete</button></>}
+        {recent && row.jobId && onArchive && onDelete && !confirming && <><button type="button" disabled={fileBusy} onClick={() => onArchive(row)} aria-label={`Archive ${row.name}`}>{fileBusy ? 'Working…' : 'Archive'}</button>
+          <button type="button" disabled={fileBusy} onClick={() => setConfirming(true)} aria-label={`Delete ${row.name}`}>Delete</button></>}
       </div>
     </div>
-    {recent && row.jobId === undefined && <div className="boardWork__fileActions"><button type="button" disabled title={workerFileReason} aria-label={`Archive unavailable for ${row.name}: ${workerFileReason}`}>Archive</button><button type="button" disabled title={workerFileReason} aria-label={`Delete unavailable for ${row.name}: ${workerFileReason}`}>Delete</button></div>}
-    {recent && row.jobId && onArchive && onDelete && <div className="boardWork__fileActions">
-      {confirming
-        ? <><span>Delete {row.name} and its log for good?</span>
-          <button type="button" className="boardWork__danger" disabled={fileBusy} onClick={() => { setConfirming(false); onDelete(row); }} aria-label={`Confirm delete ${row.name}`}>Delete for good</button>
-          <button type="button" onClick={() => setConfirming(false)}>Keep</button></>
-        : <><button type="button" disabled={fileBusy} onClick={() => onArchive(row)} aria-label={`Archive ${row.name}`}>{fileBusy ? 'Working�' : 'Archive'}</button>
-          <button type="button" disabled={fileBusy} onClick={() => setConfirming(true)} aria-label={`Delete ${row.name}`}>Delete</button></>}
-    </div>}
+    {recent && row.jobId && confirming && <div className="boardWork__fileActions"><span>Delete {row.name} and its log for good?</span>
+      <button type="button" className="boardWork__danger" disabled={fileBusy} onClick={() => { setConfirming(false); onDelete?.(row); }} aria-label={`Confirm delete ${row.name}`}>Delete for good</button>
+      <button type="button" onClick={() => setConfirming(false)}>Keep</button></div>}
     {row.goal && (row.goal.steps.length > 0 || row.goal.runs.length > 0) && <details className="boardWork__goalDetail">
       <summary>Steps and Jobs for {row.name}</summary>
       {row.goal.steps.length > 0 && <GoalSteps steps={row.goal.steps} label={`Steps for ${row.name}`} />}

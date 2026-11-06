@@ -1,9 +1,9 @@
 .dagJobs{display: flex; flex-direction: column; min-height: 0; height: 100%; color: var(--color-panel-prose); background: var(--color-panel-content); font-size: .8125rem;}
-.dagJobs :where(button, select){min-height: 44px; color: var(--color-panel-title); background: var(--color-panel-control); border: 1px solid var(--color-panel-border); border-radius: var(--radius-control); padding: var(--space-xs) var(--space-sm);}
+.dagJobs :where(button, select), .dagJobs__graphModal :where(button){min-height: 44px; color: var(--color-panel-title); background: var(--color-panel-control); border: 1px solid var(--color-panel-border); border-radius: var(--radius-control); padding: var(--space-xs) var(--space-sm);}
 .dagJobs__body{display: flex; flex: 1 1 auto; min-width: 0; min-height: 0;}
 .dagJobs__compactObservation{display: none; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--color-panel-border); background: var(--color-panel-control);}
 .dagJobs__runList{display: flex; flex: 0 0 306px; flex-direction: column; min-width: 0; min-height: 0; overflow-x: hidden; overflow-y: auto; border-right: 1px solid oklch(.24 .01 260); background: oklch(.115 .008 260);}
-.dagJobs__filters{display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 12px 9px; border-bottom: 1px solid var(--color-panel-border);}
+.dagJobs__filters{display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); align-items: center; gap: 6px; padding: 10px 12px 9px; border-bottom: 1px solid var(--color-panel-border);}
 .dagJobs__filters label{display: inline-flex; align-items: center; gap: 6px;}
 .dagJobs__filters button{display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 0 9px; border-radius: 13px; font-size: var(--font-size-12); font-weight: var(--font-weight-semibold); color: oklch(.86 .01 260); white-space: nowrap;}
 .dagJobs__filters button span{white-space: nowrap;}
@@ -81,7 +81,7 @@
 .dagJobs__tableWrap{flex: 0 0 auto; min-width: 0; overflow-x: auto; border-bottom: 1px solid var(--color-panel-border);}
 .dagJobs table{width: 100%; min-width: 700px; table-layout: fixed; border-collapse: collapse;}
 .dagJobs caption{position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0);}
-.dagJobs th, .dagJobs td{padding: 8px 18px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--color-panel-row-border);}
+.dagJobs th, .dagJobs td{padding: 8px 18px; text-align: left; vertical-align: middle; border-bottom: 1px solid var(--color-panel-row-border);}
 .dagJobs thead{height: 32px; background: var(--color-panel-control);}
 .dagJobs thead th{padding-block: 0; color: var(--color-panel-text); font-size: .71875rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;}
 .dagJobs th:nth-child(1){width: 210px;}
@@ -90,7 +90,7 @@
 /* The design's elapsed label gets 62px of CONTENT plus the table cell's
    existing 18px padding on each side. With border-box, width:62px left
    only 26px for ELAPSED and painted its final letters outside the table. */
-.dagJobs th:nth-child(5){width: calc(62px + 36px);}
+.dagJobs th:nth-child(5){width: calc(88px + 36px);}
 .dagJobs :is(th, td):nth-child(5){text-align: right; white-space: nowrap;}
 .dagJobs tbody tr:hover, .dagJobs__row--selected{background: var(--color-surface-selected);}
 .dagJobs tbody th button{display: flex; align-items: center; gap: 6px; width: 100%; min-height: 44px; padding: 0; text-align: left; border: 0; background: transparent;}
@@ -122,7 +122,7 @@
 .dagJobs__proposal header span, .dagJobs__proposal li span:last-child{color: var(--color-panel-text); font-size: .75rem;}
 .dagJobs__proposal ul{display: grid; gap: 5px; margin: 0; padding-inline-start: 1rem;}
 .dagJobs__proposal li{display: flex; align-items: center; justify-content: space-between; gap: 11px;}
-.dagJobs__graphModal{position: fixed; z-index: 20; inset: 16px; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; border: 1px solid var(--color-panel-border); background: var(--color-panel-content); box-shadow: 0 18px 60px rgb(0 0 0 / 45%);}.dagJobs__graphModal .gormlin-modal-content{display: flex; flex: 1 1 auto; min-height: 0; overflow: hidden; padding: 0;}
+.dagJobs__graphModal{position: relative; z-index: 20; inset: auto; width: calc(100vw - 32px); max-height: none; height: calc(100vh - 32px); display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; border: 1px solid var(--color-panel-border); background: var(--color-panel-content); box-shadow: 0 18px 60px rgb(0 0 0 / 45%);}.dagJobs__graphModal .gormlin-modal-content{display: flex; flex: 1 1 auto; min-height: 0; overflow: hidden; padding: 0;}
 
 
 .dagJobs__graphModal .dagJobs__graphPanel{flex: 1 1 auto; grid-template-rows: minmax(0, 1fr); min-height: 0;}
@@ -164,3 +164,7 @@
 @media (forced-colors: active){.dagJobs__node, .dagJobs button, .dagJobs select, .dagJobs input, .dagJobs__tableWrap{border-color: CanvasText;}
 .dagJobs__edges path{stroke: CanvasText;}
 }
+.dagJobs__technical { margin-block: 6px; }
+.dagJobs__technical > summary { min-height: 32px; cursor: pointer; color: var(--color-text-secondary); font-size: var(--font-size-12); }
+.dagJobs__muted{color: var(--color-panel-text);}
+.dagJobs__graphModal :where(button){color: var(--color-panel-title);}

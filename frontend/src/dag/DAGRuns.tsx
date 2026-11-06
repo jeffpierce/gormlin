@@ -10,6 +10,7 @@ import { stateFor } from '../state-vocab';
 import { newestRun } from './newestRun';
 import './dag.css';
 import WorkerControlsDisclosure from '../worker-control/WorkerControlsDisclosure';
+import { reasonText } from '../control-plane/reasonText';
 
 type FocusRef = { current: HTMLElement | null };
 type DraftTask = { key: string; title: string; instructions: string; standing_agent_id: string; route_model: HeartbeatChoice | null; depends_on: string[] };
@@ -83,6 +84,17 @@ export function DAGRuns({ client, ready = null, onResumeConversation, selectedRu
   queryContextRef.current = queryKey; mutationContextRef.current = mutationKey;
   const query = useMemo(() => ({ ...(selectedRunId ? { run_id: selectedRunId } : {}), ...(beforeSequence === undefined ? {} : { before_sequence: beforeSequence }), limit: 32 }), [beforeSequence, selectedRunId]);
   const currentRun = snapshot?.run;
+  // While collapsed the summary still reads the run list, so its chip agrees with the Board.
+  const [peek, setPeek] = useState<DAGSnapshot | null>(null);
+  useEffect(() => {
+    if (expanded) return;
+    let live = true;
+    const read = async () => { try { const next = await client.queryDAG({ limit: 32 }); if (live) setPeek(next); } catch { /* the summary stays unread; the bridge logged the cause */ } };
+    void read();
+    const stop = subscribePushedRead(client, 'dag', async () => { await read(); });
+    return () => { live = false; stop(); };
+  }, [client, expanded]);
+  const peekRun = peek ? newestRun(peek.runs) : undefined;
   useEffect(() => { if (!focusRunId || currentRun?.run_id !== focusRunId || !runDetailRef.current) return; runDetailRef.current.focus({ preventScroll: true }); revealInNearestScrollOwner(runDetailRef.current); setFocusRunId(null); }, [currentRun, focusRunId]);
   const ownsQuery = useCallback((key: string, token: number) => mounted.current && queryContextRef.current === key && querySequence.current === token, []);
   const ownsMutation = useCallback((token: number) => mounted.current && mutationSequence.current === token, []);
@@ -180,9 +192,9 @@ export function DAGRuns({ client, ready = null, onResumeConversation, selectedRu
   const removeTask = (index: number) => setDraft((previous) => ({ ...previous, tasks: previous.tasks.filter((_, item) => item !== index).map((task) => ({ ...task, depends_on: task.depends_on.filter((dep) => dep !== previous.tasks[index]?.key) })) }));
   const older = useCallback(() => { if (snapshot?.has_more && snapshot.next_before_sequence !== undefined) { setFocusRunId(null); setSelectedRunId(''); setBeforeSequence(snapshot.next_before_sequence); setSnapshot(null); } }, [snapshot]);
   const newest = useCallback(() => { if (beforeSequence !== undefined) { setFocusRunId(null); setSelectedRunId(''); setBeforeSequence(undefined); setSnapshot(null); } }, [beforeSequence]);
-  const error = mutationError ?? queryError; const state = currentRun?.state ? indicatorFor(currentRun.state) : error ? stateFor('failed') : queryBusy ? stateFor('loading') : stateFor('no-data');
+  const error = mutationError ?? queryError; const state = currentRun?.state ? indicatorFor(currentRun.state) : error ? stateFor('failed') : queryBusy ? stateFor('loading') : peekRun ? indicatorFor(peekRun.state) : peek ? stateFor('empty') : stateFor('no-data');
   return <details className="dagRuns" open={expanded} onToggle={(event) => { const open = event.currentTarget.open; setExpanded(open); if (!open) setFocusRunId(null); }}>
-    <summary className="dagRuns__summary"><span>Job runs</span><StatusIndicator state={state} /></summary>
+    <summary className="dagRuns__summary"><span>Job runs</span>{!currentRun && peek && <span className="dagRuns__peek">{peekRun ? `${peek.runs.length}${peek.has_more ? '+' : ''} on this page · newest` : 'none yet'}</span>}<StatusIndicator state={state} /></summary>
     <div className="dagRuns__body">
       <p className="dagRuns__intro">Read-only run state comes from the durable job files. Create, cancel, and retry are explicit actions; a cancel request does not mean the attempt is cancelled.</p>
       {runListObservation}
@@ -219,7 +231,7 @@ function TaskRow({ client, task, taskById, busy, retained, contextKey, onControl
   const locked = busy !== null || retained !== null;
   return <article className="dagRuns__task">
     <div className="dagRuns__taskHeading"><StatusIndicator state={indicatorFor(task.state)} /><strong>{task.spec.title || task.spec.key}</strong><span>{task.state}</span></div>
-    <p>{task.reason || (attempt?.cancel_requested ? 'Cancellation requested; waiting for the source-backed outcome.' : 'No additional task reason observed.')}</p>
+    <p title={task.reason || undefined}>{task.reason ? reasonText(task.reason) : (attempt?.cancel_requested ? 'Cancellation requested; waiting for the source-backed outcome.' : 'No additional task reason observed.')}</p>
     <p className="dagRuns__ids">Task {task.task_id} · key {task.spec.key} · current attempt {task.current_attempt_id || 'none'}</p>
     <div className="dagRuns__actions">{canCancel && <button type="button" onClick={() => onControl(task, 'cancel')} disabled={locked}>Cancel attempt</button>}{canRetry && <button type="button" onClick={() => onControl(task, 'retry')} disabled={locked}>Retry {attempt.state} attempt</button>}</div>
     {unknownRetry && <UnknownOutcomeRetryCard retry={unknownRetry} acknowledged={acknowledgedUnknown} locked={locked} onAcknowledge={setAcknowledgedUnknown} onRetry={() => onControl(task, 'retry', unknownRetry)} />}
