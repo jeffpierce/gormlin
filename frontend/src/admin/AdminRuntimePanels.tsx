@@ -21,6 +21,7 @@ import { PalaceToolFacesSettings } from './PalaceToolFacesSettings';
 import { PalaceProfilesSettings } from './PalaceProfilesSettings';
 import { RoutePoolsSettings } from './RoutePoolsSettings';
 import { MCPServersSettings } from './MCPServersSettings';
+import { Ms365TeamsPanel } from './Ms365TeamsPanel';
 import { DiscordAdminPanel } from './DiscordAdminPanel';
 import { WebSearchKeyCard } from './WebSearchKeyCard';
 import { useSessionTokens, sessionTokenText } from './useSessionTokens';
@@ -111,6 +112,7 @@ export function IntegrationsAdminPanel({ client, topology, ready }: RuntimePanel
     <PalaceToolFacesSettings client={client} ready={ready} />
     <PalaceProfilesSettings client={client} />
     <RoutePoolsSettings client={client} topology={topology} />
+    <Ms365TeamsPanel client={client} />
     <MCPServersSettings client={client} />
     <DiscordAdminPanel client={client} />
     {!view ? <Notice>{topology.error || 'Provider topology has not been observed yet.'}</Notice> : <div className="adminRuntime__card"><dl><dt>Vendors</dt><dd>{view.vendors.length}</dd><dt>Accounts</dt><dd>{view.accounts.length}</dd><dt>Routes</dt><dd>{view.routes.length}</dd><dt>Activated bindings</dt><dd>{view.runtime_bindings.length}</dd><dt>Runtime state</dt><dd><StatusIndicator state={topologyStateIndicator(view.runtime_state)} /></dd></dl><button type="button" onClick={() => void topology.refresh()} disabled={topology.busy}>Refresh integration state</button></div>}

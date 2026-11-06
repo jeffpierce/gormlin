@@ -27,6 +27,7 @@ import { jobsRequests } from './jobsClient';
 import { jobFilesRequests } from './jobFilesClient';
 import { liveControlRequests } from './liveControlClient';
 import { mcpClientRequests } from './mcpClient';
+import { ms365Requests } from './ms365Client';
 import { nativeCatalogRequests } from './nativeCatalogClient';
 import { nativeFilePickRequests } from './nativeFilePickClient';
 import { nativeZoomRequests } from './nativeZoomClient';
@@ -110,6 +111,7 @@ export function composeClientRequests(request: ClientRequest, subscribeEvents: (
     ...dagRequests(request),
     ...liveControlRequests(request),
     ...mcpClientRequests(request),
+    ...ms365Requests(request),
     ...providerModelsRequests(request),
     ...providerRouteEnrollmentRequests(request),
     ...providerAccountRequests(request),

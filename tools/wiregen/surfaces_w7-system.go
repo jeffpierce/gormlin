@@ -24,6 +24,13 @@ func init() {
 			Open:    []string{"OpaqueID"},
 		},
 		Surface{
+			Name:    "ms365Mcp",
+			Pkg:     seamPkg,
+			Roots:   []string{"MS365ActionRequest", "MS365Status"},
+			Schemas: []string{"SchemaMS365Status", "SchemaMS365Action"},
+			Open:    []string{"OpaqueID"},
+		},
+		Surface{
 			Name:    "orphanRecovery",
 			Pkg:     seamPkg,
 			Roots:   []string{"OrphanInspectRequest", "OrphanReleaseCommand", "OrphanInspection", "OrphanReleaseReply"},

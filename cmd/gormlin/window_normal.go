@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/jeffpierce/gormlin/internal/heartbeat"
+	"github.com/jeffpierce/gormlin/internal/ms365mcp"
 
 	"github.com/jeffpierce/gormlin/internal/bridge"
 	"github.com/jeffpierce/gormlin/internal/dagcontrol"
@@ -248,6 +249,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 	normal.deps = bridge.Deps{
 		ComputerUse:  w.computer,
 		MCPGateway:   normal.mcpClients.manager,
+		MS365:        ms365mcp.NewManager(w.ctx, d.cfg.DataRoot, w.log),
 		LiveControls: authority, HostDiagnostics: d.diagnostics,
 		DAGHolds: normal.dag, DAG: normal.dag, DAGLogs: normal.dag,
 		Jobs: w.jobs, JobFiles: w.jobFiles, ImageImport: imports.Handle, Config: d.configAuthority,

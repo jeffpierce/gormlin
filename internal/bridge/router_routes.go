@@ -11,6 +11,9 @@ type routeHandler func(env Envelope, deps Deps, log *slog.Logger)
 
 // routeFor delegates schema lookup to the single owner for each domain.
 func (r *Router) routeFor(schema string) routeHandler {
+	if handler := r.routeForMS365(schema); handler != nil {
+		return handler
+	}
 	if handler := r.routeForMCP(schema); handler != nil {
 		return handler
 	}
