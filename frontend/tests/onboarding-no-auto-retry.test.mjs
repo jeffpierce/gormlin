@@ -60,7 +60,7 @@ function configHost({ preferences, applies }) {
   // preferences: the preference the host holds at each successive read; applies: the outcome of each successive apply.
   let read = 0; const calls = [];
   return { calls, client: {
-    readConfig: async () => { const preference = preferences[Math.min(read, preferences.length - 1)]; read += 1; return { revision: 10 + read, general: { onboarding: preference, page_accessibility_policy: preference } }; },
+    readConfig: async () => { const preference = preferences[Math.min(read, preferences.length - 1)]; read += 1; return { revision: 10 + read, accounts: [], general: { onboarding: preference, page_accessibility_policy: preference } }; },
     applyConfig: async (command) => { calls.push(command); const outcome = applies[calls.length - 1]; return outcome === 'stale'
       ? { outcome: 'rejected', error_code: 'ERR-CONFIG-STALE', resulting_revision: null } : { outcome: 'applied', resulting_revision: 100 + calls.length }; } } };
 }
@@ -105,4 +105,20 @@ test('a second stale after a rebase is shown as a failure and never loops', BOUN
     assert.equal(host.calls.length, 2, 'exactly one rebase, then stop');
     assert.match(state.error, /could not be saved \(ERR-CONFIG-STALE\)/);
   });
+});
+
+// Jeff, 2026-11-05 20:48: a profile from before the plain-file homes has accounts but lost its marker with the ledger.
+// Its accounts mean setup is done; only a profile with no account and no marker gets first run.
+test('first run shows only when there is no marker and no provider account', BOUND, async () => {
+  for (const [accounts, expected] of [[[{ account_id: 'acct-synthetic' }], 'workspace'], [[], 'setup']]) {
+    const events = [];
+    const owner = new OnboardingStateOwner({ client: { readConfig: async () => ({ revision: 3, accounts, general: { onboarding: '' } }),
+      applyConfig: async () => { throw refusal; } }, report: (event) => events.push(event) });
+    await withOwner(owner, async () => {
+      let state; owner.start((next) => { state = next; }); owner.setReady(true);
+      await wait(50);
+      assert.equal(state.phase, expected, `${accounts.length} accounts, no marker`);
+      assert.equal(events.some((event) => event.event === 'onboarding.marker_absent_accounts_present'), accounts.length > 0);
+    });
+  }
 });
