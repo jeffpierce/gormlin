@@ -6,12 +6,14 @@
   flex-wrap: wrap;
   gap: var(--space-sm);
   padding-inline-start: var(--space-sm);
-  border-inline-start: 2px solid var(--color-error-text);
+  border-inline-start: 2px solid var(--color-error);
   color: var(--color-error-text);
   font-size: var(--font-size-13);
   line-height: var(--line-height-prose-tight);
   overflow-wrap: anywhere;
 }
+.transcriptLocalNotice--success { border-inline-start-color: var(--color-success); color: var(--color-success-text); }
+.transcriptLocalNotice--info { border-inline-start-color: var(--color-info); color: var(--color-info-text); }
 .transcriptLocalNotice button {
   min-height: var(--target-min);
   padding: 0 var(--space-sm);

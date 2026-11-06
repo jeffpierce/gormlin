@@ -252,7 +252,8 @@
 /* The strip is ONE line at every width (Jeff 2026-10-22: it flipped between one
  * and two lines as numbers changed). Width, not content, picks the compact
  * forms: a container query on the strip, so a value change can't re-wrap it. */
-.usage-strip { container-type: inline-size; }
+/* Room under the row so the focus ring of the last control is never cut by the window edge. */
+.usage-strip { container-type: inline-size; padding-bottom: var(--space-sm); }
 .usage-strip__summary { flex-wrap: nowrap; }
 .usage-strip__context, .usage-strip__today { flex-wrap: nowrap; white-space: nowrap; }
 .usage-strip__today { overflow: hidden; flex: 0 1 auto; }
@@ -261,10 +262,9 @@
 @container (max-width: 640px) {
   .usage-strip__wideContext { display: none; }
   .usage-strip__compactContext { display: inline; white-space: nowrap; }
-  .usage-strip__lane > :not(.usage-strip__lane-dot) { display: none; }
 }
 @container (max-width: 480px) {
-  .usage-strip__today, .usage-strip__divider { display: none; }
+  .usage-strip__today, .usage-strip__divider, .usage-strip__lane { display: none; }
   .usage-strip__compactTotals { display: inline; white-space: nowrap; }
   .usage-strip__detailLabel { display: none; }
 }

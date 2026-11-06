@@ -216,7 +216,6 @@ export function Layout() {
         conversationPicker={<ConversationWorkflowControls ref={conversationPickerRef}
           catalog={host.catalog}
           activeId={host.activeId}
-          compact={compact}
           onResume={(id) => runConversationAction(host.resume(id))}
           onRename={(id, revision, title) => host.rename(id, revision, title).then(() => announce('polite', 'Conversation renamed.'))}
           onNew={() => runConversationAction(host.create())}

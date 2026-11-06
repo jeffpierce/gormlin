@@ -171,21 +171,6 @@ export function useFocusZones(
         focusNextZone(event.shiftKey);
         return;
       }
-      if (event.key !== 'Tab') return;
-      const root = zoneRoot(activeZoneRef.current);
-      const active = document.activeElement;
-      if (!root || !(active instanceof HTMLElement) || !belongsToZone(active, activeZoneRef.current)) return;
-      const selector = 'a[href],button,input,select,textarea,summary,[tabindex],[contenteditable="true"]';
-      const targets = Array.from(root.querySelectorAll<HTMLElement>(selector))
-        .filter((target) => target.tabIndex >= 0 && isVisible(target) && belongsToZone(target, activeZoneRef.current));
-      if (!targets.length) return;
-      const first = targets[0];
-      const last = targets[targets.length - 1];
-      if (event.shiftKey && (active === first || !targets.includes(active))) {
-        event.preventDefault(); last.focus();
-      } else if (!event.shiftKey && (active === last || !targets.includes(active))) {
-        event.preventDefault(); first.focus();
-      }
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);

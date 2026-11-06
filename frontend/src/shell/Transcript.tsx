@@ -224,8 +224,8 @@ function TranscriptSegmentView<TToolCall>({ segment, renderToolCall, parentConve
       data-context-menu-markdown={segment.text} data-context-menu-failed={failed || segment.deliveryState === 'failed' ? 'true' : 'false'} aria-label={segment.origin === 'operator'
       ? `Your message, ${segment.deliveryState === 'delivered' ? 'delivered while the reply was in progress' : 'delivery unconfirmed'}: ${segment.text}` : `${segment.origin === 'agent' ? 'Worker result' : segment.origin === 'job' ? 'Job result' : 'Automated input'}${segment.editedBy ? ' · edited by operator' : ''}`}>
       {segment.transport === 'discord' && <strong><DiscordMark /></strong>}
-      {segment.deliveryState !== 'delivered' && <strong>Delivery unconfirmed</strong>}
-      {segment.origin !== 'operator' && <strong>{segment.origin === 'agent' ? 'Worker result' : segment.origin === 'job' ? 'Job result' : 'Automated input'}{segment.editedBy ? ' · edited by you' : ''}</strong>}
+      {segment.deliveryState !== 'delivered' && <strong className="gormlinTranscript__roleLabel gormlinTranscript__inboxLabel">Delivery unconfirmed</strong>}
+      {segment.origin !== 'operator' && <strong className="gormlinTranscript__roleLabel gormlinTranscript__inboxLabel">{segment.origin === 'agent' ? 'Worker result' : segment.origin === 'job' ? 'Job result' : 'Automated input'}{segment.editedBy ? ' · edited by you' : ''}</strong>}
       {segment.childResult !== undefined ? <ChildResultCard declaration={segment.childResult} itemID={segment.itemIDs[0] ?? segment.id} content={segment.text}
         onOpen={onOpenChildResult} parentConversationId={parentConversationId} parentMessageId={parentMessageId} onOpenLink={onOpenLink} />
         : segment.origin === 'operator' ? <TranscriptPlainText text={segment.text} /> : <TranscriptMarkdown text={segment.text} onOpenLink={onOpenLink} />}

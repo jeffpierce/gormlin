@@ -8,21 +8,20 @@ import { typedErrorOf } from './transcriptModel';
 import type { ConversationArchiveActions } from './useConversationArchive';
 import { ConversationRowActions } from './ConversationRowActions';
 import { ArchivedConversations } from './ArchivedConversations';
-import { conversationRowMeta } from './conversationRowMeta';
+import { conversationRowDetail, conversationRowMeta } from './conversationRowMeta';
 
 export interface ConversationWorkflowControlsProps {
   readonly catalog: readonly ConversationCatalogEntry[]; readonly activeId: string | null;
   readonly onResume: (conversationId: string) => void; readonly onNew: () => void; readonly onPromote: () => void;
   readonly onRename: (conversationId: string, expectedMetadataRevision: number, title: string) => Promise<void>;
   readonly dispatches?: readonly RetainedDispatch[];
-  readonly compact?: boolean;
   readonly onRepository?: (conversationId: string) => void;
   /** Archive, delete and the archived list. */
   readonly archive?: ConversationArchiveActions;
 }
 export interface ConversationWorkflowControlsHandle { readonly openSearch: () => void; }
 
-export const ConversationWorkflowControls = forwardRef<ConversationWorkflowControlsHandle, ConversationWorkflowControlsProps>(function ConversationWorkflowControls({ catalog, activeId, onResume, onNew, onPromote, onRename, onRepository, archive, dispatches = [], compact = false }, ref) {
+export const ConversationWorkflowControls = forwardRef<ConversationWorkflowControlsHandle, ConversationWorkflowControlsProps>(function ConversationWorkflowControls({ catalog, activeId, onResume, onNew, onPromote, onRename, onRepository, archive, dispatches = [] }, ref) {
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
   const [edit, setEdit] = useState<{ id: string; revision: number; draft: string } | null>(null);
@@ -54,7 +53,9 @@ export const ConversationWorkflowControls = forwardRef<ConversationWorkflowContr
       setRenameError(typed?.message ?? (error instanceof Error ? error.message : 'Rename failed. Refresh saved conversations and try again.'));
     } finally { setRenameBusy(false); }
   };
-  const activeTitle = compact ? catalog.find((entry) => entry.conversation_id === activeId)?.title || 'All conversations' : 'All conversations';
+  const activeEntry = catalog.find((entry) => entry.conversation_id === activeId);
+  const activeIsMain = activeEntry?.is_current_agent_main === true;
+  const activeTitle = activeEntry?.title || 'All conversations';
   const savedConversations = catalog.filter((entry) => !entry.spawned_child);
   const visible = savedConversations.filter((entry) => `${entry.title} ${entry.conversation_id}`.toLowerCase().includes(query.trim().toLowerCase()));
   const roving = useRovingTabIndex<HTMLButtonElement>({ itemCount: visible.length, orientation: 'vertical' });
@@ -121,11 +122,11 @@ export const ConversationWorkflowControls = forwardRef<ConversationWorkflowContr
     </button>
     {open && <div id="conversation-workflow-menu" className="conversationWorkflowControls__menu" data-browser-overlay-rect="conversation-picker" aria-label="Saved conversations">
       <div className="conversationWorkflowControls__menuHeading"><span>Saved conversations</span><span>{savedConversations.length}</span></div>
-      <input ref={searchRef} className="conversationWorkflowControls__search gormlin-focus-ring" type="search" value={query} onChange={(event) => { setQuery(event.target.value); setEdit(null); setRenameError(null); }} placeholder="Search all conversations" aria-label="Search all conversations"
+      <input ref={searchRef} className="conversationWorkflowControls__search gormlin-focus-ring" type="search" value={query} onChange={(event) => { setQuery(event.target.value); setEdit(null); setRenameError(null); }} placeholder="Search conversation titles" aria-label="Search conversation titles"
         onKeyDown={(event) => { if (event.key === 'ArrowDown' && visible.length) { event.preventDefault(); roving.focusItem(0); } }} />
       <div className="conversationWorkflowControls__actions">
         <button type="button" onClick={() => { onNew(); close(); }} aria-label="New prime conversation" title="Create a new conversation on the prime standing route">New</button>
-        <button type="button" onClick={onPromote} disabled={activeId === null} aria-label="Make selected conversation its agent’s Main">Make Main</button>
+        <button type="button" onClick={onPromote} disabled={activeId === null || activeIsMain} aria-label="Make selected conversation its agent’s Main" title={activeIsMain ? "This conversation already is its agent’s Main." : undefined}>Make Main</button>
         {onRepository && <button type="button" disabled={activeId === null} onClick={() => { close(); if (activeId) onRepository(activeId); }}>Repository…</button>}
       </div>
       {renameError && <p className="conversationWorkflowControls__error" role="alert">{renameError}</p>}
@@ -139,12 +140,14 @@ export const ConversationWorkflowControls = forwardRef<ConversationWorkflowContr
             </form> : <>
               <button {...roving.getItemProps(index)} type="button" aria-current={entry.conversation_id === activeId ? 'true' : undefined} className="conversationWorkflowControls__row target-size" onClick={() => selectConversation(entry.conversation_id)}>
                 <span className="conversationWorkflowControls__rowTitle">{entry.title || `Conversation ${entry.conversation_id.slice(0, 8)}`}</span>
-                <span className="conversationWorkflowControls__rowMeta">{conversationRowMeta(entry, Date.now())}</span>
+                <span className="conversationWorkflowControls__rowMeta" title={conversationRowDetail(entry)}>{conversationRowMeta(entry, Date.now())}</span>
               </button>
+              <span className="conversationWorkflowControls__itemActions" role="group" aria-label={`Actions for ${entry.title || 'conversation'}`}>
               <button type="button" className="conversationWorkflowControls__renameButton target-size" aria-label={`Rename ${entry.title || `Conversation ${entry.conversation_id.slice(0, 8)}`}`} onClick={() => startRename(entry)}>Rename</button>
               {archive && <ConversationRowActions title={entry.title || `Conversation ${entry.conversation_id.slice(0, 8)}`} onFailed={setRenameError}
                 onArchive={async () => { setRenameError(null); await archive.archive(entry.conversation_id); }}
                 onDelete={async () => { setRenameError(null); await archive.remove(entry.conversation_id); }} />}
+              </span>
             </>}
           </div>)}
         </div>

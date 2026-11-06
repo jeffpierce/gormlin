@@ -37,7 +37,7 @@ const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim();
 
 function OpenChild({ resultID, onOpen, parentConversationId, parentMessageId }: OpenProps & { readonly resultID?: string }) {
   return onOpen && resultID && parentConversationId && parentMessageId
-    ? <button type="button" className="toolCallRow__action" onClick={() => onOpen({ resultId: resultID, parentConversationId, parentMessageId })}>Open child conversation</button> : null;
+    ? <button type="button" className="childResultCard__open" onClick={() => onOpen({ resultId: resultID, parentConversationId, parentMessageId })}>Open child conversation</button> : null;
 }
 
 /** An inbox item the host declared a child result, drawn from its own Content

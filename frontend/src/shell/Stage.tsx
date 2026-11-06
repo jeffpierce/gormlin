@@ -124,7 +124,7 @@ export function Stage({
           // [data-stage-content], which its doc assigns to the stage's own
           // content region; no landed leaf rendered it, so the link no-oped.
           data-stage-content=""
-          tabIndex={0}
+          tabIndex={-1}
           className={panelClassName(active)}
         >
           <div className="stage__retained-panel" hidden={active !== 'board'}><SurfaceErrorBoundary surface="board" probeGeneration={boardProbeGeneration}>{board ?? (active === 'board' ? <p className="stage__empty-copy">Board unavailable.</p> : null)}</SurfaceErrorBoundary></div>

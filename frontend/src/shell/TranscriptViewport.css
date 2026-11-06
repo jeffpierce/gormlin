@@ -14,10 +14,8 @@
   scrollbar-gutter: stable;
 }
 
-.transcriptViewport__scroller:focus-visible {
-  outline: var(--focus-outline-width) solid var(--color-border-focus);
-  outline-offset: calc(-1 * var(--focus-outline-offset));
-}
+/* A scroll surface, not a control: it is reached by clicking or programmatic focus, never as a Tab stop, so it wears no pane-sized ring. */
+.transcriptViewport__scroller:focus-visible { outline: none; box-shadow: none; }
 
 /* Transcript owns content styling; the viewport owns the one scroll surface. */
 .transcriptViewport__scroller > .gormlinTranscript {

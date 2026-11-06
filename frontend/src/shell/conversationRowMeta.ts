@@ -9,10 +9,15 @@ export function relativeAge(value: string, now: number): string {
   return `${Math.floor(seconds / 86400)} day${seconds >= 172800 ? 's' : ''} ago`;
 }
 
-/** The picker row's meta line: Main or generation, message count, last activity. */
+/** The picker row's meta line: a Main marker, message count, last activity. The generation number is a detail, not a label (conversationRowDetail). */
 export function conversationRowMeta(entry: ConversationCatalogEntry, now: number): string {
-  const parts = [entry.is_current_agent_main ? 'Main' : `gen ${entry.generation}`,
-    `${entry.message_count} msg${entry.message_count === 1 ? '' : 's'}`];
+  const parts = entry.is_current_agent_main ? ['Main'] : [];
+  parts.push(`${entry.message_count} message${entry.message_count === 1 ? '' : 's'}`);
   if (entry.message_count > 0) parts.push(relativeAge(entry.updated_at, now));
   return parts.join(' · ');
+}
+
+/** Hover text for the meta line, where the generation lives. */
+export function conversationRowDetail(entry: ConversationCatalogEntry): string {
+  return `${entry.is_current_agent_main ? 'The Main conversation of its agent. ' : ''}Generation ${entry.generation} of this conversation's line.`;
 }

@@ -1,7 +1,7 @@
 /*
- * The redesign keeps three durable focus zones (topbar, chat, stage). Tab and
- * Shift+Tab wrap within the active zone; F6 is the only key crossing a zone
- * boundary. Keep this primitive global so every focusable control gets the
+ * The shell keeps three focus zones (topbar, chat, stage) for F6 jumps; Tab and
+ * Shift+Tab follow the visual order straight through all of them; F6 jumps a zone
+ * at a time. Keep this primitive global so every focusable control gets the
  * same predictable indicator, including controls inside a composite widget.
  * Source: design/reference/gormlin-ui-redesign-2026-08-28/README.md:344-352.
  */

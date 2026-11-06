@@ -10,3 +10,27 @@
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
+
+/* The card's text reads like the thinking text beside it, not like a tool's mono output. */
+.toolCallRowGroup[data-row-kind='worker'] .toolCallRow__detail {
+  font-family: var(--font-sans);
+  font-size: calc(0.875rem * var(--chat-text-scale, 1));
+  line-height: var(--line-height-prose-tight);
+}
+.toolCallRowGroup[data-row-kind='worker'] .childResultCard__meta { font-family: var(--font-sans); }
+/* The standard shell button (the same face as the notice and picker buttons). */
+.childResultCard__open {
+  min-height: var(--target-min);
+  margin-top: var(--space-sm);
+  padding: 0 var(--space-sm);
+  border: var(--space-hairline) solid var(--color-border-default);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-raised);
+  color: var(--color-text-primary);
+  font: inherit;
+  font-family: var(--font-sans);
+  font-size: var(--font-size-12-5);
+  cursor: pointer;
+}
+.childResultCard__open:hover { background: var(--color-surface-selected); }
+@media (forced-colors: active) { .childResultCard__open { border-color: ButtonText; background: ButtonFace; color: ButtonText; } }
