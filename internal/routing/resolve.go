@@ -46,7 +46,7 @@ func (p *Pools) VendorOrder(ctx context.Context) VendorOrder { return p.auto.ven
 func (p *Pools) DeciderStatus(ctx context.Context) DeciderStatus {
 	if p.decider == nil {
 		return DeciderStatus{Cause: DeciderUnconfigured, Message: "Auto and route pools need the local decision model, and this session has none configured.",
-			Model: DecisionModel, Digest: DecisionModelDigest, DownloadBytes: DecisionModelBytes}
+			Model: DecisionModel, Digest: DecisionModelDigest, DownloadBytes: DecisionModelBytes, Processor: ProcessorUnknown}
 	}
 	return p.decider.Status(ctx)
 }

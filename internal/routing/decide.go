@@ -58,14 +58,21 @@ type DeciderStatus struct {
 	// KeepAlive is what Gormlin asks Ollama to keep the model loaded for (-1: until
 	// Ollama quits); ResidentBytes is what Ollama holds for it right now (/api/ps
 	// size), 0 while it is not loaded.
-	KeepAlive     int          `json:"keep_alive"`
-	ResidentBytes int64        `json:"resident_bytes,omitempty"`
-	Pull          *DeciderPull `json:"pull,omitempty"`
+	KeepAlive     int   `json:"keep_alive"`
+	ResidentBytes int64 `json:"resident_bytes,omitempty"`
+	// Processor is what Ollama declared about where it runs the decision model
+	// (ProcessorGPU, ProcessorCPU or ProcessorUnknown) and SelectionWhy says,
+	// with the evidence, why Model is the active decision model.
+	Processor    string       `json:"processor"`
+	SelectionWhy string       `json:"selection_why"`
+	Pull         *DeciderPull `json:"pull,omitempty"`
 }
 
 // DeciderPull is the latest operator-started download of the decision model.
 type DeciderPull struct {
 	PullID string `json:"pull_id"`
+	// Model is the decision model being downloaded.
+	Model string `json:"model"`
 	// State is "running", "success" or "failed".
 	State string `json:"state"`
 	// Status is Ollama's latest progress line ("pulling manifest", ...).
@@ -124,6 +131,9 @@ type Verdict struct {
 	ModelLoaded     bool
 	Model           string
 	Digest          string
+	// Processor and SelectionWhy are why this model was the active one (DeciderStatus).
+	Processor    string
+	SelectionWhy string
 }
 
 // DecisionRule names LevelFor in receipts; Gate says which part decided.

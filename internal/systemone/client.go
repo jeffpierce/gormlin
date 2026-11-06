@@ -54,6 +54,9 @@ type Client struct {
 	pull                       *routing.DeciderPull
 	lastCause                  string
 	lastSeen                   bool
+	lastModel, lastKind        string
+	statusModel                string
+	proc                       evidence
 }
 
 func New(cfg Config) *Client {
@@ -76,17 +79,33 @@ func New(cfg Config) *Client {
 		log: cfg.Log.With(seam.LogKeyModule, string(seam.ModuleRouting))}
 }
 
-func (c *Client) pinned(base string) routing.DeciderStatus {
-	return routing.DeciderStatus{Model: routing.DecisionModel, Digest: c.digest, DownloadBytes: routing.DecisionModelBytes,
+// digestOf is the manifest digest the spec must have: the 4B follows the
+// (test-only) launch override of the pin, the 0.8B is always its own pin.
+func (c *Client) digestOf(spec routing.DecisionSpec) string {
+	if spec.Model == routing.DecisionGPU.Model {
+		return c.digest
+	}
+	return spec.Digest
+}
+
+func (c *Client) pinned(base string, spec routing.DecisionSpec) routing.DeciderStatus {
+	return routing.DeciderStatus{Model: spec.Model, Digest: c.digestOf(spec), DownloadBytes: spec.Bytes,
 		DigestSource: c.digestSource, OllamaURL: base, KeepAlive: routing.DecisionKeepAlive}
 }
 
 // Status reads Ollama's version and the pinned model's presence. It changes
 // nothing on the operator's machine.
 func (c *Client) Status(ctx context.Context) routing.DeciderStatus {
+	return c.statusFor(ctx, c.selectSpec(ctx))
+}
+
+// statusFor is the status of the selected decision model.
+func (c *Client) statusFor(ctx context.Context, sel selection) routing.DeciderStatus {
+	spec := sel.spec
 	base := c.baseURL(ctx)
-	out := c.pinned(base)
-	out.Pull = c.pullSnapshot()
+	out := c.pinned(base, spec)
+	out.Processor, out.SelectionWhy = sel.kind, sel.why
+	out.Pull = c.pullSnapshotFor(spec.Model)
 	if !localURL(base) {
 		out.Cause, out.Message = routing.DeciderNotLocal, fmt.Sprintf(
 			"Auto asks only this machine's Ollama; the configured Ollama URL %s is not this machine. Point it at localhost to use Auto.", base)
@@ -98,31 +117,31 @@ func (c *Client) Status(ctx context.Context) routing.DeciderStatus {
 	if err := c.getJSON(ctx, "/api/version", 1<<12, &version); err != nil {
 		out.Cause, out.Message = routing.DeciderUnreachable, fmt.Sprintf(
 			"Auto decides each message with %s on this machine's Ollama (%s), which could not be reached (%s). Start Ollama to use Auto.",
-			routing.DecisionModel, base, netCause(err))
+			spec.Model, base, netCause(err))
 		return c.noted(out)
 	}
 	out.OllamaVersion = version.Version
 	if !versionAtLeast(version.Version, routing.MinOllamaVersion) {
 		out.Cause, out.Message = routing.DeciderTooOld, fmt.Sprintf(
 			"This machine runs Ollama %s; %s needs Ollama %s or newer. Update Ollama to use Auto.",
-			version.Version, routing.DecisionModel, routing.MinOllamaVersion)
+			version.Version, spec.Model, routing.MinOllamaVersion)
 		return c.noted(out)
 	}
-	found, err := c.tagDigest(ctx)
+	found, err := c.tagDigest(ctx, spec)
 	switch {
 	case err != nil:
 		out.Cause, out.Message = routing.DeciderStatusFailed, fmt.Sprintf("Ollama's model list could not be read (%s).", netCause(err))
 	case found == "":
 		out.Cause, out.CanDownload = routing.DeciderModelAbsent, true
 		out.Message = fmt.Sprintf("The decision model %s is not in this machine's Ollama. Download it (%s) to use Auto.",
-			routing.DecisionModel, sizeText(routing.DecisionModelBytes))
-	case found != c.digest:
+			spec.Model, sizeText(spec.Bytes))
+	case found != c.digestOf(spec):
 		out.Cause, out.CanDownload, out.FoundDigest = routing.DeciderDigestOther, true, found
 		out.Message = fmt.Sprintf("Ollama's %s is %s, not the pinned %s, so Gormlin does not ask it. Download the pinned model to use Auto.",
-			routing.DecisionModel, shortDigest(found), shortDigest(c.digest))
+			spec.Model, shortDigest(found), shortDigest(c.digestOf(spec)))
 	default:
 		out.Ready = true
-		out.ResidentBytes = c.residency(ctx).Bytes
+		out.ResidentBytes = c.residency(ctx, spec).Bytes
 	}
 	return c.noted(out)
 }
@@ -131,8 +150,8 @@ func (c *Client) Status(ctx context.Context) routing.DeciderStatus {
 // an operator who sends on Auto is written where the send is refused.
 func (c *Client) noted(status routing.DeciderStatus) routing.DeciderStatus {
 	c.mu.Lock()
-	changed := !c.lastSeen || c.lastCause != status.Cause
-	c.lastSeen, c.lastCause = true, status.Cause
+	changed := !c.lastSeen || c.lastCause != status.Cause || c.statusModel != status.Model
+	c.lastSeen, c.lastCause, c.statusModel = true, status.Cause, status.Model
 	c.mu.Unlock()
 	if changed {
 		c.log.Info("routing: decision model status", "receipt", true, "ready", status.Ready, "cause", status.Cause,
@@ -153,13 +172,13 @@ type tagList struct {
 
 // tagDigest is the manifest digest Ollama holds for the decision model's
 // tag, "sha256:<hex>", or "" when the tag is absent.
-func (c *Client) tagDigest(ctx context.Context) (string, error) {
+func (c *Client) tagDigest(ctx context.Context, spec routing.DecisionSpec) (string, error) {
 	var tags tagList
 	if err := c.getJSON(ctx, "/api/tags", 4<<20, &tags); err != nil {
 		return "", err
 	}
 	for _, model := range tags.Models {
-		if model.Name == routing.DecisionModel || model.Model == routing.DecisionModel {
+		if model.Name == spec.Model || model.Model == spec.Model {
 			return "sha256:" + strings.TrimPrefix(model.Digest, "sha256:"), nil
 		}
 	}
@@ -176,7 +195,7 @@ type resident struct {
 
 // residency reads whether Ollama lists the pinned model as loaded (/api/ps),
 // how much memory it holds and when it would be unloaded.
-func (c *Client) residency(ctx context.Context) resident {
+func (c *Client) residency(ctx context.Context, spec routing.DecisionSpec) resident {
 	var ps struct {
 		Models []struct {
 			Name      string `json:"name"`
@@ -191,7 +210,7 @@ func (c *Client) residency(ctx context.Context) resident {
 		return resident{}
 	}
 	for _, model := range ps.Models {
-		if (model.Name == routing.DecisionModel || model.Model == routing.DecisionModel) && "sha256:"+strings.TrimPrefix(model.Digest, "sha256:") == c.digest {
+		if (model.Name == spec.Model || model.Model == spec.Model) && "sha256:"+strings.TrimPrefix(model.Digest, "sha256:") == c.digestOf(spec) {
 			return resident{Loaded: true, Bytes: model.Size, VRAMBytes: model.SizeVRAM, ExpiresAt: model.ExpiresAt}
 		}
 	}
@@ -199,7 +218,9 @@ func (c *Client) residency(ctx context.Context) resident {
 }
 
 // loaded reports whether Ollama lists the pinned model as loaded.
-func (c *Client) loaded(ctx context.Context) bool { return c.residency(ctx).Loaded }
+func (c *Client) loaded(ctx context.Context, spec routing.DecisionSpec) bool {
+	return c.residency(ctx, spec).Loaded
+}
 
 func (c *Client) getJSON(ctx context.Context, path string, limit int64, into any) error {
 	ctx, cancel := context.WithTimeout(ctx, statusTimeout)

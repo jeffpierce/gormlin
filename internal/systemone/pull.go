@@ -29,31 +29,34 @@ type pullLine struct {
 // any other digest is reported and the model is still not asked. One download
 // runs at a time; a second press reports the running one.
 func (c *Client) StartPull(ctx context.Context) routing.DeciderStatus {
+	sel := c.selectSpec(ctx)
+	spec := sel.spec
 	c.mu.Lock()
 	if c.pull != nil && c.pull.State == routing.PullRunning {
 		c.mu.Unlock()
 		return c.Status(ctx)
 	}
 	id := string(seam.NewOpaqueID())
-	c.pull = &routing.DeciderPull{PullID: id, State: routing.PullRunning, Status: "starting"}
+	c.pull = &routing.DeciderPull{PullID: id, Model: spec.Model, State: routing.PullRunning, Status: "starting"}
 	c.mu.Unlock()
-	c.log.Info("routing: decision model download started", "receipt", true, "pull_id", id, "decision_model", routing.DecisionModel,
-		"model_digest", c.digest, "download_bytes", routing.DecisionModelBytes, "ollama_url", c.baseURL(ctx), "actor", "operator")
-	go c.runPull(id)
+	c.log.Info("routing: decision model download started", "receipt", true, "pull_id", id, "decision_model", spec.Model,
+		"model_digest", c.digestOf(spec), "download_bytes", spec.Bytes, "ollama_url", c.baseURL(ctx), "actor", "operator",
+		"processor", sel.kind, "why", sel.why)
+	go c.runPull(id, spec)
 	return c.Status(ctx)
 }
 
-func (c *Client) runPull(id string) {
+func (c *Client) runPull(id string, spec routing.DecisionSpec) {
 	started := time.Now()
 	ctx, cancel := context.WithCancel(c.lifetime)
 	defer cancel()
-	cause := c.streamPull(ctx, cancel, id)
+	cause := c.streamPull(ctx, cancel, id, spec)
 	if cause == "" {
-		switch found, err := c.tagDigest(ctx); {
+		switch found, err := c.tagDigest(ctx, spec); {
 		case err != nil:
 			cause = "pulled_model_list_unreadable: " + netCause(err)
-		case found != c.digest:
-			cause = fmt.Sprintf("pulled_digest_mismatch: Ollama's %s is %s, not the pinned %s", routing.DecisionModel, found, c.digest)
+		case found != c.digestOf(spec):
+			cause = fmt.Sprintf("pulled_digest_mismatch: Ollama's %s is %s, not the pinned %s", spec.Model, found, c.digestOf(spec))
 		}
 	}
 	c.mu.Lock()
@@ -65,20 +68,20 @@ func (c *Client) runPull(id string) {
 	snapshot := *c.pull
 	c.mu.Unlock()
 	if cause != "" {
-		c.log.Warn("routing: decision model download failed", "receipt", true, "pull_id", id, "decision_model", routing.DecisionModel,
-			"model_digest", c.digest, "last_status", snapshot.Status, "cause", cause, "elapsed_ms", time.Since(started).Milliseconds(),
+		c.log.Warn("routing: decision model download failed", "receipt", true, "pull_id", id, "decision_model", spec.Model,
+			"model_digest", c.digestOf(spec), "last_status", snapshot.Status, "cause", cause, "elapsed_ms", time.Since(started).Milliseconds(),
 			"effect", "Auto stays off; the Auto row offers Download again")
 		return
 	}
-	c.log.Info("routing: decision model download finished", "receipt", true, "pull_id", id, "decision_model", routing.DecisionModel,
-		"model_digest", c.digest, "last_status", snapshot.Status, "completed_bytes", snapshot.CompletedBytes,
+	c.log.Info("routing: decision model download finished", "receipt", true, "pull_id", id, "decision_model", spec.Model,
+		"model_digest", c.digestOf(spec), "last_status", snapshot.Status, "completed_bytes", snapshot.CompletedBytes,
 		"elapsed_ms", time.Since(started).Milliseconds())
 }
 
 // streamPull reads Ollama's progress lines into the pull state; "" means
 // Ollama reported success.
-func (c *Client) streamPull(ctx context.Context, cancel context.CancelFunc, id string) string {
-	body, _ := json.Marshal(map[string]any{"model": routing.DecisionModel, "stream": true})
+func (c *Client) streamPull(ctx context.Context, cancel context.CancelFunc, id string, spec routing.DecisionSpec) string {
+	body, _ := json.Marshal(map[string]any{"model": spec.Model, "stream": true})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL(ctx)+"/api/pull", bytes.NewReader(body))
 	if err != nil {
 		return "pull_request_unbuildable"
@@ -128,11 +131,11 @@ func (c *Client) streamPull(ctx context.Context, cancel context.CancelFunc, id s
 	return ""
 }
 
-// pullSnapshot is a copy of the latest download, or nil.
-func (c *Client) pullSnapshot() *routing.DeciderPull {
+// pullSnapshotFor is a copy of the latest download of model, or nil.
+func (c *Client) pullSnapshotFor(model string) *routing.DeciderPull {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.pull == nil {
+	if c.pull == nil || c.pull.Model != model {
 		return nil
 	}
 	copied := *c.pull
