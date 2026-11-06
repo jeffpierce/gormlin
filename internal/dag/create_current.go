@@ -21,7 +21,8 @@ func rebaseDAGCreateChoices(cmd seam.DAGCreateCommand, current config.Snapshot) 
 	}
 	cmd.Definition.Tasks = append([]seam.DAGTaskSpec(nil), cmd.Definition.Tasks...)
 	for i := range cmd.Definition.Tasks {
-		if cmd.Definition.Tasks[i].RouteModel == nil {
+		// A pool names no route yet; its member is chosen and checked at admission.
+		if cmd.Definition.Tasks[i].RouteModel == nil || cmd.Definition.Tasks[i].RouteModel.IsPool() {
 			continue
 		}
 		choice, err := currentDAGRouteChoice(*cmd.Definition.Tasks[i].RouteModel, current)

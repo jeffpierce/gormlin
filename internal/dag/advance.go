@@ -22,6 +22,7 @@ func (s *Store) Advance(ctx context.Context, runID seam.OpaqueID, limit int) (in
 	if err != nil {
 		return 0, err
 	}
+	s.advanceReviews(ctx, producer, runID)
 	ids, err := s.readyTaskIDs(runID, maxTasks)
 	if err != nil {
 		return 0, err

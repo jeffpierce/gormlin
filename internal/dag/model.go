@@ -60,6 +60,8 @@ type taskDoc struct {
 	Reason   string           `json:"reason,omitempty"`
 	Current  seam.OpaqueID    `json:"current_attempt,omitempty"`
 	Attempts []*attemptDoc    `json:"attempts,omitempty"`
+	// Pending is a reviewer-ordered escalation not yet admitted as an attempt.
+	Pending *pendingEscalation `json:"pending_escalation,omitempty"`
 }
 
 type attemptDoc struct {
@@ -83,6 +85,10 @@ type attemptDoc struct {
 
 	NativeRetry   *seam.DAGNativeAbandonRetryReceipt  `json:"native_abandon_retry,omitempty"`
 	OrdinaryRetry *seam.DAGOrdinaryOrphanRetryReceipt `json:"ordinary_orphan_retry,omitempty"`
+
+	Level      *int                       `json:"level,omitempty"`
+	Verdict    *verdictDoc                `json:"review_verdict,omitempty"`
+	Escalation *seam.DAGEscalationReceipt `json:"escalation,omitempty"`
 }
 
 // worktreeDoc is the isolated checkout one attempt edits in.
@@ -223,3 +229,23 @@ func (r *runDoc) hold(id seam.OpaqueID) *holdDoc {
 func (r *runDoc) touch() { r.Revision++ }
 
 func parseTime(raw string) time.Time { t, _ := time.Parse(time.RFC3339Nano, raw); return t }
+
+// pendingEscalation is the reviewer's order for the next attempt of a task.
+type pendingEscalation struct {
+	FromLevel         int           `json:"from_level"`
+	MinLevel          int           `json:"min_level"`
+	Reasons           string        `json:"reasons"`
+	ReviewerTaskID    seam.OpaqueID `json:"reviewer_task_id"`
+	ReviewerAttemptID seam.OpaqueID `json:"reviewer_attempt_id"`
+}
+
+// verdictDoc is a reviewer attempt's structured verdict.
+type verdictDoc struct {
+	Decision          string        `json:"decision"`
+	Reasons           string        `json:"reasons"`
+	ReviewedTaskID    seam.OpaqueID `json:"reviewed_task_id"`
+	ReviewedAttemptID seam.OpaqueID `json:"reviewed_attempt_id"`
+	Outcome           string        `json:"outcome,omitempty"`
+	OutcomeReason     string        `json:"outcome_reason,omitempty"`
+	CreatedAt         string        `json:"created_at"`
+}

@@ -72,6 +72,16 @@ func validateCreate(cmd seam.DAGCreateCommand) error {
 			}
 		}
 	}
+	reviewed := map[string]bool{}
+	for _, t := range cmd.Definition.Tasks {
+		if t.Reviews == "" {
+			continue
+		}
+		if t.Reviews == t.Key || !seen[t.Reviews] || !containsKey(t.DependsOn, t.Reviews) || reviewed[t.Reviews] {
+			return invalid("reviews_shape", "A reviewer task must name one other task in the job it also depends_on, and each task has at most one reviewer.")
+		}
+		reviewed[t.Reviews] = true
+	}
 	if hasCycle(cmd.Definition) {
 		return invalid("cycle", "DAG dependency graph contains a cycle")
 	}
@@ -81,6 +91,15 @@ func validateCreate(cmd seam.DAGCreateCommand) error {
 	}
 	return nil
 }
+func containsKey(keys []string, key string) bool {
+	for _, k := range keys {
+		if k == key {
+			return true
+		}
+	}
+	return false
+}
+
 func boundedDAGText(value string, limit int) bool {
 	return value != "" && utf8.ValidString(value) && len(value) <= limit
 }

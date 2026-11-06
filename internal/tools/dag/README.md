@@ -61,3 +61,34 @@ commits the approved files to the task branch and merges that branch onto the
 base branch. A conflict is reported as `ERR-REVIEW-CONFLICT` naming the files,
 nothing is merged, and the worktree stays. The worktree is removed after a
 successful landing; the branch stays.
+
+## Reviewer tasks and escalation
+
+A task whose spec has `reviews: <key>` (the key must also be in its
+`depends_on`; each task has at most one reviewer) is that task's reviewer. It
+judges the reviewed task's result and ends with `log_verdict` (`decision`
+accept or reject; `text` is the reasons, required for a reject; one verdict per
+reviewer attempt). A reviewer that finishes without a verdict is not an approval: it holds
+(`review_no_verdict`) and so do the tasks behind it.
+
+When the reviewer's attempt completes with a reject, the host acts once:
+
+- Pool task: the reviewed task gets a new attempt, told the reasons, on the
+  pool's cheapest member at or above one level higher (no decision model runs;
+  a pool with no member that high holds it). At most two steps above the
+  original attempt's level (the level the decision model picked is stored on
+  each attempt as `level`). When that attempt completes, the reviewer runs
+  again over the new result.
+- Pinned model (no pool), an exhausted ladder, or an unknown level: the
+  reviewed task and its reviewer hold with the reasons (`review_held`); the pin
+  is never overridden.
+- Tasks downstream of the reviewer, and of the reviewed task while its review
+  is unsettled, are not readied until the reviewer's result is accepted, so
+  make tasks that need approved output depend on the reviewer.
+
+Receipts: the escalated attempt carries `escalation` (reviewer task/attempt,
+`from_level` to `to_level`, account, model, reasons summary); the reviewer's
+attempt carries `review_verdict` with the host's `outcome`; the run log has
+`review_verdict`, `review_rejected`, `review_escalated`, `review_held`; the
+debug log marks each with `receipt=true`. Board and Jobs show the level, the
+escalation, the verdict and the hold reason on the task and attempt.

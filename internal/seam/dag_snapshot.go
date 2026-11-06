@@ -37,6 +37,10 @@ type DAGAttemptSnapshot struct {
 	CreatedAt           time.Time                      `json:"created_at"`
 	Worktree            *DAGWorktree                   `json:"worktree,omitempty"`
 	Reports             []DAGWorkerReport              `json:"reports,omitempty"`
+	// Level is the routing level the pool chose this attempt at (pool tasks only).
+	Level      *int                  `json:"level,omitempty"`
+	Verdict    *DAGReviewVerdict     `json:"review_verdict,omitempty"`
+	Escalation *DAGEscalationReceipt `json:"escalation,omitempty"`
 }
 type DAGTaskSnapshot struct {
 	TaskID            OpaqueID             `json:"task_id"`

@@ -63,6 +63,9 @@ func (s *Store) admitTask(ctx context.Context, producer *conversation.WorkProduc
 		admission := child
 		t.Attempts = append(t.Attempts, &attemptDoc{ID: attemptID, Ordinal: plan.Ordinal, State: "pending", WorkOriginID: child.WorkOriginID,
 			Admission: &admission, ChildReceiptID: child.ReceiptID, ConfigRevision: plan.Command.ExpectedConfigRevision, CreatedAt: now(), Deps: plan.Dependencies, Worktree: wt})
+		added := t.Attempts[len(t.Attempts)-1]
+		added.Level = plan.Level
+		recordEscalation(r, t, added, plan)
 		t.Current, t.State, t.Reason = attemptID, "pending", ""
 		r.State = "running"
 		r.touch()

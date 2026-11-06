@@ -15,6 +15,10 @@ type taskAdmissionPlan struct {
 	ParentRouteModel *seam.RouteModelCoordinate
 	PoolEffort       string   // the chosen member's effort, used when the task names none
 	PoolNotes        []string // fallback activations, written to the run log once admitted
+	Level            *int     // the level a pool attempt was chosen at
+	PoolAccount      string
+	PoolModel        string
+	Escalation       *pendingEscalation // the reviewer order this attempt carries out
 }
 
 // copyRun returns a private copy of a run for work that must call the
@@ -75,11 +79,16 @@ func (s *Store) planTaskAdmission(ctx context.Context, producer *conversation.Wo
 	}
 	currentRevision := snapshot.Revision
 	if routeModel != nil && routeModel.IsPool() {
-		var member seam.RouteModelCoordinate
-		if member, plan.PoolEffort, plan.PoolNotes, err = s.resolveTaskPool(ctx, run, task, snapshot); err != nil {
-			return plan, err
+		minLevel := 0
+		if task.Pending != nil {
+			minLevel, plan.Escalation = task.Pending.MinLevel, task.Pending
 		}
-		routeModel = &member
+		choice, poolErr := s.resolveTaskPool(ctx, run, task, snapshot, minLevel)
+		if poolErr != nil {
+			return plan, poolErr
+		}
+		plan.PoolEffort, plan.PoolNotes, plan.Level, plan.PoolAccount, plan.PoolModel = choice.Effort, choice.Notes, &choice.Level, choice.Account, choice.Model
+		routeModel = &choice.Member
 	}
 	if routeModel != nil {
 		selected, selectErr := currentDAGRouteChoice(*routeModel, snapshot)
@@ -112,6 +121,9 @@ func (s *Store) planTaskAdmission(ctx context.Context, producer *conversation.Wo
 	input, err := s.dependencyContent(ctx, producer, run, task.Spec.Instructions, plan.Dependencies)
 	if err != nil {
 		return plan, err
+	}
+	if p := task.Pending; p != nil {
+		input.Blocks = append(input.Blocks, seam.ContentBlock{Type: seam.ContentBlockText, Text: rejectionNote(p)})
 	}
 	plan.Command = seam.ChildCreateCommand{CommandID: seam.NewOpaqueID(), ProducerRevision: producerRevision,
 		Source: parent, Destination: parent, ChildStandingAgentID: task.Spec.StandingAgentID,

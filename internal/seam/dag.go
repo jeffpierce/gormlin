@@ -24,6 +24,10 @@ type DAGTaskSpec struct {
 	// Effort is the native effort/thinking token for this task's worker; empty
 	// inherits the agent and Admin defaults.
 	Effort string `json:"effort,omitempty"`
+	// Reviews is the key of the task this task reviews; it must also be in
+	// DependsOn. The reviewer ends with a verdict (dag log_verdict) and a reject
+	// sends the reviewed task to a new attempt one level up, or holds it.
+	Reviews string `json:"reviews,omitempty"`
 }
 type DAGDefinition struct {
 	Title string        `json:"title"`

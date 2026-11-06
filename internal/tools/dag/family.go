@@ -52,6 +52,12 @@ func Handler(cfg Config) tools.RichHandler {
 				return tools.ToolResult{}, errors.New("Jobs system worker-report authority unavailable")
 			}
 			reply, err = cfg.Reports.LogWorkerReport(ctx, actor, strings.TrimPrefix(p.Action, "log_"), p.Text)
+		case "log_verdict":
+			verdicts, ok := cfg.Reports.(seam.DAGWorkerVerdicts)
+			if !ok {
+				return tools.ToolResult{}, errors.New("Jobs system review-verdict authority unavailable")
+			}
+			reply, err = verdicts.LogReviewVerdict(ctx, actor, p.Decision, p.Text)
 		default:
 			reply, err = cfg.Control.ControlDAG(ctx, seam.DAGTaskCommand{Endpoint: cfg.Endpoint, CommandID: commandID(actor),
 				Action: seam.DAGTaskAction(p.Action), RunID: p.RunID, TaskID: p.TaskID, ExpectedAttemptID: p.ExpectedAttemptID, ExpectedRunRevision: p.ExpectedRunRevision})

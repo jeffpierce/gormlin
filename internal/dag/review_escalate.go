@@ -1,0 +1,54 @@
+package dag
+
+import (
+	"fmt"
+	"time"
+	"unicode/utf8"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+const maxEscalationSteps = 2
+
+// rejectionNote tells the next attempt's worker why the last one was rejected.
+func rejectionNote(p *pendingEscalation) string {
+	return "A reviewer rejected the previous attempt of this task. Their reasons:\n" + p.Reasons + "\nAddress them in this attempt."
+}
+
+// recordEscalation writes the receipt for an attempt a reviewer's rejection
+// caused, on the new attempt, in the run log and in the debug log, and clears
+// the task's pending order. It runs inside the admission's mutate.
+func recordEscalation(r *runDoc, t *taskDoc, a *attemptDoc, plan taskAdmissionPlan) {
+	p := plan.Escalation
+	if p == nil || plan.Level == nil {
+		return
+	}
+	created := time.Now().UTC()
+	a.Escalation = &seam.DAGEscalationReceipt{ReviewerTaskID: p.ReviewerTaskID, ReviewerAttemptID: p.ReviewerAttemptID,
+		FromLevel: p.FromLevel, ToLevel: *plan.Level, AccountID: plan.PoolAccount, Model: plan.PoolModel, Reasons: summarize80(p.Reasons), CreatedAt: created}
+	t.Pending = nil
+	r.appendLog("review_escalated", string(t.ID), string(a.ID),
+		fmt.Sprintf("attempt %d level %d->%d model %s account %s: %s", a.Ordinal, p.FromLevel, *plan.Level, plan.PoolModel, plan.PoolAccount, summarize80(p.Reasons)), "")
+}
+
+// summarize80 is the first line of text, cut to 80 bytes on a rune boundary.
+func summarize80(s string) string {
+	for i, c := range s {
+		if c == '\n' {
+			s = s[:i]
+			break
+		}
+	}
+	return cutText(s, 80)
+}
+
+// cutText cuts s to at most n bytes on a rune boundary, marking the cut.
+func cutText(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n] + "..."
+}
