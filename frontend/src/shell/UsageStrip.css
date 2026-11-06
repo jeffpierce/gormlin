@@ -262,6 +262,7 @@
 @container (max-width: 640px) {
   .usage-strip__wideContext { display: none; }
   .usage-strip__compactContext { display: inline; white-space: nowrap; }
+  .usage-strip__lane { display: none; }
 }
 @container (max-width: 480px) {
   .usage-strip__today, .usage-strip__divider, .usage-strip__lane { display: none; }
