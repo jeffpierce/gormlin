@@ -115,4 +115,10 @@ const (
 	// disk cache warm) were 3.9 and 4.1 s on the GPU and 5.3 s on the CPU,
 	// load included; 10 s is about twice the larger.
 	DecisionLoadAllowance = 10 * time.Second
+	// DecisionKeepAlive is the keep_alive sent on every decision request:
+	// -1 keeps the model loaded in Ollama until Ollama quits or the operator
+	// unloads it, so Auto never pays the cold start after the first decision
+	// (Ollama 0.40.4 honors it on /v1/systemone: /api/ps expires_at moved to
+	// the year 2319; "30m" and 5 min default were honored too).
+	DecisionKeepAlive = -1
 )

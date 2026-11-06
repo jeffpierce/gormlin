@@ -54,8 +54,13 @@ type DeciderStatus struct {
 	OllamaVersion string `json:"ollama_version,omitempty"`
 	FoundDigest   string `json:"found_digest,omitempty"`
 	// CanDownload is true when the operator's Download action can fix Cause.
-	CanDownload bool         `json:"can_download"`
-	Pull        *DeciderPull `json:"pull,omitempty"`
+	CanDownload bool `json:"can_download"`
+	// KeepAlive is what Gormlin asks Ollama to keep the model loaded for (-1: until
+	// Ollama quits); ResidentBytes is what Ollama holds for it right now (/api/ps
+	// size), 0 while it is not loaded.
+	KeepAlive     int          `json:"keep_alive"`
+	ResidentBytes int64        `json:"resident_bytes,omitempty"`
+	Pull          *DeciderPull `json:"pull,omitempty"`
 }
 
 // DeciderPull is the latest operator-started download of the decision model.

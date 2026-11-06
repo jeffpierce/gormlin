@@ -92,6 +92,13 @@ func (c *Client) Decide(ctx context.Context, state routing.DecisionState) (routi
 			"Ollama's decision reply did not give a probability for each of the %d efforts of question %q, so this message was not sent.",
 			len(routing.EffortLevels), routing.EffortQuestionID)}
 	}
+	if !loaded {
+		// The decision just loaded the model: say what Ollama now holds and that it stays.
+		res := c.residency(ctx)
+		c.log.Info("routing: decision model loaded", "receipt", true, "decision_model", routing.DecisionModel, "model_digest", c.digest,
+			"keep_alive", routing.DecisionKeepAlive, "resident_bytes", res.Bytes, "resident_vram_bytes", res.VRAMBytes,
+			"expires_at", res.ExpiresAt, "loaded_now", res.Loaded, "load_and_decide_ms", verdict.LatencyMS)
+	}
 	verdict.Effort = routing.EffortOf(verdict.EffortP)
 	verdict.Level, verdict.Gate = routing.LevelFor(verdict.WorkP, verdict.P)
 	verdict.Score, verdict.Confidence = tierAnswer.Score, tierAnswer.Confidence
