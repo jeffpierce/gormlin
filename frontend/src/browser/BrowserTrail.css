@@ -12,7 +12,9 @@
 .browser-trail__toggle { min-height: 30px; margin-inline-start: auto; padding-inline: .375rem; border: 0; border-radius: 4px; background: transparent; color: var(--color-link); font: inherit; font-size: .6875rem; letter-spacing: normal; cursor: pointer; }
 .browser-trail__toggle:hover { background: var(--trail-active); }
 .browser-trail__toggle:focus-visible { outline: 2px solid var(--color-link); outline-offset: 2px; }
-.browser-trail__list { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-block: .375rem; }
+/* overflow-x stays hidden: each remove button's 44px target-size hit layer
+ * reaches 6px past the row edge and would otherwise add a horizontal bar. */
+.browser-trail__list { flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; padding-block: .375rem; }
 .browser-trail__item { display: flex; width: 100%; gap: .625rem; min-height: 3rem; padding: .4375rem .75rem .5rem .5625rem; border: 0; border-inline-start: .1875rem solid transparent; background: transparent; color: var(--trail-title); text-align: start; font: inherit; cursor: pointer; }
 .browser-trail__item:hover:not(:disabled) { background: oklch(.158 .008 260); }
 .browser-trail__item:focus-visible { position: relative; z-index: 1; outline: .125rem solid oklch(.77 .22 275); outline-offset: -.125rem; }

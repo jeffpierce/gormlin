@@ -19,5 +19,5 @@
 .palaceProfiles__actions > span { flex: 1 1 auto; min-width: 0; margin-inline-end: auto; color: var(--color-text-secondary); font-size: var(--font-size-12-5); }
 .palaceProfiles__error { color: var(--color-error-text); overflow-wrap: anywhere; }
 .palaceProfiles :is(button, input, textarea):focus-visible { outline: var(--focus-outline-width) solid var(--color-border-focus); outline-offset: var(--focus-outline-offset); }
-@media (max-width: 480px) { .palaceProfiles__actions > span { flex-basis: 100%; } }
+@container stage-panel (max-width: 480px) { .palaceProfiles__actions > span { flex-basis: 100%; } }
 @media (forced-colors: active) { .palaceProfiles, .palaceProfiles__profile, .palaceProfiles :is(input, textarea, button) { border-color: CanvasText; } .palaceProfiles :is(input, textarea) { color: FieldText; background: Field; } .palaceProfiles button { color: ButtonText; background: ButtonFace; } .palaceProfiles :is(button, input, textarea):focus-visible { outline-color: Highlight; } }

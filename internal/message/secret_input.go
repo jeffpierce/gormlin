@@ -15,7 +15,7 @@ func (a *Authority) nativeHostTools(ctx context.Context, job *dispatchJob, attem
 	if host != nil && job.toolLoad != nil {
 		host.Deferral = job.toolLoad.Deferral()
 		a.logWith(job.op.operationID, job.op.traceID).Info("message: host tools advertised", "receipt", true,
-			"module", string(seam.ModuleMessage), "decision_point", "tool_deferral", "decision", "advertise",
+			"decision_point", "tool_deferral", "decision", "advertise",
 			"usage_attempt_id", string(attemptID), "deferred_total", len(host.Deferral.Deferred),
 			"loaded", strings.Join(job.toolLoad.Loaded(), ","), "search_tool", toolload.SearchToolName)
 	}

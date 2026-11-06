@@ -33,6 +33,9 @@ type SelectAgentRouteCommand struct {
 type AgentRouteDiagnostic struct {
 	StandingAgentID OpaqueID `json:"standing_agent_id"`
 	Reason          string   `json:"reason"`
+	// DefinitionRefused marks an agent whose definition can't be read (a
+	// ListStandingAgents refusal). Host presence warns the operator about it.
+	DefinitionRefused bool `json:"definition_refused,omitempty"`
 }
 
 type AgentRouteAmbiguity struct {

@@ -51,8 +51,7 @@ func (r *Router) routeUIEvent(env Envelope, deps Deps, log *slog.Logger) {
 		focusDebugSelected = deps.ShellFocusDebugEnabled != nil && deps.ShellFocusDebugEnabled()
 	}
 	principal := string(deps.Endpoint.PrincipalID)
-	attrs := uiEventAttrs(event)
-	attrs = append(attrs, "principal_id", principal, "surface", string(event.Surface))
+	attrs := uiEventAttrs(event) // principal_id and surface ride on uiLog below
 	if focusObservation == nil {
 		log.Info("UI event accepted", "module", string(seam.ModuleUIEvents), "lane", seam.LaneDiagnostic)
 	}

@@ -13,7 +13,10 @@ func (w *windowStartup) initializeAgentRoutes(ctx context.Context) error {
 			"standing_route_id", route.RouteID, "route_revision", route.Revision, "config_revision", report.ConfigRevision)
 	}
 	for _, missing := range report.Unaddressable {
-		if missing.Reason == "no_canonical_root" || missing.Reason == "agent_disabled" {
+		// An unreadable definition is the operator's to act on, but host presence
+		// owns that warning (once per config revision, and it clears live when the
+		// entry is removed), so boot route setup only records it.
+		if missing.Reason == "no_canonical_root" || missing.Reason == "agent_disabled" || missing.DefinitionRefused {
 			w.log.Info("configured agent route not initialized", "module", "agents", "receipt", true,
 				"standing_agent_id", missing.StandingAgentID, "config_revision", report.ConfigRevision, "cause", missing.Reason)
 			continue

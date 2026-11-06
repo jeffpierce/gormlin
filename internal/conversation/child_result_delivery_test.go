@@ -33,16 +33,13 @@ func childObservation(outcome seam.Outcome, response *seam.Content) seam.ChildRe
 		Source: seam.ChildResultSource{Kind: childSourceProvider, OperationID: "op-1", ReceiptID: "src-1"}, Outcome: outcome, Response: response}
 }
 
-func deliveredOf(t *testing.T, obs seam.ChildResultObservation) (deliveredChildResult, string) {
+func deliveredOf(t *testing.T, obs seam.ChildResultObservation) (seam.ChildResultDelivery, string) {
 	t.Helper()
 	content, _, err := childResultInput(obs)
 	if err != nil || len(content.Blocks) != 1 {
 		t.Fatalf("childResultInput: %v blocks=%d", err, len(content.Blocks))
 	}
-	var env struct {
-		SchemaVersion string               `json:"schema_version"`
-		Observation   deliveredChildResult `json:"observation"`
-	}
+	var env seam.ChildResultInput
 	if err = json.Unmarshal([]byte(content.Blocks[0].Text), &env); err != nil || env.SchemaVersion != seam.ChildResultInputSchema {
 		t.Fatalf("delivered payload does not decode: %v", err)
 	}

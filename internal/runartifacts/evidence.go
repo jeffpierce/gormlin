@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/dag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -128,10 +129,12 @@ func (s *Store) RefreshRunEvidence(ctx context.Context, runID seam.OpaqueID) err
 	if s == nil || s.mem == nil || s.jobs == nil || runID == "" {
 		return fmt.Errorf("run artifacts: invalid evidence refresh target")
 	}
-	if err := s.CaptureRunTranscripts(ctx, runID); err != nil {
+	if err := s.CaptureRunTranscripts(ctx, runID); dag.TranscriptTargetMoved(err) {
+		s.deferOnMove("transcript:"+string(runID), "run transcript evidence refresh deferred", append([]any{"run_id", runID}, errorAttrs(err)...)...)
+	} else if err != nil {
 		s.warnOnTransition("transcript:"+string(runID), "run transcript evidence refresh incomplete", append([]any{"run_id", runID}, errorAttrs(err)...)...)
 	} else {
-		s.noted.Recover(s.log, "transcript:"+string(runID), "run transcript evidence refresh recovered", "run_id", runID)
+		s.noted.Recover(s.log, "transcript:"+string(runID), "run transcript evidence refresh recovered", "run_id", runID, "receipt", true)
 	}
 	jobs, err := s.jobs.JobsForRun(ctx, runID)
 	if err != nil {

@@ -23,8 +23,10 @@
 .palaceFaces__override { display: grid; grid-template-columns: minmax(0, 1fr) minmax(7rem, .35fr) auto; align-items: end; gap: var(--space-sm); min-width: 0; }
 .palaceFaces__runtime { display: grid; gap: var(--space-xs); min-width: 0; color: var(--color-text-secondary); font-size: var(--font-size-12-5); overflow-wrap: anywhere; }
 .palaceFaces__runtime strong { color: var(--color-text-primary); }
+.palaceFaces__runtimeHeader { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); min-width: 0; }
+.palaceFaces__runtimeHeader > span { flex: 1 1 16rem; min-width: 0; }
 .palaceFaces__actions > span { flex: 1 1 auto; min-width: 0; margin-inline-end: auto; color: var(--color-text-secondary); font-size: var(--font-size-12-5); }
 .palaceFaces__error { color: var(--color-error-text); overflow-wrap: anywhere; }
 .palaceFaces :is(button, input, select, textarea):focus-visible { outline: var(--focus-outline-width) solid var(--color-border-focus); outline-offset: var(--focus-outline-offset); }
-@media (max-width: 600px) { .palaceFaces__override { grid-template-columns: minmax(0, 1fr); } .palaceFaces__actions > span { flex-basis: 100%; } }
+@container stage-panel (max-width: 600px) { .palaceFaces__override { grid-template-columns: minmax(0, 1fr); } .palaceFaces__actions > span { flex-basis: 100%; } }
 @media (forced-colors: active) { .palaceFaces, .palaceFaces__face, .palaceFaces__access, .palaceFaces :is(input, select, textarea, button) { border-color: CanvasText; } .palaceFaces :is(input, select, textarea) { color: FieldText; background: Field; } .palaceFaces button { color: ButtonText; background: ButtonFace; } .palaceFaces :is(button, input, select, textarea):focus-visible { outline-color: Highlight; } }

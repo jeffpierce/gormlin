@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { PendingInboxChip } from './useConversationInbox';
-import { renderChildResultInput } from './ChildResultInput';
+import { ChildResultCard } from './ChildResultInput';
 import { TranscriptMarkdown } from './TranscriptMarkdown';
 import { TranscriptPlainText } from './TranscriptPlainText';
 import { reviewFeedbackText } from './reviewFeedbackInput';
@@ -84,7 +84,7 @@ export function PendingInbox({ control }: { control?: InboxComposerControl }) {
     const text = reviewFeedbackText(chip.item) ?? textOf(chip);
     const images = chip.item.content.blocks.filter((block) => block.type === 'image').length;
     const files = chip.item.content.blocks.filter((block) => block.type === 'document').length;
-    const child = chip.item.origin === 'agent' ? renderChildResultInput(text) : null;
+    const child = 'child_result' in chip.item ? <ChildResultCard declaration={chip.item.child_result} itemID={chip.item.item_id} content={text} /> : null;
     return <article className="gormlinTranscript__message pendingInbox__message" data-role="user" key={chip.item.item_id} data-inbox-item={chip.item.item_id}
       data-context-menu-message-id={chip.item.item_id} data-context-menu-markdown={text}
       data-context-menu-failed={chip.item.state === 'failed' ? 'true' : 'false'}>

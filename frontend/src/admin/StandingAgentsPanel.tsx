@@ -6,11 +6,12 @@ import type { ProviderTopologyObservation } from './providerTopologyObservation'
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 import { stateFor } from '../state-vocab';
 import { HeartbeatPanel } from './HeartbeatPanel';
-import { AGENT_LAYERS, AGENTS_DATABASE, commandId, writeAgentDefFields, type AgentLayer } from './agentEntries';
+import { AGENT_LAYERS, AGENTS_DATABASE, PRIME_ID, commandId, writeAgentDefFields, type AgentLayer } from './agentEntries';
 import { BLANK_RUNTIME, readAgentRuntime, runtimeProblem, type AgentRuntimeDraft } from './agentRuntime';
 import type { RetiredAgent } from '../bridge/agentLifecycleClient';
 import { listAgentEntries } from './agentEntryList';
 import { StandingAgentRuntime } from './StandingAgentRuntime';
+import { UnreadableAgentRow } from './UnreadableAgentRow';
 import type { PalaceMemorySummary } from '../bridge/generated/palace.gen';
 import './standingAgents.css';
 
@@ -19,7 +20,6 @@ type Entries = Record<AgentLayer, EntryDraft>;
 const blankEntries = (): Entries => ({ soul: { memory: null, number: '', text: '' }, role: { memory: null, number: '', text: '' }, agent_instructions: { memory: null, number: '', text: '' } });
 const message = (reason: unknown): string => reason instanceof Error ? reason.message
   : reason && typeof reason === 'object' && 'message' in reason && typeof reason.message === 'string' ? reason.message : 'The Palace agents database is unavailable.';
-const PRIME_ID = 'agent:prime:main';
 const entryOf = (agent: StandingAgentDefinition | undefined, layer: AgentLayer): number | undefined =>
   layer === 'soul' ? agent?.soul_entry : layer === 'role' ? agent?.role_entry : agent?.agent_instructions_entry;
 
@@ -142,6 +142,10 @@ export function StandingAgentsPanel({ client, topology, onNewAgentConversation, 
     } catch (reason) { setError(`Not restored: ${message(reason)}`); setStatus(null); }
     finally { setBusy(false); }
   };
+  const deleted = async (agentId: string, entry: number) => {
+    await load(selectedId);
+    setStatus(`Deleted agents entry #${entry}, the unreadable agent_def for ${agentId}.`);
+  };
   const canStart = !busy && selected?.enabled && onNewAgentConversation;
   const startConversation = async () => {
     if (!canStart || !selected) return;
@@ -162,10 +166,7 @@ export function StandingAgentsPanel({ client, topology, onNewAgentConversation, 
           <span className="standingAgents__state">{agent.enabled ? 'Enabled' : 'Disabled'}</span>
           <span><strong>{agent.display_name}</strong><small>{agent.standing_agent_id} · agent_def #{agent.agent_def_entry}</small></span>
         </button>)}
-        {(config.standing_agent_refusals ?? []).map((refusal) => <div className="standingAgents__refusal" key={refusal.standing_agent_id}>
-          <StatusIndicator state={stateFor('unavailable')} showWord={false} />
-          <span><strong>{refusal.standing_agent_id}</strong><small>{refusal.cause}</small></span>
-        </div>)}
+        {(config.standing_agent_refusals ?? []).map((refusal) => <UnreadableAgentRow key={refusal.standing_agent_id} client={client} refusal={refusal} disabled={busy} onDeleted={deleted} />)}
         <button type="button" className="standingAgents__new" onClick={newAgent} disabled={busy}>New agent</button>
         {retired.length > 0 && <div className="standingAgents__retired" aria-label="Retired agents">
           <small>Retired</small>

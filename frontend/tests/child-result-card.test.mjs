@@ -1,0 +1,98 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { build } from 'vite';
+
+// Wire contract: the host declares a child result on InboxItem.child_result and
+// on a tool-round control link's inbox_child_result as {kind, result_id} only
+// (seam.InboxChildResult). The card decodes the item's own Content as the
+// declared kind (seam.ChildResultInput, final_text_only.v1, both generated),
+// names the child from its label read, and never decodes undeclared text.
+const built = await build({ configFile: false, logLevel: 'silent', resolve: { conditions: ['node'] }, esbuild: { jsx: 'automatic' },
+  build: { write: false, minify: false, rollupOptions: { external: (id) => id.startsWith('node:') },
+    lib: { entry: fileURLToPath(new URL('./fixtures/childResultCardRender.tsx', import.meta.url)), formats: ['es'], fileName: 'child-result-card' } } });
+const chunk = (Array.isArray(built) ? built : [built]).flatMap((output) => output.output).find((item) => item.type === 'chunk' && item.isEntry);
+const { entryRows, responseRows, workingResponseContent, appendInboxFrame, renderPending, renderRows, rememberChildResultLabel } =
+  await import('data:text/javascript;base64,' + Buffer.from(chunk.code).toString('base64'));
+
+const delivered = (resultID, observation = {}, transcript = {}) => JSON.stringify({ schema_version: 'gormlin.work.child-result-input.v1', observation: {
+  schema_version: 'gormlin.work.child-result.v1', result_id: resultID, outcome: 'completed', child: { conversation_id: 'child', standing_agent_id: 'agent:scout', head_id: 'h', generation: 0 },
+  response: { blocks: [{ type: 'text', text: 'Pong.' }] }, ...observation,
+  transcript: { delivery: 'final_text_only.v1', elided: true, transcript_blocks: 3, tool_calls: 1, final_text: 'present', ...transcript } } });
+const declared = (resultID) => ({ kind: 'child_result.v1', result_id: resultID });
+const item = (resultID = 'result-7', content = delivered(resultID)) => ({ item_id: `wake-${resultID}`, conversation_id: 'parent-conversation', origin: 'agent',
+  source_ref: `child result ${resultID}`, child_result: declared(resultID), content: { blocks: [{ type: 'text', text: content }] },
+  state: 'delivered', boundary: 'tool_round', revision: 2, arrival_sequence: 1, created_at: '2026-11-04T23:00:00Z' });
+const entry = (inboxItem) => ({ message_id: 'parent-message', operation_id: 'parent-operation', created_at: inboxItem.created_at, inbox_items: [inboxItem], input: inboxItem.content, outcome: 'completed' });
+const working = (inboxItem, link) => ({ revision: 1, turns: [{ sequence: 1, role: 'user', content: inboxItem.content, control_links: [{ inbox_item_id: inboxItem.item_id, inbox_origin: 'agent',
+  inbox_source_ref: inboxItem.source_ref, inbox_delivery_state: 'delivered', inbox_block_start: 0, inbox_block_count: 1, ...link }] }] });
+const withChronology = (rows) => rows.map((row) => ({ ...row, chronology: { groupId: 'g', createdAt: '2026-11-04T23:00:00Z', source: 'baseline', hostMessageId: 'parent-message' } }));
+// Visible markup only: the context-menu copy attributes keep the message's exact content.
+const visible = (markup) => markup.replace(/ data-context-menu-markdown="[^"]*"/g, '');
+
+rememberChildResultLabel({ schema_version: 'gormlin.conversation.child-result-label.v1', result_id: 'result-7', title: 'Ping check', agent: 'Scout' });
+
+function assertCard(html, { open = true, name = 'Scout', title = 'Ping check' } = {}) {
+  const markup = visible(html);
+  assert.match(markup, new RegExp(`toolCallRow__name">${name}<`));
+  if (title) assert.match(markup, new RegExp(title));
+  assert.match(markup, /Pong\./);
+  assert.match(markup, /1 tool call</);
+  assert.equal(markup.includes('Open child conversation'), open);
+  assert.doesNotMatch(markup, /transcript_blocks|schema_version/);
+}
+
+test('a declared child result is a card when stored, delivered at a tool round, live and pending', () => {
+  const seven = item();
+  assertCard(renderRows(entryRows([entry(seven)])));
+  assertCard(renderRows(withChronology(responseRows(workingResponseContent(working(seven, { inbox_child_result: declared('result-7') }))))));
+  const live = []; appendInboxFrame(live, seven);
+  assertCard(renderRows(withChronology(live)));
+  assertCard(renderPending({ ...seven, state: 'pending' }), { open: false });
+});
+
+test('before its label is read, the card names the agent from the content', () => {
+  assertCard(renderRows(entryRows([entry(item('result-8'))])), { name: 'agent:scout', title: '' });
+});
+
+test('a missing final text shows the host note, never the payload', () => {
+  const note = 'The child reported no assistant content at all (outcome cancelled); see error/hold.';
+  const markup = visible(renderRows(entryRows([entry(item('result-7', delivered('result-7', { outcome: 'cancelled', response: undefined }, { final_text: 'absent', final_text_note: note })))])));
+  assert.match(markup, /reported no assistant content at all/);
+  assert.match(markup, /Open child conversation/);
+  assert.doesNotMatch(markup, /transcript_blocks/);
+});
+
+// seam.ChildResultDelivery.QuietTurns: the fan-in wake's fold of quiet turns rides the same delivered payload.
+test('a fan-in wake shows the quiet turns the host folded into it', () => {
+  const note = 'The child went idle with all of its subagents and jobs finished, and its last turn had no final text.';
+  const fold = { count: 2, last_result_id: 'quiet-2', note: '2 earlier turn(s) of this child ended with no text.' };
+  const markup = visible(renderRows(entryRows([entry(item('result-7', delivered('result-7', { response: undefined, quiet_turns: fold }, { final_text: 'absent', final_text_note: note })))])));
+  assert.match(markup, /went idle with all of its subagents/);
+  assert.match(markup, /2 earlier turns ended with no text/);
+  assert.match(markup, /Quiet turns folded<\/dt><dd>2</);
+  assert.doesNotMatch(visible(renderRows(entryRows([entry(item())]))), /earlier turn|Quiet turns folded/);
+});
+
+test('child-result JSON without a declaration stays verbatim text; nothing is sniffed', () => {
+  const { child_result: _, ...undeclared } = item();
+  const markup = visible(renderRows(entryRows([entry(undeclared)])));
+  assert.match(markup, /transcript_blocks/);
+  assert.doesNotMatch(markup, /Open child conversation|1 tool call</);
+});
+
+test('declared content that does not decode names its cause, keeps the raw text collapsed and still opens the child', () => {
+  const cases = [
+    [delivered('result-7', { outcome: 'exploded' }), /unknown outcome &quot;exploded&quot;/],
+    [delivered('result-9'), /its content belongs to result &quot;result-9&quot;/],
+    [JSON.stringify({ schema_version: 'gormlin.work.child-result-input.v1', observation: { result_id: 'result-7', outcome: 'completed' } }), /delivered as the full transcript/],
+    ['not json', /its content is not the delivered JSON/],
+  ];
+  for (const [content, cause] of cases) {
+    const markup = visible(renderRows(entryRows([entry(item('result-7', content))])));
+    assert.match(markup, /Child result could not be shown: /);
+    assert.match(markup, cause);
+    assert.match(markup, /<details><summary[^>]*>Raw text<\/summary><pre[^>]*>/);
+    assert.match(markup, /Open child conversation/);
+  }
+});

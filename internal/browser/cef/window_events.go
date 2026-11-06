@@ -52,6 +52,8 @@ func goCefWindowClosing() {
 		h.publishWindowBounds(WindowBounds{X: int32(x), Y: int32(y), W: int32(width), H: int32(height),
 			Maximized: state&8 != 0, Minimized: state&4 != 0})
 	}
+	// can_close accepted: the shell retires, so owner-thread stalls from here are teardown.
+	h.pump.starve.beginTeardown("window_closing")
 	h.windowClosingOnce.Do(func() { close(h.windowClosing) })
 	h.log.Info("cef.views.window.closing", "module", moduleBrowser, "receipt", true)
 }

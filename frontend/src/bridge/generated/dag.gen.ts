@@ -234,6 +234,7 @@ export interface DAGResultRef {
   readonly sequence: number;
   readonly source: ChildResultSource;
   readonly outcome: Outcome;
+  readonly observed_at?: string;
 }
 
 export interface DAGRunSnapshot {

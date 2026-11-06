@@ -32,6 +32,7 @@ export function DAGJobsTaskTable({ client, active, run, holds, selectedTaskId, o
   return <div className="dagJobs__tableWrap"><table><caption>Tasks in {run.title || run.run_id}</caption><thead><tr><th scope="col">Task</th><th scope="col">Agent</th><th scope="col">State</th><th scope="col">Result</th><th scope="col">Elapsed</th></tr></thead><tbody>{tasks.length === 0 ? <tr><td colSpan={5}>No task matches this search.</td></tr> : tasks.map((task) => {
     const attempt = task.attempts.find((item) => item.attempt_id === task.current_attempt_id);
     const result = attempt?.results.find((item) => item.result_id === task.effective_result_id);
+    const ended = (result ?? attempt?.results[attempt.results.length - 1])?.observed_at;
     const target = result && attempt ? { result, child: attempt.child } : undefined;
     const hold = task.current_attempt_id === undefined ? undefined : holds.find((item) => item.run_id === run.run_id && item.task_id === task.task_id && item.attempt_id === task.current_attempt_id);
     const conversationId = attempt?.child.conversation_id;
@@ -43,7 +44,7 @@ export function DAGJobsTaskTable({ client, active, run, holds, selectedTaskId, o
         <td>{task.spec.standing_agent_id || '—'}</td>
         <td><StatusIndicator state={indicator(task.state)} /></td>
         {target ? <DAGJobsResultCell key={childResultTextKey(target)} client={client} target={target} active={active} /> : <td><span aria-label="No effective result observed">—</span></td>}
-        <td className="dagJobs__mono">{elapsedText(attempt?.created_at, task.state)}</td>
+        <td className="dagJobs__mono">{elapsedText(attempt?.created_at, task.state, ended)}</td>
       </tr>
       {task.task_id === selectedTaskId && <tr className="dagJobs__expandedRow"><td colSpan={5}><div className="dagJobs__expanded">
         {task.reason && task.reason !== task.state && <strong>{task.reason}</strong>}

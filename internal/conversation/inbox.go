@@ -98,6 +98,13 @@ func (s *Store) EditInbox(ctx context.Context, cmd seam.InboxMutation, remove bo
 		}
 		item.Content = cmd.Content
 		item.EditedBy = cmd.Endpoint.PrincipalID
+		// The operator's text replaces the published child result; the card
+		// would describe content the parent no longer receives.
+		dropped := item.ChildResult != nil
+		item.ChildResult = nil
+		if dropped {
+			s.log.Info("conversation.inbox.child_result_marker_dropped", "module", "conversation", "conversation_id", item.ConversationID, "item_id", item.ItemID, "cause", "operator_edit")
+		}
 		if item.Send != nil {
 			send := *item.Send
 			send.Input = cmd.Content

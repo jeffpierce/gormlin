@@ -48,7 +48,7 @@ type childWakeDecision struct {
 // shapeChildDelivery computed, the outcome, and the outstanding counts, never
 // the text itself. Results of a DAG run's workers, or of any producer other
 // than an agent turn, keep waking their parent for every result.
-func (s *Store) decideChildWake(obs seam.ChildResultObservation, sum childTranscriptSummary) childWakeDecision {
+func (s *Store) decideChildWake(obs seam.ChildResultObservation, sum seam.ChildTranscriptSummary) childWakeDecision {
 	switch {
 	case obs.Producer.Kind != MessageWorkProducerKind:
 		return childWakeDecision{Wake: true, Reason: wakeReasonProducer}

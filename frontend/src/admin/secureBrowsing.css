@@ -19,5 +19,5 @@
 .secureBrowsing dt { color: var(--color-text-secondary); font-size: var(--font-size-12-5); }
 .secureBrowsing dd { margin: 0; overflow-wrap: anywhere; }
 .secureBrowsing :is(button, input, textarea):focus-visible { outline: var(--focus-outline-width) solid var(--color-border-focus); outline-offset: var(--focus-outline-offset); }
-@media (max-width: 640px) { .secureBrowsing__copy, .secureBrowsing__rule { grid-template-columns: minmax(0, 1fr); } }
+@container stage-panel (max-width: 640px) { .secureBrowsing__copy, .secureBrowsing__rule { grid-template-columns: minmax(0, 1fr); } }
 @media (forced-colors: active) { .secureBrowsing :is(input, textarea, button) { border-color: CanvasText; } .secureBrowsing :is(input, textarea) { color: FieldText; background: Field; } .secureBrowsing button { color: ButtonText; background: ButtonFace; } .secureBrowsing :is(button, input, textarea):focus-visible { outline-color: Highlight; } }

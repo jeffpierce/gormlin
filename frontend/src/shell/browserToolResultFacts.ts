@@ -51,6 +51,7 @@ export function describeBrowserAction(rawArguments: unknown, rawResult?: unknown
     back: 'Went back', forward: 'Went forward', reload: 'Reloaded page', new_tab: 'Opened browser tab',
     click_selector: 'Clicked page element', type_into_selector: 'Entered text', scroll: 'Scrolled page',
     read_accessibility_tree: 'Read accessibility tree', audit_accessibility: 'Checked page accessibility', measure_contrast: 'Measured contrast',
+    list_tabs: 'Browser tabs',
   };
   return verbs[action] || 'Browser action';
 }
@@ -66,6 +67,11 @@ export function describeBrowserResult(action: string, result: Row | null): strin
     const elements = Array.isArray(result.content) ? result.content.length : null;
     const facts = [name, elements === null ? '' : `${elements} elements`, content ? `${Array.from(content).length.toLocaleString()} characters read` : elements === null ? 'no readable text returned' : '', result.truncated === true ? 'output truncated' : ''].filter(Boolean);
     return facts.join(' · ');
+  }
+  if (action === 'list_tabs' && Array.isArray(result.tabs)) {
+    // Tab titles and URLs come from pages, so the row reports only counts.
+    const tabs = result.tabs.length;
+    return `Listed ${tabs} ${tabs === 1 ? 'tab' : 'tabs'}`;
   }
   if (action === 'screenshot') {
     const width = count(result.width); const height = count(result.height);

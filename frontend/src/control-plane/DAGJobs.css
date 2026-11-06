@@ -23,6 +23,7 @@
 .dagJobs__listHeader{display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 11px 12px 5px; color: var(--color-panel-title);}
 .dagJobs__listHeader span, .dagJobs__runList section h3{color: var(--color-panel-text); font-size: var(--font-size-11-5);}
 .dagJobs__runList section{display: grid; gap: 5px; padding: 0 12px 8px;}
+.dagJobs__runListEmpty{margin: 0; padding: 12px;}
 .dagJobs__runList section h3{margin: 7px 0 1px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;}
 .dagJobs__runList section > button{display: grid; gap: 5px; min-width: 0; padding: 7px 9px 8px; text-align: left; border: 1px solid transparent; border-inline-start: 3px solid transparent; background: transparent;}
 .dagJobs__runList button:hover, .dagJobs__run--selected{border-color: var(--color-panel-border) !important; border-inline-start-color: var(--color-link) !important; background: var(--color-surface-selected) !important;}

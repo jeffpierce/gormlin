@@ -180,7 +180,11 @@ func attemptSnapshot(a *attemptDoc) (seam.DAGAttemptSnapshot, error) {
 		return out, invalid("attempt_child", "DAG attempt child linkage is incomplete")
 	}
 	for _, r := range a.Results {
-		out.Results = append(out.Results, seam.DAGResultRef{ResultID: r.ResultID, ReceiptID: r.ReceiptID, Sequence: r.Sequence, Source: r.Source, Outcome: seam.Outcome(r.Outcome)})
+		ref := seam.DAGResultRef{ResultID: r.ResultID, ReceiptID: r.ReceiptID, Sequence: r.Sequence, Source: r.Source, Outcome: seam.Outcome(r.Outcome)}
+		if at := parseTime(r.ObservedAt); !at.IsZero() {
+			ref.ObservedAt = &at
+		}
+		out.Results = append(out.Results, ref)
 	}
 	out.Dependencies = append(out.Dependencies, a.Deps...)
 	if w := a.Worktree; w != nil {

@@ -41,18 +41,15 @@ func canonicalizeChildPublication(input seam.ChildResultPublishCommand) (seam.Ch
 
 // childResultInput builds the parent inbox payload: final text, outcome, ids and
 // error cause, plus the elision counts. The stored observation keeps everything.
-func childResultInput(obs seam.ChildResultObservation) (seam.Content, childTranscriptSummary, error) {
+func childResultInput(obs seam.ChildResultObservation) (seam.Content, seam.ChildTranscriptSummary, error) {
 	delivered := shapeChildDelivery(obs)
 	content, err := encodeChildDelivery(delivered)
 	return content, delivered.Transcript, err
 }
 
 // encodeChildDelivery is the parent inbox payload of one shaped delivery.
-func encodeChildDelivery(delivered deliveredChildResult) (seam.Content, error) {
-	raw, err := json.Marshal(struct {
-		SchemaVersion string               `json:"schema_version"`
-		Observation   deliveredChildResult `json:"observation"`
-	}{seam.ChildResultInputSchema, delivered})
+func encodeChildDelivery(delivered seam.ChildResultDelivery) (seam.Content, error) {
+	raw, err := json.Marshal(seam.ChildResultInput{SchemaVersion: seam.ChildResultInputSchema, Observation: delivered})
 	if err != nil || len(raw) > maxJournalPayload {
 		return seam.Content{}, admissionProtocol("child_result_input_bounds", "The child result exceeds the parent input bound.")
 	}

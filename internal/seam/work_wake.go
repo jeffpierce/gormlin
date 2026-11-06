@@ -8,9 +8,12 @@ const WorkQueuedSchema = "gormlin.conversation.work-queued.v1"
 // WakeCreateCommand admits input to an existing conversation inbox.
 // Observed head, route and configuration are provenance, not delivery gates.
 // The opaque producer capability and host attachment remain out of page JSON.
+// InboxChildResult is set only by the child-result publisher; the queued inbox
+// item carries it as presentation metadata, never as model input.
 type WakeCreateCommand struct {
 	InboxOrigin            InboxOrigin             `json:"inbox_origin,omitempty"`
 	InboxSourceRef         string                  `json:"inbox_source_ref,omitempty"`
+	InboxChildResult       *InboxChildResult       `json:"inbox_child_result,omitempty"`
 	CommandID              OpaqueID                `json:"command_id"`
 	ProducerRevision       int64                   `json:"producer_revision"`
 	ParentWorkOriginID     *OpaqueID               `json:"parent_work_origin_id,omitempty"`

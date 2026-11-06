@@ -120,6 +120,10 @@ func (r *agentPresenceRuntime) reportAgentRefusals(observed configuredAgentRoute
 			} else if cause == "agent_route_missing" {
 				r.log.Info("agent.presence.assignment_pending", "module", "agents", "standing_agent_id", id,
 					"config_revision", observed.configRevision, "catalog_revision", observed.catalogRevision, "cause", cause)
+			} else if _, unreadable := observed.refusals[id]; unreadable {
+				r.log.Warn("agent.definition.unreadable", "effect", "agent_is_not_started_or_routed_until_its_definition_is_removed_or_fixed",
+					"action", unreadableAgentAction(id), "module", "agents", "standing_agent_id", id,
+					"config_revision", observed.configRevision, "catalog_revision", observed.catalogRevision, "cause", cause)
 			} else {
 				r.log.Warn("agent.presence.assignment_refused", "effect", "standing_agent_not_assigned_a_route", "module", "agents", "standing_agent_id", id,
 					"config_revision", observed.configRevision, "catalog_revision", observed.catalogRevision, "cause", cause)
@@ -127,7 +131,22 @@ func (r *agentPresenceRuntime) reportAgentRefusals(observed configuredAgentRoute
 		}
 		next[id] = key
 	}
+	for id, was := range r.reported {
+		if _, still := next[id]; !still {
+			r.log.Info("agent.presence.cause_cleared", "module", "agents", "receipt", true, "standing_agent_id", id,
+				"config_revision", observed.configRevision, "catalog_revision", observed.catalogRevision, "previous", was)
+		}
+	}
 	r.reported = next
+}
+
+// unreadableAgentAction is what the operator does about an agent whose
+// definition can't be read. Admin offers no Delete for Prime.
+func unreadableAgentAction(id seam.OpaqueID) string {
+	if id == seam.StandingAgentID {
+		return "fix its agents entry in Admin > Memory Bank"
+	}
+	return "delete it in Admin > Agents or fix its agents entry in Admin > Memory Bank"
 }
 
 func samePresenceRoute(a, b seam.StandingRoute) bool {

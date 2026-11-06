@@ -37,8 +37,9 @@ func TestToolCompletionReceiptSurvivesDefaultFilterAndSeparatesRetention(t *test
 		t.Run(name, func(t *testing.T) {
 			var output bytes.Buffer
 			handler := diag.New(slog.NewJSONHandler(&output, nil))
-			// No debug module is enabled. Ordinary Info must still be filtered.
-			log := slog.New(handler).With("module", "message", "trace_id", "trace-tool")
+			// No debug module is enabled. Ordinary Info must still be filtered. The
+			// loop's logger carries module and op_id, as Authority.logWith does.
+			log := slog.New(handler).With("module", "message", seam.LogKeyOperationID, "operation-tool", "trace_id", "trace-tool")
 			log.Info("ordinary debug observation")
 			if output.Len() != 0 {
 				t.Fatal("fixture enabled ordinary module diagnostics")
@@ -72,6 +73,11 @@ func TestToolCompletionReceiptSurvivesDefaultFilterAndSeparatesRetention(t *test
 			}
 			if strings.Contains(output.String(), privateBody) {
 				t.Fatal("tool arguments/result leaked into diagnostics")
+			}
+			for _, key := range []string{`"module":`, `"op_id":`} {
+				if n := strings.Count(output.String(), key); n != 1 {
+					t.Errorf("receipt carries %s %d times, want once: %s", key, n, output.Bytes())
+				}
 			}
 			var receipt map[string]any
 			if err := json.Unmarshal(output.Bytes(), &receipt); err != nil {

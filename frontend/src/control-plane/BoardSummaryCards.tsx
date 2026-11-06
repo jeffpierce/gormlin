@@ -3,7 +3,9 @@ import { failedRecentlyCount, type BoardRow } from './boardWork';
 import './BoardSummaryCards.css';
 
 export interface BoardSummaryCardsProps {
-  readonly active: readonly BoardRow[];
+  /** The host's running count, the same fact as the top bar's running chip; undefined while unobserved.
+   * Active Board rows are not counted: a held run stays listed there but is not working. */
+  readonly running: number | undefined;
   readonly recent: readonly BoardRow[];
   /** Holds plus parked ceilings waiting on the operator; undefined while either read is unobserved. */
   readonly rulings: number | undefined;
@@ -22,8 +24,8 @@ function Card({ label, value, note, attention }: { readonly label: string; reado
 }
 
 /** Overall status at a glance: what is working, what waits on the operator, what failed, what today cost.
- * Every figure comes from a read the Board or the usage strip already makes. */
-export function BoardSummaryCards({ active, recent, rulings, spendToday }: BoardSummaryCardsProps): ReactElement {
+ * Every figure comes from a read the top bar, the Board or the usage strip already makes. */
+export function BoardSummaryCards({ running, recent, rulings, spendToday }: BoardSummaryCardsProps): ReactElement {
   const failed = failedRecentlyCount(recent);
   // Same rule as the usage strip's cost (usageStripValues.todayCost, "<face>; <detail>"): a dollar
   // figure, or the word (subscription, unpriced, reading) with its reason as the note; never a dash.
@@ -34,7 +36,8 @@ export function BoardSummaryCards({ active, recent, rulings, spendToday }: Board
   // A face that is only the figure ("$0.00; no metered spend today") leaves the note to its reason.
   const spendNote = dollars && spendFace !== dollars ? spendText : spendRest.join('; ') || undefined;
   return <ul className="boardCards" aria-label="Overall status">
-    <Card label="Working now" value={String(active.length)} />
+    <Card label="Working now" value={running === undefined ? 'reading' : String(running)}
+      note={running === undefined ? 'not observed yet: the host\'s running count has not been read' : undefined} />
     <Card label="Needs your ruling" value={rulings === undefined ? 'reading' : String(rulings)}
       note={rulings === undefined ? 'not observed yet: holds and parked ceilings have not been read' : undefined} attention={(rulings ?? 0) > 0} />
     <Card label="Failed recently" value={String(failed)} attention={failed > 0} />

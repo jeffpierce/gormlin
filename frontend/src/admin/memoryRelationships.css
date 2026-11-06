@@ -26,4 +26,4 @@
 .memoryGraphRecovery { display: grid; gap: 10px; padding: 12px; margin-block-end: 16px; border: 1px solid var(--color-border-subtle); border-radius: var(--radius-control); min-width: 0; }
 .memoryGraphRecovery p { margin: 0; color: var(--color-text-primary); font-size: var(--font-size-13); line-height: var(--line-height-prose); overflow-wrap: anywhere; }
 .memoryGraphRecovery button { justify-self: start; min-height: var(--target-min); padding: 8px 14px; border: 1px solid var(--color-border-default); border-radius: var(--radius-control); color: var(--color-action-primary-text); background: var(--color-action-primary-background); font: inherit; font-size: var(--font-size-13); font-weight: var(--font-weight-semibold); cursor: pointer; }
-@media (max-width: 720px) { .memoryRelationships__editForm { grid-template-columns: 1fr 1fr; } .memoryRelationships__editForm button { grid-column: 1 / -1; } }
+@container stage-panel (max-width: 720px) { .memoryRelationships__editForm { grid-template-columns: 1fr 1fr; } .memoryRelationships__editForm button { grid-column: 1 / -1; } }
