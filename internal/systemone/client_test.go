@@ -19,6 +19,7 @@ type fakeOllama struct {
 	version, digest, reply string
 	status                 int
 	body                   map[string]any
+	raw                    string
 }
 
 func (f *fakeOllama) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -33,6 +34,7 @@ func (f *fakeOllama) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, `{"models":[{"name":"kev:0.8b-q8_0","model":"kev:0.8b-q8_0","digest":"a2f4"}`+tev1+`]}`)
 	case "/v1/systemone":
 		raw, _ := io.ReadAll(r.Body)
+		f.raw = string(raw)
 		_ = json.Unmarshal(raw, &f.body)
 		w.WriteHeader(f.status)
 		_, _ = io.WriteString(w, f.reply)
@@ -64,6 +66,10 @@ func TestDecideSendsTheDeclaredQuestionAndAppliesTheThreshold(t *testing.T) {
 		question["instructions"] != routing.QuestionInstructions || criteria["efficient"] != routing.CriterionEfficient ||
 		criteria["capable"] != routing.CriterionCapable {
 		t.Fatalf("request body = %v", f.body)
+	}
+	// Option order changes Tev1's answer; the measured order is efficient first.
+	if strings.Index(f.raw, `"efficient":`) > strings.Index(f.raw, `"capable":`) {
+		t.Fatalf("criteria must be sent efficient first: %s", f.raw)
 	}
 }
 

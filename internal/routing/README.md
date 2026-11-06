@@ -21,8 +21,10 @@ the machine for this decision.
   (https://ollama.com/blog/ollama-now-supports-jev-style-decision-models,
   2026-09-29; checked against Ollama 0.40.4 on
   2026-11-05). One `choice` question, sent exactly as declared in
-  `question.go` (`QuestionVersion` `route-role.v1`): "Which model should answer
-  this request?", with the criteria for `efficient` and `capable`.
+  `question.go` (`QuestionVersion` `route-role.v2`): "Which model should answer
+  this request?", with the criteria for `efficient` then `capable`. Option
+  order changes Tev1's answer, so it is fixed: capable-first misrouted a
+  one-line rename to the capable member (p 0.904 vs 0.362 efficient-first).
 - **Model:** Tev1, `tev1:0.8b` (https://ollama.com/library/tev1; Apache-2.0,
   833 MB, Q8_0, requires Ollama 0.40.4). The tag must have the pinned manifest
   digest `sha256:abc31fdb0bf5…` (`question.go`). Ollama cannot pull or run a

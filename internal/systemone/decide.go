@@ -14,9 +14,19 @@ import (
 )
 
 type choiceQuestion struct {
-	Type         string            `json:"type"`
-	Instructions string            `json:"instructions"`
-	Criteria     map[string]string `json:"criteria"`
+	Type         string       `json:"type"`
+	Instructions string       `json:"instructions"`
+	Criteria     roleCriteria `json:"criteria"`
+}
+
+// roleCriteria is a struct, not a map, so the options go out in the declared
+// order, efficient first. Order changes Tev1's answer: with Go's sorted map
+// keys (capable first) "Rename the variable foo..." scored p(capable) 0.760
+// instead of 0.207, and the 11-prompt synthetic set fell from 11/11 to 9/11
+// (2026-11-05; the witness misrouted a rename to the capable member).
+type roleCriteria struct {
+	Efficient string `json:"efficient"`
+	Capable   string `json:"capable"`
 }
 
 type decideRequest struct {
@@ -54,8 +64,8 @@ func (c *Client) Decide(ctx context.Context, state routing.DecisionState) (routi
 		timeout += routing.DecisionLoadAllowance
 	}
 	body, err := json.Marshal(decideRequest{Model: routing.DecisionModel, State: state.Text, Questions: map[string]choiceQuestion{
-		routing.QuestionID: {Type: "choice", Instructions: routing.QuestionInstructions, Criteria: map[string]string{
-			string(routing.RoleEfficient): routing.CriterionEfficient, string(routing.RoleCapable): routing.CriterionCapable}}}})
+		routing.QuestionID: {Type: "choice", Instructions: routing.QuestionInstructions,
+			Criteria: roleCriteria{Efficient: routing.CriterionEfficient, Capable: routing.CriterionCapable}}}})
 	if err != nil {
 		return routing.Verdict{}, &routing.DecideError{Cause: routing.DeciderRequestFailed, Message: "The decision request could not be built."}
 	}

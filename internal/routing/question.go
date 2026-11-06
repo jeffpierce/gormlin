@@ -23,8 +23,10 @@ const (
 	// (Ollama /api/show "requires").
 	MinOllamaVersion = "0.40.4"
 
-	// QuestionVersion names this exact question and criteria text.
-	QuestionVersion      = "route-role.v1"
+	// QuestionVersion names this exact question and criteria text, sent with
+	// the efficient option first (option order changes the answer). v1 sent
+	// capable first (0.9.928 and 0.9.929 only).
+	QuestionVersion      = "route-role.v2"
 	QuestionID           = "role"
 	QuestionInstructions = "Which model should answer this request?"
 	CriterionEfficient   = "A fast low-cost model fully handles it: greetings, short factual answers, simple rewording, routine lookups, small mechanical edits."
