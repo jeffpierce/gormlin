@@ -71,9 +71,12 @@ func (c *Client) selectSpec(ctx context.Context) selection {
 			"Ollama runs %s on the GPU (%s of its %s are in GPU memory), so Auto decides with it.",
 			ev.model, sizeText(ev.sizeVRAM), sizeText(ev.size))}
 	case routing.ProcessorCPU:
-		sel = selection{spec: routing.DecisionCPU, kind: ev.kind, why: fmt.Sprintf(
-			"Ollama runs %s on the CPU (%s of its %s are in GPU memory), so Auto decides with the smaller %s.",
-			ev.model, sizeText(ev.sizeVRAM), sizeText(ev.size), routing.DecisionCPU.Model)}
+		held := fmt.Sprintf("Ollama runs %s on the CPU (%s of its %s are in GPU memory)", ev.model, sizeText(ev.sizeVRAM), sizeText(ev.size))
+		why := held + fmt.Sprintf(", so Auto decides with the smaller %s.", routing.DecisionCPU.Model)
+		if ev.model == routing.DecisionCPU.Model {
+			why = held + ", so Auto keeps it as the decision model."
+		}
+		sel = selection{spec: routing.DecisionCPU, kind: ev.kind, why: why}
 	default:
 		sel = selection{spec: routing.DecisionGPU, kind: routing.ProcessorUnknown, why: fmt.Sprintf(
 			"Ollama has not loaded a decision model yet, so it is not known whether it runs on a GPU. Auto starts with %s and reads where Ollama runs it after it loads; a CPU-only Ollama switches to %s.",
