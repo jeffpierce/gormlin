@@ -23,7 +23,8 @@ const (
 	// data root's own id, so every data root has its own key.
 	ServiceName = "Gormlin Safe Storage"
 	// LegacyService and LegacyAccount are Chromium's default item, which
-	// Gormlin builds before per-root items shared across every data root.
+	// Gormlin builds before per-root items shared across every data root. No
+	// build reads it any more: that read is what asked for the password.
 	LegacyService = "Chromium Safe Storage"
 	LegacyAccount = "Chromium"
 	holderPrefix  = "browser-safe-storage/"
@@ -32,16 +33,15 @@ const (
 
 // Result says which item Chromium reads, where its password is held and how
 // this boot established it. It never carries the password. An empty Account
-// leaves Chromium on its default item.
+// (an unusable record) leaves Chromium on its default item.
 type Result struct {
 	Service, Account string
 	// Holder is the secretstore reference of the canonical copy.
 	Holder string
 	// Outcome is reused, replaced (an earlier build's item was recreated for
-	// this one), created, adopted_item, adopted_legacy (a root whose data
-	// predates per-root items took over the password of Chromium's default
-	// item), created_legacy_unreadable (that item could not be read: a new
-	// key) or a degraded outcome named by its cause.
+	// this one), created, adopted_item, fresh_key_legacy_store_ignored (a root
+	// whose data predates per-root items started a fresh key; its old cookies
+	// and logins stay unreadable) or a degraded outcome named by its cause.
 	Outcome   string
 	StateFile string
 }

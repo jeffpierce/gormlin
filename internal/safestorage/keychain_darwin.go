@@ -12,11 +12,11 @@ package safestorage
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
 
 // kSecUseAuthenticationUI does not reach the file-based keychain, so UI is
-// refused with the legacy process switch for the one call and then restored.
-static Boolean ss_ui_begin(int allow_ui) {
+// refused with the legacy process switch for each call and then restored.
+static Boolean ss_ui_begin(void) {
     Boolean prev = true;
     SecKeychainGetUserInteractionAllowed(&prev);
-    if (!allow_ui) SecKeychainSetUserInteractionAllowed(false);
+    SecKeychainSetUserInteractionAllowed(false);
     return prev;
 }
 
@@ -34,9 +34,8 @@ static CFMutableDictionaryRef ss_query(const char* svc, const char* acct) {
 }
 
 // The same query Chromium's KeychainV2::FindGenericPassword makes.
-static OSStatus ss_read(const char* svc, const char* acct, int allow_ui,
-                        uint8_t** out, size_t* out_len) {
-    Boolean prev = ss_ui_begin(allow_ui);
+static OSStatus ss_read(const char* svc, const char* acct, uint8_t** out, size_t* out_len) {
+    Boolean prev = ss_ui_begin();
     CFMutableDictionaryRef q = ss_query(svc, acct);
     CFDictionarySetValue(q, kSecReturnData, kCFBooleanTrue);
     CFDictionarySetValue(q, kSecMatchLimit, kSecMatchLimitOne);
@@ -62,7 +61,7 @@ static OSStatus ss_read(const char* svc, const char* acct, int allow_ui,
 
 // Created by this process, so this build is in the item's ACL and partition.
 static OSStatus ss_add(const char* svc, const char* acct, const uint8_t* v, size_t n) {
-    Boolean prev = ss_ui_begin(0);
+    Boolean prev = ss_ui_begin();
     CFMutableDictionaryRef q = ss_query(svc, acct);
     CFStringRef label = CFStringCreateWithCString(NULL, svc, kCFStringEncodingUTF8);
     CFDataRef data = CFDataCreate(NULL, v, (CFIndex)n);
@@ -79,7 +78,7 @@ static OSStatus ss_add(const char* svc, const char* acct, const uint8_t* v, size
 // Deleting needs no decrypt, so an item an earlier build owns goes without UI
 // through the legacy API (SecItemDelete refuses it, errSecInvalidOwnerEdit).
 static OSStatus ss_delete(const char* svc, const char* acct, int* deleted) {
-    Boolean prev = ss_ui_begin(0);
+    Boolean prev = ss_ui_begin();
     OSStatus st = errSecSuccess;
     *deleted = 0;
     for (int i = 0; i < 8 && st == errSecSuccess; i++) {
@@ -132,26 +131,21 @@ const (
 // access is one Keychain call's observation, for its receipt.
 type access struct {
 	op, service, account string
-	uiAllowed            bool
 	status               int
 	deleted              int
 	ms                   int64
 }
 
-func readItem(service, account string, allowUI bool) ([]byte, access) {
+func readItem(service, account string) ([]byte, access) {
 	cs, ca := C.CString(service), C.CString(account)
 	defer C.free(unsafe.Pointer(cs))
 	defer C.free(unsafe.Pointer(ca))
 	var out *C.uint8_t
 	var n C.size_t
-	ui := C.int(0)
-	if allowUI {
-		ui = 1
-	}
 	started := time.Now()
-	st := int(C.ss_read(cs, ca, ui, &out, &n))
-	a := access{op: "read", service: service, account: account, uiAllowed: allowUI,
-		status: st, ms: time.Since(started).Milliseconds()}
+	st := int(C.ss_read(cs, ca, &out, &n))
+	a := access{op: "read", service: service, account: account, status: st,
+		ms: time.Since(started).Milliseconds()}
 	if out == nil {
 		return nil, a
 	}
@@ -205,12 +199,9 @@ func observe(log *slog.Logger, a access) access {
 	case statusUserCanceled:
 		result, ui = "user_denied", "true"
 	}
-	if a.uiAllowed && a.status == statusOK {
-		ui = "unknown" // a prompt may have been answered; ms shows it
-	}
 	attrs := []any{"module", "browser", "receipt", true, "op", a.op, "service", a.service,
 		"account", a.account, "ms", a.ms, "status", a.status, "result", result,
-		"ui_allowed", a.uiAllowed, "ui_required", ui}
+		"ui_allowed", false, "ui_required", ui}
 	if a.op == "delete" {
 		attrs = append(attrs, "deleted", a.deleted)
 	}

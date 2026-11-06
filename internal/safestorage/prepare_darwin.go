@@ -5,9 +5,12 @@ package safestorage
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/secretstore"
@@ -22,12 +25,13 @@ type prep struct {
 }
 
 // Prepare makes Chromium's item for the data root at root this build's own,
-// from the canonical copy, before CEF starts. It shows Keychain UI only for a
-// root whose cookies and logins predate per-root items: that root adopts the
-// password of Chromium's default item once, with the old prompts, and then no
-// build asks again. When the result names an account the caller hands it to
-// CEF even if err is set: err then names a degraded path (Chromium reads that
-// item itself and may ask) and the outcome its cause.
+// from the canonical copy, before CEF starts. It never shows Keychain UI and
+// never reads Chromium's default "Chromium Safe Storage" item: a root whose
+// cookies and logins predate per-root items starts a fresh key, and its
+// sites ask to sign in again once (Jeff, 2026-11-06). When the result names
+// an account the caller hands it to CEF even if err is set: err then names a
+// degraded path (Chromium reads that item itself and may ask) and the
+// outcome its cause.
 func Prepare(root string, log *slog.Logger) (Result, error) {
 	started := time.Now()
 	p := &prep{root: root, self: selfCDHash(), log: log,
@@ -48,40 +52,42 @@ func Prepare(root string, log *slog.Logger) (Result, error) {
 
 func (p *prep) run() error {
 	st, found, err := loadState(p.root)
-	if err != nil {
-		p.res.Outcome = "record_unusable"
-		return err
+	setAside := err != nil
+	if setAside {
+		// Its key is lost either way; set it aside (never deleted) and start
+		// fresh rather than ever falling back to Chromium's shared item.
+		if err = p.setRecordAside(err); err != nil {
+			return err
+		}
 	}
-	legacy := !found && profileHasData(p.root)
+	// A root with no record but with browser data predates per-root items.
+	legacy := !found && !setAside && profileHasData(p.root)
 	if !found {
-		// A fresh root's record is saved at once, so even if the holder fails
-		// below it stays a per-root one. A legacy root's record is saved with
-		// its holder, so an adoption that did not finish is tried again.
-		if st, err = newState(); err == nil && !legacy {
+		// Saved at once, so even if the holder fails below the root stays a
+		// per-root one.
+		if st, err = newState(); err == nil {
 			err = saveState(p.root, st)
 		}
 		if err != nil {
-			p.res.Outcome = "record_unusable"
+			p.res.Account, p.res.Outcome = unrecordedAccount(p.root), "record_unwritable"
 			return err
 		}
 	}
 	p.st, p.res.Account = st, st.Account
+	if legacy {
+		p.legacyStoreIgnored()
+	}
 	password, err := p.readHolder()
 	if err != nil {
 		p.res.Outcome = "holder_unreadable"
 		return err
 	}
 	if password == nil {
-		if password, err = p.firstPassword(found, legacy); err != nil {
+		if password, err = p.firstPassword(found); err != nil {
 			return err
 		}
 		if err := p.writeHolder(password); err != nil {
 			p.res.Outcome = "holder_unwritable"
-			if legacy {
-				// No record yet: Chromium stays on the item its data is under,
-				// and the next boot tries the adoption again.
-				p.res.Service, p.res.Account = LegacyService, ""
-			}
 			return err
 		}
 	}
@@ -126,26 +132,9 @@ func (p *prep) recreate(password []byte) error {
 	return saveState(p.root, p.st)
 }
 
-// firstPassword chooses the password when the canonical copy is missing: for
-// a legacy root, the password of Chromium's default item, which encrypted its
-// data; else this build's own item if it is still there; else a new one.
-func (p *prep) firstPassword(found, legacy bool) ([]byte, error) {
-	if legacy {
-		// An earlier build created that item, so this one read may show the
-		// Keychain's two prompts (its ACL, then its partition). It is never
-		// changed: earlier builds still running on other roots keep using it.
-		value, a := readItem(LegacyService, LegacyAccount, true)
-		observe(p.log, a)
-		if a.status == statusOK && len(value) > 0 {
-			p.res.Outcome = "adopted_legacy"
-			return value, nil
-		}
-		p.res.Outcome = "created_legacy_unreadable"
-		p.log.Warn("browser.safe_storage.legacy_unreadable", "module", "browser",
-			"service", LegacyService, "status", a.status,
-			"effect", "cookies and saved logins from earlier builds stay unreadable; sites ask to sign in again")
-		return newPassword()
-	}
+// firstPassword chooses the password when the canonical copy is missing:
+// this build's own item if it is still there, otherwise a new one.
+func (p *prep) firstPassword(found bool) ([]byte, error) {
 	if p.self != "" && p.st.ItemCDHash == p.self {
 		if value, a := p.read(ServiceName, p.st.Account); a.status == statusOK {
 			p.res.Outcome = "adopted_item"
@@ -156,6 +145,19 @@ func (p *prep) firstPassword(found, legacy bool) ([]byte, error) {
 		p.res.Outcome = "created_holder_lost"
 	}
 	return newPassword()
+}
+
+// legacyStoreIgnored records a root whose cookies and logins were encrypted
+// under Chromium's default item by earlier builds. That item is never read
+// (reading it is what prompted), so this root starts a fresh key and those
+// rows stay unreadable: its sites ask to sign in again, once.
+func (p *prep) legacyStoreIgnored() {
+	p.res.Outcome = "fresh_key_legacy_store_ignored"
+	c := countLegacyStore(p.root)
+	p.log.Info("browser.safe_storage.legacy_store_ignored", "module", "browser", "receipt", true,
+		"ignored_service", LegacyService, "service", ServiceName, "account", p.st.Account,
+		"cookie_rows_unreadable", c.cookies, "login_rows_unreadable", c.logins, "count_cause", c.cause,
+		"effect", "sites signed in under earlier builds ask to sign in again once")
 }
 
 func (p *prep) readHolder() ([]byte, error) {
@@ -191,7 +193,30 @@ func (p *prep) outcome(word string) {
 
 // read is a silent read of an item this build created.
 func (p *prep) read(service, account string) ([]byte, access) {
-	value, a := readItem(service, account, false)
+	value, a := readItem(service, account)
 	observe(p.log, a)
 	return value, a
+}
+
+// setRecordAside moves an unusable record out of the way so the root can
+// start a fresh key. If even that fails the root gets an unrecorded account.
+func (p *prep) setRecordAside(cause error) error {
+	aside := fmt.Sprintf("%s.unusable-%d", statePath(p.root), time.Now().Unix())
+	if err := os.Rename(statePath(p.root), aside); err != nil {
+		p.res.Account, p.res.Outcome = unrecordedAccount(p.root), "record_unusable"
+		return fmt.Errorf("%v; set aside: %w", cause, err)
+	}
+	p.res.Outcome = "fresh_key_record_set_aside"
+	p.log.Warn("browser.safe_storage.record_set_aside", "module", "browser", "receipt", true,
+		"cause", cause.Error(), "moved_to", aside,
+		"effect", "this root starts a fresh key; its sites ask to sign in again")
+	return nil
+}
+
+// unrecordedAccount names a root whose record cannot be kept. Chromium reads
+// or creates that per-root item itself, so the shared item is never touched;
+// a later build may ask about it, and the receipt names the cause.
+func unrecordedAccount(root string) string {
+	sum := sha256.Sum256([]byte(root))
+	return "unrecorded-" + hex.EncodeToString(sum[:12])
 }

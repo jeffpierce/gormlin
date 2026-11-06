@@ -8,6 +8,7 @@ package cef
 import "C"
 
 import (
+	"fmt"
 	"log/slog"
 	"runtime"
 
@@ -17,8 +18,9 @@ import (
 // prepareSafeStorage gives Chromium a per-data-root Keychain item this build
 // created, from Gormlin's canonical copy, so no build asks for the login
 // password (package safestorage). With --browser-mock-keychain there is no
-// item. A root whose record is unusable keeps Chromium's default "Chromium
-// Safe Storage" item, and the receipt says so.
+// item. Prepare always names a per-root account, so Chromium's default
+// "Chromium Safe Storage" item is never read; the fallback below is only a
+// guard and says so in its receipt.
 func prepareSafeStorage(root string, log *slog.Logger, store *ProfileStore) {
 	if store.Store != "keychain" {
 		return
@@ -30,10 +32,9 @@ func prepareSafeStorage(root string, log *slog.Logger, store *ProfileStore) {
 	}
 	if res.Account == "" {
 		store.KeyItem = safestorage.LegacyService + " / " + safestorage.LegacyAccount
-		if err != nil {
-			log.Warn("browser.safe_storage.fallback", "module", "browser", "cause", err.Error(),
-				"service", safestorage.LegacyService, "effect", "Chromium may ask for the login password")
-		}
+		log.Warn("browser.safe_storage.fallback", "module", "browser", "receipt", true,
+			"cause", fmt.Sprint(err), "service", safestorage.LegacyService,
+			"effect", "Chromium reads its shared default item and may ask for the login password")
 		return
 	}
 	service, account := utf16Units(res.Service), utf16Units(res.Account)
