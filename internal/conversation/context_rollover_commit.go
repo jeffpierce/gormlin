@@ -68,7 +68,7 @@ func (s *Store) CommitContextRollover(ctx context.Context, commandID seam.Opaque
 			if found, err := files.ReadFact(ctx, string(view.Successor.ConversationID), factRollover, &fact); err != nil {
 				return seam.ContextRollover{}, err
 			} else if found && fact.Title != "" {
-				if _, err = completeRolloverSuccessor(ctx, files, fact); err != nil {
+				if _, err = s.completeRolloverSuccessor(ctx, files, fact); err != nil {
 					return seam.ContextRollover{}, err
 				}
 				s.finishRolloverLive(start, view.Predecessor.ConversationID, view.Successor.ConversationID)
@@ -96,7 +96,8 @@ func (s *Store) CommitContextRollover(ctx context.Context, commandID seam.Opaque
 	}
 	// The rollover fact is the first line of the successor's file: the
 	// successor, its model choice and its workspace exist only after it.
-	successor := seam.ConversationCoordinate{ConversationID: seam.NewOpaqueID(), StandingAgentID: current.StandingAgentID, HeadID: seam.NewOpaqueID()}
+	successor := seam.ConversationCoordinate{ConversationID: seam.NewOpaqueID(), StandingAgentID: current.StandingAgentID, HeadID: seam.NewOpaqueID(),
+		Generation: 1} // the retained handoff is its generation 1 (writeRolloverHandoff)
 	committed := view
 	committed.Phase, committed.Successor, committed.Predecessor, committed.UpdatedAt = "committed", &successor, current, time.Now().UTC()
 	fact := rolloverFact{View: committed, Start: start, Title: facts.Title + " (continued)", TitleSource: facts.TitleSource}
@@ -111,7 +112,7 @@ func (s *Store) CommitContextRollover(ctx context.Context, commandID seam.Opaque
 	hub.bootstraps[successor.ConversationID] = rolloverBootstrap{command: commandID, content: view.Bootstrap}
 	hub.catalogRev++
 	hub.mu.Unlock()
-	if _, err = completeRolloverSuccessor(ctx, files, fact); err != nil {
+	if _, err = s.completeRolloverSuccessor(ctx, files, fact); err != nil {
 		s.log.Error("conversation.context_rollover.successor_incomplete", "module", "conversation", "command_id", commandID,
 			"successor_conversation_id", successor.ConversationID, "cause", err.Error())
 		return seam.ContextRollover{}, err

@@ -9,6 +9,7 @@ import WorkerControlsDisclosure from '../worker-control/WorkerControlsDisclosure
 import { ChildResultProse } from './ChildResultProse';
 import { DAGJobsCostCoverage } from './DAGJobsCostCoverage';
 import type { DAGTaskActions } from './useDAGTaskActions';
+import { reasonText } from './reasonText';
 
 const terminalStates = new Set(['completed', 'failed', 'cancelled']);
 const indicator = (state: string) => {
@@ -52,7 +53,7 @@ export function DAGJobsTaskDetails({ client, run, task, stopRequested, hasHold, 
   return <section className="dagJobs__details" aria-label={`Task details for ${task.spec.title || task.spec.key}`}>
     <div className="dagJobs__detailsHeader"><div><StatusIndicator state={indicator(task.state)} /><h3>{task.spec.title || task.spec.key}</h3></div></div>
     <ReviewHoldPanel client={client} runId={run.run_id} task={task} className="dagJobs__ids" />
-    {task.reason && task.reason !== task.state && <p>Reason: {task.reason}</p>}
+    {task.reason && task.reason !== task.state && !task.review_hold && <p title={task.reason}>Reason: {reasonText(task.reason)}</p>}
     <dl className="dagJobs__facts"><dt>Key</dt><dd>{task.spec.key}</dd><dt>Depends on</dt><dd>{task.spec.depends_on.length ? task.spec.depends_on.join(', ') : 'none observed'}</dd>{task.spec.reviews && <><dt>Reviews</dt><dd>{task.spec.reviews}</dd></>}</dl>
     <p className="dagJobs__instructions">{task.spec.instructions}</p>
     <div className="dagJobs__actions">

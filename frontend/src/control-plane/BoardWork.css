@@ -5,27 +5,31 @@
 .boardWork__errors p { margin-block: 0 4px; }
 .boardWork__table { border: 1px solid var(--color-shell-border); border-radius: 10px; background: var(--color-shell-control); overflow: hidden; }
 .boardWork__table ul { list-style: none; margin: 0; padding: 0; }
-.boardWork__header, .boardWork__line { display: grid; grid-template-columns: 8px minmax(120px, 170px) 110px minmax(104px, 1fr) 140px 54px 250px; align-items: center; gap: 13px; padding-inline: 15px; }
+.boardWork__header, .boardWork__line { display: grid; grid-template-columns: 8px minmax(120px, 170px) 110px minmax(160px, 1fr) 140px 64px 250px; align-items: center; gap: 13px; padding-inline: 15px; }
 .boardWork__header { min-height: 32px; background: var(--color-shell-chip); border-bottom: 1px solid var(--color-shell-border); font-size: 11.5px; font-weight: 700; letter-spacing: .08em; color: var(--color-text-secondary); }
 /* Only the flexible CURRENT TASK header can be squeezed; ELAPSED keeps spilling into its gap. */
 .boardWork__header > span:nth-child(4) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .boardWork__row { border-bottom: 1px solid var(--color-shell-border); }
 .boardWork__row:last-child { border-bottom: 0; }
-.boardWork__row--selected { box-shadow: inset 3px 0 0 currentColor; }
+.boardWork__row--selected { background: var(--color-surface-selected); box-shadow: inset 3px 0 0 var(--color-border-selected); }
 .boardWork__line { min-height: 44px; }
 .boardWork__glyph { width: 8px; overflow: visible; }
 .boardWork__name { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
 .boardWork__name strong, .boardWork__nameLink { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; font-weight: 600; text-align: start; }
 .boardWork__name small { font-size: 11px; color: var(--color-text-secondary); }
 .boardSurface .boardWork__nameLink { min-height: 24px; padding: 0; border: 0; background: transparent; text-decoration: underline; }
+.boardSurface .boardWork__nameLink[aria-pressed='true'] { background: transparent; }
 .boardWork__state { display: flex; flex-direction: column; font-size: 12px; font-weight: 600; line-height: 1.25; }
 .boardWork__state small { font-size: 11px; font-weight: 400; color: var(--color-text-secondary); }
 .boardWork__task { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: 'JetBrains Mono', monospace; font-size: 12.5px; }
 .boardWork__progress { display: flex; align-items: center; gap: 8px; color: var(--color-text-secondary); font-family: 'JetBrains Mono', monospace; font-size: 11.5px; }
 .boardWork__track { flex: 1; min-width: 0; height: 5px; border-radius: 3px; background: var(--color-shell-border); overflow: hidden; display: block; }
 .boardWork__track > span { display: block; height: 5px; background: var(--color-border-selected); }
-.boardWork__elapsed { color: var(--color-text-secondary); font-family: 'JetBrains Mono', monospace; font-size: 11.5px; }
+.boardWork__elapsed { white-space: nowrap; color: var(--color-text-secondary); font-family: 'JetBrains Mono', monospace; font-size: 11.5px; }
 .boardWork__actions { display: flex; flex-wrap: wrap; gap: 6px; width: 250px; min-width: 0; }
+/* A recent row's Open tab / Archive / Delete share one line. */
+.boardWork__row--recent .boardWork__actions { flex-wrap: nowrap; justify-content: flex-end; }
+.boardSurface .boardWork__row--recent .boardWork__actions button { padding-inline: 10px; flex: 0 0 auto; }
 .boardSurface .boardWork__actions button { white-space: nowrap; min-height: 44px; padding-inline: 8px; flex: 1 1 auto; }
 .boardSurface .boardWork__stop:not(:disabled) { color: var(--color-error-text); border-color: var(--color-error); }
 .boardWork__reason { margin: -4px 15px 8px; font-size: 11.5px; color: var(--color-text-secondary); }
@@ -36,25 +40,32 @@
 .boardWork__archivedRow .boardWork__line { grid-template-columns: minmax(120px, 200px) 150px minmax(0, 1fr) auto; }
 .boardWork__archivedRow .boardWork__actions { width: auto; }
 .boardWork ul:has(> .boardWork__archivedRow) { margin: 8px 0 0; padding: 0; border: 1px solid var(--color-shell-border); border-radius: 10px; background: var(--color-shell-control); }
-/* Same stacked shape as the Board lanes (BoardSurface.css) below 941px of pane. */
-@container board-pane (max-width: 940px) {
+/* Same stacked shape as the Board lanes (BoardSurface.css) below 1021px of pane (CURRENT TASK keeps 160px). */
+@container board-pane (max-width: 1020px) {
   .boardWork__header { display: none; }
-  .boardWork__row .boardWork__line { grid-template-columns: 8px minmax(0, 140px) minmax(0, 1fr) fit-content(220px); gap: 4px 10px; padding-block: 7px; }
+  .boardWork__row .boardWork__line { grid-template-columns: 8px minmax(0, 140px) minmax(0, 1fr); gap: 4px 10px; padding-block: 7px; }
   .boardWork__row .boardWork__glyph { grid-column: 1; grid-row: 1; }
-  .boardWork__row .boardWork__name { grid-column: 2 / 4; grid-row: 1; }
+  .boardWork__row .boardWork__name { grid-column: 2 / -1; grid-row: 1; }
   .boardWork__row .boardWork__state { grid-column: 2; grid-row: 2; }
   .boardWork__row .boardWork__task { grid-column: 3; grid-row: 2; }
   .boardWork__row .boardWork__progress { grid-column: 2; grid-row: 3; }
+  .boardWork__row .boardWork__progress:empty { display: none; }
   .boardWork__row .boardWork__elapsed { grid-column: 3; grid-row: 3; }
-  .boardWork__row .boardWork__actions { grid-column: 4; grid-row: 1 / span 3; width: auto; justify-content: flex-end; }
+  .boardWork__row .boardWork__actions { grid-column: 2 / -1; grid-row: 4; width: auto; justify-content: flex-start; flex-wrap: wrap; }
   .boardSurface .boardWork__row .boardWork__actions button { flex: 0 0 auto; }
   .boardWork__archivedRow .boardWork__line { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; padding-block: 7px; }
   .boardWork__archivedRow .boardWork__actions { grid-column: 2; grid-row: 1 / span 3; }
-}
-@container board-pane (max-width: 520px) {
-  .boardWork__row .boardWork__line { grid-template-columns: 8px minmax(0, 110px) minmax(0, 1fr); }
-  .boardWork__row .boardWork__actions { grid-column: 2 / -1; grid-row: 4; justify-content: flex-start; }
   .boardWork__fileActions { justify-content: flex-start; padding-inline-start: 33px; }
+}
+/* A pane this narrow stacks every field on its own line so CURRENT TASK keeps the whole width. */
+@container board-pane (max-width: 520px) {
+  .boardWork__row .boardWork__line { grid-template-columns: 8px minmax(0, 1fr) auto; }
+  .boardWork__row .boardWork__state { grid-column: 2; grid-row: 2; }
+  .boardWork__row .boardWork__elapsed { grid-column: 3; grid-row: 2; }
+  .boardWork__row .boardWork__task { grid-column: 2 / -1; grid-row: 3; }
+  .boardWork__row .boardWork__progress { grid-column: 2 / -1; grid-row: 4; }
+  .boardWork__row .boardWork__actions { grid-column: 2 / -1; grid-row: 5; }
+  .boardWork__row--recent .boardWork__actions { flex-wrap: wrap; }
   .boardWork__archivedRow .boardWork__line { grid-template-columns: minmax(0, 1fr); }
   .boardWork__archivedRow .boardWork__actions { grid-column: 1; grid-row: auto; }
 }

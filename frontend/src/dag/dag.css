@@ -49,3 +49,4 @@
   .dagRuns :is(button, select, input, textarea):focus-visible, .dagHolds :is(button, select, input, textarea):focus-visible { outline-color: Highlight; box-shadow: none; }
   .dagRuns__error { color: CanvasText; }
 }
+.dagRuns__peek { font-weight: 400; font-size: var(--font-size-12); color: var(--color-text-secondary); }

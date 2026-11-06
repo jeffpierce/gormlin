@@ -7,6 +7,7 @@ import WorkerControlsDisclosure from '../worker-control/WorkerControlsDisclosure
 import { controlPlaneError } from './useControlPlane';
 import type { BoardLaneDismissalController } from './useBoardLaneDismissal';
 import type { DAGTaskActions } from './useDAGTaskActions';
+import { reasonText } from './reasonText';
 
 const cancelableAttemptStates = new Set(['pending', 'ready', 'running', 'held']);
 
@@ -151,7 +152,7 @@ export function BoardAgentLane({ agent, tasks, parentConversationId, client, sel
       {tasks.length > 0 && <ul>{tasks.map((item) => <li key={item.task_id}>
         <button type="button" onClick={() => onInspect(item.task_id)} aria-current={item.task_id === selectedTaskId ? 'true' : undefined}>{taskTitle(item)}</button>
         <StatusIndicator state={boardState(item.state)} />
-        <span className="boardSurface__muted">{item.reason || item.state}</span>
+        <span className="boardSurface__muted" title={item.reason || undefined}>{item.reason ? reasonText(item.reason) : item.state}</span>
       </li>)}</ul>}
       {controlsAttempt?.operation_id && <WorkerControlsDisclosure key={controlsAttempt.operation_id} client={client} operationId={controlsAttempt.operation_id}
         terminal={controlsAttempt.state === 'completed' || controlsAttempt.state === 'failed' || controlsAttempt.state === 'cancelled'} />}
