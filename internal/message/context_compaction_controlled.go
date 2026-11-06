@@ -1,6 +1,7 @@
 package message
 
 import (
+	"context"
 	"fmt"
 	"time"
 
@@ -13,7 +14,7 @@ import (
 // host opens a live card for the turn when the slash command is accepted, and
 // closes it when the handoff is recorded or the turn ends without one.
 
-func (a *Authority) openControlledCompactionCard(job *dispatchJob, sink *sequencedSink) {
+func (a *Authority) openControlledCompactionCard(ctx context.Context, job *dispatchJob, sink *sequencedSink) {
 	op := job.op
 	a.mu.Lock()
 	slash, recorded := op.contextCompactionTrigger == "slash", op.contextRolloverID != ""
@@ -27,6 +28,17 @@ func (a *Authority) openControlledCompactionCard(job *dispatchJob, sink *sequenc
 	a.mu.Lock()
 	op.compaction = card
 	a.mu.Unlock()
+	if card != nil {
+		// Stop must close the card before the adapter's terminal event ends
+		// the live row, so the stopped outcome is visible like the summarize path's.
+		go func() {
+			select {
+			case <-ctx.Done():
+				a.closeControlledCompactionCard(op, true)
+			case <-card.stopped():
+			}
+		}()
+	}
 	a.log.Info("message: controlled compaction awaiting agent handoff", "module", "message", "receipt", true,
 		"operation_id", op.operationID, seam.LogKeyTraceID, op.traceID, "conversation_id", job.cmd.ConversationID,
 		"config_revision", op.configRevision.String(), "live_card", card != nil)
@@ -43,7 +55,7 @@ func (a *Authority) noteControlledCompactionRecorded(op *opState, commandID seam
 		"command_id", commandID, "waited_ms", waitedMS(card))
 }
 
-func (a *Authority) closeControlledCompactionCard(op *opState) {
+func (a *Authority) closeControlledCompactionCard(op *opState, stopped bool) {
 	a.mu.Lock()
 	card, recorded := op.compaction, op.contextRolloverID != ""
 	a.mu.Unlock()
@@ -52,6 +64,11 @@ func (a *Authority) closeControlledCompactionCard(op *opState) {
 	}
 	if recorded {
 		card.finish("handoff recorded; opening the fresh conversation")
+	} else if stopped {
+		card.finish("stopped; the conversation is unchanged")
+		a.log.Info("message: controlled compaction stopped", "module", "message", "receipt", true,
+			"operation_id", op.operationID, seam.LogKeyTraceID, op.traceID, "conversation_id", op.conversationID,
+			"waited_ms", waitedMS(card))
 	} else {
 		card.finish("the agent ended its turn without requesting the handoff; nothing was compacted")
 		a.log.Info("message: controlled compaction ended without a handoff", "module", "message", "receipt", true,

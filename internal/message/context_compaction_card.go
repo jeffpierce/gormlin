@@ -178,3 +178,13 @@ func truncateCause(cause string, limit int) string {
 	}
 	return cause[:limit] + "..."
 }
+
+// stopped is closed when the card finishes (or has been told to tick no more).
+func (c *compactionCard) stopped() <-chan struct{} {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.stop == nil {
+		c.stop = make(chan struct{})
+	}
+	return c.stop
+}
