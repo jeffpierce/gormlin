@@ -1,0 +1,146 @@
+package systemone
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/routing"
+)
+
+// Which pinned build is the decision model is decided from what Ollama itself
+// declares about the processor: after a decision model is loaded, /api/ps
+// lists its total size and how much of it is in GPU (or Metal) memory
+// (size_vram). Fully in GPU memory means the 4B; anything less means Ollama is
+// running it on the CPU, where the 0.8B is used. Gormlin does no hardware
+// detection of its own. Before any decision model has been loaded nothing is
+// declared yet, so the first decision runs the 4B and reads the evidence after.
+
+// evidence is the latest /api/ps declaration for a loaded decision model.
+type evidence struct {
+	kind       string
+	model      string
+	size       int64
+	sizeVRAM   int64
+	observedAt time.Time
+}
+
+// selection is the active decision model and why.
+type selection struct {
+	spec routing.DecisionSpec
+	kind string
+	why  string
+}
+
+func processorOf(r resident) string {
+	if r.Bytes > 0 && r.VRAMBytes >= r.Bytes {
+		return routing.ProcessorGPU
+	}
+	return routing.ProcessorCPU
+}
+
+// observe records the processor Ollama declares for a loaded decision model
+// (the 4B's declaration wins when both are loaded) and returns the evidence
+// to decide by, which may be an earlier one.
+func (c *Client) observe(ctx context.Context) (ev evidence, gpuLoaded bool) {
+	rg, rc := c.residency(ctx, routing.DecisionGPU), c.residency(ctx, routing.DecisionCPU)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	switch {
+	case rg.Loaded:
+		c.proc = evidence{kind: processorOf(rg), model: routing.DecisionGPU.Model, size: rg.Bytes, sizeVRAM: rg.VRAMBytes, observedAt: time.Now()}
+	case rc.Loaded:
+		c.proc = evidence{kind: processorOf(rc), model: routing.DecisionCPU.Model, size: rc.Bytes, sizeVRAM: rc.VRAMBytes, observedAt: time.Now()}
+	}
+	return c.proc, rg.Loaded
+}
+
+// selectSpec chooses the active decision model. It reads Ollama (/api/ps, and
+// /api/tags only while nothing is known), logs a receipt when the choice
+// changes and unloads the 4B when Ollama runs it on the CPU.
+func (c *Client) selectSpec(ctx context.Context) selection {
+	ev, gpuLoaded := c.observe(ctx)
+	var sel selection
+	switch ev.kind {
+	case routing.ProcessorGPU:
+		sel = selection{spec: routing.DecisionGPU, kind: ev.kind, why: fmt.Sprintf(
+			"Ollama runs %s on the GPU (%s of its %s are in GPU memory), so Auto decides with it.",
+			ev.model, sizeText(ev.sizeVRAM), sizeText(ev.size))}
+	case routing.ProcessorCPU:
+		sel = selection{spec: routing.DecisionCPU, kind: ev.kind, why: fmt.Sprintf(
+			"Ollama runs %s on the CPU (%s of its %s are in GPU memory), so Auto decides with the smaller %s.",
+			ev.model, sizeText(ev.sizeVRAM), sizeText(ev.size), routing.DecisionCPU.Model)}
+	default:
+		sel = selection{spec: routing.DecisionGPU, kind: routing.ProcessorUnknown, why: fmt.Sprintf(
+			"Ollama has not loaded a decision model yet, so it is not known whether it runs on a GPU. Auto starts with %s and reads where Ollama runs it after it loads; a CPU-only Ollama switches to %s.",
+			routing.DecisionGPU.Model, routing.DecisionCPU.Model)}
+		big, bigErr := c.tagDigest(ctx, routing.DecisionGPU)
+		small, smallErr := c.tagDigest(ctx, routing.DecisionCPU)
+		if bigErr == nil && smallErr == nil && big == "" && small != "" {
+			sel = selection{spec: routing.DecisionCPU, kind: routing.ProcessorUnknown, why: fmt.Sprintf(
+				"Ollama has not loaded a decision model yet, so it is not known whether it runs on a GPU. %s is not installed and %s is, so Auto starts with %s and reads where Ollama runs it after it loads.",
+				routing.DecisionGPU.Model, routing.DecisionCPU.Model, routing.DecisionCPU.Model)}
+		}
+	}
+	c.noteSelection(ctx, sel, ev)
+	if sel.kind == routing.ProcessorCPU && gpuLoaded {
+		c.unloadGPUBuild(ctx, ev)
+	}
+	return sel
+}
+
+// noteSelection writes the receipt when the active model changes.
+func (c *Client) noteSelection(ctx context.Context, sel selection, ev evidence) {
+	c.mu.Lock()
+	changed := c.lastModel != sel.spec.Model || c.lastKind != sel.kind
+	previous := c.lastModel
+	c.lastModel, c.lastKind = sel.spec.Model, sel.kind
+	c.mu.Unlock()
+	if changed {
+		c.log.Info("routing: decision model selected", "receipt", true, "decision_model", sel.spec.Model,
+			"model_digest", c.digestOf(sel.spec), "previous_model", previous, "processor", sel.kind,
+			"evidence_model", ev.model, "evidence_size", ev.size, "evidence_size_vram", ev.sizeVRAM,
+			"why", sel.why, "ollama_url", c.baseURL(ctx))
+	}
+}
+
+// unloadGPUBuild frees the 4B's memory once Ollama has declared it runs on
+// the CPU: the 0.8B decides from then on.
+func (c *Client) unloadGPUBuild(ctx context.Context, ev evidence) {
+	err := c.postJSON(ctx, "/api/generate", map[string]any{"model": routing.DecisionGPU.Model, "keep_alive": 0})
+	cause := ""
+	if err != nil {
+		cause = netCause(err)
+	}
+	c.log.Info("routing: decision model unloaded", "receipt", true, "decision_model", routing.DecisionGPU.Model,
+		"reason", "ollama_runs_it_on_cpu", "evidence_size", ev.size, "evidence_size_vram", ev.sizeVRAM, "ok", err == nil, "cause", cause)
+}
+
+// postJSON sends one small local control request (an unload) and reads no body.
+func (c *Client) postJSON(ctx context.Context, path string, body any) error {
+	raw, err := json.Marshal(body)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL(ctx)+path, bytes.NewReader(raw))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("HTTP %d from %s", resp.StatusCode, path)
+	}
+	return nil
+}
