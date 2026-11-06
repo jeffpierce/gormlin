@@ -1,5 +1,6 @@
 //go:build darwin
 
+#include <string.h>
 #include "shim_presentation_mac.h"
 #include "shim_views_private.h"
 
@@ -50,6 +51,12 @@ void shim_close(int handle) {
 }
 
 static const char* owner_stage = "none";
+/* The refusal names the content record's own failure stage when it recorded one; the boundary word is only the fallback. */
+static const char* content_refusal(int handle) {
+  shim_mac_content_t* r = shim_mac_content_get(handle);
+  if (r && r->failure && strcmp(r->failure, "none") != 0) return r->failure;
+  return "content_input_boundary_unavailable";
+}
 const char* shim_owner_error_stage(void) { return owner_stage; }
 unsigned int shim_owner_error_code(void) { return 0; }
 int shim_views_input_enabled(int handle) {
@@ -73,7 +80,7 @@ int shim_views_set_input_enabled(int handle, int enabled) {
 int shim_set_input_owner(int handle, const unsigned short* label, int len) {
   owner_stage = "none";
   if (!shim_mac_content_set_owner(handle, label, len)) {
-    owner_stage = "content_input_boundary_unavailable";
+    owner_stage = content_refusal(handle);
     return 1;
   }
   return 0;
@@ -82,7 +89,7 @@ int shim_input_ready(int handle) {
   owner_stage = "none";
   if (handle == g_shell_handle && shim_views_is_handle(handle)) return 1;
   if (!shim_mac_content_input_ready(handle)) {
-    owner_stage = "content_input_boundary_unavailable";
+    owner_stage = content_refusal(handle);
     return 0;
   }
   return 1;
