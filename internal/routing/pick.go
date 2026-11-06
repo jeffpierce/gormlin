@@ -22,6 +22,9 @@ type Decision struct {
 	Chosen    int    // index into Pool.Members
 	Order     []int  // Chosen first, then the rest in pool order: the fallback sequence
 	Level     int    // the level the decision model chose
+	// JudgedEffort is the effort the decision model judged for the message
+	// (EffortLevels), applied to every member whose effort is "auto".
+	JudgedEffort string
 	Selection string // SelectLevelMember plus any suffix
 	// Effort is the level this turn asks for ("" means inherit the usual
 	// sources) and EffortSource is "auto" (from the level) or "pool" (the
@@ -41,7 +44,7 @@ type Decision struct {
 // mapping round(level*(k-1)/3). noImage reports whether member i's route is
 // observed not to accept images (unknown is false); it is consulted only
 // when the message carries images, and only as a preference.
-func Pick(pool Pool, level, images int, noImage func(i int) bool) (Decision, error) {
+func Pick(pool Pool, level int, judgedEffort string, images int, noImage func(i int) bool) (Decision, error) {
 	if len(pool.Members) == 0 {
 		return Decision{}, fmt.Errorf("pool %q has no members", pool.Name)
 	}
@@ -81,31 +84,29 @@ func Pick(pool Pool, level, images int, noImage func(i int) bool) (Decision, err
 	if distance != 0 {
 		selection += suffixNearestLevel
 	}
-	out := Decision{Chosen: chosen, Level: level, Selection: selection, Order: []int{chosen}}
+	out := Decision{Chosen: chosen, Level: level, JudgedEffort: judgedEffort, Selection: selection, Order: []int{chosen}}
 	for i := range pool.Members {
 		if i != chosen {
 			out.Order = append(out.Order, i)
 		}
 	}
-	out.Effort, out.EffortSource = EffortFor(pool.Members[chosen], level)
+	out.Effort, out.EffortSource = EffortFor(pool.Members[chosen], judgedEffort)
 	return out, nil
 }
 
-// autoEffort is the effort "auto" asks for at each level.
-var autoEffort = [Levels]string{"low", "low", "medium", "high"}
-
-// EffortFor: a fixed member level is used as written; "auto" maps levels 0
-// and 1 to low, 2 to medium and 3 to high. Admission clamps either to the
-// model's advertised levels (ResolveConcreteEffort).
-func EffortFor(m Member, level int) (effort, source string) {
+// EffortFor: a fixed member effort is used as written; "auto" is the effort
+// the decision model judged for this message (judged, one of EffortLevels;
+// "" when none was judged, which inherits the usual sources). Admission clamps
+// either to the chosen model's advertised levels (ResolveConcreteEffort).
+func EffortFor(m Member, judged string) (effort, source string) {
 	switch m.Effort {
 	case "":
 		return "", ""
 	case EffortAuto:
-		if level < 0 || level > MaxLevel {
-			level = 0
+		if judged == "" {
+			return "", ""
 		}
-		return autoEffort[level], EffortAuto
+		return judged, EffortAuto
 	default:
 		return m.Effort, "pool"
 	}
@@ -113,7 +114,7 @@ func EffortFor(m Member, level int) (effort, source string) {
 
 // EffortAsResolved is EffortFor shaped as the effort source the accepted
 // request settings consume.
-func EffortAsResolved(m Member, level int) seam.ResolvedEffort {
-	effort, source := EffortFor(m, level)
+func EffortAsResolved(m Member, judged string) seam.ResolvedEffort {
+	effort, source := EffortFor(m, judged)
 	return seam.ResolvedEffort{Value: effort, Source: source}
 }

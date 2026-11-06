@@ -106,11 +106,15 @@ type Verdict struct {
 	P          [Levels]float64
 	Score      float64
 	Confidence float64
-	// LatencyMS is the whole decision (both requests, in parallel);
-	// WorkLatencyMS and TierLatencyMS are each request's own.
-	LatencyMS     int64
-	WorkLatencyMS int64
-	TierLatencyMS int64
+	// EffortP is p(each of EffortLevels) and Effort its argmax (EffortOf).
+	EffortP [len(EffortLevels)]float64
+	Effort  string
+	// LatencyMS is the whole decision (all requests, in parallel);
+	// WorkLatencyMS, TierLatencyMS and EffortLatencyMS are each request's own.
+	LatencyMS       int64
+	WorkLatencyMS   int64
+	TierLatencyMS   int64
+	EffortLatencyMS int64
 	TimeoutMS     int64
 	ModelLoaded   bool
 	Model         string
@@ -134,6 +138,18 @@ func LevelFor(workP float64, p [Levels]float64) (int, string) {
 		return 0, GateWorkBelowHalf
 	}
 	return ScoreLevel(p), GateScore
+}
+
+// EffortOf is the one effort rule: the effort with the highest probability
+// (an exact tie goes to the lower effort). It does not read the level.
+func EffortOf(p [len(EffortLevels)]float64) string {
+	best := 0
+	for i := 1; i < len(p); i++ {
+		if p[i] > p[best] {
+			best = i
+		}
+	}
+	return EffortLevels[best]
 }
 
 // ScoreLevel is the score question's level: the one with the highest

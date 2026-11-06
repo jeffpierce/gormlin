@@ -28,7 +28,11 @@ func (f fixedPools) Decide(_ context.Context, state routing.DecisionState) (rout
 	if strings.Contains(state.Text, "think") {
 		p = [routing.Levels]float64{0.01, 0.04, 0.15, 0.8}
 	}
-	return routing.Verdict{Level: routing.ScoreLevel(p), Gate: routing.GateScore, WorkP: 1, P: p, Model: routing.DecisionModel, Digest: routing.DecisionModelDigest}, nil
+	effort := "low"
+	if strings.Contains(state.Text, "think") {
+		effort = "high"
+	}
+	return routing.Verdict{Level: routing.ScoreLevel(p), Gate: routing.GateScore, WorkP: 1, P: p, Effort: effort, Model: routing.DecisionModel, Digest: routing.DecisionModelDigest}, nil
 }
 
 func (f fixedPools) Resolve(_ context.Context, choice seam.RouteModelIntent) (routing.Pool, error) {

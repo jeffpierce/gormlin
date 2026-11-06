@@ -17,8 +17,8 @@ import (
 type FailureMode string
 
 const (
-	// EffortAuto lets the decided level pick the member's effort: low for
-	// levels 0 and 1, medium for 2, high for 3.
+	// EffortAuto lets the decision model judge the member's effort for each
+	// message (question.go, the effort question), independently of the level.
 	EffortAuto = "auto"
 
 	// Levels is the number of ordered levels the decision model scores a

@@ -26,7 +26,11 @@ func (o onePool) Decide(_ context.Context, state routing.DecisionState) (routing
 	if strings.Contains(state.Text, "think") {
 		p = [routing.Levels]float64{0.01, 0.04, 0.15, 0.8}
 	}
-	return routing.Verdict{Level: routing.ScoreLevel(p), Gate: routing.GateScore, WorkP: 1, P: p}, nil
+	effort := "low"
+	if strings.Contains(state.Text, "think") {
+		effort = "high"
+	}
+	return routing.Verdict{Level: routing.ScoreLevel(p), Gate: routing.GateScore, WorkP: 1, P: p, Effort: effort}, nil
 }
 
 func poolIntent(account, model string) seam.RouteModelIntent {

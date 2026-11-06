@@ -85,7 +85,7 @@ func CostCandidates(pool Pool, minLevel, images int, noImage func(i int) bool) [
 // ChooseByCost replaces level's member with the cheapest priced candidate:
 // the lowest CostUSD, then the lower member level, then pool order. With no
 // priced candidate the level's own decision stands and ChosenBy says so. The
-// decided level still sets the effort (the request's need, not the model's).
+// judged effort applies to whichever model runs (the request's need, not the model's).
 func ChooseByCost(pool Pool, level Decision, report CostReport) Decision {
 	out := level
 	out.Cost = &report
@@ -123,7 +123,7 @@ func ChooseByCost(pool Pool, level Decision, report CostReport) Decision {
 			out.Order = append(out.Order, i)
 		}
 	}
-	out.Effort, out.EffortSource = EffortFor(pool.Members[chosen], level.Level)
+	out.Effort, out.EffortSource = EffortFor(pool.Members[chosen], level.JudgedEffort)
 	return out
 }
 

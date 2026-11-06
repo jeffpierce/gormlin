@@ -29,8 +29,8 @@ the machine for this decision.
 - **API:** Ollama's decision-model endpoint, `POST /v1/systemone`
   (https://ollama.com/blog/ollama-now-supports-jev-style-decision-models,
   2026-09-29; checked against Ollama 0.40.4 on
-  2026-11-05). Two questions on the same state, sent exactly as declared in
-  `question.go` (`QuestionVersion` `route-level.v2`), each in its own request,
+  2026-11-05). Three questions on the same state, sent exactly as declared in
+  `question.go` (`QuestionVersion` `route-level.v3`), each in its own request,
   in parallel (asked together in one request, Tev1's score answers shift):
   - `work` (`noul`): "Does this message ask the assistant to do some work, such
     as answer a question, write, explain, analyze or fix something? Greetings,
@@ -44,6 +44,8 @@ the machine for this decision.
     components, system design", "plan: plan a large piece of work, or
     orchestrate deep research across many sources". Ollama returns a
     probability per level (`"0"`..`"3"`), a weighted score and a confidence.
+  - `effort` (`score`): "How much care does this request need?" over four
+    efforts, low first (see Effort below). It sets the effort, never the level.
     Option order changes Tev1's answers, so it is fixed (a capable-first
     two-option build misrouted a one-line rename).
 - **Model:** Tev1, `tev1:0.8b-q8_0` (https://ollama.com/library/tev1; Apache-2.0,
@@ -81,12 +83,12 @@ the machine for this decision.
   or under 1 s for one question (tev1:0.8b, CPU-only Ollama 0.40.4, the score
   question: 768 B 725 ms, 1 KB 912 ms, 1.5 KB 1111 ms, 2 KB 1366 ms, 4 KB
   2042 ms, 8 KB 4384 ms p95).
-- **Latency of the pair:** GPU p50 46 ms, p95 52 ms. A CPU-only Ollama at its
-  default `OLLAMA_NUM_PARALLEL=1` runs the two requests one after the other: at
-  1 KB p50 1298 ms, p95 1527 ms, max 1697 ms (40 unique states); short
-  messages p95 750 ms.
-- **Timeout:** 3 s for both requests together when Ollama lists the model as
-  loaded (`/api/ps`), about 2x that CPU pair p95; plus 10 s when it does not
+- **Latency of the three requests:** GPU p50 61 ms, p95 110 ms (34 messages up
+  to 1 KB). A CPU-only Ollama at its default `OLLAMA_NUM_PARALLEL=1` runs them
+  one after another: at 1 KB p50 1939 ms, p95 2104 ms, max 2117 ms (40 unique
+  states); short messages p95 1122 ms. (Two requests read 1393 ms p95 at 1 KB.)
+- **Timeout:** 3 s for all requests together when Ollama lists the model as
+  loaded (`/api/ps`), about 1.4x that CPU p95; plus 10 s when it does not
   (cold loads measured 1.3 s CPU, 4.2 s GPU).
 - **Host-driven turns** (child results, job results, wakes) are decided the
   same way, on their own text. **DAG tasks** naming a pool are decided on the
@@ -237,10 +239,22 @@ or out of range after the legacy read is refused at send
 ## Effort
 
 A member's effort is empty (the usual sources: chat, agent, Admin), a fixed
-level, or `auto`. Fixed levels use source `pool`; `auto` maps decided levels
-0 and 1 to `low`, 2 to `medium` and 3 to `high` with source `auto`. Either sits below an explicit
-chat effort and above the agent and Admin efforts, and is clamped to the levels
-the chosen model advertises (`ResolveConcreteEffort`).
+level, or `auto`. Fixed levels use source `pool`. `auto` is the effort the
+decision model judged for the message with source `auto` (Jeff 2026-11-05
+22:08): a third question on the same state, `effort` (score), "How much care
+does this request need?", over low ("answer directly: greetings, facts,
+rewording, nothing to work out"), medium ("some care: a routine change or
+explanation with a few steps to get right"), high ("careful thought: code or
+analysis where details and edge cases matter") and xhigh ("maximum care:
+subtle correctness, many interacting parts, mistakes are costly"); the effort
+is the argmax, judged apart from the level and the model, so a cheap model
+can run a coding task at high. Either effort sits below an explicit chat
+effort and above the agent and Admin efforts, and is clamped to the levels the
+chosen model advertises (`ResolveConcreteEffort`; receipts
+`effort_rule=tev1_argmax_clamped`). Measured 2026-11-05 (GPU, 34 messages
+labelled by Jeff's rule that coding with minor judgment calls is high even on
+a cheap model): 18-19/34 exact and 30-31/34 within one step, against 17/34
+and 24/34 for the fixed table it replaced (levels 0-1 low, 2 medium, 3 high).
 
 ## When the chosen member cannot run
 
@@ -265,9 +279,10 @@ re-send a request whose effect may have happened.
   `model_digest`, `question_version`, `level`, `p0`..`p3` (the four level
   probabilities, numbers only), `work_p` (the work probability), `gate`
   (`work_below_half` or `score`), `score`, `confidence`,
-  `rule=work_gate_then_argmax`, `state_bytes`, `state_capped`, `state_cut`,
-  `decision_latency_ms` (both requests) with `work_latency_ms` and
-  `tier_latency_ms` (each request), `timeout_ms`,
+  `rule=work_gate_then_argmax`, `effort_judged`, `effort_p` (the four effort
+  probabilities), `effort_rule`, `state_bytes`, `state_capped`, `state_cut`,
+  `decision_latency_ms` (all requests) with `work_latency_ms`,
+  `tier_latency_ms` and `effort_latency_ms` (each request), `timeout_ms`,
   `model_loaded`, `member` (model), `selection`, `level_source` (`pool` or
   `auto:catalog:model-tiers.v2`), `member_levels`, effort and source, and attachment
   counts. An Auto choice by cost adds `min_level`, `member_level`,
