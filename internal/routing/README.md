@@ -55,9 +55,13 @@ the machine for this decision.
   `sha256:abc31fdb0bf5…`) where Ollama runs on the CPU only. Which one is
   active comes from what Ollama itself declares: once a decision model is loaded,
   `/api/ps` gives its `size` and `size_vram`; fully in GPU memory is the 4B,
-  anything less is the CPU and the 0.8B (the 4B is then unloaded). Before any
-  decision model has loaded nothing is declared, so the first decision runs the
-  4B (probe bound 15 s) and reads the evidence after it. Gormlin does no
+  anything less is the CPU and the 0.8B (the 4B is then unloaded). Before a
+  decision model has loaded, any other model resident in the same Ollama is the
+  evidence (the embedding model normally is; it is the one Ollama URL setting):
+  one with size_vram > 0 means a GPU, so the 4B is offered and used; models
+  resident with size_vram 0 mean CPU only, so the 0.8B is offered and the 4B is
+  never downloaded. Only when nothing at all is resident does the first decision
+  run the 4B (probe bound 15 s) and read the evidence after it. Gormlin does no
   hardware detection of its own. The Auto row and `routing.choice`
   (`decision_processor`, `decision_model_why`) say which model is active and
   why; a `routing: decision model selected` receipt names the evidence. Ollama

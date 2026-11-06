@@ -193,28 +193,44 @@ type resident struct {
 	ExpiresAt string
 }
 
-// residency reads whether Ollama lists the pinned model as loaded (/api/ps),
-// how much memory it holds and when it would be unloaded.
-func (c *Client) residency(ctx context.Context, spec routing.DecisionSpec) resident {
+// psModel is one /api/ps entry: a model Ollama has loaded, its total size,
+// how much of it is in GPU memory and when it would be unloaded.
+type psModel struct {
+	Name      string `json:"name"`
+	Model     string `json:"model"`
+	Digest    string `json:"digest"`
+	Size      int64  `json:"size"`
+	SizeVRAM  int64  `json:"size_vram"`
+	ExpiresAt string `json:"expires_at"`
+}
+
+// loadedModels is every model Ollama lists as loaded (/api/ps). Which model it
+// is does not matter to the processor evidence: any resident model with GPU
+// memory shows Ollama uses a GPU.
+func (c *Client) loadedModels(ctx context.Context) []psModel {
 	var ps struct {
-		Models []struct {
-			Name      string `json:"name"`
-			Model     string `json:"model"`
-			Digest    string `json:"digest"`
-			Size      int64  `json:"size"`
-			SizeVRAM  int64  `json:"size_vram"`
-			ExpiresAt string `json:"expires_at"`
-		} `json:"models"`
+		Models []psModel `json:"models"`
 	}
 	if err := c.getJSON(ctx, "/api/ps", 1<<20, &ps); err != nil {
-		return resident{}
+		return nil
 	}
-	for _, model := range ps.Models {
+	return ps.Models
+}
+
+// residencyIn finds the pinned model among the loaded models.
+func (c *Client) residencyIn(models []psModel, spec routing.DecisionSpec) resident {
+	for _, model := range models {
 		if (model.Name == spec.Model || model.Model == spec.Model) && "sha256:"+strings.TrimPrefix(model.Digest, "sha256:") == c.digestOf(spec) {
 			return resident{Loaded: true, Bytes: model.Size, VRAMBytes: model.SizeVRAM, ExpiresAt: model.ExpiresAt}
 		}
 	}
 	return resident{}
+}
+
+// residency reads whether Ollama lists the pinned model as loaded (/api/ps),
+// how much memory it holds and when it would be unloaded.
+func (c *Client) residency(ctx context.Context, spec routing.DecisionSpec) resident {
+	return c.residencyIn(c.loadedModels(ctx), spec)
 }
 
 // loaded reports whether Ollama lists the pinned model as loaded.
