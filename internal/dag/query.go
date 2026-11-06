@@ -127,6 +127,21 @@ func summarize(r *runDoc) seam.DAGRunSummary {
 		}
 	}
 	sum.Progress = &counts
+	if terminalGoalDAGRun(r.State) {
+		var last time.Time
+		for _, t := range r.Tasks {
+			for _, a := range t.Attempts {
+				for _, res := range a.Results {
+					if at := parseTime(res.ObservedAt); at.After(last) {
+						last = at
+					}
+				}
+			}
+		}
+		if !last.IsZero() {
+			sum.EndedAt = &last
+		}
+	}
 	return sum
 }
 

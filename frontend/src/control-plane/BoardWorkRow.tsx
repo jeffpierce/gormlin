@@ -37,7 +37,7 @@ export function BoardWorkRow({ row, now, recent = false, busy, stopError, fileBu
   };
   const stopReason = row.stop.kind === 'none' ? row.stop.reason : '';
   const pct = row.progress && row.progress.total > 0 ? Math.round((row.progress.done / row.progress.total) * 100) : 0;
-  const elapsed = elapsedText(row.startedAt, row.endedAt, now);
+  const elapsed = !row.live && !row.endedAt ? 'end not reported' : elapsedText(row.startedAt, row.endedAt, now);
   return <li className={`boardWork__row${selected ? ' boardWork__row--selected' : ''}`} aria-label={label}>
     <div className="boardWork__line">
       <StatusIndicator state={row.state} showWord={false} className="boardWork__glyph" />
@@ -50,7 +50,7 @@ export function BoardWorkRow({ row, now, recent = false, busy, stopError, fileBu
       <span className="boardWork__state">{row.state.word}{row.note && <small>{row.note}</small>}</span>
       <span className="boardWork__task" title={row.task}>{row.task}</span>
       <span className="boardWork__progress" aria-label={row.progress ? `Progress ${row.progress.done} of ${row.progress.total}` : 'Progress not reported'}>
-        {row.progress ? <><span className="boardWork__track" aria-hidden="true"><span style={{ width: `${pct}%` }} /></span><span>{row.progress.done}/{row.progress.total}</span></> : <span>—</span>}
+        {row.progress ? <><span className="boardWork__track" aria-hidden="true"><span style={{ width: `${pct}%` }} /></span><span>{row.progress.done}/{row.progress.total}</span></> : <span>no task counts</span>}
       </span>
       <span className="boardWork__elapsed" aria-label={`Elapsed ${elapsed}`}>{elapsed}</span>
       <div className="boardWork__actions">

@@ -81,6 +81,11 @@ export function describeBrowserResult(action: string, result: Row | null): strin
   const outcome = text(result, 'outcome');
   if (outcome === 'effect_interrupted') return 'Command started; its page effect was not observed';
   if (outcome === 'rejected') return text(result, 'error') || 'Browser request was rejected';
+  if ((action === 'switch_tab' || action === 'close_tab') && outcome === 'done') {
+    const verb = action === 'switch_tab' ? 'Switched to' : 'Closed';
+    const tail = action === 'close_tab' && result.navigation !== undefined ? ' · last tab went to Home instead' : '';
+    return `${verb} tab ${short(text(result, 'tab_id'), 24)}${tail}`;
+  }
   // A scroll result leads with its plain observed outcome (moved, no effect, unconfirmed).
   if (action === 'scroll' && text(result, 'message')) return text(result, 'message');
   if (outcome === 'issued') {

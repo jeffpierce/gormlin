@@ -96,7 +96,7 @@ export function dagRunRow(run: DAGRunSummary): BoardRow {
   return { key: `run:${run.run_id}`, live, kind: 'dag-run', name: run.title || run.run_id, runId: run.run_id, jobId: run.run_id,
     ...(run.stop_requested && live ? word(stateFor('cancelled'), 'stopping') : base),
     task: p ? `${p.completed}/${p.total} tasks done${p.active ? `, ${p.active} active` : ''}${p.held ? `, ${p.held} held` : ''}` : 'Open the run for its tasks',
-    ...(p && p.total > 0 ? { progress: { done: p.completed, total: p.total } } : {}), startedAt: run.created_at,
+    ...(p && p.total > 0 ? { progress: { done: p.completed, total: p.total } } : {}), startedAt: run.created_at, endedAt: live ? undefined : run.ended_at,
     conversationId: run.parent.conversation_id, noTabReason: '',
     stop: live && run.stop_requested !== true ? { kind: 'dag-run', run } : { kind: 'none', reason: live ? 'Stop already requested.' : 'This run has finished.' } };
 }
