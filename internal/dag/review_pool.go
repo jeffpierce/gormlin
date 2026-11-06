@@ -50,7 +50,7 @@ func pendingPick(pool routing.Pool, p *pendingEscalation, minLevel int) (routing
 	if level < 0 {
 		level = 0
 	}
-	d, err := routing.Pick(pool, level, 0, nil)
+	d, err := routing.Pick(pool, level, "", 0, nil)
 	if err != nil {
 		return d, false
 	}
@@ -60,6 +60,6 @@ func pendingPick(pool routing.Pool, p *pendingEscalation, minLevel int) (routing
 			d.Order = append(d.Order, i)
 		}
 	}
-	d.Effort, d.EffortSource = routing.EffortFor(pool.Members[idx], level)
+	d.Effort, d.EffortSource = routing.EffortFor(pool.Members[idx], "")
 	return d, true
 }
