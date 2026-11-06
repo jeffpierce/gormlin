@@ -1,4 +1,4 @@
-.gormlinLiveCluster { display: flex; align-items: center; gap: 3px; min-width: 0; height: 32px; padding: 0 var(--space-xs); border-radius: 8px; background: var(--color-shell-cluster); }
+.gormlinLiveCluster { flex: 0 0 auto; display: flex; align-items: center; gap: 3px; min-width: 0; height: 32px; padding: 0 var(--space-xs); border-radius: 8px; background: var(--color-shell-cluster); }
 .gormlinLiveCluster__chip { display: inline-flex; align-items: center; gap: 7px; min-width: 0; height: 26px; padding: 0 10px; border-radius: 6px; font-size: var(--font-size-12-5); font-weight: 600; line-height: 1; white-space: nowrap; }
 .gormlinLiveCluster__chip .statusIndicator { flex: 0 0 auto; }
 .gormlinLiveCluster__chip .gormlinStatusIcon__glyph { width: 13px; height: 13px; }

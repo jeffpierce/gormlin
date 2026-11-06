@@ -253,7 +253,7 @@ export function TranscriptViewport({ revision, children }: TranscriptViewportPro
   return (
     <div ref={frameRef} className="transcriptViewport">
       <div ref={viewportRef} className="transcriptViewport__scroller" role="group"
-        aria-label="Conversation transcript scroll area" tabIndex={0} onScroll={handleScroll}
+        aria-label="Conversation transcript scroll area" tabIndex={-1} onScroll={handleScroll}
         onWheel={(event) => { if (event.deltaY !== 0) handleWheel(event.deltaY); }}
         onKeyDown={handleKeyDown} onKeyUp={handleKeyUp} onBlurCapture={handleBlurCapture}
         onPointerDown={handlePointerDown}

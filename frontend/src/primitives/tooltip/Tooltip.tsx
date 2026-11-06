@@ -19,6 +19,9 @@ const CLOSE_DELAY_MS = 300;
 /** Space kept between an open tooltip and the window edge. */
 const EDGE_MARGIN_PX = 8;
 
+/** Only one tooltip is open at a time: opening announces itself and every other open tooltip closes. */
+const OPENED_EVENT = 'gormlin:tooltip-opened';
+
 /** The horizontal span an open tooltip can be seen in: the window, narrowed by every ancestor that
  * clips its overflow (the chat column cuts off anything past its edge). */
 function visibleSpan(node: HTMLElement): { readonly left: number; readonly right: number } {
@@ -117,6 +120,19 @@ export function Tooltip({
   }, [clearCloseTimer, requestOpen]);
 
   useEffect(() => clearCloseTimer, [clearCloseTimer]);
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    window.dispatchEvent(new CustomEvent(OPENED_EVENT, { detail: tooltipId }));
+    const closeForOther = (event: Event) => {
+      if ((event as CustomEvent<string>).detail === tooltipId) return;
+      pointerInsideRef.current = false;
+      focusInsideRef.current = false;
+      clearCloseTimer();
+      requestOpen(false);
+    };
+    window.addEventListener(OPENED_EVENT, closeForOther);
+    return () => window.removeEventListener(OPENED_EVENT, closeForOther);
+  }, [isOpen, tooltipId, clearCloseTimer, requestOpen]);
   useLayoutEffect(() => {
     if (isOpen) keepInsideWindow(contentRef.current);
   }, [content, isOpen]);

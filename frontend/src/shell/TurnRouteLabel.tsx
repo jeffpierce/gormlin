@@ -1,4 +1,5 @@
 import type { TurnRoute } from '../bridge/generated/turnRoute.gen';
+import { modelDisplayName } from './modelDisplayName';
 import { AllowanceNotice, AllowancePill } from './AllowancePill';
 import './TurnRouteLabel.css';
 
@@ -17,14 +18,17 @@ const payerWord = (intendedClass: string): string => {
 
 export function TurnRouteLabel({ route }: { readonly route?: TurnRoute }) {
   if (!route) return null;
-  const model = route.vendor_model_id || route.model_binding_id;
+  const modelId = route.vendor_model_id || route.model_binding_id;
+  const model = modelDisplayName(modelId);
   const account = route.account_label || route.account_id;
   const payer = payerWord(route.intended_class);
-  const title = `Answered by ${model} on ${account}${payer ? ` (${payer})` : ''}. Payer lane ${route.billing_lane_id}; route ${route.route_type_id}`
+  // "Claude subscription · subscription" says the payer twice: the word shows only when the account name lacks it.
+  const showPayer = payer !== '' && !account.toLowerCase().includes(payer.toLowerCase());
+  const title = `Answered by ${model}${model !== modelId ? ` (${modelId})` : ''} on ${account}${payer ? ` (${payer})` : ''}. Payer lane ${route.billing_lane_id}; route ${route.route_type_id}`
     + `${route.attempts > 1 ? `; ${route.attempts} attempts` : ''}${route.accounts_changed ? '; attempts used more than one account' : ''}.`;
   return <>
     <span className="gormlinTranscript__turnRoute" title={title} aria-label={title}>
-    {model} · {account}{payer && <> · <span className="gormlinTranscript__turnPayer" data-payer={payer}>{payer}</span></>}{route.accounts_changed ? ' · account changed during this turn' : ''}
+    {model} · {account}{showPayer && <> · <span className="gormlinTranscript__turnPayer" data-payer={payer}>{payer}</span></>}{route.accounts_changed ? ' · account changed during this turn' : ''}
     </span>
     <AllowancePill allowance={route.allowance} />
     <AllowanceNotice allowance={route.allowance} />

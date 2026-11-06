@@ -1,12 +1,3 @@
-/* Inset tint marks the owning zone without replacing its designed surface. */
-:where([data-focus-zone-active]) {
-  box-shadow: inset 0 0 0 2px var(--focus-zone-highlight);
-}
-
-@media (forced-colors: active) {
-  :where([data-focus-zone-active]) {
-    box-shadow: none;
-    outline: var(--focus-outline-width) solid Highlight;
-    outline-offset: calc(var(--focus-outline-width) * -1);
-  }
-}
+/* The active zone is tracked for F6 and the polite announcement only. It used to tint the zone with an
+ * inset border, which read as a permanent purple outline around the whole header; the focused control's
+ * own ring is the one visible indicator. */

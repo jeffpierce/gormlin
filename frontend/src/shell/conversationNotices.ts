@@ -1,5 +1,6 @@
 import type { ConversationController } from './conversationControllerState';
 import { mergeChronologyGroups } from './conversationFrameChronology';
+import { routeChoiceText } from './modelDisplayName';
 import { outcomeRow, typedErrorRow, type ShellMessage } from './transcriptModel';
 import type { ConversationNotice } from '../bridge/generated/conversationNotice.gen';
 
@@ -23,6 +24,7 @@ const CONTEXT_COMPACTED = new Set(['context_compacted_to_fit', 'context_compacte
   'route_pool_choice', 'route_pool_fallback']);
 function hostContextNoticeRow(notice: ConversationNotice): ShellMessage | null {
   if (notice.code === 'context_window_reached') return outcomeRow('failed', notice.message);
+  if (notice.code === 'route_pool_choice') return outcomeRow('completed', routeChoiceText(notice.message));
   return CONTEXT_COMPACTED.has(notice.code) ? outcomeRow('completed', notice.message) : null;
 }
 export function noticeRow(notice: ConversationNotice): ShellMessage {

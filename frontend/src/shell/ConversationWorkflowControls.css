@@ -1,12 +1,14 @@
 .conversationWorkflowControls {
+  width: min(360px, 42vw);
   position: relative;
-  min-width: 0;
+  min-width: 96px;
 }
 .conversationWorkflowControls__summary {
   box-sizing: border-box;
   display: flex;
-  min-width: 160px;
-  max-width: min(360px, 42vw);
+  min-width: 96px;
+  width: 100%;
+  flex: 0 1 auto;
   height: 32px;
   align-items: center;
   gap: 10px;
@@ -179,3 +181,19 @@
   .conversationWorkflowControls__row[aria-current='true'] { background: Highlight; color: HighlightText; }
   .conversationWorkflowControls button:disabled { color: GrayText; }
 }
+
+/* Row actions sit over the row's right end and show on hover, keyboard focus, or while a delete is being confirmed,
+ * so the list reads as titles instead of a wall of Rename/Archive/Delete buttons. */
+.conversationWorkflowControls__item { position: relative; flex-wrap: nowrap; padding-bottom: 0; }
+.conversationWorkflowControls__row { flex: 1 1 auto; }
+.conversationWorkflowControls__list { scrollbar-gutter: stable; padding-inline-end: var(--space-xs); }
+.conversationWorkflowControls__itemActions {
+  position: absolute; inset-block: 0; inset-inline-end: var(--space-xs);
+  display: flex; align-items: center; gap: var(--space-xs); padding-inline-start: var(--space-md);
+  background: linear-gradient(to right, transparent, var(--color-shell-menu-selected) var(--space-md));
+  opacity: 0; pointer-events: none;
+}
+.conversationWorkflowControls__item:hover .conversationWorkflowControls__itemActions,
+.conversationWorkflowControls__item:focus-within .conversationWorkflowControls__itemActions,
+.conversationWorkflowControls__itemActions:has(.conversationRowActions__confirm) { opacity: 1; pointer-events: auto; }
+.conversationWorkflowControls__itemActions button { min-height: 32px; height: 32px; }

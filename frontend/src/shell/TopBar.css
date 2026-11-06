@@ -5,7 +5,7 @@
 .gormlinTopBar__sessionPicker:hover { background: var(--color-surface-overlay); }
 .gormlinTopBar__sessionPicker > span:first-of-type { overflow: hidden; text-overflow: ellipsis; }
 .gormlinTopBar__sessionCount, .gormlinTopBar__searchKey { color: var(--color-text-secondary); font-family: var(--font-mono); font-size: var(--font-size-12); }
-.gormlinTopBar__liveCluster { flex: 0 1 auto; min-width: 0; }
+.gormlinTopBar__liveCluster { flex: 0 0 auto; min-width: 0; }
 .gormlinTopBar__search { cursor: pointer; margin-inline-start: auto; }
 .gormlinTopBar__search:disabled { opacity: 0.62; }
 .gormlinTopBar__searchLabel { min-width: 0; overflow: hidden; text-overflow: ellipsis; }

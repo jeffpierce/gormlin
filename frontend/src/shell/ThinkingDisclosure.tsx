@@ -18,7 +18,10 @@ export function ThinkingGlyph({ pulse = false }: { readonly pulse?: boolean }) {
   return (
     <span className={pulse ? 'gormlinTranscript__waitingGlyph' : undefined} aria-hidden="true">
       <svg width="15" height="15" viewBox="0 0 12 12" aria-hidden="true" focusable="false" style={{ color: THINKING_GLYPH_COLOR }}>
-        <circle cx="6" cy="6" r="4" fill="none" stroke="currentColor" strokeWidth="1.5" />
+        {/* A thought bubble: the cloud and its two trailing dots, so the row reads as thinking and not as an empty status ring. */}
+        <ellipse cx="7" cy="4.6" rx="4.4" ry="3.2" fill="none" stroke="currentColor" strokeWidth="1.3" />
+        <circle cx="3.4" cy="8.6" r="1.1" fill="currentColor" />
+        <circle cx="1.6" cy="10.6" r="0.7" fill="currentColor" />
       </svg>
     </span>
   );

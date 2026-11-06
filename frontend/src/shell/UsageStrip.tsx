@@ -172,7 +172,7 @@ export function UsageStrip({
       </p>}
       <div className="usage-strip__summary">
         <Tooltip className="usage-strip__contextTooltip" content={contextHelp}>
-          <span className="usage-strip__context gormlin-focus-ring" role="group" tabIndex={0} aria-label="Context usage">
+          <span className="usage-strip__context gormlin-focus-ring" role="group" aria-label="Context usage">
             <span
               className="usage-strip__context-bar"
               data-measurement={contextPercentNumber === undefined ? 'unmeasured' : contextEstimated ? 'estimated' : 'observed'}
@@ -197,7 +197,7 @@ export function UsageStrip({
         <span className="usage-strip__divider" aria-hidden="true" />
 
         <Tooltip className="usage-strip__todayTooltip" content={todayHelp}>
-          <span className="usage-strip__today gormlin-focus-ring" role="group" tabIndex={0} aria-label="Today's usage totals">
+          <span className="usage-strip__today gormlin-focus-ring" role="group" aria-label="Today's usage totals">
             <span aria-hidden="true">Today</span>
             <span className="usage-strip__mono" aria-hidden="true">{todayCounts}</span>
             <span className="usage-strip__cost" aria-hidden="true">{compactCostText(todayCost)}</span>
@@ -205,7 +205,7 @@ export function UsageStrip({
         </Tooltip>
 
         <Tooltip className="usage-strip__laneTooltip" content={laneTooltip ?? 'The payer details for this chat are unavailable.'}>
-          <span className={`usage-strip__lane gormlin-focus-ring${hasValue(lane) ? '' : ' usage-strip__lane--none'}`} role="group" tabIndex={0} aria-label={hasValue(lane) ? `${laneValue} payer lane` : 'No payer lane'}>
+          <span className={`usage-strip__lane gormlin-focus-ring${hasValue(lane) ? '' : ' usage-strip__lane--none'}`} role="group" aria-label={hasValue(lane) ? `${laneValue} payer lane` : 'No payer lane'}>
             {hasValue(lane) ? <span className="usage-strip__lane-dot" aria-hidden="true" /> : null}
             <span aria-hidden="true">{laneWord}</span>
           </span>
