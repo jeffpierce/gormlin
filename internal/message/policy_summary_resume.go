@@ -28,13 +28,6 @@ func (a *Authority) resumePolicySummary(ctx context.Context, job *dispatchJob, a
 		return outerRuntime, err
 	}
 	appendRelatedGoalPrompt(job, &outer)
-	// The saved outer request predates withContextBootstrap. Reapply the
-	// repeatable host-owned bootstrap read before rebuilding the plan, matching
-	// the ordinary preparation path without persisting bootstrap text anew.
-	outer, err = a.withContextBootstrap(ctx, outer)
-	if err != nil {
-		return outerRuntime, err
-	}
 	if outer.Command.OperationID != job.cmd.OperationID || outer.Command.ConversationID != job.cmd.ConversationID ||
 		outer.Command.ConversationHeadID != job.cmd.ConversationHeadID || outer.Command.ExpectedConversationGeneration != job.cmd.ExpectedConversationGeneration {
 		return outerRuntime, errors.New("message: retained context summary belongs to a different accepted head")

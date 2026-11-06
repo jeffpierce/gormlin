@@ -27,11 +27,6 @@ func (a *Authority) prepareProviderContext(ctx context.Context, job *dispatchJob
 func (a *Authority) prepareBudgetedContext(ctx context.Context, job *dispatchJob, adapter seam.ProviderAdapter,
 	req seam.DispatchRequest, budgeted **seam.DispatchContextBudget) (result seam.DispatchRequest, resultErr error) {
 	req.ContextPreparationNoEffect = nil
-	var bootstrapErr error
-	req, bootstrapErr = a.withContextBootstrap(ctx, req)
-	if bootstrapErr != nil {
-		return req, bootstrapErr
-	}
 	store, supported := a.store.(seam.ContextCheckpointStore)
 	if req.Purpose == "" && req.Binding.ExecutionMode == seam.ExecutionModeNativeAgent {
 		return a.prepareNativeContext(ctx, job, adapter, req)
