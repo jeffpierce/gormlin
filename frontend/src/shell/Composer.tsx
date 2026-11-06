@@ -1,3 +1,4 @@
+import { attachReceipt, describeFiles } from './composerAttachReceipts';
 import { useId, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from 'react';
 import '../primitives/focus';
 import '../primitives/target-size/target-size.css';
@@ -156,6 +157,7 @@ export function Composer({
     recordDiagnosticMetadata('composer.paste.received', { focused: document.activeElement === event.currentTarget,
       images: clipboardImages(event.clipboardData).length, text: event.clipboardData.types.includes('text/plain') });
     const files = clipboardImages(event.clipboardData);
+    attachReceipt('paste_images', { ...describeFiles(files), clipboard_types: Array.from(event.clipboardData.types).join(',').slice(0, 200), clipboard_files: event.clipboardData.files.length, attach_disabled: attachDisabled });
     if (files.length === 0) return;
     event.preventDefault();
     if (attachDisabled) {
@@ -215,13 +217,14 @@ export function Composer({
             data-image-input={imageInput?.support}
             aria-describedby={attachDisabled ? attachReasonId : undefined}
             disabled={attachDisabled}
-            onClick={() => { const capture = onAttach?.() ?? null; chooserCapture.current = capture; if (capture !== null) fileInputRef.current?.click(); }}
+            onClick={() => { const capture = onAttach?.() ?? null; chooserCapture.current = capture; attachReceipt('picker_click', { capture: capture !== null }); if (capture !== null) fileInputRef.current?.click(); }}
           >
             <svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
               <path d="M12.8 8.2 8.3 12.7a2.6 2.6 0 1 1-3.7-3.7l5-5a1.8 1.8 0 1 1 2.6 2.6l-5 5a1 1 0 1 1-1.4-1.4l4.3-4.3" />
             </svg>
           </button>
           <input ref={fileInputRef} type="file" multiple hidden onChange={(event) => {
+            attachReceipt('picker_change', { delivered: event.target.files?.length ?? 0, capture: chooserCapture.current !== null });
             if (event.target.files !== null && event.target.files.length > 0) onImagePasteFeedback?.(onImageFiles?.(Array.from(event.target.files), chooserCapture.current) ?? null);
             chooserCapture.current = null; event.target.value = '';
           }} />

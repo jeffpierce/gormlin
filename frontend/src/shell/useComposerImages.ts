@@ -1,3 +1,4 @@
+import { attachReceipt, describeFiles } from './composerAttachReceipts';
 import { subscribePushedRead } from '../bridge/stateTopic';
 import { useCallback, useRef, type MutableRefObject } from 'react';
 import type { HostClient, HostReady } from '../bridge/client';
@@ -160,12 +161,13 @@ export function useComposerImages(
     queue.current = queue.current.then(() => run(image)).catch(() => undefined);
   }, [run]);
   const addFiles = useCallback((files: readonly File[], capture: ImageChooserCapture | null): string | null => {
-    if (capture === null) return null;
+    if (capture === null) { attachReceipt('batch_dropped', { reason: 'no_capture', ...describeFiles(files) }); return null; }
     const item = current.current[capture.controllerId];
-    if (!captureStillValid(item, capture)) return null;
+    if (!captureStillValid(item, capture)) { attachReceipt('batch_dropped', { reason: 'capture_stale', ...describeFiles(files) }); return null; }
     const selected = Array.from(files);
     const refusal = refuseBatch(selected, item.images);
-    if (refusal !== null) { announce?.('assertive', refusal); return refusal; }
+    if (refusal !== null) { attachReceipt('batch_refused', { reason: refusal.slice(0, 120), ...describeFiles(selected) }); announce?.('assertive', refusal); return refusal; }
+    attachReceipt('batch_accepted', describeFiles(selected));
     const added: ComposerImage[] = selected.map((file) => {
       const image: ComposerImage = { id: uuid('image'), file, filename: file.name || 'Unnamed file', size: file.size,
         mediaType: file.type, capture: { ...capture, draft_id: uuid('draft') }, requestId: uuid('request'), offset: 0, state: 'receiving' };

@@ -19,7 +19,7 @@ export function ComposerImageChips({ images, onRemove }: { readonly images: read
       return <div className="gormlinComposer__imageChip" key={image.id} role="group" aria-label={label}>
         {image.canonical?.type === 'image' ? <VerifiedImageView image={{ uri: image.canonical.uri, mediaType: image.canonical.media_type, size: image.canonical.size }} alt={image.filename} className="gormlinComposer__imagePreview" /> : null}
         <span className="gormlinComposer__imageState">
-          <StatusIndicator state={stateFor(image.state === 'ready' ? 'saved' : image.state === 'failed' ? 'failed' : image.state === 'aborted' ? 'cancelled' : 'loading')} />
+          <StatusIndicator showWord={false} state={stateFor(image.state === 'ready' ? 'saved' : image.state === 'failed' ? 'failed' : image.state === 'aborted' ? 'cancelled' : 'loading')} />
           {stateWord(image)}
         </span>
         <span className="gormlinComposer__imageName">{image.filename}</span>
