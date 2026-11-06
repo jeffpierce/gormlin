@@ -1,4 +1,4 @@
-label: tab.title || 'New tab',import type { ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import type { BrowserControlAction, BrowserControlOptions } from './browserSchemas';
 import type { BrowserViewState } from './browserControl';
 import type { BrowserAnswerState } from './useBrowserAnswer';
