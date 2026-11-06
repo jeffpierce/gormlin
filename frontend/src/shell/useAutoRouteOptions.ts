@@ -44,11 +44,13 @@ export function autoBases(options: readonly ComposerModelOption[], selected: Rou
 }
 
 /** How soon to read an Auto again while something outside the menu can change it: a download in progress (1 s), and,
- * only while that Auto is the selected choice, the decision model not ready (10 s). A chat on a model never polls. */
+ * only while that Auto is the selected choice, the decision model not ready (10 s) or ready (30 s, so the memory it holds
+ * stays current in the row). A chat on a model never polls. */
 function rereadMs(view: RouteAutoView | undefined, selected: boolean): number | undefined {
   if (!view) return undefined;
   if (view.decider.pull?.state === 'running') return 1000;
-  return selected && !view.decider.ready ? 10000 : undefined;
+  if (!selected) return undefined;
+  return view.decider.ready ? 30000 : 10000;
 }
 
 const downloadSize = (bytes: number) => (bytes >= 1_000_000_000 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.floor(bytes / 1_000_000)} MB`);
