@@ -90,23 +90,37 @@ admission and receipts.
 - **The tier map.** `contracts/catalog/model-tiers.v2.json` is Jeff's spec
   (19:27-19:39): level 0 flash (Haiku, Luna, third-party flash models), 1
   Sonnet/Terra, 2 Opus/Sol and open-weight models of that class, 3
-  Fable/Astra. A row names a model family: the model ID with its host prefix
-  or suffix stripped (OpenRouter `vendor/`, Fireworks `accounts/<x>/models/`,
-  an Ollama `:tag`, a trailing snapshot date), lowercased, each run of version
-  numbers replaced by `*` and a trailing `*` dropped (`claude-opus-5-5` is
-  `claude-opus` 5.5, `gpt-6.1-sol` is `gpt-*-sol` 6.1). Rows are tried in order,
-  the first match wins. A model no row matches is left out of Auto, never
-  guessed: one INFO receipt per model and route, and it is listed in the Auto
-  reply's `excluded` (`not_in_tier_map`).
-- **Current models only** (Jeff, 18:03). Within a family on a route only the
-  newest version is a candidate (`claude-opus-5-5` over `claude-opus-5` over
-  `claude-opus-4-8`; `gpt-6-luna` over `gpt-5.6-luna`). Each older model is
-  receipted with the model that replaced it (`superseded_by`); an equal version
-  keeps the first listed (`same_version_as`).
+  Fable/Astra; the researched rows (tier-research, 2026-11-05) keep each
+  vendor's claimed tier (Jeff: believe the vendor's claim), and a flash-named
+  model is level 0 unless its vendor claims big-class parity. A model is read
+  to its canonical name: host prefix or suffix stripped (OpenRouter
+  `vendor/`, kept as the maker; Fireworks `accounts/<x>/models/`; an Ollama
+  or OpenRouter `:tag`; a trailing snapshot date such as `-20251001` or
+  `-0731`), lowercased, dash-joined versions written with dots
+  (`claude-opus-5-5` is `claude-opus-5.5`). A row matches the whole name or
+  the name up to a `-` or `.` that continues it (`gemma-4` matches
+  `gemma-4-31b-it`); `*` matches anything; a row with a vendor matches only
+  that host prefix, or a direct route. The most specific row wins: for a
+  flash-named model a flash row first, then the longest family. A model no row
+  matches is left out of Auto, never guessed: one INFO receipt per model and
+  route, and it is listed in the Auto reply's `excluded` (`not_in_tier_map`).
+- **Current models only** (Jeff, 18:03). A family is the name with its
+  versions replaced by `*` (`claude-opus`, `gpt-*-sol`, `deepseek-v*-flash`,
+  `kimi-k*`); within a family on a route only the newest version is a
+  candidate (`claude-opus-5-5` over `claude-opus-5` over `claude-opus-4-8`;
+  `gpt-6-luna` over `gpt-5.6-luna`; `deepseek-v4.1-flash` over
+  `deepseek-v4-flash`), and the row for that version gives the level
+  (`glm-5.3` is 2 although `glm-5.2` is 1). Each older model is receipted with
+  the model that replaced it (`superseded_by`); an equal version keeps the
+  plain ID over a host variant (`:batch`), else the first listed
+  (`same_version_as`). An older generation whose ID has another shape (a size
+  or `-vl` suffix) is a different family and stays a candidate.
 - **Vendor preference.** When one route lists current models of several
   families at one level (an aggregator offering Haiku, Luna and a Gemini Flash
   at level 0), the vendor listed first in the operator's vendor preference
-  answers; two of one vendor keep the listing order. The others are receipted
+  answers; of two of one vendor, the one the tier map names exactly beats one
+  it places by prefix or pattern (`gpt-6-luna` over `gpt-6-luna-pro`), then the
+  listing order. The others are receipted
   (`vendor_preference`), and the pick is receipted once (`routing: auto level
   pick`). The preference is one setting, `vendor_order` in the `route_pools`
   section, edited in Admin > Route pools > Vendor preference. With nothing

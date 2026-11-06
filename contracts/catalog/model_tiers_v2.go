@@ -15,15 +15,17 @@ var modelTiersV2JSON []byte
 // ModelTierSource names model-tiers.v2.json in receipts and in the Auto reply.
 const ModelTierSource = "catalog:model-tiers.v2"
 
-// ModelTierRow is one declared family: Family is a pattern over a model's
-// family key (see model-tiers.v2.json) where * matches anything, Vendor its
-// maker ("*" takes the host prefix or the route's vendor), Level 0-3, and
-// Basis the ruling it comes from.
+// ModelTierRow is one declared model or family: Family is a canonical model
+// name or a pattern of one (see model-tiers.v2.json) where * matches
+// anything, Vendor its maker ("*" takes the host prefix or the route's
+// vendor), Level 0-3, and Basis the ruling or vendor claim it comes from.
 type ModelTierRow struct {
 	Family string `json:"family"`
 	Vendor string `json:"vendor"`
 	Level  int    `json:"level"`
 	Basis  string `json:"basis"`
+	// CheckedAt is when a researched row's claim was read.
+	CheckedAt string `json:"checked_at,omitempty"`
 }
 
 type modelTiersDoc struct {
@@ -31,22 +33,11 @@ type modelTiersDoc struct {
 	Rows          []ModelTierRow `json:"rows"`
 }
 
-// ModelTierRows returns the declared rows in match order. It fails only when
-// the embedded map is invalid.
+// ModelTierRows returns the declared rows in file order (internal/routing
+// tier_match.go matches them). It fails only when the embedded map is invalid.
 func ModelTierRows() ([]ModelTierRow, error) {
 	rows, err := loadModelTiers()
 	return append([]ModelTierRow(nil), rows...), err
-}
-
-// ModelTierFor returns the first row whose family pattern matches family.
-func ModelTierFor(family string) (ModelTierRow, bool, error) {
-	rows, err := loadModelTiers()
-	for _, row := range rows {
-		if ok, _ := path.Match(row.Family, family); ok {
-			return row, true, err
-		}
-	}
-	return ModelTierRow{}, false, err
 }
 
 // ModelTierVendors is every named maker in the map, in first-seen order.

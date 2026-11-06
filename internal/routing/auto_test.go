@@ -1,6 +1,8 @@
 package routing
 
 import (
+	"slices"
+	"sort"
 	"strings"
 	"testing"
 
@@ -81,7 +83,7 @@ func TestBuildAutoPicksByVendorPreferenceAndNamesWhatItLeavesOut(t *testing.T) {
 	}
 	reasons := exclusionReasons(view)
 	if !strings.Contains(reasons["google/gemini-3.5-flash"], "openai preferred over google") ||
-		reasons["meta-llama/llama-5-405b"] != `not_in_tier_map: family "llama-*-405b"` {
+		reasons["meta-llama/llama-5-405b"] != `not_in_tier_map: "llama-5-405b"` {
 		t.Fatalf("excluded = %v", reasons)
 	}
 	// Nothing the map knows: Auto is off with the reason, never a guess.
@@ -97,7 +99,7 @@ func TestParseModelStripsHostFormsAndReadsTheVersion(t *testing.T) {
 		"gpt-6.1-sol":                              {Family: "gpt-*-sol", Version: []int{6, 1}},
 		"anthropic/claude-opus-4.8":                {Family: "claude-opus", Version: []int{4, 8}, HostVendor: "anthropic"},
 		"accounts/fireworks/models/gemma-4-12b-it": {Family: "gemma-*-12b-it", Version: []int{4}},
-		"qwen3.5:35b-a3b":                          {Family: "qwen3.5"},
+		"qwen3.5:35b-a3b":                          {Family: "qwen*", Version: []int{3, 5}},
 		"google/gemini-3.5-flash":                  {Family: "gemini-*-flash", Version: []int{3, 5}, HostVendor: "google"},
 	}
 	for id, want := range cases {
@@ -112,11 +114,13 @@ func TestParseModelStripsHostFormsAndReadsTheVersion(t *testing.T) {
 // map's other vendors alphabetically; a saved order leads, the rest follow.
 func TestVendorOrderDefaultAndSaved(t *testing.T) {
 	got := EffectiveVendorOrder(nil, []string{"openai", "", "anthropic", "openai"})
-	if strings.Join(got.Vendors, ",") != "openai,anthropic" || got.Source != VendorOrderDefault {
+	rest := got.Vendors[2:]
+	if strings.Join(got.Vendors[:2], ",") != "openai,anthropic" || got.Source != VendorOrderDefault || !sort.StringsAreSorted(rest) ||
+		slices.Contains(rest, "openai") || !slices.Contains(rest, "z-ai") {
 		t.Fatalf("default = %+v", got)
 	}
-	if got = EffectiveVendorOrder([]string{"google"}, []string{"anthropic"}); strings.Join(got.Vendors, ",") != "google,anthropic,openai" ||
-		got.Source != VendorOrderSaved {
+	if got = EffectiveVendorOrder([]string{"google"}, []string{"anthropic"}); strings.Join(got.Vendors[:3], ",") != "google,anthropic,cloudflare" ||
+		got.Source != VendorOrderSaved || slices.Contains(got.Vendors[1:], "google") {
 		t.Fatalf("saved = %+v", got)
 	}
 }
