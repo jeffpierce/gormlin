@@ -1,0 +1,168 @@
+package ms365mcp
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"os"
+	"sort"
+	"sync"
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+const (
+	signInTimeout = 6 * time.Minute
+	verifyTimeout = 30 * time.Second
+)
+
+// Manager implements seam.MS365Gateway. It never holds a token: the server's
+// own cache does, and verify asks the server whether it can use it.
+type Manager struct {
+	layout Layout
+	log    *slog.Logger
+	life   context.Context
+
+	mu        sync.Mutex
+	settings  Settings
+	scopes    []string
+	state     string
+	account   string
+	cause     string
+	cancelIn  context.CancelFunc // non-nil while a sign-in helper runs
+	envSource func() string
+	op        string
+}
+
+var _ seam.MS365Gateway = (*Manager)(nil)
+
+// NewManager reads the saved ids; life bounds background sign-ins.
+func NewManager(life context.Context, dataRoot string, log *slog.Logger) *Manager {
+	if log == nil {
+		log = slog.Default()
+	}
+	m := &Manager{layout: NewLayout(dataRoot), log: log, life: life}
+	if s, err := m.layout.readSettings(); err == nil {
+		m.settings = s
+	} else {
+		m.cause = err.Error()
+	}
+	return m
+}
+
+func (m *Manager) Status(ctx context.Context) (seam.MS365Status, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.cancelIn == nil && m.state != "error" {
+		m.refreshLocked(ctx, "status")
+	}
+	return m.snapshotLocked(), nil
+}
+
+func (m *Manager) Do(ctx context.Context, req seam.MS365ActionRequest) (seam.MS365Status, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	op := string(seam.NewOpaqueID())
+	m.op = op
+	m.log.Info("ms365 action requested", "module", "mcp.ms365", "operation_id", op, "action", string(req.Action), "state", m.state)
+	switch req.Action {
+	case seam.MS365ActionConfigure:
+		return m.configureLocked(ctx, req, op)
+	case seam.MS365ActionSignIn:
+		return m.signInLocked(op)
+	case seam.MS365ActionSignOut:
+		return m.signOutLocked(ctx, op)
+	case seam.MS365ActionVerify:
+		m.refreshLocked(ctx, op)
+		return m.snapshotLocked(), nil
+	}
+	return seam.MS365Status{}, errors.New("action_unknown: use configure, sign_in, sign_out or verify")
+}
+
+func (m *Manager) configureLocked(ctx context.Context, req seam.MS365ActionRequest, op string) (seam.MS365Status, error) {
+	if m.cancelIn != nil {
+		return seam.MS365Status{}, errors.New("sign_in_pending: a sign-in is waiting in the browser; sign out to cancel it")
+	}
+	settings, err := (Settings{ClientID: req.ClientID, TenantID: req.TenantID}).Validate()
+	if err != nil {
+		m.log.Info("ms365 configure refused", "module", "mcp.ms365", "operation_id", op, "cause", err.Error())
+		return seam.MS365Status{}, err
+	}
+	if _, ok := m.layout.installedVersion(); !ok {
+		tc, terr := m.resolveToolchain(true)
+		if terr != nil {
+			m.log.Warn("ms365 install refused", "module", "mcp.ms365", "operation_id", op, "cause", terr.Error())
+			m.state, m.cause = "error", terr.Error()
+			return m.snapshotLocked(), terr
+		}
+		if err := m.layout.install(ctx, m.log, op, tc); err != nil {
+			m.state, m.cause = "error", err.Error()
+			return m.snapshotLocked(), err
+		}
+	}
+	if err := m.layout.ensure(); err != nil {
+		return seam.MS365Status{}, err
+	}
+	if settings != m.settings {
+		m.account, m.state = "", ""
+	}
+	if err := m.layout.writeSettings(settings); err != nil {
+		return seam.MS365Status{}, err
+	}
+	m.settings, m.scopes, m.cause = settings, nil, ""
+	m.log.Info("ms365 configured", "module", "mcp.ms365", "receipt", true, "operation_id", op, "client_id", settings.ClientID,
+		"tenant_id", settings.TenantID, "auth_dir", m.layout.AuthDir)
+	m.refreshLocked(ctx, op)
+	return m.snapshotLocked(), nil
+}
+
+func (m *Manager) signOutLocked(ctx context.Context, op string) (seam.MS365Status, error) {
+	if m.cancelIn != nil {
+		m.cancelIn()
+		m.cancelIn = nil
+	}
+	if _, ok := m.layout.installedVersion(); !ok || m.settings.ClientID == "" {
+		m.state, m.account = "", ""
+		return m.snapshotLocked(), nil
+	}
+	res := m.runServer(ctx, verifyTimeout, "--logout")
+	if res.err != nil || res.exit != 0 {
+		m.state, m.cause = "error", "sign_out_failed: exit "+itoa(res.exit)+": "+redactLine(lastLine(res.stderr))
+		m.log.Warn("ms365 sign-out failed", "module", "mcp.ms365", "operation_id", op, "cause", m.cause)
+		return m.snapshotLocked(), errors.New(m.cause)
+	}
+	for _, name := range []string{m.layout.TokenCache(), m.layout.SelectedAccount()} {
+		_ = os.Remove(name)
+	}
+	m.state, m.account, m.cause = "signed_out", "", ""
+	m.log.Info("ms365 signed out", "module", "mcp.ms365", "receipt", true, "operation_id", op, "effect", "server cache cleared by the server's --logout")
+	return m.snapshotLocked(), nil
+}
+
+func (m *Manager) snapshotLocked() seam.MS365Status {
+	_, installed := m.layout.installedVersion()
+	state := m.state
+	switch {
+	case !installed:
+		state = "not_installed"
+	case m.settings.ClientID == "":
+		state = "not_configured"
+	case state == "":
+		state = "signed_out"
+	}
+	scopes := append([]string{}, m.scopes...)
+	sort.Strings(scopes)
+	status := seam.MS365Status{Installed: installed, Version: Version, ClientID: m.settings.ClientID, TenantID: m.settings.TenantID,
+		State: state, Account: m.account, Cause: m.cause, Scopes: scopes, CacheDir: m.layout.AuthDir,
+		ObservedAt: time.Now().UTC().Format(time.RFC3339Nano), OperationID: m.op}
+	if installed && m.settings.ClientID != "" {
+		if cfg, err := m.layout.ServerConfig(m.settings); err == nil {
+			status.Server = cfg
+		}
+	}
+	return status
+}
+
+func itoa(n int) string { b, _ := json.Marshal(n); return string(b) }

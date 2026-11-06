@@ -248,6 +248,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 	normal.deps = bridge.Deps{
 		ComputerUse:  w.computer,
 		MCPGateway:   normal.mcpClients.manager,
+		MS365:        newMS365Preset(w.ctx, d, w.log),
 		LiveControls: authority, HostDiagnostics: d.diagnostics,
 		DAGHolds: normal.dag, DAG: normal.dag, DAGLogs: normal.dag,
 		Jobs: w.jobs, JobFiles: w.jobFiles, ImageImport: imports.Handle, Config: d.configAuthority,

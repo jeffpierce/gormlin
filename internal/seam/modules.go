@@ -45,6 +45,7 @@ const (
 	ModuleToolsWebSearch ModuleName = "tools.web_search"
 	ModuleWebFetch       ModuleName = "web_fetch"
 	ModuleMCPClient      ModuleName = "mcp.client"
+	ModuleMS365MCP       ModuleName = "mcp.ms365"
 	// Wave-5b: the embedded CEF browser host, DOM bridge, and browser tool
 	// family all log under this one module (w5b-join-browser).
 	ModuleBrowser ModuleName = "browser"
@@ -137,6 +138,7 @@ var registry = []ModuleName{
 	ModuleToolsWebSearch,
 	ModuleWebFetch,
 	ModuleMCPClient,
+	ModuleMS365MCP,
 	ModuleBrowser,
 	ModuleBrowserWebMCP,
 	ModuleComputer,

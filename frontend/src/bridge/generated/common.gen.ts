@@ -645,6 +645,8 @@ export interface MCPSandbox {
   readonly image?: string;
 }
 
+export type MCPTransport = 'stdio' | 'streamable-http' | 'sse';
+
 export interface ModelCapabilities {
   readonly effort?: ModelEffortCapability;
   readonly thinking?: ModelThinkingCapability;

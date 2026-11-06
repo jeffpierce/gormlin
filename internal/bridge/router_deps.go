@@ -30,6 +30,7 @@ type Deps struct {
 	Plan                       *plan.Service
 	ComputerUse                *computeruse.Service
 	MCPGateway                 seam.MCPGateway
+	MS365                      seam.MS365Gateway
 	CodexInstall               seam.CodexInstaller
 	LiveControls               seam.LiveWorkerControl
 	DAG                        seam.DAGControl

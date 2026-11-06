@@ -29,6 +29,10 @@ type MCPServerConfig struct {
 	EnvironmentFrom        map[string]string `json:"environment_from,omitempty"`
 	HeaderEnvironment      map[string]string `json:"header_environment,omitempty"`
 	BearerTokenEnvironment string            `json:"bearer_token_environment,omitempty"`
+	// HiddenTools are remote tool names Gormlin drops from the catalog and
+	// refuses to call, for servers that ship tools the host owns (account
+	// sign-in and sign-out).
+	HiddenTools []string `json:"hidden_tools,omitempty"`
 	// Sandbox is how a stdio server's process is confined; nil is SandboxOS.
 	Sandbox *MCPSandbox `json:"sandbox,omitempty"`
 }

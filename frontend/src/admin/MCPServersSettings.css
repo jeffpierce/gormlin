@@ -15,6 +15,7 @@
 .mcpServers button { cursor: pointer; font-weight: var(--font-weight-semibold); }
 .mcpServers button:disabled { color: var(--color-text-secondary); cursor: not-allowed; }
 .mcpServers__primary { color: var(--color-action-primary-text) !important; background: var(--color-action-primary-background) !important; }
+.mcpServers button.mcpServers__primary:disabled { color: var(--color-text-secondary) !important; background: var(--color-surface-sunken) !important; }
 .mcpServers__actions > span { flex: 1 1 auto; min-width: 0; margin-inline-end: auto; color: var(--color-text-secondary); font-size: var(--font-size-12-5); }
 .mcpServers__runtime, .mcpServers__catalog { display: flex; flex-direction: column; gap: var(--space-xs); min-width: 0; padding: var(--space-sm); border: 1px solid var(--color-border-subtle); border-radius: var(--radius-control); }
 .mcpServers__catalog ul { display: grid; gap: var(--space-xs); margin: 0; padding-inline-start: 1.25rem; }

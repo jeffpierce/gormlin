@@ -150,6 +150,10 @@ func (m *Manager) Call(ctx context.Context, name, tool string, arguments json.Ra
 		return seam.MCPCallResult{}, err
 	}
 	defer s.release()
+	if s.hidden[tool] {
+		m.log.Warn("mcp client call refused: tool hidden by configuration", "module", "mcp.client", "server", name, "tool", tool, "generation", s.generation, "decision", "refuse_hidden_tool")
+		return seam.MCPCallResult{}, errHiddenTool
+	}
 	if tool == "" {
 		return seam.MCPCallResult{}, errors.New("MCP tool name is required")
 	}
