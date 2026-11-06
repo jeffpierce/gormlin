@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include "shim_mac_page_window.h"
 #include "shim_mac_key_route.h"
+#include "shim_mac_mirror.h"
 
 extern void goCefMacPageReceipt(char* action, int handle, int browser_id,
                                 long window_id, int x, int y, int w, int h,
@@ -84,6 +85,7 @@ void shim_mac_page_window_bind(shim_mac_page_window_t* pw, cef_window_t* window)
 
 void shim_mac_page_detach(shim_mac_content_t* r, const char* why) {
   if (!r || !r->window || ![NSThread isMainThread]) return;
+  shim_mac_mirror_release(r, why ? why : "detach");
   NSWindow* nw = (NSWindow*)r->window;
   NSWindow* parent = [nw parentWindow];
   int was = r->attached || [nw isVisible];
@@ -121,6 +123,9 @@ void shim_mac_page_window_order(shim_mac_content_t* r, int want) {
   NSWindow* sw = sv ? [sv window] : nil;
   if (!r->window) return;
   NSWindow* nw = (NSWindow*)r->window;
+  /* A normal page is mirrored in the shell before it is ordered in, so its
+   * window is already excluded from capture (shim_mac_mirror_darwin.m). */
+  if (want) shim_mac_mirror_update(r);
   if (want && sw && !r->attached) {
     [sw addChildWindow:nw ordered:NSWindowAbove];
     [nw orderFront:nil];

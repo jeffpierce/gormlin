@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include "shim_views_private.h"
 #include "shim_mac_key_route.h"
+#include "shim_mac_mirror.h"
 
 extern void goCefLiveResizeEvent(int kind, unsigned long long gesture_id,
                                  int in_live_resize, double width_points,
@@ -134,6 +135,7 @@ static void CEF_CALLBACK fullscreen_transition(
 void shim_mac_live_resize_window_destroyed(void) {
   g_live_resize_window_identity = NULL;
   g_live_resize_active = NO;
+  shim_mac_mirror_shell_destroyed();
 }
 
 void shim_mac_views_install_window_callbacks(cef_window_delegate_t* delegate) {
