@@ -36,17 +36,29 @@ func notifyBootQuit(parent context.Context) (ctx context.Context, stop func(), r
 		go func() {
 			select {
 			case s := <-got:
-				log.Info("boot: quit signal received; running the clean shutdown", "receipt", true,
-					"decision_point", "quit_signal", "signal", s.String())
+				log.Info("boot: quit signal received; running the clean shutdown", "module", "cli", "receipt", true,
+					"decision_point", "quit_signal", "signal", signalName(s))
 			case <-done:
 				select {
 				case s := <-got:
-					log.Info("boot: quit signal received; running the clean shutdown", "receipt", true,
-						"decision_point", "quit_signal", "signal", s.String())
+					log.Info("boot: quit signal received; running the clean shutdown", "module", "cli", "receipt", true,
+						"decision_point", "quit_signal", "signal", signalName(s))
 				default:
 				}
 			}
 		}()
 	}
 	return ctx, stop, receipt
+}
+
+// signalName is the conventional name; os.Signal.String gives prose
+// ("terminated") that cannot be searched for.
+func signalName(s os.Signal) string {
+	switch s {
+	case syscall.SIGTERM:
+		return "SIGTERM"
+	case os.Interrupt:
+		return "SIGINT"
+	}
+	return s.String()
 }
