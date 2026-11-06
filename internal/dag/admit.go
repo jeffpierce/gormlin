@@ -136,6 +136,10 @@ func (s *Store) dependencyContent(ctx context.Context, producer *conversation.Wo
 		}
 		items = append(items, item{Ref: dep, TaskKey: t.Key, Source: obs.Source, Outcome: obs.Outcome, Response: obs.Response})
 	}
+	if len(deps) == 0 {
+		// No dependencies: an empty context block carries nothing and models echo it.
+		return seam.Content{Blocks: []seam.ContentBlock{{Type: seam.ContentBlockText, Text: instructions}}}, nil
+	}
 	body := struct {
 		Schema string `json:"schema"`
 		Data   []item `json:"data"`
