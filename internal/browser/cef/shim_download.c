@@ -80,9 +80,12 @@ int shim_download_control(unsigned int id, int op) {
   return 0;
 }
 
+/* fallback_name is the name CEF hands on_before_download. The item has no
+ * suggested name until a target is chosen, so a download cancelled at the Save
+ * dialog would otherwise be listed without one. */
 static void report_download(cef_browser_t* browser,
                             cef_download_item_t* item, int state,
-                            int cancellable) {
+                            int cancellable, const cef_string_t* fallback_name) {
   int paused = state == SHIM_DOWNLOAD_IN_PROGRESS && item != NULL &&
                item->is_paused != NULL && item->is_paused(item);
   if (browser == NULL || item == NULL || item->is_valid == NULL ||
@@ -98,13 +101,18 @@ static void report_download(cef_browser_t* browser,
       item->get_suggested_file_name != NULL ? item->get_suggested_file_name(item) : NULL;
   cef_string_userfree_t path =
       item->get_full_path != NULL ? item->get_full_path(item) : NULL;
+  unsigned short* shown_name = name != NULL ? (unsigned short*)name->str : (unsigned short*)empty;
+  int shown_name_len = name != NULL ? (int)name->length : 0;
+  if (shown_name_len == 0 && fallback_name != NULL && fallback_name->length > 0) {
+    shown_name = (unsigned short*)fallback_name->str;
+    shown_name_len = (int)fallback_name->length;
+  }
   goCefDownloadEvent(handle,
       item->get_id != NULL ? item->get_id(item) : 0,
       item->get_received_bytes != NULL ? item->get_received_bytes(item) : 0,
       item->get_total_bytes != NULL ? item->get_total_bytes(item) : -1,
       state, reason, cancellable, paused,
-      name != NULL ? (unsigned short*)name->str : (unsigned short*)empty,
-      name != NULL ? (int)name->length : 0,
+      shown_name, shown_name_len,
       path != NULL ? (unsigned short*)path->str : (unsigned short*)empty,
       path != NULL ? (int)path->length : 0);
   if (name != NULL && p_cef_string_userfree_utf16_free != NULL)
@@ -134,13 +142,13 @@ static int CEF_CALLBACK on_before_download(
     cef_before_download_callback_t* callback) {
   int secure = shim_secure_browser(browser);
   (void)self;
-  (void)suggested_name;
+
   if (secure != 0) { /* never continued: CEF cancels the target it cannot name */
     secure_refused(secure, 2, item, NULL);
     return 1;
   }
   if (callback == NULL || callback->cont == NULL) return 0;
-  report_download(browser, item, SHIM_DOWNLOAD_AWAITING_SAVE, 0);
+  report_download(browser, item, SHIM_DOWNLOAD_AWAITING_SAVE, 0, suggested_name);
   cef_string_t empty_path = {0};
   /* Synchronous continuation needs no retained callback reference. */
   callback->cont(callback, &empty_path, 1);
@@ -172,7 +180,7 @@ static void CEF_CALLBACK on_download_updated(
     cancellable = cancel_remember(id, callback);
   else
     cancel_forget(id);
-  report_download(browser, item, state, cancellable);
+  report_download(browser, item, state, cancellable, NULL);
 }
 
 void shim_download_install(cef_download_handler_t* handler) {
