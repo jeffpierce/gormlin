@@ -96,7 +96,7 @@ func (c *Client) pinned(base string, spec routing.DecisionSpec) routing.DeciderS
 // Status reads Ollama's version and the pinned model's presence. It changes
 // nothing on the operator's machine.
 func (c *Client) Status(ctx context.Context) routing.DeciderStatus {
-	return c.statusFor(ctx, c.selectSpec(ctx))
+	return c.statusFor(ctx, c.selectSpec(ctx, false))
 }
 
 // statusFor is the status of the selected decision model.

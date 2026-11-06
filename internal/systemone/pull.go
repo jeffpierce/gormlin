@@ -29,7 +29,7 @@ type pullLine struct {
 // any other digest is reported and the model is still not asked. One download
 // runs at a time; a second press reports the running one.
 func (c *Client) StartPull(ctx context.Context) routing.DeciderStatus {
-	sel := c.selectSpec(ctx)
+	sel := c.selectSpec(ctx, false)
 	spec := sel.spec
 	c.mu.Lock()
 	if c.pull != nil && c.pull.State == routing.PullRunning {

@@ -61,8 +61,10 @@ func (c *Client) observe(ctx context.Context) (ev evidence, gpuLoaded bool) {
 
 // selectSpec chooses the active decision model. It reads Ollama (/api/ps, and
 // /api/tags only while nothing is known), logs a receipt when the choice
-// changes and unloads the 4B when Ollama runs it on the CPU.
-func (c *Client) selectSpec(ctx context.Context) selection {
+// changes and, when unload is set, unloads the 4B once Ollama runs it on the CPU.
+// Only Decide sets it, at the start and after its own receipts: a status poll
+// that unloaded the 4B mid-decision made the load receipt report 0 bytes.
+func (c *Client) selectSpec(ctx context.Context, unload bool) selection {
 	ev, gpuLoaded := c.observe(ctx)
 	var sel selection
 	switch ev.kind {
@@ -90,7 +92,7 @@ func (c *Client) selectSpec(ctx context.Context) selection {
 		}
 	}
 	c.noteSelection(ctx, sel, ev)
-	if sel.kind == routing.ProcessorCPU && gpuLoaded {
+	if unload && sel.kind == routing.ProcessorCPU && gpuLoaded {
 		c.unloadGPUBuild(ctx, ev)
 	}
 	return sel
