@@ -79,6 +79,11 @@ func (s *Store) inspect(ctx context.Context, target seam.JobTarget) (seam.JobOut
 		return seam.JobOutputCoverage{}, err
 	}
 	if record.Output == nil {
+		// Admission precedes the launch goroutine opening the capture; in that gap
+		// the job exists and has produced nothing, which is not a missing capture.
+		if record.State == seam.JobAccepted || record.State == seam.JobStarting {
+			return seam.JobOutputCoverage{JobTarget: target, LossReasons: []string{}}, nil
+		}
 		return seam.JobOutputCoverage{}, outputErr(seam.CodeJobMissing, "output capture was not found")
 	}
 	row := rowFromCoverage(*record.Output)
