@@ -65,12 +65,11 @@ func (c *compactionCard) phaseLocked(text string) {
 }
 
 func (c *compactionCard) emitCurrentLocked() {
-	note := fmt.Sprintf("%s: %s", c.title, c.current)
+	note := compactionElapsed(time.Since(c.started)) + " elapsed"
 	if c.received != nil {
-		note += " · " + approxBytes(int(c.received())) + " received so far"
+		note += " · " + approxBytes(int(c.received())) + " received"
 	}
-	_ = c.card.progress(fmt.Sprintf("%s · started %s · %s elapsed", note, c.started.Format("15:04:05"),
-		compactionElapsed(time.Since(c.started))))
+	_ = c.card.progress(fmt.Sprintf("%s · %s · started %s", note, c.current, c.started.Format("15:04:05")))
 }
 
 // tick re-publishes the current phase every interval until the card finishes,
