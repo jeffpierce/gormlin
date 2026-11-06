@@ -68,8 +68,8 @@ A task whose spec has `reviews: <key>` (the key must also be in its
 `depends_on`; each task has at most one reviewer) is that task's reviewer. It
 judges the reviewed task's result and ends with `log_verdict` (`decision`
 accept or reject; `text` is the reasons, required for a reject; one verdict per
-reviewer attempt). A reviewer that finishes without a verdict rejects nothing:
-the run log says `review_no_verdict`.
+reviewer attempt). A reviewer that finishes without a verdict is not an approval: it holds
+(`review_no_verdict`) and so do the tasks behind it.
 
 When the reviewer's attempt completes with a reject, the host acts once:
 

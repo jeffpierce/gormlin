@@ -26,8 +26,10 @@ func (s *Store) settleVerdicts(r *runDoc) bool {
 		}
 		if a.Verdict == nil {
 			if !loggedFor(r, "review_no_verdict", a.ID) {
-				r.appendLog("review_no_verdict", string(t.ID), string(a.ID), "the reviewer finished without logging a verdict; nothing was rejected", "")
-				s.log.Warn("DAG reviewer finished without a verdict", "module", "dag", "run_id", r.RunID, "task_id", t.ID, "attempt_id", a.ID, "effect", "reviewed task proceeds")
+				// Silence is not approval: the reviewer holds, and so do tasks behind it.
+				t.State, t.Reason = "held", "review_no_verdict"
+				r.appendLog("review_no_verdict", string(t.ID), string(a.ID), "the reviewer finished without logging a verdict; it holds for the operator", "")
+				s.log.Warn("DAG reviewer finished without a verdict", "module", "dag", "run_id", r.RunID, "task_id", t.ID, "attempt_id", a.ID, "receipt", true, "effect", "reviewer and tasks behind it hold for the operator")
 				changed = true
 			}
 			continue
