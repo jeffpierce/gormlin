@@ -106,7 +106,7 @@ const commandText = (job: JobRecord) => [job.command?.command || job.command?.ex
 export function jobRow(job: JobRecord): BoardRow {
   const live = job.state !== 'terminal';
   const shown: Shown = live ? (job.state === 'running' ? plain(stateFor('running')) : word(stateFor('pending'), job.state === 'starting' ? 'starting' : 'accepted'))
-    : job.outcome === 'succeeded' ? plain(stateFor('completed')) : job.outcome === 'failed' ? plain(stateFor('failed')) : job.outcome === 'cancelled' ? plain(stateFor('cancelled')) : job.outcome === 'interrupted' ? word(stateFor('failed'), 'interrupted') : word(stateFor('unavailable'), job.outcome ?? 'no outcome');
+    : job.outcome === 'succeeded' ? plain(stateFor('completed')) : job.outcome === 'failed' ? plain(stateFor('failed')) : job.outcome === 'cancelled' ? plain(stateFor('cancelled')) : job.outcome === 'interrupted' ? plain(stateFor('interrupted')) : word(stateFor('unavailable'), job.outcome ?? 'no outcome');
   const producerConversation = job.producer?.conversation_id;
   const conversationId = typeof producerConversation === 'string' && producerConversation !== '' ? producerConversation : undefined;
   return { key: `job:${job.job_id}/${job.job_attempt_id}`, live, kind: 'command', jobId: job.job_id, name: (job.command?.command || job.command?.executable || 'command').split(/[\\/]/).pop() || 'command',
