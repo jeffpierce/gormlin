@@ -27,7 +27,8 @@ func (h *pricingHost) refreshForIdentityGap(ctx context.Context, source seam.Pri
 	h.identityAttempts[source.VendorID] = key
 	h.identityMu.Unlock()
 
-	h.log.Info("pricing identity mapping refresh due", "module", "pricing",
+	h.log.Info("pricing identity mapping refresh due", "receipt", true, "module", "pricing",
+		"effect", "the pricing page is fetched again and mapped to the models the account lists now",
 		"vendor_id", source.VendorID, "snapshot_id", string(need.SnapshotID),
 		"recoverable_rate_count", need.RecoverableRateCount,
 		"identity_count", need.IdentityCount,

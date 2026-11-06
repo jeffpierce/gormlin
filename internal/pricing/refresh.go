@@ -47,7 +47,7 @@ func (s *Store) refresh(ctx context.Context, vendor string) (seam.PricingRefresh
 	if err = s.saveSnapshot(ctx, snapshot, status); err != nil {
 		return seam.PricingRefreshReply{}, err
 	}
-	s.log.Info("published pricing source refreshed", append([]any{"module", "pricing", "operation_id", string(observationID),
+	s.log.Info("published pricing source refreshed", append([]any{"receipt", true, "module", "pricing", "operation_id", string(observationID),
 		"vendor_id", vendor, "state", status.State, "snapshot_id", string(snapshot.SnapshotID),
 		"parser_version", parserVersion, "rate_count", len(snapshot.Rates), "content_sha256", hash,
 		"inventory_authority", page.identityMapping.Authority,

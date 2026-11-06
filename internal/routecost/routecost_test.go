@@ -84,3 +84,36 @@ func TestCandidatesArePricedOnTheirCacheState(t *testing.T) {
 		t.Fatalf("first message inputs = %+v, counters %+v", in, q.asked["sonnet"])
 	}
 }
+
+// A warm model's cache holds the prefix only as far as its own last request:
+// that much is read, and what another model's turn added since is written.
+// An OpenAI route's writes carry no lifetime split; its requests never ask for
+// one, so they are 30-minute writes, priced by the single cache-write rate.
+func TestWarmReadsOnlyTheModelsOwnPrefix(t *testing.T) {
+	opusAt := time.Date(2026, 11, 5, 22, 0, 0, 0, time.UTC)
+	haiku := attempt("haiku", opusAt.Add(time.Minute), 38000, 300, 1700)
+	usage := fakeUsage{conversation: []seam.UsageAttemptView{haiku, attempt("opus", opusAt, 36000, 900, 30000)}}
+	q := fakeQuoter{asked: map[string]seam.UsageCounters{}}
+	e := New(usage, q)
+	e.now = func() time.Time { return opusAt.Add(2 * time.Minute) }
+	report := e.Costs(context.Background(), "conv", autoPool("opus"), []int{0})
+	got, c := q.asked["opus"], report.Candidates[0]
+	if !c.Warm || c.CachedTokens != 36000 || *got.CacheReadTokens != 36000 || *got.CacheWriteTokens != 2000 ||
+		*got.CacheWrite5mTokens != 2000 || *got.InputTokens != 38300 {
+		t.Fatalf("warm opus after a haiku turn: counters %+v, candidate %+v", got, c)
+	}
+	codex := autoPool("gpt-6.1-terra")
+	codex.Members[0].Route.RouteTypeID = "RT-OPENAI-SUBSCRIPTION-APPSERVER"
+	terra := attempt("gpt-6.1-terra", opusAt, 20000, 500, 0)
+	terra.Counters.CacheWrite5mTokens = nil
+	e = New(fakeUsage{conversation: []seam.UsageAttemptView{terra}}, q)
+	e.now = func() time.Time { return opusAt.Add(20 * time.Minute) }
+	if c = e.Costs(context.Background(), "conv", codex, []int{0}).Candidates[0]; !c.Warm || c.TTL != "30m" || *q.asked["gpt-6.1-terra"].CacheReadTokens != 20000 {
+		t.Fatalf("codex within 30m: %+v", c)
+	}
+	e.now = func() time.Time { return opusAt.Add(31 * time.Minute) }
+	c = e.Costs(context.Background(), "conv", codex, []int{0}).Candidates[0]
+	if cold := q.asked["gpt-6.1-terra"]; c.Warm || *cold.CacheWriteTokens != 20000 || cold.CacheWrite5mTokens != nil || cold.CacheWrite1hTokens != nil {
+		t.Fatalf("codex after 30m: %+v, counters %+v", c, cold)
+	}
+}

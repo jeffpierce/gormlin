@@ -187,8 +187,17 @@ admission and receipts.
   - **Warm:** that model served this conversation within the lifetime it last
     wrote with (5m or 1h, from the usage log's `cache_write_5m` /
     `cache_write_1h` counts), measured from when the provider took that
-    request. A cold candidate's write is priced at the conversation's last
-    observed lifetime.
+    request. On an OpenAI route (API or Codex) usage counts writes without a
+    lifetime; Gormlin's requests never ask for one, and neither does the Codex
+    app-server, so every write is OpenAI's default 30-minute kind (GPT-5.6 and
+    later) and the window is 30m (`internal/routecost/candidate.go`
+    `requestedTTL` cites the request builders). A warm model's cache holds the
+    prefix only as far as its own last request in this conversation: that much
+    is priced at its cache-read rate, and what other models' turns added since
+    at its cache-write rate (the request writes it; `warm_cached` in the
+    receipt is `model:cached/prefix`). A cold candidate's whole prefix is
+    written at the conversation's last observed lifetime, or 30m on an OpenAI
+    route.
   - **Rates:** the pricing catalog, through the same request rules and
     arithmetic as usage valuation (`pricing.Store.Quote` keeps nothing).
   - **Expected output:** the conversation's last reply; for a first message

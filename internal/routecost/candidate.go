@@ -9,20 +9,45 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Cache lifetimes as the usage log counts them (CacheWrite5m/1h tokens).
+// Cache lifetimes: 5m and 1h as the usage log counts them (CacheWrite5m/1h
+// tokens), and 30m, the lifetime of every write on an OpenAI route.
 const (
-	ttl5m = "5m"
-	ttl1h = "1h"
+	ttl5m  = "5m"
+	ttl1h  = "1h"
+	ttl30m = "30m"
 )
 
 func ttlDuration(ttl string) time.Duration {
 	switch ttl {
 	case ttl5m:
 		return 5 * time.Minute
+	case ttl30m:
+		return 30 * time.Minute
 	case ttl1h:
 		return time.Hour
 	}
 	return 0
+}
+
+// requestedTTL is the cache lifetime a route's requests ask for when its
+// usage counts writes without a lifetime split. Gormlin never asks OpenAI for
+// a lifetime: the Responses and Chat Completions bodies carry no
+// prompt_cache_options or prompt_cache_retention
+// (internal/provider/openai/responses_request.go:66-91, request.go:107-144),
+// and the Codex app-server is sent none (turn/start events.go:65-71,
+// thread/start continuation.go:56-60) and sets none itself (openai/codex
+// app-server turn_processor.rs:700, prompt_cache_ttl: None; core client.rs:1176-1178
+// sends prompt_cache_options only when set; main 55897425, 2026-11-06). OpenAI's
+// prompt-caching guide: for GPT-5.6 and later, omitting the TTL is the default
+// "30m" minimum lifetime, written at the published 30m-write rate; Auto offers
+// only current models, all of that generation. Anthropic usage splits its
+// writes by lifetime, so it never needs this.
+func requestedTTL(route seam.RouteModelIntent) string {
+	switch route.RouteTypeID {
+	case "RT-OPENAI-API-HTTP", "RT-OPENAI-SUBSCRIPTION-APPSERVER":
+		return ttl30m
+	}
+	return ""
 }
 
 // writeTTL is the lifetime of the newest cache write in history by model
@@ -56,38 +81,46 @@ func servedAt(v seam.UsageAttemptView) time.Time {
 	return v.Attribution.AdmittedAt
 }
 
-// candidate prices member i: warm when its model served this conversation
-// within the lifetime it last wrote with; the prefix is then a cache read,
-// otherwise a cache write at the conversation's write lifetime. The reply
+// candidate prices member i. It is warm when its model served this
+// conversation within the lifetime it last wrote with; its cache then holds
+// the prefix only as far as that model's own last request, so that much is a
+// cache read and what other models' turns added since is written. Cold, the
+// whole prefix is written at the conversation's write lifetime. The reply
 // that joins the prefix is new input and the expected output is output.
 func (e *Estimator) candidate(ctx context.Context, base seam.UsageAttemptView, pool routing.Pool, i int,
 	history []seam.UsageAttemptView, in routing.CostInputs, now time.Time) routing.CandidateCost {
 	m := pool.Members[i]
 	model := m.Route.VendorModelID
 	c := routing.CandidateCost{Member: i, Model: model, Level: m.LevelOf(), LastServedSeconds: -1}
-	c.TTL = writeTTL(history, model)
-	for _, v := range history {
-		if modelOf(v) == model {
-			ago := now.Sub(servedAt(v))
-			c.LastServedSeconds = int64(ago.Seconds())
-			c.Warm = c.TTL != "" && ago < ttlDuration(c.TTL)
+	if c.TTL = writeTTL(history, model); c.TTL == "" {
+		c.TTL = requestedTTL(m.Route)
+	}
+	var last *seam.UsageAttemptView
+	for k := range history {
+		if modelOf(history[k]) == model {
+			last = &history[k]
 			break
 		}
+	}
+	if last != nil {
+		ago := now.Sub(servedAt(*last))
+		c.LastServedSeconds = int64(ago.Seconds())
+		c.Warm = c.TTL != "" && ago < ttlDuration(c.TTL)
 	}
 	counters := seam.UsageCounters{InputTokens: i64(in.PrefixTokens + in.NewInputTokens), OutputTokens: i64(in.ExpectedOutput),
 		CacheReadTokens: i64(0), CacheWriteTokens: i64(0), CacheWrite5mTokens: i64(0), CacheWrite1hTokens: i64(0)}
 	switch {
 	case in.PrefixTokens == 0:
 	case c.Warm:
-		counters.CacheReadTokens = i64(in.PrefixTokens)
-	case in.WriteTTL == ttl1h:
-		counters.CacheWriteTokens, counters.CacheWrite1hTokens = i64(in.PrefixTokens), i64(in.PrefixTokens)
-	case in.WriteTTL == ttl5m:
-		counters.CacheWriteTokens, counters.CacheWrite5mTokens = i64(in.PrefixTokens), i64(in.PrefixTokens)
+		c.CachedTokens = min(*last.Counters.InputTokens, in.PrefixTokens)
+		counters.CacheReadTokens = i64(c.CachedTokens)
+		addWrite(&counters, in.PrefixTokens-c.CachedTokens, c.TTL)
 	default:
-		// Writes this conversation counted without a lifetime split (or none):
-		// the vendor's single cache-write rate prices them.
-		counters.CacheWriteTokens, counters.CacheWrite5mTokens, counters.CacheWrite1hTokens = i64(in.PrefixTokens), nil, nil
+		ttl := in.WriteTTL
+		if ttl == "" {
+			ttl = requestedTTL(m.Route)
+		}
+		addWrite(&counters, in.PrefixTokens, ttl)
 	}
 	quote, why := e.quote.Quote(ctx, hypothetical(base, m.Route, counters, now))
 	if why != "" {
@@ -96,6 +129,24 @@ func (e *Estimator) candidate(ctx context.Context, base seam.UsageAttemptView, p
 	}
 	c.CostUSD = *quote.Amount
 	return c
+}
+
+// addWrite counts n written tokens at lifetime ttl: Anthropic's 5m and 1h
+// are priced by their own rates; any other lifetime (OpenAI's 30m) by the
+// vendor's single cache-write rate, so the split counts are left unset.
+func addWrite(c *seam.UsageCounters, n int64, ttl string) {
+	if n <= 0 {
+		return
+	}
+	*c.CacheWriteTokens += n
+	switch ttl {
+	case ttl5m:
+		*c.CacheWrite5mTokens += n
+	case ttl1h:
+		*c.CacheWrite1hTokens += n
+	default:
+		c.CacheWrite5mTokens, c.CacheWrite1hTokens = nil, nil
+	}
 }
 
 // hypothetical is base's attribution moved to route: the same account,
