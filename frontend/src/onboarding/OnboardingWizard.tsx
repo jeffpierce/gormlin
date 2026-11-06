@@ -72,7 +72,8 @@ export function OnboardingWizard({ client, topology, ready, accessibility, model
         {flow.account.connectError && <OnboardingStateRow state={flow.account.connectErrorState ?? stateFor('failed')} line={flow.account.connectError} live="alert" />}
         {modelDefault.error && <OnboardingStateRow state={stateFor('unavailable')} line={modelDefault.error} live="alert" retry={{ run: modelDefault.read }} />}
         {modelDefault.persisting && <OnboardingStateRow state={stateFor('loading')} line="Saving the starting model" />}
-        {flow.step === 'provider' && <OnboardingProviderQuestion account={flow.account} compat={flow.compat} busy={flow.busy} heading={heading} selectedAccount={flow.chosenAccount} />}
+        {flow.step === 'provider' && <OnboardingProviderQuestion account={flow.account} compat={flow.compat} busy={flow.busy} heading={heading} selectedAccount={flow.chosenAccount}
+          otherAccounts={flow.existingAccounts} onSetUpAnother={flow.declineExisting} />}
         {flow.step === 'model' && <>
           <OnboardingModelQuestion route={flow.compat.kind ? { label: flow.compat.controller.values.displayName || 'Host' } : flow.account.route} models={flow.models} modelId={flow.modelId} busy={false} onModel={flow.setModelId} heading={heading} />
           {flow.route && flow.route.execution_modes.length > 1 && <label>Execution mode<select value={flow.mode}

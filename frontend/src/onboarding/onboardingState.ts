@@ -23,6 +23,11 @@ interface Dependencies {
   mint?: () => string;
 }
 const terminal = (value: OnboardingPreference): boolean => value === 'completed' || value === 'skipped';
+/** First run is done when its marker says so, or when the provider graph already holds an account: a profile that
+ * predates the plain-file homes lost its marker with the ledger (deleted, nothing imported; Jeff, 2026-10-27), and its
+ * accounts are the evidence that setup happened. Only a profile with no account and no marker gets first run. */
+const setupDone = (current: { readonly preference: OnboardingPreference; readonly accounts: number }): boolean =>
+  terminal(current.preference) || current.accounts > 0;
 function classifiedCause(value: unknown): string {
   const row = typeof value === 'object' && value !== null ? value as Record<string, unknown> : {};
   const nested = typeof row.underlying_cause === 'object' && row.underlying_cause !== null ? row.underlying_cause as Record<string, unknown> : {};
@@ -41,7 +46,8 @@ function classifiedCause(value: unknown): string {
  * conflict, shown with Retry (INFO config.write_conflict). A second stale after a rebase is shown as a failure. It never loops.
  */
 export class OnboardingStateOwner {
-  private current?: { revision: number; preference: OnboardingPreference };
+  private current?: { revision: number; preference: OnboardingPreference; accounts: number };
+  private accountReported = false;
   private pending?: PendingChoice;
   private queued?: OnboardingChoice;
   private workspace = false;
@@ -58,7 +64,7 @@ export class OnboardingStateOwner {
   private readonly mint: () => string;
   constructor(private readonly dependencies: Dependencies) { this.mint = dependencies.mint ?? (() => crypto.randomUUID()); }
   snapshot(): OnboardingState {
-    return { phase: this.opened ? 'setup' : this.workspace ? 'workspace' : this.current ? terminal(this.current.preference) ? 'workspace' : 'setup' : 'checking',
+    return { phase: this.opened ? 'setup' : this.workspace ? 'workspace' : this.current ? setupDone(this.current) ? 'workspace' : 'setup' : 'checking',
       error: this.error, revision: this.current?.revision, preference: this.current?.preference, persisting: this.pending !== undefined };
   }
   start(listener: (state: OnboardingState) => void): void { this.alive = true; this.epoch += 1; this.listener = listener; this.publish(); void this.run(); }
@@ -90,8 +96,13 @@ export class OnboardingStateOwner {
   private async observe(epoch: number): Promise<boolean> {
     const view: ConfigView = await this.dependencies.client.readConfig();
     if (!this.valid(epoch)) return false;
-    this.current = { revision: view.revision, preference: view.general.onboarding };
+    this.current = { revision: view.revision, preference: view.general.onboarding, accounts: view.accounts.length };
     this.refresh = false;
+    if (!terminal(this.current.preference) && this.current.accounts > 0 && !this.accountReported) {
+      // Why first run did not show: once per session, with the evidence that stood in for the missing marker.
+      this.accountReported = true;
+      this.report('onboarding.marker_absent_accounts_present', undefined, { accounts: this.current.accounts, marker: this.current.preference || 'absent' });
+    }
     // A successful read is the only automatic path into setup.
     if (!this.pending) this.error = '';
     this.publish(); return true;
@@ -143,7 +154,7 @@ export class OnboardingStateOwner {
   }
   private received(pending: PendingChoice, receipt: ConfigApplyReceipt): void {
     if (receipt.outcome === 'applied' && receipt.resulting_revision !== null) {
-      this.current = { revision: receipt.resulting_revision, preference: pending.choice };
+      this.current = { revision: receipt.resulting_revision, preference: pending.choice, accounts: this.current?.accounts ?? 0 };
       this.report('onboarding.persisted'); this.pending = undefined; this.error = '';
       if (this.queued && this.queued !== pending.choice) this.pending = { choice: this.queued, command: this.mint(), revision: this.current.revision, baseline: pending.choice };
       this.queued = undefined; this.publish(); return;

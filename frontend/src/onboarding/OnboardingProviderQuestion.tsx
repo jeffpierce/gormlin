@@ -32,7 +32,12 @@ export interface OnboardingProviderQuestionProps {
   readonly compat: { readonly controller: CompatConnectController; readonly kind: CompatHostKind | null; readonly choose: (kind: CompatHostKind) => void };
   readonly busy: boolean;
   readonly heading: RefObject<HTMLHeadingElement>;
+  /** The existing account Continue keeps (the saved default's, or a healthy one the graph already holds). */
   readonly selectedAccount?: string;
+  /** How many healthy accounts the graph holds for this provider route. */
+  readonly otherAccounts?: number;
+  /** Turns the offered existing account down, so the route's own connect form shows. */
+  readonly onSetUpAnother?: () => void;
 }
 
 /** Claude Code's install is long-running, so its Run control says what it starts. */
@@ -41,7 +46,7 @@ const PANEL_TITLE = 'Install Claude Code';
 /** Select values for the OpenAI-compatible hosts are the preset kind behind this prefix; route ids never carry it. */
 const COMPAT_PREFIX = 'compat:';
 
-export function OnboardingProviderQuestion({ account, compat, busy, heading, selectedAccount }: OnboardingProviderQuestionProps) {
+export function OnboardingProviderQuestion({ account, compat, busy, heading, selectedAccount, otherAccounts = 0, onSetUpAnother }: OnboardingProviderQuestionProps) {
   const { route, setup } = account;
   const hosts = compat.controller.presets;
   const panelOpen = setup.panel !== 'none' || account.codexInstall.panelOpen;
@@ -65,20 +70,32 @@ export function OnboardingProviderQuestion({ account, compat, busy, heading, sel
     </div>
     {compat.kind && !selectedAccount && <CompatHostForm compat={compat.controller} embedded />}
     {compat.kind && selectedAccount && <p>Current account: <strong>{selectedAccount}</strong>. Continue keeps this exact account and provider route.</p>}
-    {!compat.kind && <OnboardingRouteBody account={account} busy={busy} selectedAccount={selectedAccount} />}
+    {!compat.kind && selectedAccount && <ExistingAccountChoice label={selectedAccount} count={otherAccounts} busy={busy} onSetUpAnother={onSetUpAnother} />}
+    {!compat.kind && !selectedAccount && <OnboardingRouteBody account={account} busy={busy} />}
     {compat.controller.presetFailure && !hosts && <p className="providerAccounts__meta" role="status">
       OpenAI-compatible hosts are not listed: the presets could not be read ({compat.controller.presetFailure}). <button type="button" onClick={compat.controller.retryPresets}>Try again</button></p>}
   </section>;
 }
 
+/** An account this provider already has is the answer: Continue keeps it and goes on to the model. The route's
+ * discovery screen (which would only report that sign-in as already enrolled) is not shown. */
+function ExistingAccountChoice({ label, count, busy, onSetUpAnother }: { readonly label: string; readonly count: number; readonly busy: boolean;
+  readonly onSetUpAnother?: () => void }) {
+  return <>
+    <OnboardingStateRow state={stateFor('healthy')} line={`Use ${label}`} />
+    <p>This account is already set up. Continue keeps this exact account and provider route.{count > 1 ? ` ${count} accounts for this provider exist; Admin › Providers lists them all.` : ''}</p>
+    {onSetUpAnother && <div className="setup__actions">
+      <button type="button" disabled={busy} onClick={onSetUpAnother}>Set up a different account</button>
+    </div>}
+  </>;
+}
+
 /** Everything the question shows for a route Gormlin discovers or takes a key for. */
-function OnboardingRouteBody({ account, busy, selectedAccount }: { readonly account: AddAccountController; readonly busy: boolean; readonly selectedAccount?: string }) {
+function OnboardingRouteBody({ account, busy }: { readonly account: AddAccountController; readonly busy: boolean }) {
   const { route, screen, setup, apiKeys } = account;
   const guidance = account.keyGuidance ? providerKeyGuidance[account.keyGuidance] : undefined;
   const panelOpen = setup.panel !== 'none' || account.codexInstall.panelOpen;
   return <>
-
-    {selectedAccount && <p>Current account: <strong>{selectedAccount}</strong>. Continue keeps this exact account and provider route.</p>}
     <OnboardingStateRow state={screen.state} line={screen.line} cause={screen.cause} />
     {account.keyChoiceOffered && <KeySourceChoice value={account.keyChoice} onChange={account.setKeyChoice}
       disabled={busy} className="setup__field" />}
