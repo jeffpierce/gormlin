@@ -31,7 +31,7 @@ func (f *fakeOllama) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/api/version":
 		_, _ = io.WriteString(w, `{"version":"`+f.version+`"}`)
 	case "/api/tags", "/api/ps":
-		tev1 := `,{"name":"tev1:0.8b","model":"tev1:0.8b","digest":"` + f.digest + `"}`
+		tev1 := `,{"name":"tev1:0.8b-q8_0","model":"tev1:0.8b-q8_0","digest":"` + f.digest + `"}`
 		if f.digest == "" {
 			tev1 = ""
 		}
@@ -73,10 +73,10 @@ func clientFor(t *testing.T, f *fakeOllama) *Client {
 
 // The tier reply below is Tev1's live answer to Jeff's remark "This will either
 // blow up spectacularly, or be AMAZING." (2026-11-05 20:49): level 2 alone.
-const remarkTier = `{"model":"tev1:0.8b","answers":{"tier":{"type":"score","score":2.2,"legend":{},"probabilities":{"0":0.018,"1":0.05,"2":0.644,"3":0.288},"confidence":0.64}}}`
+const remarkTier = `{"model":"tev1:0.8b-q8_0","answers":{"tier":{"type":"score","score":2.2,"legend":{},"probabilities":{"0":0.018,"1":0.05,"2":0.644,"3":0.288},"confidence":0.64}}}`
 
 func workReply(p string) string {
-	return `{"model":"tev1:0.8b","answers":{"work":{"type":"noul","noul":` + p + `}},"usage":{"input_tokens":148,"output_tokens":0}}`
+	return `{"model":"tev1:0.8b-q8_0","answers":{"work":{"type":"noul","noul":` + p + `}},"usage":{"input_tokens":148,"output_tokens":0}}`
 }
 
 func TestDecideAsksTheWorkGateAndTheScoreInTwoRequests(t *testing.T) {

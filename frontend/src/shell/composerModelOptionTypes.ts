@@ -22,7 +22,7 @@ export interface ComposerModelOption {
     readonly listedPrice?: ModelListedPrice;
     /** Set only when the current route inventory does NOT confirm this choice. */
     readonly inventoryStatus?: 'reading' | 'absent' | 'unavailable';
-    /** One operator action shown beside the row, for example Auto's "Download tev1:0.8b (833 MB)". */
+    /** One operator action shown beside the row, for example Auto's "Download tev1:0.8b-q8_0 (833 MB)". */
     readonly rowAction?: ComposerModelRowAction;
 }
 
