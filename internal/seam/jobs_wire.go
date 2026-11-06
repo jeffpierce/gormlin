@@ -9,6 +9,10 @@ const (
 	SchemaJobsOutput = "gormlin.jobs.output.v1"
 	SchemaJobsCancel = "gormlin.jobs.cancel.v1"
 
+	// The operator's add-to-goal control: the active goals it can pick from, and the tag itself.
+	SchemaJobsGoalChoices = "gormlin.jobs.goal_choices.v1"
+	SchemaJobsGoalTag     = "gormlin.jobs.goal_tag.v1"
+
 	SchemaJobsArchive   = "gormlin.jobs.archive.v1"
 	SchemaJobsUnarchive = "gormlin.jobs.unarchive.v1"
 	SchemaJobsDelete    = "gormlin.jobs.delete.v1"
@@ -49,4 +53,28 @@ type ArchivedJob struct {
 type ArchivedJobList struct {
 	Jobs  []ArchivedJob `json:"jobs"`
 	Total int           `json:"total"`
+}
+
+// JobGoalChoicesRequest asks for the active goals a running job can be added to.
+type JobGoalChoicesRequest struct{}
+
+// JobGoalChoice is one active goal in the add-to-goal picker.
+type JobGoalChoice struct {
+	GoalID          OpaqueID `json:"goal_id"`
+	StandingAgentID OpaqueID `json:"standing_agent_id"`
+	Objective       string   `json:"objective"`
+	Revision        uint64   `json:"revision"`
+}
+
+// JobGoalChoices lists the principal's active goals, newest first.
+type JobGoalChoices struct {
+	Goals []JobGoalChoice `json:"goals"`
+}
+
+// JobGoalTagRequest is the operator adding one running job to one goal. The
+// host runs it through the same tag the agent's goal_tag tool uses.
+type JobGoalTagRequest struct {
+	JobID           OpaqueID `json:"job_id"`
+	GoalID          OpaqueID `json:"goal_id"`
+	StandingAgentID OpaqueID `json:"standing_agent_id"`
 }

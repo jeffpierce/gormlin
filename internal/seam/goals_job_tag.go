@@ -20,6 +20,9 @@ type GoalJobTag struct {
 	// OperationID and ToolCallID are the accepted tool call that asked.
 	OperationID      OpaqueID
 	ToolCallID       OpaqueID
+	// Actor is GoalActorOperator when the operator tagged from the Jobs surface;
+	// empty is the agent tool. The operator has no tool call, so ToolCallID is empty.
+	Actor GoalActor
 	ObservedRevision uint64
 }
 
@@ -60,4 +63,9 @@ type GoalRunTagResult struct {
 // GoalRunTagger is the Jobs store's side of a goal tag.
 type GoalRunTagger interface {
 	TagRunToGoal(context.Context, GoalRunTag) (GoalRunTagResult, error)
+}
+
+// GoalChoiceLister lists the principal's active goals for the operator's picker.
+type GoalChoiceLister interface {
+	ActiveGoalChoices(context.Context, OpaqueID) ([]JobGoalChoice, error)
 }

@@ -15,7 +15,7 @@ func (s *Store) PublishChildResult(ctx context.Context, producer *WorkProducer, 
 // moment the canonical inbox wake is admitted. The hook runs after the wake
 // and frame are in place, or after the quiet record of a result that the
 // fan-in rule (decideChildWake) keeps from waking the parent.
-func (s *Store) PublishChildResultWithHook(ctx context.Context, producer *WorkProducer, input seam.ChildResultPublishCommand, hook func(context.Context) error) (out seam.ChildResultPublication, err error) {
+func (s *Store) PublishChildResultWithHook(ctx context.Context, producer *WorkProducer, input seam.ChildResultPublishCommand, hook func(context.Context, seam.ChildResultDisposition) error) (out seam.ChildResultPublication, err error) {
 	if err = producer.validFor(s); err != nil {
 		return out, err
 	}
@@ -41,7 +41,7 @@ func (s *Store) PublishChildResultWithHook(ctx context.Context, producer *WorkPr
 	if published {
 		out, err = s.readChildPublication(ctx, producer, cmd.ResultID)
 		if err == nil && hook != nil {
-			err = hook(ctx)
+			err = hook(ctx, seam.ChildResultDisposition{Reason: "published"})
 		}
 		if err == nil {
 			s.log.Info("conversation.child.result_publication_existing", "module", "conversation", "result_id", prior.ResultID, "receipt_id", prior.ReceiptID, "wake_origin_id", prior.Wake.WorkOriginID)
@@ -54,7 +54,7 @@ func (s *Store) PublishChildResultWithHook(ctx context.Context, producer *WorkPr
 	}
 	if recordedQuiet {
 		if hook != nil {
-			if err = hook(ctx); err != nil {
+			if err = hook(ctx, quiet.disposition()); err != nil {
 				return out, err
 			}
 		}
@@ -112,7 +112,7 @@ func (s *Store) PublishChildResultWithHook(ctx context.Context, producer *WorkPr
 		s.markQuietFolded(st, obs.ChildWorkOriginID, obs.ResultID, folded)
 	}
 	if hook != nil {
-		if err = hook(ctx); err != nil {
+		if err = hook(ctx, seam.ChildResultDisposition{Reason: decision.Reason, Outstanding: decision.Outstanding.total(), Children: decision.Outstanding.Children + decision.Outstanding.QuietChildren, Jobs: decision.Outstanding.Jobs}); err != nil {
 			return out, err
 		}
 	}
