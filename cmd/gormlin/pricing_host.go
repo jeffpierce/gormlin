@@ -14,6 +14,15 @@ import (
 const pricingCheckInterval = time.Hour
 const pricingMaxAge = 24 * time.Hour
 
+// pricingIdentityCheckInterval is how often a saved snapshot is checked
+// against the model inventory. Both start at boot and model discovery keeps
+// nothing across a restart (internal/modeldiscovery memory.go), so a pricing
+// page fetched before the account's model list was read maps no Anthropic
+// row to a model and every Anthropic price is missing until it is re-mapped.
+// The check is in memory; it refetches only when a row is recoverable, and
+// once per source and inventory fingerprint (refreshForIdentityGap).
+const pricingIdentityCheckInterval = 30 * time.Second
+
 type pricingHost struct {
 	*pricing.Store
 	cancel           context.CancelFunc
@@ -54,12 +63,17 @@ func (h *pricingHost) run(ctx context.Context) {
 	defer close(h.done)
 	ticker := time.NewTicker(pricingCheckInterval)
 	defer ticker.Stop()
+	identity := time.NewTicker(pricingIdentityCheckInterval)
+	defer identity.Stop()
+	h.refreshDue(ctx)
 	for {
-		h.refreshDue(ctx)
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			h.refreshDue(ctx)
+		case <-identity.C:
+			h.identityGaps(ctx)
 		}
 	}
 }
@@ -92,6 +106,23 @@ func (h *pricingHost) refreshDue(ctx context.Context) {
 		cancel()
 		if err != nil && ctx.Err() == nil {
 			h.log.Warn("pricing refresh did not settle", "effect", "prices_not_refreshed_this_cycle", "module", "pricing", "vendor_id", source.VendorID, "cause", err)
+		}
+	}
+}
+
+// identityGaps re-maps each saved snapshot whose rows the current model
+// inventory can now name (refreshForIdentityGap).
+func (h *pricingHost) identityGaps(ctx context.Context) {
+	status, err := h.Store.Status(ctx)
+	if err != nil {
+		return
+	}
+	for _, source := range status.Sources {
+		if ctx.Err() != nil {
+			return
+		}
+		if source.State == "available" && source.SnapshotID != "" {
+			h.refreshForIdentityGap(ctx, source)
 		}
 	}
 }
