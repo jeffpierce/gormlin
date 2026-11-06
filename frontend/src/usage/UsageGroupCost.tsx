@@ -1,14 +1,14 @@
 import type { UsageGroupValuation, UsageWindowValuation } from '../bridge/generated/usage.gen';
 import { estimatedNote, usagePartialCounts as counts } from './usagePartialCounts';
 import { hasOllamaVendor, OLLAMA_RATE_PROVENANCE } from './usageOllamaProvenance';
+import { formatMoney } from './usageMoney';
 
 export interface UsageCostSource {
   readonly valuation?: UsageWindowValuation;
   readonly reason?: string;
 }
 
-const money = (row: UsageGroupValuation): string => row.currency === 'USD' ? `$${row.valued_subtotal}`
-  : `${row.valued_subtotal} ${row.currency || 'currency unavailable'}`;
+const money = (row: UsageGroupValuation): string => formatMoney(row.valued_subtotal, row.currency);
 
 function rowText(row: UsageGroupValuation): string {
   const suffix = row.kind === 'api_equivalent' ? ' API-equiv.' : '';

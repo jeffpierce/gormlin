@@ -6,7 +6,7 @@ import { planCreditReasonText } from './planCreditText';
 
 import { tokenCount, tokenCountLabel, tokenLowerBound } from './usageTokenDisplay';
 export { tokenCount } from './usageTokenDisplay';
-const dateText = (value: string | null): string => value === null ? '—' : (Number.isNaN(Date.parse(value)) ? value : new Date(value).toLocaleString());
+const dateText = (value: string | null, absent: string): string => value === null || value === '' ? absent : (Number.isNaN(Date.parse(value)) ? value : new Date(value).toLocaleString());
 const laneColor: Record<string, string> = { local: 'var(--color-usage-local)', subscription: 'var(--color-usage-subscription)', 'metered-api': 'var(--color-usage-metered)' };
 
 /** Provider groups may span buckets; show configured class only when every bucket agrees. */
@@ -71,10 +71,10 @@ export function UsageTable({ kind, groups, totalTokens, cost, planCredits, planC
                     <span>{share === null ? 'not reported' : `${share.toFixed(1)}%`}</span>
                   </div></td><td><Count value={counters.total_tokens} lowerBound={tokenLowerBound(group.totals, 'total')} /></td>
                 </> : <>
-                  <td aria-label={group.started_at === null ? 'Session start unavailable' : `Session started ${group.started_at}`}>{dateText(group.started_at)}</td><td aria-label={group.ended_at === null ? 'Session end unavailable' : `Session ended ${group.ended_at}`}>{dateText(group.ended_at)}</td>
+                  <td aria-label={!group.started_at ? 'Session start unavailable' : `Session started ${group.started_at}`}>{dateText(group.started_at, 'not recorded')}</td><td aria-label={!group.ended_at ? 'Session still open, no end recorded' : `Session ended ${group.ended_at}`}>{dateText(group.ended_at, 'still open')}</td>
                   <td><Count value={counters.total_tokens} lowerBound={tokenLowerBound(group.totals, 'total')} /></td>
                 </>}
-                <td aria-label={group.totals.calls === null ? `Provider call count unavailable; ${group.totals.unmarked_calls} reserved dispatches have no dispatch marker` : `${group.totals.calls} provider calls${group.totals.unmarked_calls ? `; ${group.totals.unmarked_calls} reserved dispatches have no dispatch marker` : ''}`}>{group.totals.calls === null ? '—' : group.totals.calls}</td>
+                <td aria-label={group.totals.calls === null ? `Provider call count unavailable; ${group.totals.unmarked_calls} reserved dispatches have no dispatch marker` : `${group.totals.calls} provider calls${group.totals.unmarked_calls ? `; ${group.totals.unmarked_calls} reserved dispatches have no dispatch marker` : ''}`}>{group.totals.calls === null ? 'not reported' : group.totals.calls}</td>
                 <td><UsageGroupCost dimension={kind} id={group.id} source={cost} /></td>
               </tr>;
           })}</tbody>

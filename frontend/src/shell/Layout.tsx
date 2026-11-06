@@ -5,7 +5,7 @@ import { WebMCPInteractionNotice } from './WebMCPInteractionNotice';
 import { WebMCPContext, useWebMCPState } from '../browser/useWebMCPState';
 import { useTranscriptLinks } from './useTranscriptLinks';
 import { transcriptRevision } from './layoutTranscriptPresentation';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import './Layout.css';
 import './focus-zones.css';
 import { Titlebar } from './Titlebar';
@@ -86,6 +86,7 @@ export function Layout() {
     emptyConversationHydrated: host.active?.hydrated === true && host.active.messages.length === 0,
     operationsRevision: host.operations.map((op) => `${op.requestId}:${op.operationId}:${op.state}`).join('|'),
     activeOperations: host.counts?.running });
+  const conversationTitles = useMemo(() => new Map(host.catalog.map((entry) => [entry.conversation_id, entry.title])), [host.catalog]);
   const contextPanel = useContextStatusPanel({ client: host.client, conversation: host.active,
     onSendIntent: (text) => host.send(text, false), onOpenConversation: host.resume,
     nativeToolRefresh: <NativeCatalogRefresh client={host.client} ready={host.activeReady} selectedRouteModel={effectiveRouteChoice} operations={host.operations} /> });
@@ -202,7 +203,7 @@ export function Layout() {
       <AskUserDialog client={host.client} enabled={Boolean(host.ready)} />
       <WebMCPConsentDialog />
       <QuickActions open={quickActionsOpen} onClose={() => setQuickActionsOpen(false)} actions={quickActions} />
-      {usage.modalProps ? <UsageDiagnosticModal {...usage.modalProps} density={density} contextTools={contextPanel} /> : null}
+      {usage.modalProps ? <UsageDiagnosticModal {...usage.modalProps} conversationTitles={conversationTitles} density={density} contextTools={contextPanel} /> : null}
       {repository.dialog}
       <Titlebar key="titlebar" />
       <RendererRecoveryNotice client={host.client} />

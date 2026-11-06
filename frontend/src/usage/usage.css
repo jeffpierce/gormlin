@@ -274,3 +274,4 @@
     background: Canvas;
   }
 }
+.usage-modal .usageDiagnostic__refresh { display: inline-flex; align-items: center; gap: 7px; }

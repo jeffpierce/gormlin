@@ -3,6 +3,7 @@ import type { UsageAttemptView, UsageBindingMetadata, UsageBucket, UsageCounters
 import type { UsageSummaryView } from './usageClient';
 import './usageDashboard.css';
 import { UsageTable } from './UsageTables';
+import { formatMoney } from './usageMoney';
 import { tokenCount, tokenCountLabel, tokenLowerBound } from './usageTokenDisplay';
 import { UsageLanes } from './UsageLanes';
 import { contextMeasurementText } from './contextMeasurementText';
@@ -83,12 +84,16 @@ function Attempts({ attempts }: { readonly attempts: readonly UsageAttemptView[]
 export interface UsageDashboardProps { readonly reply: UsageSummaryView; readonly selectedDateLabel: string; readonly billingReportClient?: BillingReportPageClient; }
 
 function estimatedAPICostText(reply: UsageSummaryView): string {
-  const total = reply.window_valuation?.estimated_api_cost;
-  if (!total || total.valued_attempts === 0) return 'Published-price estimate unavailable';
-  const amount = total.currency === 'USD' ? `$${total.valued_subtotal} USD` : `${total.valued_subtotal} ${total.currency || 'currency unavailable'}`;
-  return total.unpriced_attempts > 0
-    ? `${amount} valued subtotal; ${unpricedShort(total)}`
-    : `${amount} published-price estimate${estimatedNote(total) ? `; ${estimatedNote(total)}` : ''}`;
+  const valuation = reply.window_valuation;
+  const parts = [valuation?.estimated_api_cost, valuation?.api_equivalent].flatMap((total, index) => {
+    if (!total || total.valued_attempts === 0) return [];
+    const kind = index === 1 ? ' API-equivalent (subscription)' : '';
+    const amount = formatMoney(total.valued_subtotal, total.currency);
+    const notes = total.unpriced_attempts > 0 ? unpricedShort(total) : estimatedNote(total);
+    return [`${amount}${kind}${total.unpriced_attempts > 0 ? ' valued subtotal' : ''}${notes ? `; ${notes}` : ''}`];
+  });
+  if (parts.length > 0) return parts.join(' · ');
+  return reply.window_valuation_reason ? `Estimate unavailable: ${reply.window_valuation_reason}` : 'No priced requests in this window';
 }
 
 export function UsageDashboard({ reply, selectedDateLabel, billingReportClient }: UsageDashboardProps): ReactElement {
