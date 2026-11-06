@@ -12,12 +12,48 @@ export interface AutoExclusion {
   readonly reason: string;
 }
 
+export interface AutoMemberPrice {
+  readonly model_id: string;
+  readonly role: PoolRole;
+  readonly input_per_million: string;
+  readonly output_per_million: string;
+  readonly snapshot_id?: string;
+}
+
 export interface AutoView {
   readonly pool: Pool;
-  readonly tier_source: string;
+  readonly role_source: string;
+  readonly price_basis: string;
+  readonly pricing_vendor?: string;
+  readonly prices?: readonly AutoMemberPrice[];
   readonly cause?: string;
   readonly unavailable?: string;
   readonly excluded?: readonly AutoExclusion[];
+  readonly decider: DeciderStatus;
+}
+
+export interface DeciderPull {
+  readonly pull_id: string;
+  readonly state: string;
+  readonly status?: string;
+  readonly completed_bytes?: number;
+  readonly total_bytes?: number;
+  readonly cause?: string;
+}
+
+export interface DeciderStatus {
+  readonly ready: boolean;
+  readonly cause?: string;
+  readonly message?: string;
+  readonly model: string;
+  readonly digest: string;
+  readonly download_bytes: number;
+  readonly digest_source: string;
+  readonly ollama_url: string;
+  readonly ollama_version?: string;
+  readonly found_digest?: string;
+  readonly can_download: boolean;
+  readonly pull?: DeciderPull;
 }
 
 export type FailureMode = 'fail' | 'next';
@@ -25,7 +61,7 @@ export type FailureMode = 'fail' | 'next';
 export interface Member {
   readonly route_model: RouteModelIntent;
   readonly effort?: string;
-  readonly tier?: PoolTier;
+  readonly role?: PoolRole;
 }
 
 export interface Pool {
@@ -35,15 +71,16 @@ export interface Pool {
   readonly members: readonly Member[];
 }
 
-export type PoolTier = 'quick' | 'standard' | 'deep';
+export type PoolRole = 'efficient' | 'capable';
 
-export type PoolsAction = 'list' | 'save' | 'delete' | 'auto';
+export type PoolsAction = 'list' | 'save' | 'delete' | 'auto' | 'pull_decision_model';
 
 export interface PoolsReply {
   readonly schema_version: string;
   readonly command_id: string;
   readonly pools: readonly Pool[];
   readonly auto?: AutoView;
+  readonly decider?: DeciderStatus;
 }
 
 export interface PoolsRequest {

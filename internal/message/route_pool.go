@@ -13,9 +13,11 @@ import (
 
 // RoutePoolSource resolves a pool reference at send time (routing.Pools): a
 // saved pool by ID, or Auto built from its account route. An unusable
-// reference is a *routing.RefError naming the cause.
+// reference is a *routing.RefError naming the cause. Decide asks the local
+// decision model for the message's role; a failure is a *routing.DecideError.
 type RoutePoolSource interface {
 	Resolve(ctx context.Context, choice seam.RouteModelIntent) (routing.Pool, error)
+	Decide(ctx context.Context, state routing.DecisionState) (routing.Verdict, error)
 }
 
 // poolStep is one fallback activation: member from could not run, so to took over.
@@ -70,12 +72,16 @@ func (a *Authority) selectRouteForSend(ctx context.Context, cmd *seam.SendComman
 		}
 		return fail("route_pool_unreadable", "The route pool could not be read.")
 	}
-	sig := routing.SignalsFrom(*cmd)
-	decision, err := routing.Choose(pool, sig, func(i int) bool { return a.memberReportsNoImage(ctx, revision, pool, i, log) })
+	state := routing.StateFrom(*cmd)
+	verdict, err := a.routePools.Decide(ctx, state)
+	if err != nil {
+		return a.decisionFailed(cmd, pool, state, verdict, err, revision, settings, log)
+	}
+	decision, err := routing.Pick(pool, verdict.Role, state.ImageCount, func(i int) bool { return a.memberReportsNoImage(ctx, revision, pool, i, log) })
 	if err != nil {
 		return fail("route_pool_empty", "The selected route pool has no members.")
 	}
-	routing.LogChoice(log, "route_choice", pool, decision, sig, revision.String())
+	routing.LogChoice(ctx, log, "route_choice", pool, decision, verdict, state, revision.String())
 	pick := &poolPick{pool: pool, decision: decision}
 	poolChoice := *cmd.RouteModel
 	cmd.ChosenFromPool = &poolChoice
@@ -83,7 +89,7 @@ func (a *Authority) selectRouteForSend(ctx context.Context, cmd *seam.SendComman
 	for n, idx := range decision.Order {
 		member := pool.Members[idx]
 		pick.member = idx
-		pick.effort = routing.EffortAsResolved(member, decision.Tier)
+		pick.effort = routing.EffortAsResolved(member, decision.Role)
 		route := member.Route
 		cmd.RouteModel, cmd.ExecutionMode = &route, route.ExecutionMode
 		last = a.selectCurrentRouteModel(ctx, *cmd, revision, settings)

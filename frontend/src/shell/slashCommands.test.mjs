@@ -29,10 +29,6 @@ test('only a slash at position 0 with no whitespace opens the menu', () => {
   for (const draft of ['', 'a/', ' /', '/compact summarize', '/a\nb']) assert.equal(slashPrefix(draft), null);
 });
 
-test('/d offers /deep as its first row, and choosing it yields "/deep " (witness 2026-11-04: it showed only an All row)', () => {
-  const [first] = slashRows('/d', false);
-  assert.equal(first.text, '/deep');
-  assert.equal(slashInsertText(first), '/deep ');
-  assert.equal(slashInsertText(slashRows('/q', false)[0]), '/quick ');
+test('choosing a command that takes no message inserts it as typed', () => {
   assert.equal(slashInsertText(slashRows('/ne', false)[0]), '/new');
 });

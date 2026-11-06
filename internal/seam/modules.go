@@ -82,8 +82,9 @@ const (
 	ModuleDAG                 ModuleName = "dag"
 	ModuleAlerts              ModuleName = "alerts"
 	ModuleHeartbeat           ModuleName = "heartbeat"
-	// ModuleRouting is the route-pool chooser (internal/routing): each choice,
-	// its rule and inputs, rejections and fallback activations.
+	// ModuleRouting is route pools and Auto (internal/routing, internal/systemone):
+	// each decision-model request and its probabilities, Auto's members and
+	// prices, the decision model's status and download, rejections and fallback.
 	ModuleRouting        ModuleName = "routing"
 	ModuleProviderHost   ModuleName = "providerhost"
 	ModuleProviderOpenAI ModuleName = "provider.openai"

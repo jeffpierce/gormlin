@@ -2,9 +2,8 @@ package routing
 
 import (
 	"fmt"
-	"sort"
+	"math/big"
 
-	"github.com/jeffpierce/gormlin/contracts/catalog"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -14,36 +13,62 @@ const (
 	// AutoPoolName is Auto's pool name in receipts and the transcript route label.
 	AutoPoolName = "Auto"
 
-	// TierSourcePool is a tier the operator set on a saved pool member, and
-	// TierSourcePoolDefault the standard tier an untagged member gets.
-	TierSourcePool        = "pool"
-	TierSourcePoolDefault = "pool_untagged_standard"
+	// Where a member's role came from, for receipts: set on a saved pool
+	// member, the efficient default of an untagged one, or Auto's prices.
+	RoleSourcePool        = "pool"
+	RoleSourcePoolDefault = "pool_untagged_efficient"
+	RoleSourceAutoPrice   = "auto:published_price"
+
+	// PriceBasis is the one formula Auto ranks by: the vendor's published
+	// standard-tier price in the shortest context band, input per million
+	// tokens plus output per million tokens, in USD (internal/pricing).
+	PriceBasis = "standard service tier, shortest context band: input + output USD per million tokens"
 
 	// Auto's causes when it has no member to offer.
 	AutoCauseRouteUnavailable = "auto_route_unavailable"
 	AutoCauseNotListed        = "auto_models_not_listed"
 	AutoCauseNoChatModels     = "auto_no_chat_models"
-	AutoCauseNoTieredModels   = "auto_no_tiered_models"
-	AutoCauseTableInvalid     = "auto_tier_table_invalid"
+	AutoCauseNoPricedModels   = "auto_no_priced_models"
 
-	// Why a listed chat model is not an Auto member.
-	ExcludedNoTier      = "no_declared_tier"
-	ExcludedUnavailable = "marked_unavailable"
+	// Why a listed chat model is not an Auto candidate.
+	ExcludedUnavailable   = "marked_unavailable"
+	ExcludedNoToolCalling = "tool_calling_unsupported"
+	ExcludedNoPrice       = "no_published_price"
 )
 
-// autoTierOrder is Auto's member order: the standard member first, so a turn
-// whose tier has no member uses it (+no_tier_member), then quick, then deep.
-var autoTierOrder = []PoolTier{TierStandard, TierQuick, TierDeep}
+// ModelPrice is one model's published price per PriceBasis; Reason says why
+// there is none. SnapshotID is the pricing snapshot it was read from.
+type ModelPrice struct {
+	InputPerMillion  string
+	OutputPerMillion string
+	SnapshotID       string
+	Reason           string
+}
 
-// AutoView is Auto for one account route: at most one member per tier, all on
-// that exact account, route, credential reference, payer and mode. Pool has no
-// members when Auto cannot route; Cause and Unavailable then say exactly why.
+// AutoView is Auto for one account route: the lowest-priced chat model as the
+// efficient member and the highest-priced as the capable one, all on that
+// exact account, route, credential reference, payer and mode. When Auto
+// cannot route, Cause and Unavailable say exactly why (Pool may still list
+// the members it would use, for example while the decision model is missing).
 type AutoView struct {
-	Pool        Pool            `json:"pool"`
-	TierSource  string          `json:"tier_source"`
-	Cause       string          `json:"cause,omitempty"`
-	Unavailable string          `json:"unavailable,omitempty"`
-	Excluded    []AutoExclusion `json:"excluded,omitempty"`
+	Pool          Pool              `json:"pool"`
+	RoleSource    string            `json:"role_source"`
+	PriceBasis    string            `json:"price_basis"`
+	PricingVendor string            `json:"pricing_vendor,omitempty"`
+	Prices        []AutoMemberPrice `json:"prices,omitempty"`
+	Cause         string            `json:"cause,omitempty"`
+	Unavailable   string            `json:"unavailable,omitempty"`
+	Excluded      []AutoExclusion   `json:"excluded,omitempty"`
+	Decider       DeciderStatus     `json:"decider"`
+}
+
+// AutoMemberPrice is the published price that put a model in its role.
+type AutoMemberPrice struct {
+	ModelID          string   `json:"model_id"`
+	Role             PoolRole `json:"role"`
+	InputPerMillion  string   `json:"input_per_million"`
+	OutputPerMillion string   `json:"output_per_million"`
+	SnapshotID       string   `json:"snapshot_id,omitempty"`
 }
 
 // AutoExclusion is a listed chat model Auto leaves out, and why.
@@ -54,79 +79,106 @@ type AutoExclusion struct {
 
 func emptyAuto(cause, message string) AutoView {
 	return AutoView{Pool: Pool{ID: AutoPoolID, Name: AutoPoolName, OnFailure: OnFailureFail, Members: []Member{}},
-		TierSource: catalog.ModelTierSource, Cause: cause, Unavailable: message}
+		RoleSource: RoleSourceAutoPrice, PriceBasis: PriceBasis, Cause: cause, Unavailable: message}
+}
+
+type pricedModel struct {
+	id    string
+	price ModelPrice
+	total *big.Rat
 }
 
 // BuildAuto makes Auto's pool from the models one account route lists. route
 // is the qualified account route (no model); every member copies it and sets
-// only the model, so Auto can never change account or payer. For each tier the
-// first row of the declared table the route lists is used; a model the table
-// does not name, or one Gormlin marked unavailable on this route, is left out.
-func BuildAuto(route seam.RouteModelIntent, observationID seam.OpaqueID, models []seam.ProviderModel) AutoView {
-	table, err := catalog.ModelTiers()
-	if err != nil {
-		return emptyAuto(AutoCauseTableInvalid, "Auto's model tier table could not be read: "+err.Error())
-	}
-	listed := map[string]seam.ProviderModel{}
-	for _, model := range models {
-		if !model.ChatUnsupported() {
-			listed[model.ID] = model
-		}
-	}
+// only the model, so Auto can never change account or payer. Candidates are
+// the listed chat models that are not marked unavailable, not reported unable
+// to call tools, and have a published price; ties keep the listing order.
+func BuildAuto(route seam.RouteModelIntent, observationID seam.OpaqueID, models []seam.ProviderModel, priceOf func(modelID string) ModelPrice) AutoView {
 	view := emptyAuto("", "")
-	declared, picked := map[string]bool{}, map[PoolTier]Member{}
-	for _, row := range table {
-		declared[row.ID] = true
-		model, ok := listed[row.ID]
+	var priced []pricedModel
+	chat, firstReason := 0, ""
+	for _, model := range models {
+		if model.ChatUnsupported() {
+			continue
+		}
+		chat++
+		switch {
+		case model.UnavailableReason != "":
+			view.Excluded = append(view.Excluded, AutoExclusion{ModelID: model.ID, Reason: ExcludedUnavailable + ": " + model.UnavailableReason})
+			continue
+		case model.Capabilities != nil && model.Capabilities.ToolCalling != nil && !*model.Capabilities.ToolCalling:
+			view.Excluded = append(view.Excluded, AutoExclusion{ModelID: model.ID, Reason: ExcludedNoToolCalling})
+			continue
+		}
+		price := priceOf(model.ID)
+		total, ok := priceTotal(price)
 		if !ok {
+			reason := price.Reason
+			if reason == "" {
+				reason = "price_unparseable"
+			}
+			if firstReason == "" {
+				firstReason = reason
+			}
+			view.Excluded = append(view.Excluded, AutoExclusion{ModelID: model.ID, Reason: ExcludedNoPrice + ": " + reason})
 			continue
 		}
-		if model.UnavailableReason != "" {
-			view.Excluded = append(view.Excluded, AutoExclusion{ModelID: row.ID, Reason: ExcludedUnavailable + ": " + model.UnavailableReason})
-			continue
-		}
-		tier := PoolTier(row.Tier)
-		if _, done := picked[tier]; done {
-			continue
-		}
-		member := route
-		member.PoolID, member.VendorModelID, member.ObservationID, member.ExplicitUnverified = "", row.ID, observationID, false
-		picked[tier] = Member{Route: member, Effort: EffortAuto, Tier: tier}
-	}
-	var untiered []string
-	for id := range listed {
-		if !declared[id] {
-			untiered = append(untiered, id)
-		}
-	}
-	sort.Strings(untiered)
-	for _, id := range untiered {
-		view.Excluded = append(view.Excluded, AutoExclusion{ModelID: id, Reason: ExcludedNoTier})
-	}
-	for _, tier := range autoTierOrder {
-		if member, ok := picked[tier]; ok {
-			view.Pool.Members = append(view.Pool.Members, member)
-		}
+		priced = append(priced, pricedModel{id: model.ID, price: price, total: total})
 	}
 	switch {
-	case len(listed) == 0:
+	case chat == 0:
 		view.Cause, view.Unavailable = AutoCauseNoChatModels, "This account route lists no chat models, so Auto has nothing to choose from."
-	case len(view.Pool.Members) == 0:
-		view.Cause, view.Unavailable = AutoCauseNoTieredModels, fmt.Sprintf(
-			"None of the %d chat models this account route lists has a declared tier (%s), so Auto has nothing to choose from.",
-			len(listed), catalog.ModelTierSource)
+		return view
+	case len(priced) == 0:
+		view.Cause, view.Unavailable = AutoCauseNoPricedModels, fmt.Sprintf(
+			"None of the %d chat models this account route lists has a published price Gormlin has read (%s), so Auto cannot rank them. Auto is off; it never falls back to a fixed table.",
+			chat, firstReason)
+		return view
+	}
+	low, high := priced[0], priced[0]
+	for _, item := range priced[1:] {
+		if item.total.Cmp(low.total) < 0 {
+			low = item
+		}
+		if item.total.Cmp(high.total) > 0 {
+			high = item
+		}
+	}
+	add := func(item pricedModel, role PoolRole) {
+		member := route
+		member.PoolID, member.VendorModelID, member.ObservationID, member.ExplicitUnverified = "", item.id, observationID, false
+		view.Pool.Members = append(view.Pool.Members, Member{Route: member, Effort: EffortAuto, Role: role})
+		view.Prices = append(view.Prices, AutoMemberPrice{ModelID: item.id, Role: role, InputPerMillion: item.price.InputPerMillion,
+			OutputPerMillion: item.price.OutputPerMillion, SnapshotID: item.price.SnapshotID})
+	}
+	add(low, RoleEfficient)
+	if high.id != low.id {
+		add(high, RoleCapable)
 	}
 	return view
 }
 
-// MemberTierSource names where member i's tier came from, for the receipt.
-func MemberTierSource(pool Pool, i int) string {
+// priceTotal is input + output per million; false when either is missing.
+func priceTotal(price ModelPrice) (*big.Rat, bool) {
+	if price.Reason != "" || price.InputPerMillion == "" || price.OutputPerMillion == "" {
+		return nil, false
+	}
+	in, okIn := new(big.Rat).SetString(price.InputPerMillion)
+	out, okOut := new(big.Rat).SetString(price.OutputPerMillion)
+	if !okIn || !okOut || in.Sign() < 0 || out.Sign() < 0 {
+		return nil, false
+	}
+	return in.Add(in, out), true
+}
+
+// MemberRoleSource names where member i's role came from, for the receipt.
+func MemberRoleSource(pool Pool, i int) string {
 	switch {
 	case pool.ID == AutoPoolID:
-		return catalog.ModelTierSource
-	case pool.Members[i].Tier == "":
-		return TierSourcePoolDefault
+		return RoleSourceAutoPrice
+	case pool.Members[i].Role == "":
+		return RoleSourcePoolDefault
 	default:
-		return TierSourcePool
+		return RoleSourcePool
 	}
 }

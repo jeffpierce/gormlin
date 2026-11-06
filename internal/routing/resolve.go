@@ -12,18 +12,60 @@ type RefError struct{ Cause, Message string }
 
 func (e *RefError) Error() string { return e.Cause + ": " + e.Message }
 
-// Pools is the one route-pool authority: the saved pools (Store) and Auto,
-// which the host builds from the chosen account route's models.
+// Pools is the one route-pool authority: the saved pools (Store), Auto, which
+// the host builds from the chosen account route's models and prices, and the
+// decision model that picks the role for each message on either.
 type Pools struct {
 	*Store
-	auto *AutoSource
+	auto    *AutoSource
+	decider Decider
 }
 
-func NewPools(store *Store, auto *AutoSource) *Pools { return &Pools{Store: store, auto: auto} }
+func NewPools(store *Store, auto *AutoSource, decider Decider) *Pools {
+	return &Pools{Store: store, auto: auto, decider: decider}
+}
 
-// Auto reads Auto for one account route (the Chat menu's Auto row).
+// Auto reads Auto for one account route (the Chat menu's Auto row): its
+// members, and the decision model's status. Auto that cannot decide is shown
+// with the decider's exact reason.
 func (p *Pools) Auto(ctx context.Context, choice seam.RouteModelIntent) (AutoView, error) {
-	return p.auto.Read(ctx, choice), nil
+	view := p.auto.Read(ctx, choice)
+	view.Decider = p.DeciderStatus(ctx)
+	if view.Cause == "" && !view.Decider.Ready {
+		view.Cause, view.Unavailable = view.Decider.Cause, view.Decider.Message
+	}
+	return view, nil
+}
+
+// DeciderStatus is the decision model's current status.
+func (p *Pools) DeciderStatus(ctx context.Context) DeciderStatus {
+	if p.decider == nil {
+		return DeciderStatus{Cause: DeciderUnconfigured, Message: "Auto and route pools need the local decision model, and this session has none configured.",
+			Model: DecisionModel, Digest: DecisionModelDigest, DownloadBytes: DecisionModelBytes}
+	}
+	return p.decider.Status(ctx)
+}
+
+// PullDecisionModel is the operator's Download action for the decision model.
+func (p *Pools) PullDecisionModel(ctx context.Context) DeciderStatus {
+	if p.decider == nil {
+		return p.DeciderStatus(ctx)
+	}
+	return p.decider.StartPull(ctx)
+}
+
+// Decide asks the decision model for one message's role. A failure is a
+// *DecideError naming the cause; there is no fallback rule.
+func (p *Pools) Decide(ctx context.Context, state DecisionState) (Verdict, error) {
+	if p.decider == nil {
+		status := p.DeciderStatus(ctx)
+		return Verdict{}, &DecideError{Cause: status.Cause, Message: status.Message}
+	}
+	verdict, err := p.decider.Decide(ctx, state)
+	if err != nil {
+		return Verdict{}, decideFailure(err)
+	}
+	return verdict, nil
 }
 
 // Resolve returns the pool a choice names at send: Auto built from its account
@@ -31,7 +73,7 @@ func (p *Pools) Auto(ctx context.Context, choice seam.RouteModelIntent) (AutoVie
 func (p *Pools) Resolve(ctx context.Context, choice seam.RouteModelIntent) (Pool, error) {
 	if choice.IsAutoPool() {
 		view := p.auto.Read(ctx, choice)
-		if len(view.Pool.Members) == 0 {
+		if len(view.Pool.Members) == 0 || view.Cause != "" {
 			return Pool{}, &RefError{Cause: view.Cause, Message: view.Unavailable}
 		}
 		return view.Pool, nil

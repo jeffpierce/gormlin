@@ -15,9 +15,11 @@ import (
 // autoTaskRefusal: Auto is built per chat message from the chat's account route; a DAG task names a model or a saved pool.
 const autoTaskRefusal = "Auto without a named pool routes chat messages only. Name a model or a route pool for this task."
 
-// PoolSource resolves a pool reference named by a DAG task.
+// PoolSource resolves a pool reference named by a DAG task, and asks the
+// local decision model (routing.Pools) which role answers the task's prompt.
 type PoolSource interface {
 	Get(ctx context.Context, id string) (routing.Pool, bool, error)
+	Decide(ctx context.Context, state routing.DecisionState) (routing.Verdict, error)
 }
 
 // taskEffort is the task's own effort, else the chosen pool member's.
@@ -49,10 +51,10 @@ func (s *Store) validateTaskRoute(ctx context.Context, revision uint64, choice s
 	return nil
 }
 
-// resolveTaskPool picks the member for one task attempt with the chat chooser.
-// The signals are the task's own prompt (length and a leading /deep or /quick).
-// A task prompt is created by the host for this task, not a tool-loop
-// continuation, so Continuation is false. Each member is checked against the
+// resolveTaskPool picks the member for one task attempt: the decision model
+// that decides chat messages reads the task's own prompt (bounded the same
+// way) and picks the role. A decision failure holds the task naming the
+// cause; there is no fallback rule. Each member is checked against the
 // saved provider configuration; a member that cannot run fails the task
 // admission by default (held, naming the member), or, with the pool's opt-in,
 // the next member is tried and each use is returned as a note for the run log.
@@ -76,19 +78,27 @@ func (s *Store) resolveTaskPool(ctx context.Context, run *runDoc, task *taskDoc,
 	if !found {
 		return fail("task_pool_missing", "The task's route pool no longer exists. Edit the task to name a model or another pool.")
 	}
-	sig := routing.SignalsFrom(seam.SendCommand{Input: seam.TextContent(task.Spec.Instructions)})
-	decision, err := routing.Choose(pool, sig, nil)
+	state := routing.StateFromText(task.Spec.Instructions)
+	verdict, err := s.pools.Decide(ctx, state)
+	if err != nil {
+		var failed *routing.DecideError
+		if errors.As(err, &failed) {
+			return fail(failed.Cause, failed.Message)
+		}
+		return fail(routing.DeciderRequestFailed, "The decision model could not decide this task's role.")
+	}
+	decision, err := routing.Pick(pool, verdict.Role, 0, nil)
 	if err != nil {
 		return fail("task_pool_empty", "The task's route pool has no members.")
 	}
-	routing.LogChoice(log, "dag_task", pool, decision, sig, fmt.Sprint(snapshot.Revision))
+	routing.LogChoice(ctx, log, "dag_task", pool, decision, verdict, state, fmt.Sprint(snapshot.Revision))
 	var notes []string
 	for n, idx := range decision.Order {
 		member := pool.Members[idx]
 		coordinate := seam.RouteModelCoordinate{RouteModelIntent: member.Route, ObservationProvenance: seam.RouteModelObservationUnavailable}
 		current, err := s.checkPoolMember(ctx, snapshot, coordinate)
 		if err == nil {
-			effort := routing.EffortAsResolved(member, decision.Tier).Value
+			effort := routing.EffortAsResolved(member, decision.Role).Value
 			return current, effort, notes, nil
 		}
 		reason := poolCause(err)

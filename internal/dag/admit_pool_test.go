@@ -19,6 +19,16 @@ func (o onePool) Get(_ context.Context, id string) (routing.Pool, bool, error) {
 	return o.pool, id == o.pool.ID, nil
 }
 
+// Decide stands in for the local decision model: a synthetic prompt that asks
+// to think is capable, anything else efficient.
+func (o onePool) Decide(_ context.Context, state routing.DecisionState) (routing.Verdict, error) {
+	p := 0.1
+	if strings.Contains(state.Text, "think") {
+		p = 0.9
+	}
+	return routing.Verdict{Role: routing.RoleFor(p), PCapable: p}, nil
+}
+
 func poolIntent(account, model string) seam.RouteModelIntent {
 	return seam.RouteModelIntent{AccountID: seam.OpaqueID(account), RouteInstanceID: seam.OpaqueID("route-" + account),
 		RouteTypeID: "RT-X", CredentialReference: seam.CredentialReferenceID("cred-" + account), BillingLaneID: "payer",
@@ -38,8 +48,8 @@ func poolSnapshot(accounts ...string) config.Snapshot {
 func taskStore(onFailure routing.FailureMode, live ...string) (*Store, *runDoc, *taskDoc, *strings.Builder) {
 	logs := &strings.Builder{}
 	pool := routing.Pool{ID: "pool-1", Name: "swarm", OnFailure: onFailure, Members: []routing.Member{
-		{Route: poolIntent("a", "m-quick"), Tier: routing.TierQuick, Effort: routing.EffortAuto},
-		{Route: poolIntent("b", "m-deep"), Tier: routing.TierDeep, Effort: "high"}}}
+		{Route: poolIntent("a", "m-quick"), Role: routing.RoleEfficient, Effort: routing.EffortAuto},
+		{Route: poolIntent("b", "m-deep"), Role: routing.RoleCapable, Effort: "high"}}}
 	s := &Store{pools: onePool{pool}, log: slog.New(slog.NewTextHandler(io.MultiWriter(logs), &slog.HandlerOptions{Level: slog.LevelDebug})),
 		checkMember: func(_ context.Context, snap config.Snapshot, c seam.RouteModelCoordinate) (seam.RouteModelCoordinate, error) {
 			for _, a := range live {
@@ -62,7 +72,7 @@ func TestPoolTaskReachesChildAdmissionAsChosenMember(t *testing.T) {
 	if err != nil || len(notes) != 0 {
 		t.Fatalf("resolve: %v %v", err, notes)
 	}
-	// A short plain prompt wants the quick member: its concrete account, route, model and generation go to child admission.
+	// An efficient prompt gets the efficient member: its concrete account, route, model and generation go to child admission.
 	if member.AccountID != "a" || member.RouteInstanceID != "route-a" || member.VendorModelID != "m-quick" || member.RouteGeneration != 3 || member.ConfigurationRevision != 7 {
 		t.Fatalf("child admission would not get member a: %+v", member)
 	}
@@ -70,10 +80,10 @@ func TestPoolTaskReachesChildAdmissionAsChosenMember(t *testing.T) {
 	if plan.taskEffort("") != "low" || plan.taskEffort("max") != "max" {
 		t.Fatalf("effort: pool %q, task-owned must win", plan.taskEffort(""))
 	}
-	if !strings.Contains(logs.String(), "routing.choice") || !strings.Contains(logs.String(), "decision_point=dag_task") || !strings.Contains(logs.String(), "rule=short_plain") {
+	if !strings.Contains(logs.String(), "routing.choice") || !strings.Contains(logs.String(), "decision_point=dag_task") || !strings.Contains(logs.String(), "role=efficient") {
 		t.Fatalf("missing dag_task receipt:\n%s", logs)
 	}
-	task.Spec.Instructions = "/deep please"
+	task.Spec.Instructions = "think hard about this"
 	member, effort, _, _ = s.resolveTaskPool(context.Background(), run, task, poolSnapshot("a", "b"))
 	if member.AccountID != "b" || member.VendorModelID != "m-deep" || effort != "high" {
 		t.Fatalf("deep task: %+v effort=%q", member, effort)

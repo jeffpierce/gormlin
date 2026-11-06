@@ -1,9 +1,9 @@
 import type { ComposerModelOption } from '../shell/composerModelOptionTypes';
-import type { RoutePoolMember, PoolTier } from '../bridge/routePoolsClient';
+import type { RoutePoolMember, PoolRole } from '../bridge/routePoolsClient';
 import { sameRouteModelSelection } from '../bridge/routeModelChoiceClient';
 
 const efforts = ['', 'auto', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
-const effortText = (value: string) => value === '' ? 'Usual effort (chat, agent, Admin)' : value === 'auto' ? 'Auto (chooser picks)' : value;
+const effortText = (value: string) => value === '' ? 'Usual effort (chat, agent, Admin)' : value === 'auto' ? 'Auto (low when efficient, high when capable)' : value;
 
 export function RoutePoolMemberRow({ index, member, options, disabled, onChange, onMove, onRemove }: {
   readonly index: number; readonly member: RoutePoolMember; readonly options: readonly ComposerModelOption[];
@@ -27,9 +27,9 @@ export function RoutePoolMemberRow({ index, member, options, disabled, onChange,
         {!knownEffort && <option value={member.effort}>{member.effort}</option>}
         {efforts.map((value) => <option key={value} value={value}>{effortText(value)}</option>)}
       </select></label>
-    <label>Tier
-      <select disabled={disabled} value={member.tier ?? ''} onChange={(event) => onChange({ ...member, tier: (event.target.value || undefined) as PoolTier | undefined })}>
-        <option value="">Standard (untagged)</option><option value="quick">Quick</option><option value="standard">Standard</option><option value="deep">Deep</option>
+    <label>Role
+      <select disabled={disabled} value={member.role ?? ''} onChange={(event) => onChange({ ...member, role: (event.target.value || undefined) as PoolRole | undefined })}>
+        <option value="">Efficient (untagged)</option><option value="efficient">Efficient</option><option value="capable">Capable</option>
       </select></label>
     <div className="routePools__actions">
       <button type="button" disabled={disabled || index === 0} onClick={() => onMove(-1)}>Move up</button>

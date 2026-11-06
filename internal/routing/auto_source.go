@@ -7,7 +7,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/jeffpierce/gormlin/contracts/catalog"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -18,6 +17,9 @@ type AutoRoute struct {
 	Route         seam.RouteModelIntent
 	ObservationID seam.OpaqueID
 	Models        []seam.ProviderModel
+	// PricingVendor is the pricing source for this route's vendor ("" when
+	// Gormlin reads no published prices for it).
+	PricingVendor string
 	// Listed is false when the route has no model list yet; Cause says why.
 	Listed bool
 	Cause  string
@@ -29,26 +31,33 @@ type AutoInventory interface {
 	AutoRoute(ctx context.Context, choice seam.RouteModelIntent) (AutoRoute, error)
 }
 
+// PriceReader reads one model's published price per PriceBasis from
+// internal/pricing, the one authoritative copy.
+type PriceReader interface {
+	ModelPrice(ctx context.Context, pricingVendor, modelID string) ModelPrice
+}
+
 const maxReportedExclusions = 4096
 
 // AutoSource builds Auto for the Chat menu and for each send from the same
-// inventory read, and reports each left-out model once.
+// inventory and price reads, and reports each left-out model once.
 type AutoSource struct {
 	inventory AutoInventory
+	prices    PriceReader
 	log       *slog.Logger
 	mu        sync.Mutex
 	reported  map[string]struct{}
 }
 
-func NewAutoSource(inventory AutoInventory, log *slog.Logger) *AutoSource {
+func NewAutoSource(inventory AutoInventory, prices PriceReader, log *slog.Logger) *AutoSource {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &AutoSource{inventory: inventory, log: log.With(seam.LogKeyModule, string(seam.ModuleRouting)), reported: map[string]struct{}{}}
+	return &AutoSource{inventory: inventory, prices: prices, log: log.With(seam.LogKeyModule, string(seam.ModuleRouting)), reported: map[string]struct{}{}}
 }
 
-// Read returns Auto for the choice's account route, or an empty Auto whose
-// Cause and Unavailable say exactly why it cannot route.
+// Read returns Auto's members for the choice's account route, or an empty
+// Auto whose Cause and Unavailable say exactly why it cannot route.
 func (s *AutoSource) Read(ctx context.Context, choice seam.RouteModelIntent) AutoView {
 	if s == nil || s.inventory == nil {
 		return emptyAuto(AutoCauseRouteUnavailable, "Auto is unavailable: this session has no provider model inventory.")
@@ -66,12 +75,22 @@ func (s *AutoSource) Read(ctx context.Context, choice seam.RouteModelIntent) Aut
 		view = emptyAuto(AutoCauseNotListed, fmt.Sprintf(
 			"Auto needs this account route's model list, which has not been read yet (%s).", route.Cause))
 	default:
-		view = BuildAuto(route.Route, route.ObservationID, route.Models)
+		view = BuildAuto(route.Route, route.ObservationID, route.Models, func(modelID string) ModelPrice {
+			switch {
+			case route.PricingVendor == "":
+				return ModelPrice{Reason: "no_published_pricing_source_for_vendor"}
+			case s.prices == nil:
+				return ModelPrice{Reason: "pricing_unavailable"}
+			}
+			return s.prices.ModelPrice(ctx, route.PricingVendor, modelID)
+		})
+		view.PricingVendor = route.PricingVendor
 		s.reportExclusions(choice, view.Excluded)
 	}
 	s.log.Debug("routing: auto view", "account_id", choice.AccountID, "route_instance_id", choice.RouteInstanceID,
-		"execution_mode", choice.ExecutionMode, "observation_id", route.ObservationID, "members", memberTiers(view.Pool),
-		"excluded", len(view.Excluded), "cause", view.Cause, "tier_source", view.TierSource)
+		"execution_mode", choice.ExecutionMode, "observation_id", route.ObservationID, "pricing_vendor", route.PricingVendor,
+		"members", memberRoles(view.Pool), "prices", priceText(view.Prices), "excluded", len(view.Excluded),
+		"cause", view.Cause, "price_basis", PriceBasis)
 	return view
 }
 
@@ -91,15 +110,24 @@ func (s *AutoSource) reportExclusions(choice seam.RouteModelIntent, excluded []A
 		s.reported[key] = struct{}{}
 		s.log.Info("routing: auto leaves out model", "receipt", true, "decision_point", "auto_members",
 			"vendor_model_id", item.ModelID, "reason", item.Reason, "account_id", choice.AccountID,
-			"route_instance_id", choice.RouteInstanceID, "tier_source", catalog.ModelTierSource)
+			"route_instance_id", choice.RouteInstanceID, "role_source", RoleSourceAutoPrice)
 	}
 }
 
-// memberTiers is "tier=model(tier source)" per member, for logs and receipts.
-func memberTiers(pool Pool) string {
+// memberRoles is "role=model(role source)" per member, for logs and receipts.
+func memberRoles(pool Pool) string {
 	parts := make([]string, 0, len(pool.Members))
 	for i, member := range pool.Members {
-		parts = append(parts, fmt.Sprintf("%s=%s(%s)", member.EffectiveTier(), member.Route.VendorModelID, MemberTierSource(pool, i)))
+		parts = append(parts, fmt.Sprintf("%s=%s(%s)", member.EffectiveRole(), member.Route.VendorModelID, MemberRoleSource(pool, i)))
+	}
+	return strings.Join(parts, ",")
+}
+
+// priceText is "model=in+out" per Auto member, for logs.
+func priceText(prices []AutoMemberPrice) string {
+	parts := make([]string, 0, len(prices))
+	for _, price := range prices {
+		parts = append(parts, fmt.Sprintf("%s=%s+%s", price.ModelID, price.InputPerMillion, price.OutputPerMillion))
 	}
 	return strings.Join(parts, ",")
 }

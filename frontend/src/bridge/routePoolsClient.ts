@@ -1,12 +1,15 @@
 import { SchemaPools } from './generated/routePools.gen';
-import type { AutoView, Member, Pool, PoolsReply, PoolsRequest, RouteModelIntent } from './generated/routePools.gen';
+import type { AutoView, DeciderStatus, Member, Pool, PoolsReply, PoolsRequest, RouteModelIntent } from './generated/routePools.gen';
 
-export type { PoolTier } from './generated/routePools.gen';
-/** One exact account, route and model (the same fields a model chip choice carries), its effort and its tier. */
+export type { PoolRole } from './generated/routePools.gen';
+/** One exact account, route and model (the same fields a model chip choice carries), its effort and its role. */
 export type RoutePoolMember = Member;
 export type RoutePool = Pool;
-/** Auto for one account route: at most one member per tier, or the exact reason it cannot route. */
+/** Auto for one account route: its efficient and capable members by published price, the decision model's status,
+ * or the exact reason it cannot route. */
 export type RouteAutoView = AutoView;
+/** The local decision model (tev1 on the operator's Ollama): ready, or why not, and the latest Download. */
+export type RouteDeciderStatus = DeciderStatus;
 
 type Request = (kind: string, schema: string, payload: Record<string, unknown>, replies: readonly string[], deadlineMs?: number) => Promise<unknown>;
 
@@ -31,6 +34,12 @@ export function routePoolsRequests(request: Request) {
       const reply = await ask('query', { action: 'auto', route_model: choice });
       if (!reply.auto) throw new Error('the host reply carried no Auto view');
       return reply.auto;
+    },
+    /** The operator's Download action: the host starts pulling the pinned decision model through the local Ollama. */
+    routePoolPullDecisionModel: async (): Promise<RouteDeciderStatus> => {
+      const reply = await ask('command', { action: 'pull_decision_model', command_id: crypto.randomUUID() });
+      if (!reply.decider) throw new Error('the host reply carried no decision model status');
+      return reply.decider;
     },
   };
 }

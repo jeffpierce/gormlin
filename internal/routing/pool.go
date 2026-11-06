@@ -1,7 +1,7 @@
-// Package routing is the route-pool chooser: a pool is a named, ordered list of
-// exact members (account, route, model, effort), and the chooser picks one
-// member per accepted user message by deterministic rules. It makes no model
-// call. See README.md for the rules.
+// Package routing is route pools and Auto: a pool is a named, ordered list of
+// exact members (account, route, model, effort, role), and for each accepted
+// message a local decision model (Tev1 on the operator's Ollama) decides
+// whether the efficient or the capable role answers it. See README.md.
 package routing
 
 import (
@@ -12,20 +12,23 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// PoolTier is the tier a member serves; empty means standard.
-type PoolTier string
+// PoolRole is the role a member serves; empty means efficient.
+type PoolRole string
 
 // FailureMode is what a pool does when the chosen member cannot run; empty
 // means fail.
 type FailureMode string
 
 const (
-	// EffortAuto lets the chooser pick the member's effort from the tier.
+	// EffortAuto lets the decided role pick the member's effort: low for
+	// efficient, high for capable.
 	EffortAuto = "auto"
 
-	TierQuick    PoolTier = "quick"
-	TierStandard PoolTier = "standard"
-	TierDeep     PoolTier = "deep"
+	// RoleEfficient answers what a fast low-cost model fully handles;
+	// RoleCapable answers what needs the strongest model. The decision model
+	// chooses one per message (decide.go).
+	RoleEfficient PoolRole = "efficient"
+	RoleCapable   PoolRole = "capable"
 
 	// OnFailureFail is the default: a member that cannot run fails the turn.
 	OnFailureFail FailureMode = "fail"
@@ -44,16 +47,16 @@ type Member struct {
 	Route seam.RouteModelIntent `json:"route_model"`
 	// Effort is "" (inherit the usual effort sources), "auto", or a level.
 	Effort string `json:"effort,omitempty"`
-	// Tier is "quick", "standard" or "deep"; empty means standard.
-	Tier PoolTier `json:"tier,omitempty"`
+	// Role is "efficient" or "capable"; empty means efficient.
+	Role PoolRole `json:"role,omitempty"`
 }
 
-// EffectiveTier is the member's tier with the empty default applied.
-func (m Member) EffectiveTier() PoolTier {
-	if m.Tier == "" {
-		return TierStandard
+// EffectiveRole is the member's role with the empty default applied.
+func (m Member) EffectiveRole() PoolRole {
+	if m.Role == "" {
+		return RoleEfficient
 	}
-	return m.Tier
+	return m.Role
 }
 
 // Pool is a named list of members in tie-break order.
@@ -84,10 +87,10 @@ func (p Pool) Validate() error {
 		if m.Route.IsPool() || !m.Route.SelectionComplete() {
 			return fmt.Errorf("pool %q member %d: must name one exact account, route and model", p.Name, i+1)
 		}
-		switch m.Tier {
-		case "", TierQuick, TierStandard, TierDeep:
+		switch m.Role {
+		case "", RoleEfficient, RoleCapable:
 		default:
-			return fmt.Errorf("pool %q member %d: tier %q is not quick, standard or deep", p.Name, i+1, m.Tier)
+			return fmt.Errorf("pool %q member %d: role %q is not efficient or capable", p.Name, i+1, m.Role)
 		}
 		if m.Effort != "" && m.Effort != EffortAuto && (!seam.ValidReasoningEffort(m.Effort)) {
 			return fmt.Errorf("pool %q member %d: effort %q is not a valid level", p.Name, i+1, m.Effort)

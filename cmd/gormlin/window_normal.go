@@ -125,7 +125,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 		adapters, resolvers = buildProviderRegistries(d.cfg, w.registry, w.log)
 	}
 	questions, secretInput := composeAskUser(w.registry)
-	planService, pools := composePlan(w.registry, d.configAuthority, w.log), composeRoutingPools(d, w)
+	planService, pools := composePlan(w.registry, d.configAuthority, w.log), composeRoutingPools(d, w, prices)
 	cfg := message.Config{
 		PolicyParks:               true,
 		SecretInput:               secretInput,
@@ -202,7 +202,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 		return nil, err
 	}
 	agentLifecycle := w.registerConversationTools(d, authority, goalHost, teamsInventory, palace, teamsHost, toastDelivery.store)
-	dagStore, producerFactory, err := w.composeDAGStore(d, authority.IsOperatorWaiting, authority.ResolveWorkspaceSelection)
+	dagStore, producerFactory, err := w.composeDAGStore(d, pools, authority.IsOperatorWaiting, authority.ResolveWorkspaceSelection)
 	if err != nil {
 		return nil, err
 	}
