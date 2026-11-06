@@ -52,9 +52,13 @@ func TestCancelBeforeStart(t *testing.T) {
 		t.Fatal("timed out waiting for job1 dispatch to start")
 	}
 
-	// job2 is admitted but the worker cannot reach it yet: it is queued, not
-	// dispatched.
-	sink2 := &fakeSink{}
+	// job2 is cancelled from inside its own Accepted callback: Send has not
+	// returned, so the job is not yet released to dispatch (its ready gate
+	// closes when Send returns) and cannot have started. Cancelling after Send
+	// returns races the dispatch loop, which runs admitted jobs concurrently,
+	// so that ordering sees effect_unobserved whenever the machine is loaded.
+	sink2 := &cancelOnAcceptSink{fakeSink: &fakeSink{}}
+	sink2.cancel = func(id seam.OpaqueID) (seam.CancelOutcome, error) { return a.Cancel(context.Background(), id) }
 	accepted2, err := a.Send(context.Background(), newTestCommand(conversationID, headID, 1), sink2)
 	if err != nil {
 		t.Fatalf("Send job2: %v", err)
@@ -62,8 +66,7 @@ func TestCancelBeforeStart(t *testing.T) {
 	if accepted2.State != seam.AcceptanceAccepted {
 		t.Fatalf("job2 accepted.State = %v, want accepted", accepted2.State)
 	}
-
-	outcome, err := a.Cancel(context.Background(), accepted2.OperationID)
+	outcome, err := sink2.outcome, sink2.cancelErr
 	if err != nil {
 		t.Fatalf("Cancel: %v", err)
 	}
@@ -143,4 +146,18 @@ func TestAdapterTerminalLost(t *testing.T) {
 
 	t.Logf("PASS adapter terminal-lost: accepted=%s result_outcome=%s error_code=%s receipt_actual_binding=%s",
 		accepted.OperationID, results[0].Outcome, errs[0].Error.Code, rec.ActualBinding.ModelBindingID)
+}
+
+// cancelOnAcceptSink cancels its own operation when Accepted is delivered, the
+// one point where the job is admitted but provably not yet released to dispatch.
+type cancelOnAcceptSink struct {
+	*fakeSink
+	cancel    func(seam.OpaqueID) (seam.CancelOutcome, error)
+	outcome   seam.CancelOutcome
+	cancelErr error
+}
+
+func (s *cancelOnAcceptSink) Accepted(ev seam.Accepted) error {
+	s.outcome, s.cancelErr = s.cancel(ev.OperationID)
+	return s.fakeSink.Accepted(ev)
 }
