@@ -178,6 +178,29 @@ func (s *Store) AgentDefEntries(ctx context.Context, id seam.OpaqueID) ([]Memory
 	return agentDefsFor(ctx, view, string(id)), nil
 }
 
+// AllAgentDefEntries returns every active agent_def entry, for every agent, in
+// any format. Boot converts each old-shape one (cmd/gormlin
+// standing_agent_old_shape.go); converting only the default agent's left
+// Jeff's "prime" refused on every boot from 2026-10-27 to 2026-11-06.
+func (s *Store) AllAgentDefEntries(ctx context.Context) ([]Memory, error) {
+	if s == nil {
+		return nil, agentEntryError("palace_unavailable", "The Palace is unavailable.")
+	}
+	view, err := s.AcquireView(ctx, AgentsDatabase)
+	if err != nil {
+		return nil, err
+	}
+	defer view.Release()
+	var defs []Memory
+	_ = view.EachMemory(ctx, func(memory Memory) bool {
+		if memory.MemoryType == "agent_def" && !memory.IsArchived {
+			defs = append(defs, memory)
+		}
+		return true
+	})
+	return defs, nil
+}
+
 func toolsPtr(list []string) *[]string {
 	if list == nil {
 		return nil
