@@ -4,20 +4,20 @@ import "testing"
 
 // ChooseByCost: the cheapest priced candidate wins (exact decimals), a tie
 // goes to the lower level; with nothing priced the level's own member stands
-// and the report says why. The decided level keeps setting the effort.
+// and the report says why. The judged effort applies to the model that runs.
 func TestChooseByCostTakesTheCheapestPricedCandidate(t *testing.T) {
 	pool := Pool{ID: AutoPoolID, Name: AutoPoolName, Members: []Member{
 		{Level: intp(0), Effort: EffortAuto}, {Level: intp(1), Effort: EffortAuto}, {Level: intp(2), Effort: EffortAuto}, {Level: intp(3), Effort: EffortAuto}}}
 	for i, model := range []string{"haiku", "sonnet", "opus", "fable"} {
 		pool.Members[i].Route.VendorModelID = model
 	}
-	level, _ := Pick(pool, 1, 0, nil)
+	level, _ := Pick(pool, 1, "high", 0, nil)
 	report := CostReport{Candidates: []CandidateCost{
 		{Member: 1, Model: "sonnet", Level: 1, CostUSD: "0.153"},
 		{Member: 2, Model: "opus", Level: 2, Warm: true, TTL: "5m", CostUSD: "0.0480"},
 		{Member: 3, Model: "fable", Level: 3, Unpriced: "pricing_rate_missing:cache_write_5m"}}}
 	d := ChooseByCost(pool, level, report)
-	if d.Chosen != 2 || d.ChosenBy != ChosenByCacheCost || d.Selection != SelectCacheCost || d.Level != 1 || d.Effort != "low" || d.Order[0] != 2 {
+	if d.Chosen != 2 || d.ChosenBy != ChosenByCacheCost || d.Selection != SelectCacheCost || d.Level != 1 || d.Effort != "high" || d.Order[0] != 2 {
 		t.Fatalf("decision = %+v", d)
 	}
 	if got := report.CandidatesText(); got != "[sonnet:1:cold:0.153,opus:2:warm:0.0480,fable:3:cold:unpriced]" {

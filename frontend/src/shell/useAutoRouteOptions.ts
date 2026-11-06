@@ -51,7 +51,11 @@ function rereadMs(view: RouteAutoView | undefined, selected: boolean): number | 
   return selected && !view.decider.ready ? 10000 : undefined;
 }
 
-const megabytes = (bytes: number) => `${Math.floor(bytes / 1_000_000)} MB`;
+const downloadSize = (bytes: number) => (bytes >= 1_000_000_000 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.floor(bytes / 1_000_000)} MB`);
+/** Where the decision model's memory goes, from the host: it is asked to stay loaded (keep_alive -1), so Auto never pays the cold start. */
+const residencyText = (decider: RouteDeciderStatus) => (decider.resident_bytes
+  ? `The model stays loaded in Ollama, holding ${downloadSize(decider.resident_bytes)} of memory.`
+  : `The model loads on the first message, then stays loaded in Ollama (more than its ${downloadSize(decider.download_bytes)} download).`);
 
 function downloadAction(decider: RouteDeciderStatus, start: () => void): ComposerModelRowAction | undefined {
   const pull = decider.pull;
@@ -59,7 +63,7 @@ function downloadAction(decider: RouteDeciderStatus, start: () => void): Compose
     const done = pull.total_bytes ? ` ${Math.floor(((pull.completed_bytes ?? 0) * 100) / pull.total_bytes)}%` : '';
     return { label: `Downloading ${decider.model}… ${pull.status ?? ''}${done}`.trim(), busy: true, run: () => undefined };
   }
-  return decider.can_download ? { label: `Download ${decider.model} (${megabytes(decider.download_bytes)})`, run: start } : undefined;
+  return decider.can_download ? { label: `Download ${decider.model} (${downloadSize(decider.download_bytes)})`, run: start } : undefined;
 }
 
 function levelText(view: RouteAutoView): string {
@@ -85,7 +89,7 @@ function autoOption(base: AutoBase | null, read: AutoRead | undefined, view: Pro
     return { ...row, unavailableReason: (auto.unavailable || 'Auto has no model to choose from on this account.') + failed,
       rowAction: downloadAction(auto.decider, download) };
   }
-  return { ...row, modelNote: `${auto.decider.model} picks the lowest level per message; the cheapest model at or above it runs, cache counted: ${levelText(auto)}` };
+  return { ...row, modelNote: `${auto.decider.model} picks the lowest level per message; the cheapest model at or above it runs, cache counted: ${levelText(auto)}. ${residencyText(auto.decider)}` };
 }
 
 /** The chat menu's Auto rows, one per account route (autoBases). The host builds each (routing.Pools.Auto) from that

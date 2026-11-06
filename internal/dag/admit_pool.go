@@ -98,7 +98,7 @@ func (s *Store) resolveTaskPool(ctx context.Context, run *runDoc, task *taskDoc,
 			}
 			return fail(routing.DeciderRequestFailed, "The decision model could not decide this task's level.")
 		}
-		if decision, err = routing.Pick(pool, verdict.Level, 0, nil); err != nil {
+		if decision, err = routing.Pick(pool, verdict.Level, verdict.Effort, 0, nil); err != nil {
 			return fail("task_pool_empty", "The task's route pool has no members.")
 		}
 	}
@@ -109,7 +109,7 @@ func (s *Store) resolveTaskPool(ctx context.Context, run *runDoc, task *taskDoc,
 		coordinate := seam.RouteModelCoordinate{RouteModelIntent: member.Route, ObservationProvenance: seam.RouteModelObservationUnavailable}
 		current, err := s.checkPoolMember(ctx, snapshot, coordinate)
 		if err == nil {
-			effort := routing.EffortAsResolved(member, decision.Level).Value
+			effort := routing.EffortAsResolved(member, decision.JudgedEffort).Value
 			return poolChoice{Member: current, Effort: effort, Notes: notes, Level: decision.Level, Account: string(member.Route.AccountID), Model: member.Route.VendorModelID}, nil
 		}
 		reason := poolCause(err)

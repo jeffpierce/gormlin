@@ -54,8 +54,13 @@ type DeciderStatus struct {
 	OllamaVersion string `json:"ollama_version,omitempty"`
 	FoundDigest   string `json:"found_digest,omitempty"`
 	// CanDownload is true when the operator's Download action can fix Cause.
-	CanDownload bool         `json:"can_download"`
-	Pull        *DeciderPull `json:"pull,omitempty"`
+	CanDownload bool `json:"can_download"`
+	// KeepAlive is what Gormlin asks Ollama to keep the model loaded for (-1: until
+	// Ollama quits); ResidentBytes is what Ollama holds for it right now (/api/ps
+	// size), 0 while it is not loaded.
+	KeepAlive     int          `json:"keep_alive"`
+	ResidentBytes int64        `json:"resident_bytes,omitempty"`
+	Pull          *DeciderPull `json:"pull,omitempty"`
 }
 
 // DeciderPull is the latest operator-started download of the decision model.
@@ -106,15 +111,19 @@ type Verdict struct {
 	P          [Levels]float64
 	Score      float64
 	Confidence float64
-	// LatencyMS is the whole decision (both requests, in parallel);
-	// WorkLatencyMS and TierLatencyMS are each request's own.
-	LatencyMS     int64
-	WorkLatencyMS int64
-	TierLatencyMS int64
-	TimeoutMS     int64
-	ModelLoaded   bool
-	Model         string
-	Digest        string
+	// EffortP is p(each of EffortLevels) and Effort its argmax (EffortOf).
+	EffortP [len(EffortLevels)]float64
+	Effort  string
+	// LatencyMS is the whole decision (all requests, in parallel);
+	// WorkLatencyMS, TierLatencyMS and EffortLatencyMS are each request's own.
+	LatencyMS       int64
+	WorkLatencyMS   int64
+	TierLatencyMS   int64
+	EffortLatencyMS int64
+	TimeoutMS       int64
+	ModelLoaded     bool
+	Model           string
+	Digest          string
 }
 
 // DecisionRule names LevelFor in receipts; Gate says which part decided.
@@ -134,6 +143,18 @@ func LevelFor(workP float64, p [Levels]float64) (int, string) {
 		return 0, GateWorkBelowHalf
 	}
 	return ScoreLevel(p), GateScore
+}
+
+// EffortOf is the one effort rule: the effort with the highest probability
+// (an exact tie goes to the lower effort). It does not read the level.
+func EffortOf(p [len(EffortLevels)]float64) string {
+	best := 0
+	for i := 1; i < len(p); i++ {
+		if p[i] > p[best] {
+			best = i
+		}
+	}
+	return EffortLevels[best]
 }
 
 // ScoreLevel is the score question's level: the one with the highest

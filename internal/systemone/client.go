@@ -78,7 +78,7 @@ func New(cfg Config) *Client {
 
 func (c *Client) pinned(base string) routing.DeciderStatus {
 	return routing.DeciderStatus{Model: routing.DecisionModel, Digest: c.digest, DownloadBytes: routing.DecisionModelBytes,
-		DigestSource: c.digestSource, OllamaURL: base}
+		DigestSource: c.digestSource, OllamaURL: base, KeepAlive: routing.DecisionKeepAlive}
 }
 
 // Status reads Ollama's version and the pinned model's presence. It changes
@@ -122,6 +122,7 @@ func (c *Client) Status(ctx context.Context) routing.DeciderStatus {
 			routing.DecisionModel, shortDigest(found), shortDigest(c.digest))
 	default:
 		out.Ready = true
+		out.ResidentBytes = c.residency(ctx).Bytes
 	}
 	return c.noted(out)
 }
@@ -165,19 +166,40 @@ func (c *Client) tagDigest(ctx context.Context) (string, error) {
 	return "", nil
 }
 
-// loaded reports whether Ollama lists the pinned model as loaded (/api/ps).
-func (c *Client) loaded(ctx context.Context) bool {
-	var ps tagList
+// resident is what Ollama's /api/ps lists for the pinned model.
+type resident struct {
+	Loaded    bool
+	Bytes     int64
+	VRAMBytes int64
+	ExpiresAt string
+}
+
+// residency reads whether Ollama lists the pinned model as loaded (/api/ps),
+// how much memory it holds and when it would be unloaded.
+func (c *Client) residency(ctx context.Context) resident {
+	var ps struct {
+		Models []struct {
+			Name      string `json:"name"`
+			Model     string `json:"model"`
+			Digest    string `json:"digest"`
+			Size      int64  `json:"size"`
+			SizeVRAM  int64  `json:"size_vram"`
+			ExpiresAt string `json:"expires_at"`
+		} `json:"models"`
+	}
 	if err := c.getJSON(ctx, "/api/ps", 1<<20, &ps); err != nil {
-		return false
+		return resident{}
 	}
 	for _, model := range ps.Models {
 		if (model.Name == routing.DecisionModel || model.Model == routing.DecisionModel) && "sha256:"+strings.TrimPrefix(model.Digest, "sha256:") == c.digest {
-			return true
+			return resident{Loaded: true, Bytes: model.Size, VRAMBytes: model.SizeVRAM, ExpiresAt: model.ExpiresAt}
 		}
 	}
-	return false
+	return resident{}
 }
+
+// loaded reports whether Ollama lists the pinned model as loaded.
+func (c *Client) loaded(ctx context.Context) bool { return c.residency(ctx).Loaded }
 
 func (c *Client) getJSON(ctx context.Context, path string, limit int64, into any) error {
 	ctx, cancel := context.WithTimeout(ctx, statusTimeout)
@@ -220,6 +242,11 @@ func shortDigest(digest string) string {
 	return digest
 }
 
-func sizeText(bytes int64) string { return fmt.Sprintf("%d MB", bytes/1_000_000) }
+func sizeText(bytes int64) string {
+	if bytes >= 1_000_000_000 {
+		return fmt.Sprintf("%.1f GB", float64(bytes)/1e9)
+	}
+	return fmt.Sprintf("%d MB", bytes/1_000_000)
+}
 
 var _ routing.Decider = (*Client)(nil)

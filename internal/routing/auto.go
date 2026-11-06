@@ -112,7 +112,7 @@ func BuildAuto(route seam.RouteModelIntent, observationID seam.OpaqueID, routeVe
 	}
 	for i := range view.Levels {
 		if view.Levels[i].Model == "" {
-			if d, err := Pick(view.Pool, i, 0, nil); err == nil {
+			if d, err := Pick(view.Pool, i, "", 0, nil); err == nil {
 				view.Levels[i].AnsweredBy = view.Pool.Members[d.Chosen].Route.VendorModelID
 			}
 		}

@@ -3,7 +3,7 @@ import type { RoutePoolMember } from '../bridge/routePoolsClient';
 import { sameRouteModelSelection } from '../bridge/routeModelChoiceClient';
 
 const efforts = ['', 'auto', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
-const effortText = (value: string) => value === '' ? 'Usual effort (chat, agent, Admin)' : value === 'auto' ? 'Auto (low for levels 0-1, medium for 2, high for 3)' : value;
+const effortText = (value: string) => value === '' ? 'Usual effort (chat, agent, Admin)' : value === 'auto' ? 'Auto (judged per message: low, medium, high or xhigh)' : value;
 /** The decision model's levels (internal/routing question.go). */
 const levels = ['0 · implement', '1 · reconcile', '2 · join', '3 · plan'] as const;
 

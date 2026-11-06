@@ -24,29 +24,30 @@ func samplePool() Pool {
 func TestPickPrefersImageCapableMembers(t *testing.T) {
 	pool := Pool{Name: "p", Members: []Member{member("text-only", 2, ""), member("vision", 2, "")}}
 	noImage := func(i int) bool { return i == 0 }
-	d, _ := Pick(pool, 2, 1, noImage)
+	d, _ := Pick(pool, 2, "", 1, noImage)
 	if d.Chosen != 1 || !strings.HasSuffix(d.Selection, suffixImageFilter) {
 		t.Fatalf("image turn must skip the member that reports no image input: %+v", d)
 	}
-	d, _ = Pick(pool, 2, 1, func(int) bool { return true })
+	d, _ = Pick(pool, 2, "", 1, func(int) bool { return true })
 	if d.Chosen != 0 || !strings.HasSuffix(d.Selection, suffixNoImage) {
 		t.Fatalf("all-no-image pool must still choose by order and say so: %+v", d)
 	}
-	d, _ = Pick(pool, 2, 0, func(int) bool { t.Fatal("modalities read without images"); return true })
+	d, _ = Pick(pool, 2, "", 0, func(int) bool { t.Fatal("modalities read without images"); return true })
 	if d.Chosen != 0 {
 		t.Fatalf("no images, no filter: %+v", d)
 	}
 	// No member at the decided level: the nearest level answers (the lower on a tie) and says so.
 	pool = Pool{Name: "p", Members: []Member{member("low", 0, EffortAuto), member("high", 3, EffortAuto)}}
 	for level, want := range []int{0, 0, 1, 1} {
-		d, _ = Pick(pool, level, 0, nil)
+		d, _ = Pick(pool, level, "xhigh", 0, nil)
 		exact := d.Selection == SelectLevelMember
 		if d.Chosen != want || exact != (level == 0 || level == 3) {
 			t.Fatalf("level %d: %+v, want member %d", level, d, want)
 		}
 	}
-	if d.Effort != "high" {
-		t.Fatalf("level 3 auto effort = %q", d.Effort)
+	// Effort "auto" is the effort the decision model judged, whatever the level.
+	if d.Effort != "xhigh" || d.EffortSource != EffortAuto || d.JudgedEffort != "xhigh" {
+		t.Fatalf("auto effort = %q (%s)", d.Effort, d.EffortSource)
 	}
 }
 
