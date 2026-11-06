@@ -169,17 +169,16 @@ printf 'Bundle build: %s (%s), identity %s\n' \
 
 # Sign nested code from the inside out so macOS seals the completed bundle
 # resources. GORMLIN_MACOS_SIGN_IDENTITY names a Developer ID Application
-# identity (for example "Developer ID Application: Name (TEAMID)"). A stable
-# identity keeps the Keychain item that protects the browser profile readable
-# across rebuilds, so Chromium prompts once and the real Keychain is used. With
-# no identity the build is ad-hoc signed: the Keychain grants do not survive a
-# rebuild, so run such a build with --browser-mock-keychain (the cef.host.start
-# receipt reports it).
+# identity (for example "Developer ID Application: Name (TEAMID)"). With no
+# identity the build is ad-hoc signed and the Keychain knows it only by its
+# cdhash; each build then recreates the browser profile's Keychain item itself
+# from Gormlin's own copy before CEF starts (package safestorage), so no build
+# asks for the login password. The cef.host.start receipt names the item.
 sign_identity=${GORMLIN_MACOS_SIGN_IDENTITY:-}
 if [ -n "$sign_identity" ]; then
     printf 'Signing with identity: %s\n' "$sign_identity"
 else
-    printf 'GORMLIN_MACOS_SIGN_IDENTITY is not set: ad-hoc signing; run this build with --browser-mock-keychain\n'
+    printf 'GORMLIN_MACOS_SIGN_IDENTITY is not set: ad-hoc signing\n'
 fi
 sign_code() {
     if [ -n "$sign_identity" ]; then

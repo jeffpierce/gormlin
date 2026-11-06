@@ -32,6 +32,10 @@ type ProfileStore struct {
 	// Cause explains a weaker store: the explicit flag, or why the Secret
 	// Service was unavailable. Empty for the strong stores.
 	Cause string
+	// KeyItem, KeyHolder and KeyOutcome name, on macOS, the Keychain item
+	// Chromium reads, where its password is held and how this boot made the
+	// item readable without a prompt (package safestorage).
+	KeyItem, KeyHolder, KeyOutcome string
 }
 
 // PrepareProfileStore picks the profile store for this platform and exports it

@@ -13,7 +13,7 @@ import (
 
 func registerProfileFlags(fs *flag.FlagSet, flags *cliFlags) {
 	fs.StringVar(&flags.dataRoot, "data-root", "", "data root directory (default: Windows %LOCALAPPDATA%\\Gormlin; macOS/Linux ~/.gormlin)")
-	fs.BoolVar(&flags.browserMockKeychain, "browser-mock-keychain", false, "macOS only: protect the browser profile with Chromium's mock Keychain (a fixed key) instead of the real Keychain, for unsigned local builds; reported in the cef.host.start receipt")
+	fs.BoolVar(&flags.browserMockKeychain, "browser-mock-keychain", false, "macOS only: protect the browser profile with Chromium's mock Keychain (a fixed key, effectively plaintext) instead of the real Keychain; reported in the cef.host.start receipt")
 	fs.StringVar(&flags.netLog, "net-log", "", "write Chromium's NetLog (default capture mode, no bytes) for this session to the absolute FILE, e.g. C:/logs/net.json or /tmp/net.json; named in the cef.host.start receipt")
 	fs.StringVar(&flags.adoptProfileFrom, "adopt-profile-from", "", "copy an existing Gormlin profile into the launch root, preserving the source and any initialized destination")
 }

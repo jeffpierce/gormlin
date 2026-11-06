@@ -41,8 +41,10 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/sha256"
+	"log/slog"
 	"strconv"
 	"sync"
+	"time"
 	"unsafe"
 )
 
@@ -59,7 +61,14 @@ func recoverLegacyProviderMaterial(value []byte) ([]byte, error) {
 		allowPrompt = 0
 	}
 	key := make([]byte, 32)
+	started := time.Now()
 	status := int(C.legacy_material_key_read((*C.uint8_t)(unsafe.Pointer(&key[0])), allowPrompt))
+	// The one in-process Keychain read the credential authority makes; the item
+	// is not /usr/bin/security's, so a build other than its creator may be asked.
+	slog.Default().Info("credential.keychain", "module", "credential", "receipt", true,
+		"store", "macOS Keychain", "op", "read", "service", "com.spectrumgamecreations.gormlin.provider-material.v1",
+		"account", "local-protection-key", "ms", time.Since(started).Milliseconds(), "status", status,
+		"ui_allowed", allowPrompt == 1)
 	if status != int(C.errSecSuccess) {
 		zeroMaterial(key)
 		cause := "legacy_keychain_status_" + statusString(status)

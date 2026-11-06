@@ -2,6 +2,7 @@
 
 #include "shim_internal.h"
 #include "shim_display_loader.h"
+#include "shim_keychain_darwin.h"
 #include "shim_signal.h"
 
 #include <crt_externs.h>
@@ -201,6 +202,7 @@ int shim_start(const unsigned short* content, int content_len,
   shim_set_str(&settings.cache_path, content, content_len);
   shim_set_str(&settings.root_cache_path, root, root_len);
   shim_set_str(&settings.log_file, log_file, log_len);
+  shim_apply_keychain_names(&settings);
   if (!shim_mac_app_init()) return -6;
   g_app->base.add_ref(&g_app->base);
   shim_signal_capture();
