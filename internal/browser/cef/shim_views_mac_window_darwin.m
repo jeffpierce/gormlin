@@ -3,10 +3,8 @@
 #import <AppKit/AppKit.h>
 #include <pthread.h>
 #include <stdint.h>
-#include <stdio.h>
 #include "shim_views_private.h"
 #include "shim_mac_key_route.h"
-#include "shim_mac_page_window.h"
 
 extern void goCefLiveResizeEvent(int kind, unsigned long long gesture_id,
                                  int in_live_resize, double width_points,
@@ -84,41 +82,6 @@ static void install_live_resize_observer(void) {
                  name:NSWindowDidEndLiveResizeNotification object:nil];
 }
 
-/* On macOS the shell window is Chrome style so it can hold the selected
- * normal page's Chrome BrowserView in its own NSWindow (CEF 156: an Alloy
- * window hosts only Alloy BrowserViews; a Chrome window hosts both, at most
- * one Chrome). The shell BrowserView stays Alloy (shim_views.c); Windows and
- * Linux keep the Alloy window. */
-static cef_runtime_style_t CEF_CALLBACK shell_window_style(cef_window_delegate_t* self) {
-  (void)self;
-  return CEF_RUNTIME_STYLE_CHROME;
-}
-
-/* The Mac shell is a titled AppKit window with standard buttons (frameless
- * answers 0 here). Chrome style may hand over a full-size-content, hidden
- * title frame; put back today's titled frame and record what CEF gave. */
-static void normalize_shell_frame(cef_window_t* window, NSWindow* native) {
-  unsigned long was = (unsigned long)[native styleMask];
-  int full = (was & NSWindowStyleMaskFullSizeContentView) != 0;
-  int transparent = [native titlebarAppearsTransparent] ? 1 : 0;
-  int hidden = [native titleVisibility] == NSWindowTitleHidden;
-  if (full) [native setStyleMask:[native styleMask] & ~NSWindowStyleMaskFullSizeContentView];
-  if (transparent) [native setTitlebarAppearsTransparent:NO];
-  if (hidden) [native setTitleVisibility:NSWindowTitleVisible];
-  NSRect frame = [native frame], content = [native contentLayoutRect];
-  char detail[360];
-  snprintf(detail, sizeof(detail),
-      "runtime_style=%d(1=chrome,2=alloy) class=%s style_mask=%lu was_style_mask=%lu"
-      " was_full_size_content=%d was_titlebar_transparent=%d was_title_hidden=%d"
-      " frame=%.0fx%.0f content_layout=%.0f,%.0f,%.0fx%.0f sharing=%lu",
-      window->get_runtime_style ? (int)window->get_runtime_style(window) : -1,
-      [NSStringFromClass([native class]) UTF8String], (unsigned long)[native styleMask], was,
-      full, transparent, hidden, NSWidth(frame), NSHeight(frame), NSMinX(content),
-      NSMinY(content), NSWidth(content), NSHeight(content), (unsigned long)[native sharingType]);
-  shim_mac_page_receipt("shell_window_style", 0, 0, (long)[native windowNumber], 0, 0, 0, 0,
-                        detail);
-}
-
 static int CEF_CALLBACK with_standard_window_buttons(
     cef_window_delegate_t* self, cef_window_t* window) {
   (void)self;
@@ -155,7 +118,6 @@ static void CEF_CALLBACK window_created(cef_window_delegate_t* self,
         minimize != nil && ![minimize isHidden], minimize != nil && [minimize isEnabled],
         zoom != nil && ![zoom isHidden], zoom != nil && [zoom isEnabled],
         ([native collectionBehavior] & NSWindowCollectionBehaviorFullScreenPrimary) != 0);
-  normalize_shell_frame(window, native);
 }
 
 static void CEF_CALLBACK fullscreen_transition(
@@ -172,13 +134,10 @@ static void CEF_CALLBACK fullscreen_transition(
 void shim_mac_live_resize_window_destroyed(void) {
   g_live_resize_window_identity = NULL;
   g_live_resize_active = NO;
-  shim_mac_stage_shell_destroyed();
 }
 
-/* Called by shim_create_shell_window after the shared delegate fields. */
 void shim_mac_views_install_window_callbacks(cef_window_delegate_t* delegate) {
   if (delegate == NULL) return;
-  delegate->get_window_runtime_style = shell_window_style;
   delegate->with_standard_window_buttons = with_standard_window_buttons;
   delegate->on_window_created = window_created;
   delegate->on_window_fullscreen_transition = fullscreen_transition;

@@ -44,14 +44,7 @@ void shim_mac_shell_key_install(void) {
       NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown | NSEventMaskOtherMouseDown
       handler:^NSEvent*(NSEvent* event) {
     NSWindow* sw = shell_window();
-    if (!sw || [event window] != sw || [sw isKeyWindow]) return event;
-    /* A click on the page on the shell stage keys the window through AppKit
-     * and focuses the page; it is not a shell click. A click in a hole is. */
-    if (shim_mac_stage_hit(event))
-      shim_mac_page_receipt("shell_key", g_shell_handle, 0, (long)[sw windowNumber], 0, 0, 0, 0,
-                            "why=mouse_down_on_stage_page shell_focus_skipped=1");
-    else
-      shim_mac_shell_take_key("mouse_down");
+    if (sw && [event window] == sw && ![sw isKeyWindow]) shim_mac_shell_take_key("mouse_down");
     return event;
   }];
   [mouse_monitor retain];
@@ -59,12 +52,7 @@ void shim_mac_shell_key_install(void) {
       addObserverForName:NSWindowDidBecomeKeyNotification object:nil queue:nil
       usingBlock:^(NSNotification* note) {
     NSWindow* sw = shell_window();
-    if (!sw || [note object] != sw) return;
-    if (shim_mac_stage_owns_responder())
-      shim_mac_page_receipt("shell_key", g_shell_handle, 0, (long)[sw windowNumber], 0, 0, 0, 0,
-                            "why=became_key_stage_page_has_focus shell_focus_skipped=1");
-    else
-      shim_mac_shell_take_key("became_key");
+    if (sw && [note object] == sw) shim_mac_shell_take_key("became_key");
   }];
   [key_observer retain];
   /* Our key monitor must stay newest: Chrome page windows add their own. */

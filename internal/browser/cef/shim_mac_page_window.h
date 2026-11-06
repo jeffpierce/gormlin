@@ -41,22 +41,5 @@ void shim_mac_page_receipt(const char* action, int handle, int browser_id,
 void shim_mac_page_receipt_record(const char* action, shim_mac_content_t* r,
                                   const char* detail);
 
-/* Shell stage (shim_mac_stage_host_darwin.m): the selected
- * normal page's BrowserView is a child view of the Chrome-style shell window,
- * inside one transparent panel whose box-layout insets are the stage rect, so
- * its NSView lives in the shell NSWindow. At most one page is on stage. A
- * secure page, or any refused step, keeps the own-window path above. */
-int shim_mac_stage_show(shim_mac_content_t* r); /* 1 on stage, 0 own window, -1 not yet */
-void shim_mac_stage_release(shim_mac_content_t* r, const char* why);
-int shim_mac_stage_holds(const shim_mac_content_t* r);
-int shim_mac_stage_sync(shim_mac_content_t* r); /* stage rect -> panel insets */
-void shim_mac_stage_focus(int handle);
-int shim_mac_stage_owns_responder(void);
-int shim_mac_stage_hit(void* ns_event);
-void shim_mac_stage_shell_destroyed(void);
-/* Visible NSWindow list receipt (shim_mac_window_census_darwin.m). */
-void shim_mac_window_census(const char* after, int handle);
-void shim_mac_window_census_settled(const char* after, int handle);
-
 
 #endif
