@@ -27,3 +27,6 @@
 .routePools__rules { margin: 0; padding-inline-start: var(--space-lg); color: var(--color-text-secondary); font-size: var(--font-size-12-5); }
 .routePools__rules li { margin-block: var(--space-xs); }
 .routePools__list { display: grid; gap: var(--space-md); min-width: 0; }
+.routePools__vendors { display: grid; gap: var(--space-xs); margin: 0; padding-inline-start: var(--space-lg); }
+.routePools__vendors li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); min-width: 0; }
+.routePools__vendors li > span { flex: 1 1 8rem; min-width: 0; overflow-wrap: anywhere; font-family: var(--font-mono); }

@@ -1,12 +1,14 @@
 import { SchemaPools } from './generated/routePools.gen';
-import type { AutoView, DeciderStatus, Member, Pool, PoolsReply, PoolsRequest, RouteModelIntent } from './generated/routePools.gen';
+import type { AutoView, DeciderStatus, Member, Pool, PoolsReply, PoolsRequest, RouteModelIntent, VendorOrder } from './generated/routePools.gen';
 
 /** One exact account, route and model (the same fields a model chip choice carries), its effort and its level (0-3). */
 export type RoutePoolMember = Member;
 export type RoutePool = Pool;
-/** Auto for one account route: its members by published price group (one per decided level), the decision model's
- * status, or the exact reason it cannot route. */
+/** Auto for one account route: the current model of each of Jeff's four tiers the route lists (one per level), the
+ * models it leaves out and why, the decision model's status, or the exact reason it cannot route. */
 export type RouteAutoView = AutoView;
+/** The operator's vendor preference for Auto, most preferred first (saved, or Gormlin's default). */
+export type RouteVendorOrder = VendorOrder;
 /** The local decision model (tev1 on the operator's Ollama): ready, or why not, and the latest Download. */
 export type RouteDeciderStatus = DeciderStatus;
 
@@ -33,6 +35,18 @@ export function routePoolsRequests(request: Request) {
       const reply = await ask('query', { action: 'auto', route_model: choice });
       if (!reply.auto) throw new Error('the host reply carried no Auto view');
       return reply.auto;
+    },
+    /** The vendor preference Auto picks by when one route lists several current models at one level. */
+    routeVendorOrder: async (): Promise<RouteVendorOrder> => {
+      const reply = await ask('query', { action: 'list' });
+      if (!reply.vendor_order) throw new Error('the host reply carried no vendor preference');
+      return reply.vendor_order;
+    },
+    /** Saves the vendor preference (an empty list goes back to the default) and returns the effective order. */
+    routeVendorOrderSave: async (vendors: readonly string[]): Promise<RouteVendorOrder> => {
+      const reply = await ask('command', { action: 'save_vendor_order', command_id: crypto.randomUUID(), vendor_order: [...vendors] });
+      if (!reply.vendor_order) throw new Error('the host reply carried no vendor preference');
+      return reply.vendor_order;
     },
     /** The operator's Download action: the host starts pulling the pinned decision model through the local Ollama. */
     routePoolPullDecisionModel: async (): Promise<RouteDeciderStatus> => {

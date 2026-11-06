@@ -33,8 +33,11 @@ export const MIN_CONTEXT_PRESETS: readonly { readonly value: number; readonly la
   { value: 0, label: 'Any' }, { value: 32000, label: '32K' }, { value: 128000, label: '128K' },
   { value: 200000, label: '200K' }, { value: 1000000, label: '1M' },
 ];
-/** The chat menu's Auto row (useAutoRouteOption): always first, never hidden by a capability filter. */
+/** The chat menu's Auto rows (useAutoRouteOptions), one per account route: always first, never hidden by a capability
+ * filter. Each key is "auto" plus its account route. */
 export const AUTO_PICKER_KEY = 'auto';
+export const autoPickerKey = (route: string) => route ? `${AUTO_PICKER_KEY}:${route}` : AUTO_PICKER_KEY;
+export const isAutoPickerKey = (key: string) => key === AUTO_PICKER_KEY || key.startsWith(`${AUTO_PICKER_KEY}:`);
 export type PickerTier = 'auto' | 'pinned' | 'recent' | 'rest';
 export interface PickerEntry<M extends PickerModel = PickerModel> {
   readonly model: M;
@@ -107,7 +110,7 @@ export function arrangeModels<M extends PickerModel>(models: readonly M[], conte
   let hiddenByFilters = 0;
   for (const model of unique.values()) {
     if (!matchesQuery(model, context.query)) continue;
-    if (model.key === AUTO_PICKER_KEY) { auto.push({ model, tier: 'auto', vendor: vendorOf(model) }); continue; }
+    if (isAutoPickerKey(model.key)) { auto.push({ model, tier: 'auto', vendor: vendorOf(model) }); continue; }
     if (failsKnownFilter(model, context.filters)) { hiddenByFilters += 1; continue; }
     const id = pinKey(model.accountId, model.modelId);
     const tier: PickerTier = context.pins.has(id) ? 'pinned' : context.recents.has(id) ? 'recent' : 'rest';

@@ -18,8 +18,11 @@ type Section interface {
 
 const sectionName = "route_pools"
 
+// document is the route_pools section: the saved pools and the operator's
+// vendor preference for Auto (vendor_order.go), written together.
 type document struct {
-	Pools []Pool `json:"pools"`
+	Pools       []Pool   `json:"pools"`
+	VendorOrder []string `json:"vendor_order,omitempty"`
 }
 
 // Store keeps pools in the route_pools section of settings.json. One mutex
@@ -29,6 +32,9 @@ type Store struct {
 	log  *slog.Logger
 	mu   sync.Mutex
 	sink atomic.Pointer[poolSinkBox]
+	// legacyReported is the pools whose old tiers were read as levels this
+	// process (store_legacy.go), so each is reported once.
+	legacyReported map[string]bool
 }
 
 type poolSinkBox struct{ sink seam.StateChangeSink }
@@ -52,11 +58,16 @@ func NewStore(sec Section, log *slog.Logger) *Store {
 }
 
 func (s *Store) load() ([]Pool, error) {
-	var doc document
+	doc, err := s.loadDoc()
+	return doc.Pools, err
+}
+
+func (s *Store) loadDoc() (document, error) {
+	var doc legacyDocument
 	if _, err := s.sec.Read(sectionName, &doc); err != nil {
-		return nil, fmt.Errorf("read route pools: %w", err)
+		return document{}, fmt.Errorf("read route pools: %w", err)
 	}
-	return doc.Pools, nil
+	return document{Pools: s.levelsFromLegacy(doc), VendorOrder: doc.VendorOrder}, nil
 }
 
 // List returns every pool in saved order.
@@ -90,10 +101,11 @@ func (s *Store) Save(_ context.Context, pool Pool) (Pool, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	pools, err := s.load()
+	doc, err := s.loadDoc()
 	if err != nil {
 		return Pool{}, err
 	}
+	pools := doc.Pools
 	created := pool.ID == ""
 	if created {
 		pool.ID = "pool-" + string(seam.NewOpaqueID())
@@ -116,7 +128,7 @@ func (s *Store) Save(_ context.Context, pool Pool) (Pool, error) {
 		}
 		pools = append(pools, pool)
 	}
-	if err := s.sec.Write(sectionName, document{Pools: pools}); err != nil {
+	if err := s.sec.Write(sectionName, document{Pools: pools, VendorOrder: doc.VendorOrder}); err != nil {
 		return Pool{}, fmt.Errorf("write route pools: %w", err)
 	}
 	s.log.Info("routing: pool saved", "receipt", true, "pool_id", pool.ID, "pool", pool.Name,
@@ -130,10 +142,11 @@ func (s *Store) Save(_ context.Context, pool Pool) (Pool, error) {
 func (s *Store) Delete(_ context.Context, id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	pools, err := s.load()
+	doc, err := s.loadDoc()
 	if err != nil {
 		return err
 	}
+	pools := doc.Pools
 	kept := pools[:0:0]
 	for _, p := range pools {
 		if p.ID != id {
@@ -143,7 +156,7 @@ func (s *Store) Delete(_ context.Context, id string) error {
 	if len(kept) == len(pools) {
 		return fmt.Errorf("pool %q does not exist", id)
 	}
-	if err := s.sec.Write(sectionName, document{Pools: kept}); err != nil {
+	if err := s.sec.Write(sectionName, document{Pools: kept, VendorOrder: doc.VendorOrder}); err != nil {
 		return fmt.Errorf("write route pools: %w", err)
 	}
 	s.log.Info("routing: pool deleted", "receipt", true, "pool_id", id)

@@ -9,6 +9,9 @@ precedence of those places is unchanged.
 
 Pools live in the `route_pools` section of `settings.json` and are edited in
 Admin (Route pools). Saving checks the pool and refuses it with the exact cause.
+A pool saved before levels has a `tier` per member: quick, standard (or
+untagged) and deep read as levels 0, 1 and 2, with one INFO receipt per pool
+(`routing: pool tiers read as levels`); the next save writes the levels.
 
 ## The decision model
 
@@ -73,44 +76,60 @@ witnesses only.
 ## Auto (no pool needed)
 
 The Chat model menu always offers **Auto**: a pool of up to four members the
-host builds per message from published prices, fed to the same decision,
+host builds per message from Jeff's declared tiers, fed to the same decision,
 admission and receipts.
 
-- **One account route.** The choice is `pool_id: "auto"` plus the account,
-  route, route type, credential reference, payer and mode of the model that was
-  selected when Auto was picked. Every member copies that route and sets only
-  the model, so Auto never switches account, payer or mode.
-- **Members.** From the route's current model list (the one the picker shows),
-  the candidates are the chat models that are not marked unavailable, not
-  reported unable to call tools, and have a published price. They are grouped
-  by distinct price (below), groups ordered cheapest first. Each group's member
-  is its newest model by the listing's release date (`released_at`, else
-  `created_at`, the date the menu shows). With k groups, level i is
-  answered by group `round(i*(k-1)/3)`; with four groups that is one to one.
-  Each member carries the lowest level mapped to it, members in level order
-  (the context meter's tie order). Effort is `auto`.
-- **No invented tiebreak.** A group of several models where no single one has
-  the latest release date (a date missing, or two equal) is ambiguous; if a
-  level maps to it, Auto is off with `auto_price_group_ambiguous` naming the
-  models.
-- **Price.** From `internal/pricing` (`Store.ListPrice`), the vendor's latest
-  published snapshot: the standard service tier in the shortest context band,
-  `input per million tokens + output per million tokens` in USD. A distinct
-  value of that sum is a price point. The same rate selection an estimate uses;
-  no other formula and no hand table.
-- **Left out.** A model marked unavailable, reported without tool calling, or
-  without a published price is not a candidate: one INFO receipt per model and
-  route (`routing: auto leaves out model`, `reason`).
-- **Cannot route.** No account chosen, the route disabled or changed, its model
-  list not read yet, no priced model (`auto_no_priced_models`), or the decision
-  model not ready: the menu row is shown disabled with the exact reason, and a
-  send is refused with the same cause.
+- **Per account.** Jeff, 2026-11-05: with one configured provider account,
+  Auto uses it; with more than one, the menu offers one Auto row per account
+  route ("Claude subscription · Auto", "Codex · Auto") and the operator picks
+  the vendor and payer. The choice is `pool_id: "auto"` plus that account,
+  route, route type, credential reference, payer and mode. Every member copies
+  that route and sets only the model, so Auto never switches account, payer or
+  mode, and never mixes accounts. An account route whose model list is not read
+  yet shows its Auto row disabled with the reason.
+- **The tier map.** `contracts/catalog/model-tiers.v2.json` is Jeff's spec
+  (19:27-19:39): level 0 flash (Haiku, Luna, third-party flash models), 1
+  Sonnet/Terra, 2 Opus/Sol and open-weight models of that class, 3
+  Fable/Astra. A row names a model family: the model ID with its host prefix
+  or suffix stripped (OpenRouter `vendor/`, Fireworks `accounts/<x>/models/`,
+  an Ollama `:tag`, a trailing snapshot date), lowercased, each run of version
+  numbers replaced by `*` and a trailing `*` dropped (`claude-opus-5-5` is
+  `claude-opus` 5.5, `gpt-6.1-sol` is `gpt-*-sol` 6.1). Rows are tried in order,
+  the first match wins. A model no row matches is left out of Auto, never
+  guessed: one INFO receipt per model and route, and it is listed in the Auto
+  reply's `excluded` (`not_in_tier_map`).
+- **Current models only** (Jeff, 18:03). Within a family on a route only the
+  newest version is a candidate (`claude-opus-5-5` over `claude-opus-5` over
+  `claude-opus-4-8`; `gpt-6-luna` over `gpt-5.6-luna`). Each older model is
+  receipted with the model that replaced it (`superseded_by`); an equal version
+  keeps the first listed (`same_version_as`).
+- **Vendor preference.** When one route lists current models of several
+  families at one level (an aggregator offering Haiku, Luna and a Gemini Flash
+  at level 0), the vendor listed first in the operator's vendor preference
+  answers; two of one vendor keep the listing order. The others are receipted
+  (`vendor_preference`), and the pick is receipted once (`routing: auto level
+  pick`). The preference is one setting, `vendor_order` in the `route_pools`
+  section, edited in Admin > Route pools > Vendor preference. With nothing
+  saved the default is the vendors of the configured direct accounts in the
+  order they were added (Anthropic, OpenAI, Google accounts), then every other
+  vendor the tier map names, alphabetically.
+- **A missing level** is answered by the nearest level's member, the lower one
+  on a tie (`AutoLevel.answered_by` in the reply).
+- **Also left out:** a model marked unavailable on the route or reported
+  without tool calling. Effort is `auto`.
+- **Cannot route.** The route disabled or changed, its model list not read
+  yet, no current model of a mapped family (`auto_no_tiered_models`), or the
+  decision model not ready: the menu row is shown disabled with the exact
+  reason, and a send is refused with the same cause.
 - **Persistence.** Auto is saved like any model chip choice and survives
   restart. A DAG task cannot name Auto (`task_pool_auto_chat_only`).
 - The menu reads Auto with the `auto` query of `gormlin.routing.pools.v1`; the
-  reply's `auto` carries the members, the price groups (price, models, chosen
-  model, levels), the reason, and the decider's status (`decider`, with the latest download). The Download action
-  is the `pull_decision_model` command.
+  reply's `auto` carries the members, the per-level picks (`levels`: model,
+  vendor, competing candidates, or the nearest level that answers), the vendor
+  order used, what was left out and why, and the decider's status (`decider`,
+  with the latest download). The Download action is the `pull_decision_model`
+  command; the vendor preference is read with `list` and saved with
+  `save_vendor_order`.
 
 ## When the decision runs
 
@@ -122,11 +141,12 @@ mid-turn.
 
 Member selection for the decided level: the first member in pool order at
 that level. With none, the member at the nearest level, the lower one on a tie
-(`+nearest_level`); for Auto this is exactly the price mapping above. If the
+(`+nearest_level`); for Auto that is a route lacking a level. If the
 message has images, members whose route is observed not to accept images are
 skipped first (`+image_filter`); if every member reports no image input the
-order stands (`+no_image_member`). A saved pool member with no level is refused
-at send (`route_pool_member_level_missing`).
+order stands (`+no_image_member`). A saved pool member whose level is missing
+or out of range after the legacy read is refused at send
+(`route_pool_member_level_missing`).
 
 ## Effort
 
@@ -160,11 +180,11 @@ re-send a request whose effect may have happened.
   probabilities, numbers only), `score`, `confidence`, `rule=argmax`,
   `state_bytes`, `state_capped`, `decision_latency_ms`, `timeout_ms`,
   `model_loaded`, `member` (model), `selection`, `level_source` (`pool` or
-  `auto:published_price`), `member_levels`, effort and source, and attachment
+  `auto:catalog:model-tiers.v2`), `member_levels`, effort and source, and attachment
   counts. Message text is never logged.
 - `--debug=routing` adds the unrounded probabilities, each decision request and
-  reply (sizes, timeout, latency), each Auto build (members, price groups,
-  excluded count), member modality reads and download progress.
+  reply (sizes, timeout, latency), each Auto build (members, levels,
+  vendor order, excluded count), member modality reads and download progress.
 - `routing: decision model status` INFO receipt once per change of the
   decider's status (ready, or the cause).
 - `routing: decision failed` WARN receipt, once per refused send, with the cause.
