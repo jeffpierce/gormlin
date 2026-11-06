@@ -16,6 +16,8 @@ type TabInfo struct {
 	Loading bool   `json:"loading"`
 	Pinned  bool   `json:"pinned"`
 	Active  bool   `json:"active"`
+	// Dialog is the JavaScript dialog this tab's page is blocked in, if any.
+	Dialog *DialogInfo `json:"dialog,omitempty"`
 }
 
 // TabList is the tab strip in display order.

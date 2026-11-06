@@ -20,12 +20,9 @@ const moduleBrowser = "browser"
 
 // EventKind identifies the shape of an Event.
 //
-// JOIN RECONCILIATION (w5b-join-browser): the numeric values are the landed
-// shim.h SHIM_EV_* codes VERBATIM (TITLE=1, CONSOLE=2, ADDRESS=3, CREATED=4,
-// BEFORECLOSE=5, LOADEND=6, LOADERROR=7, LOADING_STATE=9). The stand-in header this package
-// was first coded against used a different 0-based ordering; the shim's wire
-// is the authority, so the decoder now matches it exactly. 0 is never a
-// valid kind.
+// The numeric values are the shim.h SHIM_EV_* codes verbatim (TITLE=1, CONSOLE=2,
+// ADDRESS=3, CREATED=4, BEFORECLOSE=5, LOADEND=6, LOADERROR=7, LOADING_STATE=9):
+// the shim's wire is the authority. 0 is never a valid kind.
 type EventKind int
 
 const (
@@ -122,6 +119,10 @@ func (k EventKind) String() string {
 		return "page_permission"
 	case EventPagePermissionWithdrawn:
 		return "page_permission_withdrawn"
+	case EventJSDialog:
+		return "js_dialog"
+	case EventJSDialogReset:
+		return "js_dialog_reset"
 	case EventPageActivated:
 		return "page_activated"
 	case EventSecureRefusal:
@@ -164,6 +165,7 @@ type Event struct {
 	Find              FindInfo
 	Popup             PopupInfo
 	PagePermission    PagePermissionRequest
+	JSDialog          JSDialogRequest
 	PageActivation    string // EventPageActivated: pointer_down or focus
 	SecureRefusal     SecureRefusal
 }
@@ -291,10 +293,6 @@ func goCefEvent(handle C.int, kind C.int, str *C.ushort, length C.int, aux C.int
 	h.dispatchEvent(ev)
 }
 
-// --- browser control: Navigate, Eval, Focus, input --- Grouped here beside
-// the event types they exchange with the page. CreateBrowser/SetBounds/Show/
-// WindowHandle/Close/Shutdown live in pump.go beside the shim/pump plumbing
-// they call through Host.Do.
-
-// Navigate, Eval and Focus live in page_commands.go.
-// Host-injected mouse and keyboard commands live in input_events.go.
+// Browser control: CreateBrowser/SetBounds/Show/Close/Shutdown live in pump.go;
+// Navigate, Eval and Focus in page_commands.go; injected mouse and keyboard
+// commands in input_events.go.

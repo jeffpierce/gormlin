@@ -48,6 +48,8 @@ const (
 	BrowserActionPagePermissionBlock     BrowserControlAction = "page_permission_block"
 	BrowserActionPagePermissionDismiss   BrowserControlAction = "page_permission_dismiss"
 	BrowserActionPagePermissionForget    BrowserControlAction = "page_permission_forget"
+	BrowserActionJSDialogAccept          BrowserControlAction = "js_dialog_accept"
+	BrowserActionJSDialogDismiss         BrowserControlAction = "js_dialog_dismiss"
 	BrowserActionTakeWheel               BrowserControlAction = "take_wheel"
 	BrowserActionResumeAgent             BrowserControlAction = "resume_agent"
 	BrowserActionAllowAgent              BrowserControlAction = "allow_agent"

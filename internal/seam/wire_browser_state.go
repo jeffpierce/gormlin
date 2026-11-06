@@ -65,6 +65,34 @@ type BrowserPagePermission struct {
 	Popup       bool     `json:"popup"`
 }
 
+// BrowserJSDialogKind is the closed set of page JavaScript dialogs.
+type BrowserJSDialogKind string
+
+const (
+	BrowserJSDialogAlert        BrowserJSDialogKind = "alert"
+	BrowserJSDialogConfirm      BrowserJSDialogKind = "confirm"
+	BrowserJSDialogPrompt       BrowserJSDialogKind = "prompt"
+	BrowserJSDialogBeforeUnload BrowserJSDialogKind = "beforeunload"
+)
+
+// BrowserJSDialog is one page JavaScript dialog the page is blocked in,
+// anchored to its tab (the opener tab for a popup). Origin is scheme://host[:port].
+// Message is bounded; Truncated says the page sent more. DefaultText is the
+// prompt's starting value. Reload marks a beforeunload raised by a reload. The
+// operator answers with js_dialog_accept (Text carries a prompt's input) or
+// js_dialog_dismiss.
+type BrowserJSDialog struct {
+	ID          string              `json:"id"`
+	TabID       string              `json:"tab_id"`
+	Kind        BrowserJSDialogKind `json:"kind"`
+	Origin      string              `json:"origin"`
+	Message     string              `json:"message"`
+	Truncated   bool                `json:"truncated"`
+	DefaultText string              `json:"default_text"`
+	Popup       bool                `json:"popup"`
+	Reload      bool                `json:"reload"`
+}
+
 // BrowserPopup is one open page popup window and the tab that opened it. It
 // is closed when that tab closes. URL is redacted; OpenerTabID is empty when
 // the opener was itself not a Gormlin tab.
@@ -112,6 +140,7 @@ type BrowserStateEvent struct {
 	Find             *BrowserFind              `json:"find"`
 	PagePermissions  []BrowserPagePermission   `json:"page_permissions"`
 	Popups           []BrowserPopup            `json:"popups"`
+	JSDialogs        []BrowserJSDialog         `json:"js_dialogs"`
 	PageRules        []PagePermissionRule      `json:"page_permission_rules"`
 	Secure           *BrowserSecureStatus      `json:"secure,omitempty"`
 	Error            string                    `json:"error,omitempty"`

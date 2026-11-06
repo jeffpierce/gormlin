@@ -1,0 +1,94 @@
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
+import type { BrowserControlAction, BrowserControlOptions } from './browserSchemas';
+import type { BrowserJSDialog as JSDialog, BrowserTab } from './browserClient';
+import './BrowserJSDialog.css';
+
+export interface BrowserJSDialogProps {
+  readonly dialogs: readonly JSDialog[];
+  readonly tabs: readonly BrowserTab[];
+  readonly activeTabId: string;
+  /** True when the operator cannot answer now (the agent owns input, or no target). */
+  readonly disabled: boolean;
+  readonly onAction: (action: BrowserControlAction, url?: string, options?: BrowserControlOptions) => void;
+}
+
+const FOCUSABLE = 'button:not(:disabled), input:not(:disabled)';
+
+/** What the page's own dialog is called to the operator, and the labels of its two answers. */
+function wording(dialog: JSDialog): { readonly title: string; readonly ok: string; readonly cancel: string | null } {
+  const host = dialog.origin === '' ? 'This page' : dialog.origin.replace(/^[a-z][a-z0-9+.-]*:\/\//i, '');
+  if (dialog.kind === 'beforeunload') {
+    return { title: dialog.reload ? 'Reload this page?' : 'Leave this page?', ok: dialog.reload ? 'Reload' : 'Leave', cancel: 'Stay' };
+  }
+  return { title: `${host} says`, ok: 'OK', cancel: dialog.kind === 'alert' ? null : 'Cancel' };
+}
+
+function beforeUnloadText(dialog: JSDialog): string {
+  return dialog.message !== '' ? dialog.message : 'Changes you made may not be saved.';
+}
+
+/**
+ * The alert, confirm, prompt or beforeunload dialog the active tab's page is
+ * blocked in. A modal over the page's stage area (a role="alertdialog", so the
+ * shell registers it as an occlusion hole above the native page view): focus is
+ * trapped in it, Esc cancels, Enter confirms. A dialog on another tab waits for
+ * that tab: its tab is badged and this announces it, nothing takes the stage.
+ */
+export function BrowserJSDialog({ dialogs, tabs, activeTabId, disabled, onAction }: BrowserJSDialogProps): ReactElement | null {
+  const mine = dialogs.find((d) => d.tab_id === activeTabId);
+  const elsewhere = dialogs.filter((d) => d.tab_id !== activeTabId);
+  const titleOf = (tabId: string): string => tabs.find((t) => t.id === tabId)?.title || 'a background tab';
+  const announcement = elsewhere.length === 0 ? '' : `${titleOf(elsewhere[0]!.tab_id)} is waiting on a page dialog. Switch to that tab to answer it.`;
+  return <>
+    <span className="gormlin-visually-hidden" role="status" aria-live="polite">{announcement}</span>
+    {mine !== undefined && <DialogBox key={mine.id} dialog={mine} disabled={disabled} onAction={onAction} />}
+  </>;
+}
+
+function DialogBox({ dialog, disabled, onAction }: { readonly dialog: JSDialog; readonly disabled: boolean; readonly onAction: BrowserJSDialogProps['onAction'] }): ReactElement {
+  const ref = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const okRef = useRef<HTMLButtonElement>(null);
+  const [text, setText] = useState(dialog.default_text);
+  const [sent, setSent] = useState(false);
+  const titleId = useId(), bodyId = useId();
+  const words = wording(dialog);
+  const locked = disabled || sent;
+  useEffect(() => {
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    if (dialog.kind === 'prompt' && inputRef.current !== null) { inputRef.current.focus(); inputRef.current.select(); } else okRef.current?.focus();
+    return () => { if (previous !== null && previous.isConnected) previous.focus(); };
+  }, [dialog.kind]);
+  const answer = (accept: boolean): void => {
+    if (locked) return;
+    setSent(true);
+    window.setTimeout(() => setSent(false), 2000); // a rejected reply leaves the dialog up: allow another try
+    if (accept) onAction('js_dialog_accept', undefined, { request_id: dialog.id, ...(dialog.kind === 'prompt' ? { text } : {}) });
+    else onAction('js_dialog_dismiss', undefined, { request_id: dialog.id });
+  };
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); answer(false); return; }
+    if (event.key === 'Enter' && !(event.target instanceof HTMLButtonElement)) { event.preventDefault(); answer(true); return; }
+    if (event.key !== 'Tab' || ref.current === null) return;
+    const items = Array.from(ref.current.querySelectorAll<HTMLElement>(FOCUSABLE));
+    if (items.length === 0) { event.preventDefault(); return; }
+    const first = items[0]!, last = items[items.length - 1]!;
+    if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+  };
+  const message = dialog.kind === 'beforeunload' ? beforeUnloadText(dialog) : dialog.message;
+  return <div ref={ref} className="browser-js-dialog" role="alertdialog" aria-labelledby={titleId} aria-describedby={bodyId}
+    data-kind={dialog.kind} data-browser-overlay="js-dialog" data-browser-overlay-rect="js-dialog" onKeyDown={onKeyDown}>
+    <h2 id={titleId} className="browser-js-dialog__title">{words.title}</h2>
+    <p id={bodyId} className="browser-js-dialog__message">{message}</p>
+    {dialog.truncated && <p className="browser-js-dialog__note">The page sent more text than is shown.</p>}
+    {dialog.kind === 'prompt' && <input ref={inputRef} className="browser-js-dialog__input" type="text" aria-label="Your answer" value={text} disabled={locked} onChange={(event) => setText(event.target.value)} />}
+    {disabled && <p className="browser-js-dialog__note">The agent controls input. Take the wheel to answer this yourself.</p>}
+    <div className="browser-js-dialog__actions">
+      {words.cancel !== null && <button type="button" disabled={locked} onClick={() => answer(false)}>{words.cancel}</button>}
+      <button ref={okRef} type="button" className="browser-js-dialog__ok" disabled={locked} onClick={() => answer(true)}>{words.ok}</button>
+    </div>
+  </div>;
+}
+
+export default BrowserJSDialog;

@@ -49,7 +49,7 @@ export interface BrowserBookmark {
   readonly created_at: string;
 }
 
-export type BrowserControlAction = 'navigate' | 'home' | 'back' | 'forward' | 'reload' | 'stop' | 'state' | 'new_tab' | 'new_secure_tab' | 'close_tab' | 'switch_tab' | 'reopen_closed_tab' | 'set_tab_pinned' | 'move_tab' | 'toggle_bookmark' | 'record_answer_ref' | 'close_answer_ref' | 'retry_history' | 'save_answer_palace' | 'answer_palace_state' | 'prepare_answer_prime' | 'answer_prime_state' | 'reload_hard' | 'close_other_tabs' | 'find' | 'stop_find' | 'download_open' | 'download_show' | 'download_cancel' | 'download_clear' | 'download_pause' | 'download_resume' | 'page_zoom_in' | 'page_zoom_out' | 'page_zoom_reset' | 'bookmark_remove' | 'history_remove' | 'history_clear' | 'page_permission_allow_once' | 'page_permission_always' | 'page_permission_block' | 'page_permission_dismiss' | 'page_permission_forget' | 'take_wheel' | 'resume_agent' | 'allow_agent' | 'stop_agent';
+export type BrowserControlAction = 'navigate' | 'home' | 'back' | 'forward' | 'reload' | 'stop' | 'state' | 'new_tab' | 'new_secure_tab' | 'close_tab' | 'switch_tab' | 'reopen_closed_tab' | 'set_tab_pinned' | 'move_tab' | 'toggle_bookmark' | 'record_answer_ref' | 'close_answer_ref' | 'retry_history' | 'save_answer_palace' | 'answer_palace_state' | 'prepare_answer_prime' | 'answer_prime_state' | 'reload_hard' | 'close_other_tabs' | 'find' | 'stop_find' | 'download_open' | 'download_show' | 'download_cancel' | 'download_clear' | 'download_pause' | 'download_resume' | 'page_zoom_in' | 'page_zoom_out' | 'page_zoom_reset' | 'bookmark_remove' | 'history_remove' | 'history_clear' | 'page_permission_allow_once' | 'page_permission_always' | 'page_permission_block' | 'page_permission_dismiss' | 'page_permission_forget' | 'js_dialog_accept' | 'js_dialog_dismiss' | 'take_wheel' | 'resume_agent' | 'allow_agent' | 'stop_agent';
 
 export interface BrowserControlEvent {
   readonly action: BrowserControlAction;
@@ -67,6 +67,7 @@ export interface BrowserControlEvent {
   readonly download_id?: number;
   readonly origin?: string;
   readonly permission?: string;
+  readonly text?: string;
   readonly query?: string;
   readonly forward?: boolean;
   readonly find_next?: boolean;
@@ -105,6 +106,7 @@ export interface BrowserControlResult {
   readonly find?: BrowserFind;
   readonly page_permissions?: readonly BrowserPagePermission[];
   readonly popups?: readonly BrowserPopup[];
+  readonly js_dialogs?: readonly BrowserJSDialog[];
   readonly page_permission_rules?: readonly PagePermissionRule[];
   readonly source_progress?: BrowserSourceProgress;
   readonly secure?: BrowserSecureStatus;
@@ -147,6 +149,20 @@ export interface BrowserHistoryStatus {
   readonly last_loaded_at: string | null;
   readonly receipt_id: string;
 }
+
+export interface BrowserJSDialog {
+  readonly id: string;
+  readonly tab_id: string;
+  readonly kind: BrowserJSDialogKind;
+  readonly origin: string;
+  readonly message: string;
+  readonly truncated: boolean;
+  readonly default_text: string;
+  readonly popup: boolean;
+  readonly reload: boolean;
+}
+
+export type BrowserJSDialogKind = 'alert' | 'confirm' | 'prompt' | 'beforeunload';
 
 export interface BrowserKeyboardShortcut {
   readonly receipt_id: string;
@@ -286,6 +302,7 @@ export interface BrowserStateEvent {
   readonly find: BrowserFind | null;
   readonly page_permissions: readonly BrowserPagePermission[];
   readonly popups: readonly BrowserPopup[];
+  readonly js_dialogs: readonly BrowserJSDialog[];
   readonly page_permission_rules: readonly PagePermissionRule[];
   readonly secure?: BrowserSecureStatus;
   readonly error?: string;

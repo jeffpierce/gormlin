@@ -18,9 +18,10 @@ export function buildTabItems(
   onAction: (action: BrowserControlAction, url?: string, options?: BrowserControlOptions) => void,
   openTabMenu: (anchor: { readonly x: number; readonly y: number }, tabId: string) => void,
 ): BrowserTabItem[] {
+  const waiting = (tabId: string): boolean => (state.js_dialogs ?? []).some((d) => d.tab_id === tabId);
   return [...state.tabs.map((tab) => ({
-    id: `page:${tab.id}`, label: tab.title || 'New tab',
-    ariaLabel: `${tab.secure ? 'Secure tab: ' : ''}${tab.title || 'New tab'}${tab.loading ? ', loading' : ''}`,
+    id: `page:${tab.id}`, label: waiting(tab.id) ? <><span className="browser-chrome__dialog-badge" aria-hidden="true">!</span>{tab.title || 'New tab'}</> : tab.title || 'New tab',
+    ariaLabel: `${tab.secure ? 'Secure tab: ' : ''}${tab.title || 'New tab'}${tab.loading ? ', loading' : ''}${waiting(tab.id) ? ', waiting on a page dialog' : ''}`,
     icon: tab.secure ? <SecureTabIcon /> : <TabIcon loading={tab.loading} faviconURL={tab.favicon_url} />,
     tone: tab.secure ? 'secure' as const : undefined,
     width: tab.pinned ? 44 : tab.id === state.active_tab_id ? 180 : 140, pinned: tab.pinned,

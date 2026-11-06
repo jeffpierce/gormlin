@@ -1,0 +1,108 @@
+//go:build windows || darwin || linux
+
+package cef
+
+/*
+#include "shim.h"
+*/
+import "C"
+
+import (
+	"errors"
+	"fmt"
+	"log/slog"
+	"unicode/utf16"
+	"unsafe"
+)
+
+// Page JavaScript dialog events (shim_jsdialog.c). The shim holds CEF's
+// callback until RespondJSDialog answers it. Go-only kinds: never SHIM_EV codes.
+const (
+	EventJSDialog      EventKind = 61
+	EventJSDialogReset EventKind = 62
+)
+
+// JSDialogKind names the dialog a page raised. These spellings are the wire's.
+type JSDialogKind string
+
+const (
+	JSDialogAlert        JSDialogKind = "alert"
+	JSDialogConfirm      JSDialogKind = "confirm"
+	JSDialogPrompt       JSDialogKind = "prompt"
+	JSDialogBeforeUnload JSDialogKind = "beforeunload"
+)
+
+var jsDialogKinds = map[int]JSDialogKind{1: JSDialogAlert, 2: JSDialogConfirm, 3: JSDialogPrompt, 4: JSDialogBeforeUnload}
+
+// JSDialogRequest is one dialog a page is blocked in. Handle on the Event is
+// the owning tab (the opener tab for a popup). MessageUnits is the page's full
+// message length in UTF-16 units; Message and DefaultText are bounded copies.
+type JSDialogRequest struct {
+	DialogID     uint64
+	Kind         JSDialogKind
+	Origin       string
+	Message      string
+	MessageUnits int
+	DefaultText  string
+	Popup        bool
+	// Reload is set for beforeunload when the page is being reloaded, not left.
+	Reload bool
+	// ResetCause is set on EventJSDialogReset: "reset" when CEF cancelled the
+	// dialog (navigation, renderer gone), "closed" when CEF closed it itself,
+	// "browser_closed" when its tab went away.
+	ResetCause string
+}
+
+//export goCefJSDialogRaised
+func goCefJSDialogRaised(handle C.int, dialogID C.ulonglong, kind C.int, popup C.int, reload C.int,
+	origin *C.ushort, originLen C.int, message *C.ushort, messageLen C.int, messageFull C.int,
+	defaultText *C.ushort, defaultLen C.int) {
+	h := getActiveHost()
+	if h == nil {
+		slog.Warn("cef.jsdialog.no_active_host", "cause", "no_active_host", "effect", "native_event_dropped_after_host_shutdown", "module", moduleBrowser, "dialog_id", uint64(dialogID))
+		return
+	}
+	req := JSDialogRequest{DialogID: uint64(dialogID), Kind: jsDialogKinds[int(kind)], Origin: decodeUTF16(origin, originLen),
+		Message: decodeUTF16(message, messageLen), MessageUnits: int(messageFull), DefaultText: decodeUTF16(defaultText, defaultLen),
+		Popup: popup != 0, Reload: reload != 0}
+	h.log.Debug("cef.jsdialog.raised", "module", moduleBrowser, "handle", int(handle), "dialog_id", req.DialogID,
+		"kind", string(req.Kind), "popup", req.Popup, "message_units", req.MessageUnits)
+	h.dispatchEvent(Event{Handle: Handle(handle), Kind: EventJSDialog, JSDialog: req})
+}
+
+//export goCefJSDialogReset
+func goCefJSDialogReset(handle C.int, dialogID C.ulonglong, cause C.int) {
+	h := getActiveHost()
+	if h == nil {
+		slog.Warn("cef.jsdialog.no_active_host", "cause", "no_active_host", "effect", "native_event_dropped_after_host_shutdown", "module", moduleBrowser, "dialog_id", uint64(dialogID))
+		return
+	}
+	why := map[int]string{1: "reset", 2: "closed", 3: "browser_closed"}[int(cause)]
+	h.dispatchEvent(Event{Handle: Handle(handle), Kind: EventJSDialogReset,
+		JSDialog: JSDialogRequest{DialogID: uint64(dialogID), ResetCause: why}})
+}
+
+// RespondJSDialog answers a held dialog on the CEF thread: accept is OK, text is
+// the prompt's input. It returns ErrJSDialogGone when the dialog is no longer
+// pending (answered, reset by navigation, or its tab closed).
+func (h *Host) RespondJSDialog(dialogID uint64, accept bool, text string) error {
+	units := utf16.Encode([]rune(text))
+	return h.Do(func() error {
+		var ptr *C.ushort
+		if len(units) > 0 {
+			ptr = (*C.ushort)(unsafe.Pointer(&units[0]))
+		}
+		okInt := C.int(0)
+		if accept {
+			okInt = 1
+		}
+		if C.shim_jsdialog_respond(C.ulonglong(dialogID), okInt, ptr, C.int(len(units))) == 0 {
+			return fmt.Errorf("%w: dialog %d", ErrJSDialogGone, dialogID)
+		}
+		return nil
+	})
+}
+
+// ErrJSDialogGone is returned when the dialog was already resolved; kept as a
+// sentinel for errors.Is at the wiring layer.
+var ErrJSDialogGone = errors.New("cef: page JavaScript dialog is no longer pending")

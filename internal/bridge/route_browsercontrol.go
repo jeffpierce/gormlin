@@ -50,6 +50,7 @@ var browserControlActions = map[seam.BrowserControlAction]struct{}{
 	BrowserActionBookmarkRemove: {}, BrowserActionHistoryRemove: {}, BrowserActionHistoryClear: {},
 	BrowserActionPagePermissionAllowOnce: {}, BrowserActionPagePermissionAlways: {}, BrowserActionPagePermissionBlock: {},
 	BrowserActionPagePermissionDismiss: {}, BrowserActionPagePermissionForget: {},
+	BrowserActionJSDialogAccept: {}, BrowserActionJSDialogDismiss: {},
 }
 
 type (
@@ -99,6 +100,10 @@ func (r *Router) routeBrowserControl(env Envelope, deps Deps, log *slog.Logger) 
 	}
 	if pagePermissionAction(cmd.Action) && cmd.RequestID == "" {
 		r.replyError(env, seam.CodeProtocolUnqualified, "browser page permission request id is required", log)
+		return
+	}
+	if jsDialogAction(cmd.Action) && cmd.RequestID == "" {
+		r.replyError(env, seam.CodeProtocolUnqualified, "browser dialog request id is required", log)
 		return
 	}
 	if cmd.Action == BrowserActionPagePermissionForget && (cmd.Origin == "" || cmd.Permission == "") {

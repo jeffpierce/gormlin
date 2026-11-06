@@ -25,6 +25,11 @@ enum {
  * request is unknown or already gone, -1 for a bad mode. CEF UI thread only. */
 int shim_page_permission_respond(unsigned long long request_id, int decision, int mode);
 
+/* Answers one held page JavaScript dialog (shim_jsdialog.c). accept 1 is OK;
+ * text is the prompt input (UTF-16). Returns 1 when answered, 0 when the dialog
+ * is unknown or already gone. CEF UI thread only. */
+int shim_jsdialog_respond(unsigned long long dialog_id, int accept, const unsigned short* text, int text_len);
+
 /* Closes every popup whose opener tab is handle (the tab itself stays).
  * Returns the number of popup closes issued. CEF UI thread only. */
 int shim_popup_close_for_opener(int handle);

@@ -47,6 +47,8 @@ func actionDispatchAttrs(action string, params map[string]any) []any {
 		attrs = append(attrs, "selector_len", len(stringParam(params, "selector")), "match_mode", stringParam(params, "match_mode"))
 	case "switch_tab", "close_tab":
 		attrs = append(attrs, "tab_id", stringParam(params, "tab_id"))
+	case "handle_dialog":
+		attrs = append(attrs, "dialog_action", stringParam(params, "dialog_action"), "text_len", len(stringParam(params, "text")))
 	case "navigate", "new_tab":
 		attrs = append(attrs, "url_len", len(stringParam(params, "url")))
 	}

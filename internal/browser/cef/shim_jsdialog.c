@@ -1,0 +1,193 @@
+//go:build windows || darwin || linux
+
+#include "shim_internal.h"
+#include "include/capi/cef_jsdialog_handler_capi.h"
+
+/*
+ * Page JavaScript dialogs: alert, confirm, prompt and beforeunload.
+ *
+ * Without a handler here CEF falls through to Chrome's tab-modal dialog
+ * manager, which only shows a dialog for the foreground tab of Chrome's
+ * last-active Browser window. Each Gormlin page is its own Browser whose window
+ * never is that, so alert() returned at once and confirm()/prompt() answered
+ * false/null with nothing shown. This handler runs before that check: it holds
+ * CEF's callback in the table below and hands the dialog to Go, which shows it
+ * in Gormlin's own UI and answers through shim_jsdialog_respond.
+ *
+ * All access is on the CEF UI thread. An entry ends exactly once: answered by
+ * shim_jsdialog_respond, reset by CEF (navigation, renderer gone), or dropped
+ * when its browser closes. Each path clears the entry before it calls into CEF
+ * or Go. A page blocks in its dialog, so one browser holds at most one entry.
+ * Shell, fetch and agent browsers keep CEF's handling (return 0).
+ */
+
+extern void goCefJSDialogRaised(int handle, unsigned long long dialog_id, int kind,
+    int popup, int reload, const unsigned short* origin, int origin_len,
+    const unsigned short* message, int message_len, int message_full_len,
+    const unsigned short* default_text, int default_len);
+extern void goCefJSDialogReset(int handle, unsigned long long dialog_id, int cause);
+
+#define JSD_MAX 32
+#define JSD_TEXT_CAP 4096 /* UTF-16 units handed to Go; Go bounds further */
+#define JSD_ORIGIN_CAP 512
+
+typedef struct {
+  unsigned long long id;
+  int browser_id;
+  int handle;
+  cef_jsdialog_callback_t* callback; /* owned */
+} dialog_t;
+
+static dialog_t g_dialogs[JSD_MAX];
+static unsigned long long g_next_id = 1;
+static cef_jsdialog_handler_t* g_handler = NULL;
+
+static dialog_t* dialog_free_slot(void) {
+  for (int i = 0; i < JSD_MAX; i++)
+    if (g_dialogs[i].callback == NULL) return &g_dialogs[i];
+  return NULL;
+}
+
+static dialog_t* dialog_by_id(unsigned long long id) {
+  for (int i = 0; i < JSD_MAX; i++)
+    if (g_dialogs[i].callback != NULL && g_dialogs[i].id == id) return &g_dialogs[i];
+  return NULL;
+}
+
+static dialog_t* dialog_by_browser(int browser_id) {
+  for (int i = 0; i < JSD_MAX; i++)
+    if (g_dialogs[i].callback != NULL && g_dialogs[i].browser_id == browser_id) return &g_dialogs[i];
+  return NULL;
+}
+
+/* The tab that shows a dialog from browser: its own handle, or the opener's for
+ * a tracked popup. 0 when this is not a page browser. */
+static int dialog_owner(cef_browser_t* browser, int* popup) {
+  *popup = 0;
+  if (browser == NULL || browser->get_identifier == NULL) return 0;
+  int id = browser->get_identifier(browser);
+  int handle = shim_table_find_by_browser_id(id);
+  shim_slot_t* slot = handle > 0 ? shim_slot_get(handle) : NULL;
+  if (slot != NULL && shim_kind_is_page(slot->context_kind)) return handle;
+  if (handle == 0 && shim_popup_tracked(id)) {
+    *popup = 1;
+    return shim_popup_opener_handle(id);
+  }
+  return 0;
+}
+
+static int clip(const cef_string_t* s, int cap) {
+  if (s == NULL || s->str == NULL) return 0;
+  return s->length > (size_t)cap ? cap : (int)s->length;
+}
+
+/* Takes ownership of callback on 1. kind: 1 alert, 2 confirm, 3 prompt, 4 beforeunload. */
+static int raise(cef_browser_t* browser, int kind, int reload, const cef_string_t* origin,
+    const cef_string_t* message, const cef_string_t* default_text, cef_jsdialog_callback_t* callback) {
+  int popup = 0;
+  int owner = dialog_owner(browser, &popup);
+  dialog_t* d = owner > 0 ? dialog_free_slot() : NULL;
+  if (d == NULL || callback == NULL) return 0;
+  memset(d, 0, sizeof(*d));
+  d->id = g_next_id++;
+  d->browser_id = browser->get_identifier(browser);
+  d->handle = owner;
+  d->callback = callback;
+  goCefJSDialogRaised(owner, d->id, kind, popup, reload,
+      origin != NULL ? (const unsigned short*)origin->str : NULL, clip(origin, JSD_ORIGIN_CAP),
+      message != NULL ? (const unsigned short*)message->str : NULL, clip(message, JSD_TEXT_CAP),
+      message != NULL ? (int)message->length : 0,
+      default_text != NULL ? (const unsigned short*)default_text->str : NULL, clip(default_text, JSD_TEXT_CAP));
+  return 1;
+}
+
+static void release_args(cef_browser_t* browser, cef_jsdialog_callback_t* callback, int kept) {
+  if (!kept && callback != NULL) callback->base.release(&callback->base);
+  if (browser != NULL) browser->base.release(&browser->base);
+}
+
+static int CEF_CALLBACK on_jsdialog(cef_jsdialog_handler_t* self, cef_browser_t* browser,
+    const cef_string_t* origin_url, cef_jsdialog_type_t type, const cef_string_t* message_text,
+    const cef_string_t* default_prompt_text, cef_jsdialog_callback_t* callback, int* suppress_message) {
+  int kind = type == JSDIALOGTYPE_ALERT ? 1 : type == JSDIALOGTYPE_CONFIRM ? 2 : 3;
+  int kept = raise(browser, kind, 0, origin_url, message_text,
+      type == JSDIALOGTYPE_PROMPT ? default_prompt_text : NULL, callback);
+  (void)self; (void)suppress_message;
+  release_args(browser, callback, kept);
+  return kept;
+}
+
+static int CEF_CALLBACK on_before_unload_dialog(cef_jsdialog_handler_t* self, cef_browser_t* browser,
+    const cef_string_t* message_text, int is_reload, cef_jsdialog_callback_t* callback) {
+  int kept = raise(browser, 4, is_reload != 0, NULL, message_text, NULL, callback);
+  (void)self;
+  release_args(browser, callback, kept);
+  return kept;
+}
+
+/* Ends d without answering CEF (CEF already cancelled it, or its browser is
+ * going away), then tells Go. cause: 1 reset by CEF, 2 closed, 3 browser closed. */
+static void dialog_drop(dialog_t* d, int cause) {
+  dialog_t done = *d;
+  memset(d, 0, sizeof(*d));
+  done.callback->base.release(&done.callback->base);
+  goCefJSDialogReset(done.handle, done.id, cause);
+}
+
+static void CEF_CALLBACK on_reset_dialog_state(cef_jsdialog_handler_t* self, cef_browser_t* browser) {
+  (void)self;
+  if (browser != NULL) {
+    dialog_t* d = dialog_by_browser(browser->get_identifier(browser));
+    if (d != NULL) dialog_drop(d, 1);
+    browser->base.release(&browser->base);
+  }
+}
+
+static void CEF_CALLBACK on_dialog_closed(cef_jsdialog_handler_t* self, cef_browser_t* browser) {
+  (void)self;
+  if (browser != NULL) {
+    /* Our own answer cleared its entry first, so only a close CEF made itself lands here. */
+    dialog_t* d = dialog_by_browser(browser->get_identifier(browser));
+    if (d != NULL) dialog_drop(d, 2);
+    browser->base.release(&browser->base);
+  }
+}
+
+/* Answers a held dialog. accept 1 is OK; text is the prompt's input. Returns 1
+ * when answered, 0 when the dialog is unknown or already gone. */
+int shim_jsdialog_respond(unsigned long long dialog_id, int accept, const unsigned short* text, int text_len) {
+  dialog_t* d = dialog_by_id(dialog_id);
+  if (d == NULL) return 0;
+  cef_jsdialog_callback_t* callback = d->callback;
+  memset(d, 0, sizeof(*d)); /* before cont(): it re-enters on_dialog_closed */
+  cef_string_t input;
+  shim_set_str(&input, text, text_len);
+  callback->cont(callback, accept != 0, &input);
+  callback->base.release(&callback->base);
+  return 1;
+}
+
+/* The browser is closing: its dialog can no longer be answered. */
+void shim_jsdialog_browser_closed(int browser_id) {
+  dialog_t* d = dialog_by_browser(browser_id);
+  if (d != NULL) dialog_drop(d, 3);
+}
+
+static cef_jsdialog_handler_t* CEF_CALLBACK get_jsdialog_handler(cef_client_t* self) {
+  (void)self;
+  if (g_handler != NULL) g_handler->base.add_ref(&g_handler->base);
+  return g_handler;
+}
+
+void shim_jsdialog_install(cef_client_t* client) {
+  if (client == NULL) return;
+  if (g_handler == NULL) {
+    g_handler = (cef_jsdialog_handler_t*)shim_rc_new(sizeof(*g_handler));
+    if (g_handler == NULL) return;
+    g_handler->on_jsdialog = on_jsdialog;
+    g_handler->on_before_unload_dialog = on_before_unload_dialog;
+    g_handler->on_reset_dialog_state = on_reset_dialog_state;
+    g_handler->on_dialog_closed = on_dialog_closed;
+  }
+  client->get_jsdialog_handler = get_jsdialog_handler;
+}

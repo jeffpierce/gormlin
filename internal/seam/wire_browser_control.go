@@ -32,6 +32,7 @@ type BrowserControlEvent struct {
 	DownloadID     *uint32              `json:"download_id,omitempty"`
 	Origin         string               `json:"origin,omitempty"`
 	Permission     string               `json:"permission,omitempty"`
+	Text           string               `json:"text,omitempty"`
 	Query          string               `json:"query,omitempty"`
 	Forward        *bool                `json:"forward,omitempty"`
 	FindNext       *bool                `json:"find_next,omitempty"`
@@ -71,6 +72,7 @@ type BrowserControlResult struct {
 	// page popup windows; PagePermissionRules are the stored decisions.
 	PagePermissions     []BrowserPagePermission `json:"page_permissions,omitempty"`
 	Popups              []BrowserPopup          `json:"popups,omitempty"`
+	JSDialogs           []BrowserJSDialog       `json:"js_dialogs,omitempty"`
 	PagePermissionRules []PagePermissionRule    `json:"page_permission_rules,omitempty"`
 	// SourceProgress is absent until the host has observed a qualified page
 	// read by an accepted operation against this exact target/generation.

@@ -30,7 +30,7 @@ var actionClassTable = map[ActionKey]ActionClassName{
 	{"browser", "new_tab"}: ActionExternal, {"browser", "back"}: ActionExternal,
 	{"browser", "forward"}: ActionExternal, {"browser", "reload"}: ActionExternal,
 	{"browser", "stop"}: ActionExternal, {"browser", "home"}: ActionExternal, {"browser", "switch_tab"}: ActionExternal,
-	{"browser", "close_tab"}: ActionExternal, {"browser", "select_option"}: ActionExternal, {"browser", "evaluate"}: ActionExternal,
+	{"browser", "close_tab"}: ActionExternal, {"browser", "select_option"}: ActionExternal, {"browser", "evaluate"}: ActionExternal, {"browser", "handle_dialog"}: ActionExternal,
 	{"browser", "webmcp_list"}: ActionRead, {"browser", "webmcp_sites"}: ActionRead, {"browser", "webmcp_call"}: ActionExternal,
 	{"exec", "run"}: ActionExternal, {"computer_use", "start"}: ActionExternal, {"computer_use", "batch"}: ActionExternal,
 	{"computer_use", "status"}: ActionExternal, {"computer_use", "stop"}: ActionExternal,
