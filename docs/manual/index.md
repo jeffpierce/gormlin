@@ -26,6 +26,7 @@ Use the contents list to move between pages. In the app, press `/` to search the
 - [Providers and Credentials](admin-providers.md)
 - [Agents and heartbeats](admin-agents.md)
 - [Integrations](admin-integrations.md)
+- [Microsoft Teams (read-only)](teams-mcp.md)
 - [Tools and Security](admin-tools.md)
 - [Secure browsing](admin-secure-browsing.md)
 - [Usage and limits](admin-limits.md)
