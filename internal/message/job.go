@@ -22,6 +22,7 @@ type dispatchJob struct {
 	policyResponseParts     []seam.ContentBlock
 	policyOuterRequest      *seam.DispatchRequest // runtime only; never serialized
 	policySummary           *policySummaryCursor
+	summaryCard             *compactionCard // the live chat card of the compaction being prepared
 	policySuspended         bool
 	policyRuntime           *policyRuntimeSelection
 	policyLastEffect        *policyRuntimeSelection

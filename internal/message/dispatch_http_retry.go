@@ -49,6 +49,9 @@ func (a *Authority) dispatchWithHTTPRetryMode(ctx context.Context, job *dispatch
 	startedDelivered := false
 	for attempt := 1; ; attempt++ {
 		offset := &offsetSink{down: down, offset: nextSequence(wrapped)}
+		if !hiddenOutput {
+			offset.track = wrapped // visible output: its sequences continue wherever the stream stands at the first event
+		}
 		attemptSink := &providerAttemptSink{down: offset, hiddenOutput: hiddenOutput, startedDelivered: &startedDelivered}
 		result, dispatchErr := a.dispatchWithUsage(ctx, job, adapter, req, attemptSink)
 		failure, retryable := provider.ClassifyHTTPRetry(req.Binding, result, dispatchErr, attemptSink.streamed)

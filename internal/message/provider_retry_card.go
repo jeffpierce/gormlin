@@ -58,11 +58,14 @@ func (c *providerRetryCard) closeInsideAttempt(offset *offsetSink, localSequence
 
 func (c *providerRetryCard) emit(eventType seam.StreamEventType, delta *seam.Content, payload *seam.ToolStreamPayload) error {
 	id := string(c.id)
+	c.sink.seqMu.Lock()
+	defer c.sink.seqMu.Unlock()
 	sequence := nextSequence(c.sink)
 	if err := c.sink.Emit(seam.StreamEvent{Sequence: sequence, EventType: eventType, MessageID: c.messageID,
 		Delta: delta, ProviderItemID: &id, ToolEvent: payload}); err != nil {
 		return err
 	}
+	c.sink.hostInserted++
 	if eventType == seam.StreamToolStarted {
 		c.open = true
 	}

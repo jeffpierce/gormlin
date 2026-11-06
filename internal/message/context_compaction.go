@@ -2,6 +2,7 @@ package message
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -24,7 +25,7 @@ func (a *Authority) prepareProviderContext(ctx context.Context, job *dispatchJob
 }
 
 func (a *Authority) prepareBudgetedContext(ctx context.Context, job *dispatchJob, adapter seam.ProviderAdapter,
-	req seam.DispatchRequest, budgeted **seam.DispatchContextBudget) (seam.DispatchRequest, error) {
+	req seam.DispatchRequest, budgeted **seam.DispatchContextBudget) (result seam.DispatchRequest, resultErr error) {
 	req.ContextPreparationNoEffect = nil
 	var bootstrapErr error
 	req, bootstrapErr = a.withContextBootstrap(ctx, req)
@@ -161,6 +162,38 @@ func (a *Authority) prepareBudgetedContext(ctx context.Context, job *dispatchJob
 		"window_observed", observed != nil, "window_source", measurement.WindowSource,
 		"measurement_source", measurement.MeasurementSource, "covered_generation", plan.CoveredGeneration,
 		"covered_working_sequence", plan.CoveredWorkingSequence)
+	kind := compactionKindLabel(manual, job.contextOverflow != nil)
+	compactStarted, summaryBytes := time.Now(), 0
+	card := newCompactionCard(job.policyStream, job.cmd.MessageID, compactionTitle(kind),
+		fmt.Sprintf("preparing, %s of history to summarize", approxBytes(len(plan.Source))))
+	job.summaryCard = card
+	card.tick(3*time.Second, nil)
+	a.log.Info("message: context compaction started", "module", "message", "receipt", true,
+		"operation_id", job.op.operationID, seam.LogKeyTraceID, job.op.traceID, "conversation_id", job.cmd.ConversationID,
+		"config_revision", job.op.configRevision.String(), "kind", kind, "source_bytes", len(plan.Source),
+		"estimated_tokens_before", before, "preparation_budget", window, "live_card", card != nil)
+	defer func() {
+		job.summaryCard = nil
+		outcome, cause := "done", ""
+		switch {
+		case resultErr == nil:
+		case errors.Is(resultErr, context.Canceled):
+			outcome, cause = "cancelled", resultErr.Error()
+		default:
+			outcome, cause = "failed", resultErr.Error()
+		}
+		a.log.Info("message: context compaction ended", "module", "message", "receipt", true,
+			"operation_id", job.op.operationID, seam.LogKeyTraceID, job.op.traceID, "conversation_id", job.cmd.ConversationID,
+			"kind", kind, "outcome", outcome, "cause", cause, "summary_bytes", summaryBytes, "duration_ms", time.Since(compactStarted).Milliseconds())
+		switch outcome {
+		case "done":
+			card.finish(fmt.Sprintf("done, the history is replaced by a %s summary", approxBytes(summaryBytes)))
+		case "cancelled":
+			card.finish("stopped; the conversation is unchanged")
+		default:
+			card.finish("failed, the conversation is unchanged: " + truncateCause(cause, 300))
+		}
+	}()
 	outputTokens, err := contextSummaryOutputReserve(window)
 	if err != nil {
 		return req, prepStep(prepStepOutputReserve, err)
@@ -175,6 +208,7 @@ func (a *Authority) prepareBudgetedContext(ctx context.Context, job *dispatchJob
 	if err != nil {
 		return req, prepStep(prepStepSummarizeSource, err)
 	}
+	summaryBytes = len(summary)
 	if summary == "" {
 		return req, errContextSummaryUnusable
 	}
@@ -213,6 +247,7 @@ func (a *Authority) prepareBudgetedContext(ctx context.Context, job *dispatchJob
 	if created.EstimatedTokensAfter > fitLimit {
 		return req, contextStillTooLarge{estimated: created.EstimatedTokensAfter, budget: fitLimit, window: window, route: req.Binding.RouteTypeID}
 	}
+	card.phase(fmt.Sprintf("writing the %s summary as the conversation's new starting point", approxBytes(len(summary))))
 	if err := store.SaveContextCheckpoint(ctx, target, created); err != nil {
 		return req, prepStep(prepStepSaveCheckpoint, fmt.Errorf("save prepared conversation context: %w", err))
 	}

@@ -1,0 +1,88 @@
+package message
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// The /compact (controlled) turn is an ordinary agent turn: the model writes
+// its session summary and handoff, then calls introspect compact_controlled.
+// Nothing about that is visible while the model composes the arguments, so the
+// host opens a live card for the turn when the slash command is accepted, and
+// closes it when the handoff is recorded or the turn ends without one.
+
+func (a *Authority) openControlledCompactionCard(job *dispatchJob, sink *sequencedSink) {
+	op := job.op
+	a.mu.Lock()
+	slash, recorded := op.contextCompactionTrigger == "slash", op.contextRolloverID != ""
+	a.mu.Unlock()
+	if !slash || recorded || sink == nil {
+		return
+	}
+	card := newCompactionCard(sink, job.cmd.MessageID, "Compacting context (agent handoff)",
+		"the agent is writing its session summary and handoff")
+	card.tick(3*time.Second, sink.streamedSoFar)
+	a.mu.Lock()
+	op.compaction = card
+	a.mu.Unlock()
+	a.log.Info("message: controlled compaction awaiting agent handoff", "module", "message", "receipt", true,
+		"operation_id", op.operationID, seam.LogKeyTraceID, op.traceID, "conversation_id", job.cmd.ConversationID,
+		"config_revision", op.configRevision.String(), "live_card", card != nil)
+}
+
+// noteControlledCompactionRecorded runs when compact_controlled was accepted.
+func (a *Authority) noteControlledCompactionRecorded(op *opState, commandID seam.OpaqueID) {
+	a.mu.Lock()
+	card := op.compaction
+	a.mu.Unlock()
+	card.phase("handoff recorded; the fresh conversation opens as soon as this turn ends")
+	a.log.Info("message: controlled compaction handoff recorded", "module", "message", "receipt", true,
+		"operation_id", op.operationID, seam.LogKeyTraceID, op.traceID, "conversation_id", op.conversationID,
+		"command_id", commandID, "waited_ms", waitedMS(card))
+}
+
+func (a *Authority) closeControlledCompactionCard(op *opState) {
+	a.mu.Lock()
+	card, recorded := op.compaction, op.contextRolloverID != ""
+	a.mu.Unlock()
+	if card == nil || !card.isOpen() {
+		return
+	}
+	if recorded {
+		card.finish("handoff recorded; opening the fresh conversation")
+	} else {
+		card.finish("the agent ended its turn without requesting the handoff; nothing was compacted")
+		a.log.Info("message: controlled compaction ended without a handoff", "module", "message", "receipt", true,
+			"operation_id", op.operationID, seam.LogKeyTraceID, op.traceID, "conversation_id", op.conversationID,
+			"waited_ms", waitedMS(card))
+	}
+}
+
+func waitedMS(card *compactionCard) int64 {
+	if card == nil {
+		return 0
+	}
+	return time.Since(card.started).Milliseconds()
+}
+
+// logControlledCompactionFinished is the receipt of the host's own handoff,
+// new-conversation and bootstrap step, which runs after the operation ends.
+func (a *Authority) logControlledCompactionFinished(op *opState, started time.Time, results []seam.ContextRollover, err error) {
+	for _, r := range results {
+		successor := ""
+		if r.Successor != nil {
+			successor = string(r.Successor.ConversationID)
+		}
+		a.log.Info("message: controlled compaction finished", "module", "message", "receipt", true,
+			"operation_id", op.operationID, seam.LogKeyTraceID, op.traceID, "conversation_id", op.conversationID,
+			"command_id", r.CommandID, "phase", r.Phase, "successor_conversation_id", successor,
+			"outcome", fmt.Sprintf("%t", successor != ""), "cause", r.Cause, "duration_ms", time.Since(started).Milliseconds())
+	}
+	if len(results) == 0 && err == nil {
+		a.log.Info("message: controlled compaction finished", "module", "message", "receipt", true,
+			"operation_id", op.operationID, seam.LogKeyTraceID, op.traceID, "conversation_id", op.conversationID,
+			"outcome", "false", "cause", "no rollover result returned", "duration_ms", time.Since(started).Milliseconds())
+	}
+}

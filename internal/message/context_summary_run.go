@@ -2,6 +2,8 @@ package message
 
 import (
 	"context"
+	"fmt"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/contextplan"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -24,6 +26,8 @@ func (a *Authority) summarizeContextSource(ctx context.Context, job *dispatchJob
 			window, outputTokens, before, observed, attempts, manual); err != nil {
 			return "", attempts, err
 		}
+		chunkStarted, total := time.Now(), index+estimatedChunks(len(remaining), consumed)
+		job.summaryCard.phase(fmt.Sprintf("summarizing chunk %d of about %d (%s of history)", index+1, total, approxBytes(consumed)))
 		retainRetry := func(retryRequest seam.DispatchRequest, retryConsumed int, retryAttempts []seam.OpaqueID) error {
 			return retainPolicySummaryCursor(job, plan, parent, retryRequest, remaining, summary, retryConsumed, index,
 				window, outputTokens, before, observed, retryAttempts, manual)
@@ -31,6 +35,7 @@ func (a *Authority) summarizeContextSource(ctx context.Context, job *dispatchJob
 		candidate, used, lastEstimate, chunkAttempts, summaryErr := a.summarizeContextChunkWithRetry(ctx, job, adapter,
 			base, request, summary, remaining, window, outputTokens, consumed, estimated, false, attempts, retainRetry, index+1)
 		attempts = append(attempts, chunkAttempts...)
+		a.logContextSummaryChunk(job, index+1, total, consumed, used, len(candidate), chunkStarted, summaryErr)
 		if summaryErr != nil {
 			var attempt seam.OpaqueID
 			if len(chunkAttempts) > 0 {
@@ -43,4 +48,20 @@ func (a *Authority) summarizeContextSource(ctx context.Context, job *dispatchJob
 		remaining = remaining[used:]
 	}
 	return summary, attempts, nil
+}
+
+// logContextSummaryChunk is the INFO receipt of one summary request: which
+// chunk of how many (an estimate until the last), how much history it covered,
+// the summary it produced and how long it took.
+func (a *Authority) logContextSummaryChunk(job *dispatchJob, chunk, estimatedTotal, requestedBytes, consumedBytes, summaryBytes int,
+	started time.Time, err error) {
+	outcome, cause := "ok", ""
+	if err != nil {
+		outcome, cause = "failed", err.Error()
+	}
+	a.log.Info("message: context summary chunk", "module", "message", "receipt", true,
+		"operation_id", job.op.operationID, seam.LogKeyTraceID, job.op.traceID, "conversation_id", job.cmd.ConversationID,
+		"chunk", chunk, "estimated_chunks", estimatedTotal, "requested_source_bytes", requestedBytes,
+		"consumed_source_bytes", consumedBytes, "summary_bytes", summaryBytes, "outcome", outcome, "cause", cause,
+		"duration_ms", time.Since(started).Milliseconds())
 }
