@@ -171,6 +171,33 @@ admission and receipts.
   yet, no current model of a mapped family (`auto_no_tiered_models`), or the
   decision model not ready: the menu row is shown disabled with the exact
   reason, and a send is refused with the same cause.
+- **The cheapest model at or above the level** (Jeff, 2026-11-05 21:19). For
+  Auto the decided level is the minimum: the candidates are Auto's members at
+  that level or above (one per level, vendor preference already applied; the
+  image-capable ones when the message has images), and the one with the lowest
+  expected cost for this request runs (`selection=cache_cost`; a tie goes to
+  the lower level). The decided level still sets the effort. Each cost is
+  prefix tokens at the model's cache-read rate when warm or its cache-write
+  rate when cold, plus new input at its input rate, plus the expected output
+  at its output rate (`internal/routecost`), each input from one authority:
+  - **Prefix:** the conversation's last completed request's input count, cache
+    reads and writes included, from the usage log. New input is that
+    request's reply, which joins the prompt uncached. The new message itself
+    has no token count before its request is built and is not counted.
+  - **Warm:** that model served this conversation within the lifetime it last
+    wrote with (5m or 1h, from the usage log's `cache_write_5m` /
+    `cache_write_1h` counts), measured from when the provider took that
+    request. A cold candidate's write is priced at the conversation's last
+    observed lifetime.
+  - **Rates:** the pricing catalog, through the same request rules and
+    arithmetic as usage valuation (`pricing.Store.Quote` keeps nothing).
+  - **Expected output:** the conversation's last reply; for a first message
+    the median output of the account's last 20 requests
+    (`account_median_of_<n>`), or 0 with none.
+  A candidate that cannot be priced is receipted (`routing: candidate
+  unpriced`, with the cause) and left out. With none priced, the level's own
+  member runs (`chosen_by=level_member`, `cost_why`). Prices are never guessed.
+  Named pools pick by level as before.
 - **Persistence.** Auto is saved like any model chip choice and survives
   restart. A DAG task cannot name Auto (`task_pool_auto_chat_only`).
 - The menu reads Auto with the `auto` query of `gormlin.routing.pools.v1`; the
@@ -229,15 +256,24 @@ re-send a request whose effect may have happened.
   `model_digest`, `question_version`, `level`, `p0`..`p3` (the four level
   probabilities, numbers only), `work_p` (the work probability), `gate`
   (`work_below_half` or `score`), `score`, `confidence`,
-  `rule=work_gate_then_argmax`, `state_bytes`, `state_capped`,
+  `rule=work_gate_then_argmax`, `state_bytes`, `state_capped`, `state_cut`,
   `decision_latency_ms` (both requests) with `work_latency_ms` and
   `tier_latency_ms` (each request), `timeout_ms`,
   `model_loaded`, `member` (model), `selection`, `level_source` (`pool` or
   `auto:catalog:model-tiers.v2`), `member_levels`, effort and source, and attachment
-  counts. Message text is never logged.
+  counts. An Auto choice by cost adds `min_level`, `member_level`,
+  `chosen_by` (`cache_cost` or `level_member`), `candidates`
+  (`[model:level:warm|cold:cost_usd,...]`, `unpriced` for a cost that could
+  not be computed), `prefix_tokens` and `prefix_source`, `new_input_tokens`,
+  `expected_output` and `expected_output_source`, `ttl` and, when nothing was
+  priced, `cost_why`. Message text is never logged.
+- `routing: candidate unpriced` INFO receipt per candidate left out, with its
+  cause (`pricing_rate_missing:<categories>`, a valuation rule's refusal).
 - `--debug=routing` adds the unrounded probabilities, each decision request and
   reply (sizes, timeout, latency), each Auto build (members, levels,
-  vendor order, excluded count), member modality reads and download progress.
+  vendor order, excluded count), member modality reads, download progress and
+  each cost candidate (`routing: cost candidate`: warm, `cache_ttl`,
+  `last_served_s`, `cost_usd`).
 - `routing: decision model status` INFO receipt once per change of the
   decider's status (ready, or the cause).
 - `routing: decision failed` WARN receipt, once per refused send, with the cause.
