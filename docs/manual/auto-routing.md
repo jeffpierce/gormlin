@@ -40,7 +40,7 @@ A greyed-out Auto row always shows its reason. Sending on Auto while it is unava
 | "Auto asks only this machine's Ollama; the configured Ollama URL ... is not this machine." | The URL points off-machine. | Point it at localhost. |
 | "Ollama's model list could not be read (...)" | Ollama answered the version check but not the model list. | Check Ollama, then reopen the menu. |
 
-While Auto is the selected choice and Tev1 is not ready, the menu rechecks about every 10 seconds, so starting Ollama or finishing a download turns the row on without you doing anything.
+While Auto is the selected choice and Tev1 is not ready, the menu rechecks about every 10 seconds (every second while a download runs), so starting Ollama or finishing a download turns the row on without you doing anything. Once Tev1 is ready it rereads about every 30 seconds so the memory figure in the row stays current.
 
 ## The Download action
 

@@ -10,7 +10,7 @@ Run `gormlin --version`. It prints one line and exits without opening a window:
 gormlin version 0.9.677+30750bc7
 ```
 
-The version has the form `MAJOR.MINOR.PATCH+<commit>`. MAJOR.MINOR come from the most recent `v*` tag in the source, PATCH is the number of commits since that tag, and the 8-digit commit is build metadata. A `.dirty` suffix after the commit means the source had uncommitted changes when it was built. The same string appears in the window title and in every build's About information.
+The version has the form `MAJOR.MINOR.PATCH+<commit>`. MAJOR.MINOR come from the most recent `v*` tag in the source, PATCH is the number of commits since that tag, and the 8-digit commit is build metadata. A `.dirty` suffix after the commit means the source had uncommitted changes when it was built. The same string is in the window title ("Gormlin <version>") and in the build information Gormlin records in its logs.
 
 ## Build prerequisites
 
