@@ -220,8 +220,8 @@ export function BindingChipSelect({ bindings, options = [], selectedRouteModel, 
           }} />
         {arranged.entries.length > shown.length && <button type="button" className="gormlinComposer__modelAdmin target-size"
           onClick={() => setVisibleCount((value) => value + MODEL_PAGE)}>Show more models ({arranged.entries.length - shown.length})</button>}
-        {onSetDefault && selectedRouteModel && <button type="button" className="gormlinComposer__modelDefault target-size gormlin-focus-ring"
-          onClick={() => { onSetDefault(); close(true); }}>Use as default for new chats</button>}
+        {onSetDefault && selectedRouteModel && <div className="gormlinComposer__modelFooter"><button type="button" className="gormlinComposer__modelDefault target-size gormlin-focus-ring"
+          onClick={() => { onSetDefault(); close(true); }}>Use as default for new chats</button></div>}
         {/* Typed model IDs are not offered (AMENDMENTS: Model picker, L09). */}
         {noModels && <div className="gormlinComposer__modelEmpty" role="status">{loading ? 'Looking for models…' : 'No models observed'}</div>}
         {onOpenAdmin && noModels && !loading && <button type="button" className="gormlinComposer__modelAdmin target-size" onClick={onOpenAdmin}>Set up a provider in Admin</button>}
