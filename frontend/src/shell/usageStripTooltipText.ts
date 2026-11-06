@@ -127,13 +127,19 @@ export function todayStripTooltipText(options: TodayStripTooltipOptions): string
 
   const priced = options.pricedAttempts ?? 0;
   const unpriced = options.unpricedAttempts ?? 0;
-  const shownCost = options.cost?.replace(/;\s*\d+\s+unpriced$/i, '');
+  // Cost text is "<face>; <detail>" (usageStripValues.todayCost).
+  const [face = '', ...rest] = (options.cost ?? '').split(';').map((part) => part.trim());
+  const detail = rest.filter((part) => !/^\d+\s+unpriced$/i.test(part)).join('; ');
   if (priced > 0) {
-    parts.push(`Spend is shown as ${shownCost ?? 'an estimated amount'}. It is an estimate for ${priced} priced API requests${unpriced > 0 ? `; ${unpriced} requests had no available price` : ''}, not a confirmed billed amount. Local or subscription usage may have no cost evidence.`);
-  } else if (shownCost) {
-    parts.push(`Spend is shown as ${shownCost}. No supported API price is available for today's usage, so this is not a confirmed billed amount and unpriced does not mean free or $0.00.`);
+    parts.push(`Spend is shown as ${face || 'an estimated amount'}. It is an estimate for ${priced} priced API requests${unpriced > 0 ? `; ${unpriced} requests had no available price` : ''}, not a confirmed billed amount.${detail ? ` Also: ${detail}.` : ''}`);
+  } else if (face === 'unpriced') {
+    parts.push(`Spend is unpriced: ${detail || 'no supported API price is available for today’s metered usage'}. Unpriced does not mean free or $0.00.`);
+  } else if (face === 'subscription') {
+    parts.push(`Spend: subscription. ${detail ? `${detail[0].toUpperCase()}${detail.slice(1)}.` : 'Today’s usage was on subscription lanes.'} A subscription is paid by its plan, not per request.`);
+  } else if (face === '$0.00') {
+    parts.push('Spend: $0.00. No metered request ran today.');
   } else {
-    parts.push('Spend is unpriced, not a confirmed billed amount. No supported API price is available for today\'s usage, so unpriced does not mean free or $0.00.');
+    parts.push(`Spend: ${face || 'unavailable'}${detail ? ` (${detail})` : ''}.`);
   }
 
   if (options.stale) {

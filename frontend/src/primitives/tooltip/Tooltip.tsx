@@ -8,6 +8,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
@@ -15,6 +16,20 @@ import '../focus/focus.css';
 import './Tooltip.css';
 
 const CLOSE_DELAY_MS = 300;
+/** Space kept between an open tooltip and the window edge. */
+const EDGE_MARGIN_PX = 8;
+
+/** Shifts an open tooltip sideways so it stays inside the window: a trigger near an edge (the usage
+ * strip's context meter at the left) no longer pushes half its centred tooltip off screen. */
+function keepInsideWindow(node: HTMLElement | null): void {
+  if (!node || typeof window === 'undefined') return;
+  node.style.setProperty('--tooltip-shift-x', '0px');
+  const rect = node.getBoundingClientRect();
+  const width = document.documentElement.clientWidth || window.innerWidth;
+  const shift = rect.left < EDGE_MARGIN_PX ? EDGE_MARGIN_PX - rect.left
+    : rect.right > width - EDGE_MARGIN_PX ? width - EDGE_MARGIN_PX - rect.right : 0;
+  node.style.setProperty('--tooltip-shift-x', `${Math.round(shift)}px`);
+}
 
 export type TooltipPlacement = 'top' | 'right' | 'bottom' | 'left';
 
@@ -50,6 +65,7 @@ export function Tooltip({
   className,
 }: TooltipProps) {
   const rootRef = useRef<HTMLSpanElement | null>(null);
+  const contentRef = useRef<HTMLSpanElement | null>(null);
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pointerInsideRef = useRef(false);
   const focusInsideRef = useRef(false);
@@ -86,6 +102,9 @@ export function Tooltip({
   }, [clearCloseTimer, requestOpen]);
 
   useEffect(() => clearCloseTimer, [clearCloseTimer]);
+  useLayoutEffect(() => {
+    if (isOpen) keepInsideWindow(contentRef.current);
+  }, [content, isOpen]);
 
   const handlePointerEnter = useCallback(() => {
     if (disabled) return;
@@ -165,7 +184,7 @@ export function Tooltip({
     >
       {trigger}
       {isOpen ? (
-        <span id={tooltipId} className="tooltip__content" role="tooltip">
+        <span ref={contentRef} id={tooltipId} className="tooltip__content" role="tooltip">
           {content}
         </span>
       ) : null}

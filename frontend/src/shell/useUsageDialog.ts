@@ -17,6 +17,7 @@ import { hasOllamaEstimate, OLLAMA_RATE_PROVENANCE } from '../usage/usageOllamaP
 import { useContextCompactionSettings } from './useContextCompactionSettings';
 import { contextStripTooltipText, laneStripTooltipText, todayStripTooltipText, usageDetailTooltipText } from './usageStripTooltipText';
 import { currentBillingLaneLabel, selectedRouteLane, type SelectedBindingLaneHint } from './usageLanePresentation';
+import { selectedLane, todayCost as todayCostText, todayCounts, todayFallback } from './usageStripValues';
 
 export type { SelectedBindingLaneHint } from './usageLanePresentation';
 import { selectedOllamaPlanCreditDetail } from './usagePlanCredit';
@@ -65,6 +66,8 @@ export interface UsageStripAmbientProps {
   readonly todayInput?: string | number;
   readonly todayOutput?: string | number;
   readonly todayCost?: string | number;
+  /** The word the Today block shows before any totals exist (reading, not ready, unavailable). */
+  readonly todayFallback?: string;
   readonly coverageLabel?: string;
   readonly todayInputPartial?: boolean;
   readonly todayOutputPartial?: boolean;
@@ -168,12 +171,12 @@ export function useUsageDialog(value: UsageDialogOptions | UseShellStateResult) 
   // (no cache entry yet either), fall back to the synchronous topology-wire
   // hint so the pill shows the binding's actual configured lane immediately
   // rather than rendering blank until the first usage.summary reply arrives.
-  const laneHint = selectedRouteModel ? selectedRouteLane(topology, selectedRouteModel) : selectedBindingLane;
-  const laneHintUsable = laneHint?.intendedClass ? laneHint : undefined;
-  const laneInfo = laneHintUsable?.intendedClass ? {
-    intendedClass: laneHintUsable.intendedClass,
-    accountLabel: laneHintUsable.accountLabel,
-    billingLaneLabel: laneHintUsable.billingLaneLabel,
+  const lane = selectedLane(topology, selectedRouteModel,
+    selectedRouteModel ? selectedRouteLane(topology, selectedRouteModel) : selectedBindingLane);
+  const laneInfo = lane.hint?.intendedClass ? {
+    intendedClass: lane.hint.intendedClass,
+    accountLabel: lane.hint.accountLabel,
+    billingLaneLabel: lane.hint.billingLaneLabel,
   } : undefined;
   const measured = ambientTodayReply?.context_window;
   const contextIdentityMatches = contextMatchesCurrentSelection(
@@ -200,16 +203,13 @@ export function useUsageDialog(value: UsageDialogOptions | UseShellStateResult) 
   const compact = (count: number): string => count >= 1_000_000 ? `${(count / 1_000_000).toFixed(1)}M`
     : count >= 1_000 ? `${(count / 1_000).toFixed(1)}k` : String(count);
   const apiSpend = ambientTodayReply?.window_valuation?.estimated_api_cost;
-  const baseTodayCost = apiSpend?.attempt_count
-    ? apiSpend.valued_attempts > 0
-      ? `~${apiSpend.currency === 'USD' ? '$' : ''}${apiSpend.valued_subtotal} ${apiSpend.currency || 'currency unavailable'} API estimate${apiSpend.unpriced_attempts > 0 ? `; ${apiSpend.unpriced_attempts} unpriced` : ''}`
-      : 'API estimate unavailable'
-    : undefined;
-  const todayCost = baseTodayCost && hasOllamaEstimate(ambientTodayReply?.window_valuation)
+  const baseTodayCost = todayCostText(client !== undefined, ambientTodayReply, ambientTodayError, topology);
+  const todayCost = hasOllamaEstimate(ambientTodayReply?.window_valuation)
     ? `${baseTodayCost}; ${OLLAMA_RATE_PROVENANCE}` : baseTodayCost;
+  const counts = todayCounts(ambientTodayReply);
   const todayTooltip = todayStripTooltipText({
-    input: ambientTodayReply?.totals.counters.input_tokens ?? undefined,
-    output: ambientTodayReply?.totals.counters.output_tokens ?? undefined,
+    input: counts.input,
+    output: counts.output,
     inputMissingAttempts: ambientTodayReply?.totals.token_coverage?.input_gap_attempts,
     outputMissingAttempts: ambientTodayReply?.totals.token_coverage?.output_gap_attempts,
     cost: todayCost,
@@ -247,14 +247,15 @@ export function useUsageDialog(value: UsageDialogOptions | UseShellStateResult) 
     contextWindowSource: contextIdentityMatches ? measured?.window_source : undefined,
     contextTooltip,
     windowNotice, onWindowNoticeDismiss: dismissWindowNotice,
-    todayInput: ambientTodayReply?.totals.counters.input_tokens ?? undefined,
-    todayOutput: ambientTodayReply?.totals.counters.output_tokens ?? undefined,
+    todayInput: counts.input,
+    todayOutput: counts.output,
+    todayFallback: todayFallback(client !== undefined, ambientTodayReply, ambientTodayError),
     todayCost,
     todayInputPartial: (ambientTodayReply?.totals.token_coverage?.input_gap_attempts ?? 0) > 0,
     todayOutputPartial: (ambientTodayReply?.totals.token_coverage?.output_gap_attempts ?? 0) > 0,
     todayTooltip,
     lane: laneInfo?.intendedClass,
-    laneTooltip: [laneStripTooltipText(laneInfo?.intendedClass, laneInfo?.accountLabel, laneInfo?.billingLaneLabel), planCreditDetail].filter(Boolean).join(' · '),
+    laneTooltip: [lane.reason ?? laneStripTooltipText(laneInfo?.intendedClass, laneInfo?.accountLabel, laneInfo?.billingLaneLabel), planCreditDetail].filter(Boolean).join(' · '),
     detailTooltip: usageDetailTooltipText(todayTooltip, client !== undefined),
     stale: ambientTodayStale,
     error: ambientTodayError ?? undefined,
