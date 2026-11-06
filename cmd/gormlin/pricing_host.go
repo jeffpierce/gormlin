@@ -21,7 +21,7 @@ const pricingMaxAge = 24 * time.Hour
 // row to a model and every Anthropic price is missing until it is re-mapped.
 // The check is in memory; it refetches only when a row is recoverable, and
 // once per source and inventory fingerprint (refreshForIdentityGap).
-const pricingIdentityCheckInterval = 30 * time.Second
+var pricingIdentityCheckInterval = 30 * time.Second
 
 type pricingHost struct {
 	*pricing.Store
