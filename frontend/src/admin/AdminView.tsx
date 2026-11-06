@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { HostClient, HostReady } from '../bridge/client';
 import type { ComposerOperation } from '../shell/composerTypes';
 import type { RouteModelChoice } from '../shell/routeModelChoice';
@@ -102,16 +102,25 @@ export function AdminView({ displayControls, client, memoryBank, memorySemantic,
   const [unsaved, setUnsaved] = useState<Readonly<Partial<Record<AdminSection, boolean>>>>({});
   const onGeneralUnsaved = useCallback((value: boolean) => setUnsaved((current) => current.general === value ? current : { ...current, general: value }), []);
   const onAgentsUnsaved = useCallback((value: boolean) => setUnsaved((current) => current.agents === value ? current : { ...current, agents: value }), []);
+  // The rail is a vertical tablist with manual activation: one tab stop (the focused tab), arrows/Home/End move focus, Enter/Space opens.
+  const [railFocus, setRailFocus] = useState<AdminSection | null>(null);
+  const railStop = visibleSections.some((item) => item.id === railFocus) ? railFocus : visibleSections.some((item) => item.id === activeSection) ? activeSection : visibleSections[0]?.id;
+  const onRailKey = (event: KeyboardEvent<HTMLElement>) => {
+    const ids = visibleSections.map((item) => item.id); const at = ids.indexOf(railStop as AdminSection);
+    const next = event.key === 'ArrowDown' ? ids[(at + 1) % ids.length] : event.key === 'ArrowUp' ? ids[(at - 1 + ids.length) % ids.length] : event.key === 'Home' ? ids[0] : event.key === 'End' ? ids[ids.length - 1] : undefined;
+    if (next === undefined) return;
+    event.preventDefault(); setRailFocus(next); document.getElementById(`admin-section-${next}`)?.focus();
+  };
   const openSection = (id: AdminSection) => { setActiveSection(id); setSearchRequest(query.trim() === '' ? null : { query, id: (searchRequest?.id ?? 0) + 1 }); };
   return <div className="adminView">
     <aside className="adminView__rail" aria-label="Admin sections">
       <div className="adminView__search"><label htmlFor="admin-section-search">Search settings</label><div className="adminView__searchBox"><svg aria-hidden="true" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.4" /><path d="M10.4 10.4 14 14" /></svg><input id="admin-section-search" type="search" value={query} placeholder="Search settings" onChange={(event) => setQuery(event.target.value)} /></div><p className="adminView__srOnly" role="status">{query.trim() === '' ? '' : `${visibleSections.length} of ${sections.length} sections match`}</p></div>
-      <nav className="adminView__nav">
-        {visibleSections.map((item) => { const badge = item.id === 'providers' && providerCount !== undefined ? String(providerCount) : item.id === 'diagnostics' && diagnosticsCount > 0 ? String(diagnosticsCount) : undefined; return <button key={item.id} id={`admin-section-${item.id}`} type="button" aria-current={activeSection === item.id ? 'page' : undefined} className={activeSection === item.id ? 'adminView__navButton adminView__navButton--selected' : 'adminView__navButton'} onClick={() => openSection(item.id)}><span>{item.label}</span>{unsaved[item.id] ? <span className="adminView__unsaved" role="img" aria-label="Unsaved changes" /> : null}{badge ? <span aria-label={item.id === 'diagnostics' ? `${badge} unseen errors` : undefined} className={item.id === 'diagnostics' ? 'adminView__badge adminView__badge--error' : 'adminView__badge'}>{item.id === 'diagnostics' ? `${badge} ERR` : badge}</span> : null}</button>; })}
+      <nav className="adminView__nav" role="tablist" aria-orientation="vertical" aria-label="Admin sections" onKeyDown={onRailKey}>
+        {visibleSections.map((item) => { const badge = item.id === 'providers' && providerCount !== undefined ? String(providerCount) : item.id === 'diagnostics' && diagnosticsCount > 0 ? String(diagnosticsCount) : undefined; return <button key={item.id} id={`admin-section-${item.id}`} type="button" role="tab" aria-selected={activeSection === item.id} aria-controls="admin-section-panel" tabIndex={railStop === item.id ? 0 : -1} onFocus={() => setRailFocus(item.id)} className={activeSection === item.id ? 'adminView__navButton adminView__navButton--selected' : 'adminView__navButton'} onClick={() => openSection(item.id)}><span>{item.label}</span>{unsaved[item.id] ? <span className="adminView__unsaved" role="img" aria-label="Unsaved changes" /> : null}{badge ? <span aria-label={item.id === 'diagnostics' ? `${badge} unseen errors` : undefined} className={item.id === 'diagnostics' ? 'adminView__badge adminView__badge--error' : 'adminView__badge'}>{item.id === 'diagnostics' ? `${badge} ERR` : badge}</span> : null}</button>; })}
       </nav>
     </aside>
     <main className="adminView__main">
-      <div className="adminView__body" ref={bodyRef}>
+      <div className="adminView__body" ref={bodyRef} id="admin-section-panel" role="tabpanel" aria-labelledby={`admin-section-${activeSection}`}>
         <p className="adminView__srOnly" role="status">{searchAnnouncement}</p>
         {activeSection === 'general' && <GeneralPanel onUnsavedChange={onGeneralUnsaved} client={client} displayControls={displayControls} headerAction={onOpenSetup && <div className="adminView__sectionAction"><button type="button" onClick={onOpenSetup}>Open setup wizard</button></div>} />}
         {activeSection === 'providers' && <section className="adminView__section" aria-labelledby="admin-providers-heading"><header className="adminView__pageHeader"><h1 id="admin-providers-heading">Providers</h1></header><ProviderAccountsPanel client={client} observation={topology} /></section>}

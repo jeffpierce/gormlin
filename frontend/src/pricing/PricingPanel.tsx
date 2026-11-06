@@ -249,9 +249,11 @@ export function PricingPanel({ client }: { readonly client: HostClient }): React
           Estimate ID
           <input value={estimateId} onChange={(event) => changeEstimateId(event.target.value)} />
         </label>
-        <button type="button" onClick={() => void inspect()} disabled={busy !== '' || estimateId.trim() === ''}>
-          Inspect estimate
-        </button>
+        {(() => { const reason = busy !== '' ? 'Waiting for the current request to finish.' : estimateId.trim() === '' ? 'Enter an estimate ID first.' : '';
+          return <>
+            <button type="button" onClick={() => void inspect()} disabled={reason !== ''} aria-describedby="pricing-inspect-reason" title={reason || undefined}>Inspect estimate</button>
+            <p id="pricing-inspect-reason" className="pricing__reason">{reason}</p>
+          </>; })()}
         {estimate && (
           <>
             <PricingEstimateCard estimate={estimate} title="Retained estimate" />

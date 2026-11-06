@@ -125,3 +125,4 @@
 /* The Ollama setup question is shared with the setup wizard, where it is the page's lead heading; inside Admin it is one more section heading. */
 .adminView .setup__question h2 { margin: 0 0 6px; font-size: var(--font-size-15); font-weight: var(--font-weight-semibold); line-height: var(--line-height-heading-tight); }
 .adminView .setup__question > p { margin: 0 0 8px; font-size: var(--font-size-13); }
+.adminView__navButton:focus-visible { outline-offset: -3px; box-shadow: none; }
