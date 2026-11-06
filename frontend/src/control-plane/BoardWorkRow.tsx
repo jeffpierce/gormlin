@@ -35,6 +35,7 @@ export function BoardWorkRow({ row, now, recent = false, busy, stopError, fileBu
     catch (cause) { setOpenError(cause instanceof Error && cause.message ? cause.message : 'The conversation could not be opened.'); }
     finally { setOpening(false); }
   };
+  const workerFileReason = 'A job worker has no job file of its own; archive or delete its run instead.';
   const stopReason = row.stop.kind === 'none' ? row.stop.reason : '';
   const pct = row.progress && row.progress.total > 0 ? Math.round((row.progress.done / row.progress.total) * 100) : 0;
   const elapsed = !row.live && !row.endedAt ? 'end not reported' : elapsedText(row.startedAt, row.endedAt, now);
@@ -49,8 +50,8 @@ export function BoardWorkRow({ row, now, recent = false, busy, stopError, fileBu
       </div>
       <span className="boardWork__state">{row.state.word}{row.note && <small>{row.note}</small>}</span>
       <span className="boardWork__task" title={row.task}>{row.task}</span>
-      <span className="boardWork__progress" aria-label={row.progress ? `Progress ${row.progress.done} of ${row.progress.total}` : 'Progress not reported'}>
-        {row.progress ? <><span className="boardWork__track" aria-hidden="true"><span style={{ width: `${pct}%` }} /></span><span>{row.progress.done}/{row.progress.total}</span></> : <span>no task counts</span>}
+      <span className="boardWork__progress" {...(row.progress ? { 'aria-label': `Progress ${row.progress.done} of ${row.progress.total}` } : {})}>
+        {row.progress ? <><span className="boardWork__track" aria-hidden="true"><span style={{ width: `${pct}%` }} /></span><span>{row.progress.done}/{row.progress.total}</span></> : null}
       </span>
       <span className="boardWork__elapsed" aria-label={`Elapsed ${elapsed}`}>{elapsed}</span>
       <div className="boardWork__actions">
@@ -62,6 +63,7 @@ export function BoardWorkRow({ row, now, recent = false, busy, stopError, fileBu
           title={stopReason || undefined} aria-label={stopReason ? `Stop unavailable for ${row.name}: ${stopReason}` : `Stop ${row.name}`}>{busy ? 'Stopping…' : 'Stop'}</button>}
       </div>
     </div>
+    {recent && row.jobId === undefined && <div className="boardWork__fileActions"><button type="button" disabled title={workerFileReason} aria-label={`Archive unavailable for ${row.name}: ${workerFileReason}`}>Archive</button><button type="button" disabled title={workerFileReason} aria-label={`Delete unavailable for ${row.name}: ${workerFileReason}`}>Delete</button></div>}
     {recent && row.jobId && onArchive && onDelete && <div className="boardWork__fileActions">
       {confirming
         ? <><span>Delete {row.name} and its log for good?</span>
