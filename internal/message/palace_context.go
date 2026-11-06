@@ -2,6 +2,7 @@ package message
 
 import (
 	"context"
+	"log/slog"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -33,45 +34,74 @@ func (a *Authority) ensurePersonalPalaceDatabase(ctx context.Context, job *dispa
 // Automatic context is a detached provider view. The accepted input, immutable
 // agent definition, transcript and working-turn journal remain unchanged.
 func (a *Authority) addAutomaticPalaceContext(ctx context.Context, job *dispatchJob, req *seam.DispatchRequest) {
-	if a.palaceTurnContext == nil || req.Purpose != "" {
+	if req.Purpose != "" {
 		return
+	}
+	log := a.logWith(job.op.operationID, job.op.traceID)
+	text := a.automaticPalaceText(ctx, log, palaceTurn{configRevision: job.op.configRevision, workspaceRoot: job.op.workspaceRoot,
+		cmd: job.cmd, definition: job.agentDefinition, fresh: len(req.History.Entries) == 0}, false)
+	if text != "" {
+		job.appendHarnessContext(req, "\n\n"+text)
+	}
+}
+
+type palaceTurn struct {
+	configRevision seam.ConfigRevision
+	workspaceRoot  string
+	cmd            seam.SendCommand
+	definition     *seam.StandingAgentDefinition
+	fresh          bool
+}
+
+// automaticPalaceText is the one definition of the Palace context a turn
+// sends: the dispatch appends it to the keyframe and the next-request estimate
+// counts the same text. An estimate logs at debug so a meter refresh leaves no
+// per-turn receipt.
+func (a *Authority) automaticPalaceText(ctx context.Context, log *slog.Logger, turn palaceTurn, estimate bool) string {
+	if a.palaceTurnContext == nil {
+		return ""
 	}
 	// Only a database explicitly named on the elected agent is an identity-role
 	// mapping here. A first-use generated database or global memory default does
 	// not silently become six Palace roles.
 	database := ""
-	if job.agentDefinition != nil && job.agentDefinition.Database != nil {
-		database = *job.agentDefinition.Database
+	if turn.definition != nil && turn.definition.Database != nil {
+		database = *turn.definition.Database
 	}
-	log := a.logWith(job.op.operationID, job.op.traceID)
+	level := slog.LevelInfo
+	if estimate {
+		level = slog.LevelDebug
+	}
 	// Use the operation lifetime. Embedding already owns its configured timeout;
 	// an unrelated short wrapper deadline made every real lookup expire before
 	// it could finish. Stop cancels this same context, including those reads.
-	bootstrap := len(req.History.Entries) == 0
+	bootstrap := turn.fresh
 	if store, ok := a.store.(seam.ContextRolloverStore); ok && bootstrap {
 		// Controlled handoff already captured its explicit orientation. Do not
 		// append another session bootstrap to that same fresh conversation.
-		retained, err := store.ReadContextBootstrap(ctx, job.cmd.ConversationID)
+		retained, err := store.ReadContextBootstrap(ctx, turn.cmd.ConversationID)
 		bootstrap = err == nil && retained == ""
 	}
 	started := time.Now()
 	result, err := a.palaceTurnContext.PreparePalaceTurnContext(ctx, seam.PalaceTurnContextRequest{
-		ConversationID: job.cmd.ConversationID, StandingAgentID: job.cmd.StandingAgentID,
-		ConfigRevision: job.op.configRevision, Database: database, WorkspaceRoot: job.op.workspaceRoot,
-		Bootstrap: bootstrap, Prompt: palaceHumanPrompt(job.cmd),
+		ConversationID: turn.cmd.ConversationID, StandingAgentID: turn.cmd.StandingAgentID,
+		ConfigRevision: turn.configRevision, Database: database, WorkspaceRoot: turn.workspaceRoot,
+		Bootstrap: bootstrap, Prompt: palaceHumanPrompt(turn.cmd),
 	})
 	if err != nil {
-		log.Info("message: automatic Palace context read incomplete", "decision_point", "palace_context", "database", database,
+		log.Log(ctx, level, "message: automatic Palace context read incomplete", "decision_point", "palace_context", "database", database,
 			"cause_type", "context_read_unavailable", "routing_status", result.RoutingStatus,
-			"missing_role_count", result.MissingRoleCount, "elapsed_ms", time.Since(started).Milliseconds())
+			"missing_role_count", result.MissingRoleCount, "elapsed_ms", time.Since(started).Milliseconds(), "estimate", estimate)
 	}
+	text := ""
 	if result.Text != "" && utf8.ValidString(result.Text) && len(result.Text) <= 16<<10 {
-		job.appendHarnessContext(req, "\n\n"+result.Text)
+		text = result.Text
 	}
-	log.Info("message: automatic Palace context prepared", "decision_point", "palace_context", "database", database,
+	log.Log(ctx, level, "message: automatic Palace context prepared", "decision_point", "palace_context", "database", database,
 		"bootstrap_requested", bootstrap, "bootstrap_read", result.BootstrapRead, "whiff_count", result.WhiffCount,
 		"omitted_count", result.OmittedCount, "missing_role_count", result.MissingRoleCount,
-		"routing_status", result.RoutingStatus, "bytes", len(result.Text), "elapsed_ms", time.Since(started).Milliseconds())
+		"routing_status", result.RoutingStatus, "bytes", len(result.Text), "elapsed_ms", time.Since(started).Milliseconds(), "estimate", estimate)
+	return text
 }
 
 func palaceHumanPrompt(cmd seam.SendCommand) string {
