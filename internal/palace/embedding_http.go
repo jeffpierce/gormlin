@@ -66,6 +66,7 @@ func (s *Store) generateEmbeddings(ctx context.Context, inputs []string) (vector
 	var phases embeddingPhaseTimes
 	var ollama embeddingRuntimeMetrics
 	stage := "entry"
+	modelContextTokens := int64(0)
 	inputBytes, inputDigest := embeddingInputsFingerprint(inputs)
 	configuredTimeoutMS := int64(0)
 	callerDeadlineMS := int64(0)
@@ -76,6 +77,7 @@ func (s *Store) generateEmbeddings(ctx context.Context, inputs []string) (vector
 		outcome := "observed"
 		level := slog.LevelInfo
 		cause := ""
+		providerError := ""
 		if err != nil {
 			outcome = "failed"
 			level = slog.LevelWarn
@@ -83,6 +85,9 @@ func (s *Store) generateEmbeddings(ctx context.Context, inputs []string) (vector
 		var typed seam.TypedError
 		if errors.As(err, &typed) {
 			cause = typed.UnderlyingCause.Type
+			if typed.UnderlyingCause.Message != cause {
+				providerError = strings.TrimPrefix(typed.UnderlyingCause.Message, cause+": ")
+			}
 		}
 		timeoutScope := "none"
 		if cause == "embedding_timeout" || cause == "embedding_cancelled" {
@@ -103,7 +108,7 @@ func (s *Store) generateEmbeddings(ctx context.Context, inputs []string) (vector
 			"stability_recheck_ms", phases.modelAfter.Milliseconds(), "ollama_total_ms", ollama.total.Milliseconds(),
 			"ollama_load_ms", ollama.load.Milliseconds(), "ollama_prompt_eval_tokens", ollama.promptEvalTokens,
 			"ollama_prompt_eval_ms", ollama.promptEval.Milliseconds(),
-			"elapsed_ms", time.Since(start).Milliseconds(), "outcome", outcome, "cause", cause}
+			"elapsed_ms", time.Since(start).Milliseconds(), "outcome", outcome, "cause", cause, "provider_error", providerError, "model_context_tokens", modelContextTokens}
 		args = append(args, embeddingTraceArgs(ctx)...)
 		if writer, ok := seam.WriterFrom(ctx); ok {
 			args = append(args, "operation_id", writer.OperationID, "usage_attempt_id", writer.UsageAttemptID,
@@ -177,7 +182,20 @@ func (s *Store) generateEmbeddings(ctx context.Context, inputs []string) (vector
 	if err = checkCapturedEmbedding(ctx, profile, false); err != nil {
 		return nil, profile, err
 	}
-	body, _ := json.Marshal(embeddingRequest{name, embeddingRequestInput(inputs), cfg.KeepAlive, false})
+	stage = "model_context"
+	phaseStarted = time.Now()
+	modelContext, readNow := s.embeddingContextFor(ctx, client, endpoint, name, digest)
+	modelContextTokens = modelContext.tokens
+	if readNow {
+		s.log.Info("palace embedding model context", "module", "palace", "receipt", true, "model", name, "model_digest", digest,
+			"model_context_tokens", modelContext.tokens, "source", "ollama /api/show", "outcome", modelContext.cause,
+			"effect", "embed requests set options.num_ctx to this value", "elapsed_ms", time.Since(phaseStarted).Milliseconds())
+	}
+	request := embeddingRequest{Model: name, Input: embeddingRequestInput(inputs), KeepAlive: cfg.KeepAlive}
+	if modelContext.tokens > 0 {
+		request.Options = &embeddingOptions{NumCtx: modelContext.tokens}
+	}
+	body, _ := json.Marshal(request)
 	var reply embeddingReply
 	stage = "embed_post"
 	phaseStarted = time.Now()

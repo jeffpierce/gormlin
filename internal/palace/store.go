@@ -28,6 +28,7 @@ type Store struct {
 	embedding             EmbeddingConfig
 	embeddingReader       func(context.Context) (EmbeddingConfig, error)
 	embeddingGate         chan struct{}
+	modelContexts         sync.Map // model digest -> embeddingModelContext, read once per digest
 	autoIndex             *IndexService
 	log                   *slog.Logger
 	// generations is in-memory ordering state for published projections;

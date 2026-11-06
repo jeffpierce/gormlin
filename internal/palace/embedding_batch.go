@@ -12,10 +12,18 @@ const (
 )
 
 type embeddingRequest struct {
-	Model     string `json:"model"`
-	Input     any    `json:"input"`
-	KeepAlive string `json:"keep_alive"`
-	Truncate  bool   `json:"truncate"`
+	Model     string            `json:"model"`
+	Input     any               `json:"input"`
+	KeepAlive string            `json:"keep_alive"`
+	Truncate  bool              `json:"truncate"`
+	Options   *embeddingOptions `json:"options,omitempty"`
+}
+
+// embeddingOptions asks Ollama to serve the model at its declared context
+// instead of its smaller default, so long entries are not refused for a limit
+// the model does not have.
+type embeddingOptions struct {
+	NumCtx int64 `json:"num_ctx"`
 }
 
 type embeddingReply struct {
