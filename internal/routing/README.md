@@ -46,7 +46,7 @@ the machine for this decision.
     probability per level (`"0"`..`"3"`), a weighted score and a confidence.
     Option order changes Tev1's answers, so it is fixed (a capable-first
     two-option build misrouted a one-line rename).
-- **Model:** Tev1, `tev1:0.8b` (https://ollama.com/library/tev1; Apache-2.0,
+- **Model:** Tev1, `tev1:0.8b-q8_0` (https://ollama.com/library/tev1; Apache-2.0,
   833 MB, Q8_0, requires Ollama 0.40.4). The tag must have the pinned manifest
   digest `sha256:abc31fdb0bf5…` (`question.go`). Ollama cannot pull or run a
   model by digest, so Gormlin checks `/api/tags` before each decision: a tag
@@ -102,7 +102,7 @@ with the cause (`decider_ollama_not_local`, `decider_unreachable`, `decider_olla
 `decider_request_failed`) refuses the send the same way.
 
 **Getting the model.** When the model is absent or not the pinned digest, the
-disabled Auto row offers one action, "Download tev1:0.8b (833 MB)". It pulls the
+disabled Auto row offers one action, "Download tev1:0.8b-q8_0 (833 MB)". It pulls the
 tag through Ollama's `/api/pull`, shows Ollama's progress on the row, then
 checks the pulled tag has the pinned digest (if the library tag has moved on,
 the pulled model is refused and the reason says so). Gormlin never pulls on its

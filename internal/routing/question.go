@@ -9,17 +9,19 @@ import "time"
 const (
 	// DeciderName is the decider in routing.choice receipts.
 	DeciderName = "ollama-systemone"
-	// DecisionModel is the Ollama tag Gormlin asks, DecisionModelDigest the
+	// DecisionModel is the Ollama tag Gormlin asks (the explicit -q8_0 tag: the bare
+	// tev1:0.8b resolves to a different platform variant on Apple Silicon, so only the
+	// explicit tag names the same GGUF blob everywhere), DecisionModelDigest the
 	// manifest digest that tag must have (Ollama /api/tags), and
 	// DecisionModelBytes its download size, shown on the Download action.
 	// Ollama cannot pull or run a model by digest, so the pin is checked: a
 	// tag with any other digest is "not the pinned model" and is never asked.
-	DecisionModel       = "tev1:0.8b"
+	DecisionModel       = "tev1:0.8b-q8_0"
 	DecisionModelDigest = "sha256:abc31fdb0bf52506cc47091145ac19c4cfb509b73a6841789324f9e32200c099"
 	DecisionModelBytes  = 833606657
 	// DecisionModelURL is the model's library page.
 	DecisionModelURL = "https://ollama.com/library/tev1"
-	// MinOllamaVersion is the version tev1:0.8b declares it requires
+	// MinOllamaVersion is the version tev1:0.8b-q8_0 declares it requires
 	// (Ollama /api/show "requires").
 	MinOllamaVersion = "0.40.4"
 
@@ -29,7 +31,7 @@ const (
 	// shift. A "noul" work gate: below WorkGate the level is 0; otherwise one
 	// "score" question over Levels ordered levels, lowest first, decides by
 	// its argmax. The legend names the four roles of Jeff's swarm tiers
-	// (implement, reconcile, join, plan). Measured 2026-11-05 on tev1:0.8b
+	// (implement, reconcile, join, plan). Measured 2026-11-05 on tev1:0.8b (the same Q8_0 blob)
 	// (GPU) over 16 synthetic prompts labelled by role and 8 remarks: 12/16
 	// exact, 16/16 within one level, 8/8 remarks at level 0; the earlier
 	// capability legend (trivial, routine, hard, frontier) with the same gate
