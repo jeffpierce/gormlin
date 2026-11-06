@@ -138,6 +138,9 @@ func (s *IndexService) runAuto(database string) {
 				var typed seam.TypedError
 				if errors.As(embedErr, &typed) {
 					cause = string(typed.Code)
+					if typed.UnderlyingCause.Type == embeddingInputTooLongCause {
+						cause = embeddingInputTooLongCause
+					}
 				}
 			}
 		}

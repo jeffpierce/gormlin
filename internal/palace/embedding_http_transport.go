@@ -89,11 +89,12 @@ func embeddingHTTPWithLimit(ctx context.Context, client *http.Client, method, ta
 		}
 		_ = json.Unmarshal(raw, &failure)
 		message := fmt.Sprintf("Ollama refused the embedding request (HTTP %d).", resp.StatusCode)
+		cause := fmt.Sprintf("embedding_http_%d", resp.StatusCode)
 		lower := strings.ToLower(failure.Error)
 		if strings.Contains(lower, "context length") || strings.Contains(lower, "input length") || strings.Contains(lower, "too long") {
-			message = "The saved text exceeds this embedding model's context. No truncated vector was saved."
+			message = "Not indexed by meaning: this text is longer than the embedding model's context. No truncated vector was saved."
+			cause = embeddingInputTooLongCause
 		}
-		cause := fmt.Sprintf("embedding_http_%d", resp.StatusCode)
 		err := embeddingFailure(message, cause).(seam.TypedError)
 		err.UnderlyingCause.Message = cause + ": " + boundedProviderError(failure.Error)
 		return err
