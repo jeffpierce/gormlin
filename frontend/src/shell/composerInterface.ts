@@ -91,11 +91,12 @@ export interface ComposerImageInput { readonly support: ImageInputSupport; reado
 export function imageInputNotes(input: ComposerImageInput | undefined): { attach: string; attached: string } | null {
   if (!input || input.support === 'accepted') return null;
   const model = input.model || 'The selected model';
+  const mid = input.model || 'the selected model'; // mid-sentence the fallback is lowercase
   return input.support === 'not_accepted'
     ? { attach: `${model} does not accept images`,
       attached: `${model} does not accept images, so Gormlin won't send this image to it. Remove the image to send the text, or choose a model marked “Accepts images”.` }
-    : { attach: `Image support for ${model} was not reported`,
-      attached: `Gormlin does not know whether ${model} accepts images. If it can't take them, you'll be told why when you send, and can remove the image.` };
+    : { attach: `Image support for ${mid} was not reported`,
+      attached: `Gormlin does not know whether ${mid} accepts images. If it can't take them, you'll be told why when you send, and can remove the image.` };
 }
 
 export const DEFAULT_PLACEHOLDER = 'Message…';

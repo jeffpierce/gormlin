@@ -1,4 +1,4 @@
-import { unfoldToolView } from './foldedToolView'; import { actionVerb } from './toolActionVerbs'; import { describeJobsSystemAction, describeJobsSystemResult } from './jobsSystemToolResultFacts';
+import { describeWebFetchResult } from './webFetchResultFacts'; import { unfoldToolView } from './foldedToolView'; import { actionVerb } from './toolActionVerbs'; import { describeJobsSystemAction, describeJobsSystemResult } from './jobsSystemToolResultFacts';
 import { describeAskUserAction, describeAskUserResult } from './askUserToolResultFacts';
 import { describePalaceResult } from './palaceToolResultFacts'; import { describeMcpResult } from './mcpToolResultFacts'; import { describeGoalToolResult } from './goalToolResultFacts'; import { describeFileWriteAction } from './fileWriteActionFacts';
 import { browserResultAction, browserResultRow, describeBrowserAction, describeBrowserResult } from './browserToolResultFacts';
@@ -258,6 +258,7 @@ export function describeToolResult(familyName: string, familyArguments: unknown,
   if (rawResult === undefined || rawResult.trim() === '') return { text: 'result details were not returned', running: false };
   if (name === 'ask_user') return { text: describeAskUserResult(rawResult), running: false };
   if (name === 'browser') return { text: describeBrowserResult(browserResultAction(rawArguments, rawResult), browserResultRow(rawResult)), running: false };
+  if (name === 'web_fetch') { const fetched = describeWebFetchResult(rawResult); if (fetched) return { text: fetched, running: false }; }
   if (name === 'dag') { const result = describeJobsSystemResult(rawArguments, rawResult); if (result) return { text: result, running: false }; }
   const args = row(rawArguments); const request = requestFor(name, args); const action = text(request, 'action');
   const parsed = row(rawResult); const rows = records(parsed);
