@@ -6,31 +6,39 @@ import (
 	"strings"
 )
 
-// ModelName is a listed model ID read the way the tier map names families:
-// Family is the ID with its host prefix or suffix stripped, lowercased, and
-// each run of version numbers replaced by * (a trailing * dropped), Version
-// those numbers in order, and HostVendor the maker an aggregator's prefix
-// names (OpenRouter's "anthropic/").
+// ModelName is a listed model ID read the way the tier map names models:
+//   - Name is the canonical name: host prefix and suffix stripped (OpenRouter
+//     "vendor/", Fireworks "accounts/<x>/models/", an Ollama or OpenRouter
+//     ":tag"), a trailing snapshot date dropped ("-20251001", "-0731"),
+//     lowercased, and dash-joined version numbers written with dots
+//     ("claude-opus-4-5" is "claude-opus-4.5", as OpenRouter writes it).
+//   - Family is Name with each version replaced by * and a trailing * dropped
+//     ("claude-opus-4.5" is "claude-opus", "deepseek-v4.1-flash" is
+//     "deepseek-v*-flash", "kimi-k3" is "kimi-k*"); it is what "newer
+//     version" compares within.
+//   - Version is those numbers in order; HostVendor is the maker an
+//     aggregator's prefix names.
 type ModelName struct {
+	Name       string
 	Family     string
 	Version    []int
 	HostVendor string
 }
 
 var (
-	snapshotDate  = regexp.MustCompile(`-(\d{8}|\d{4}-\d{2}-\d{2})$`)
+	snapshotDate  = regexp.MustCompile(`-(\d{8}|\d{4}-\d{2}-\d{2}|\d{4})$`)
 	versionNumber = regexp.MustCompile(`^\d+(\.\d+)*$`)
+	// taggedVersion is a version written onto a name token: "v4.1", "k3", "qwen3.8".
+	taggedVersion = regexp.MustCompile(`^([a-z]+)(\d+(?:\.\d+)*)$`)
 )
 
-// ParseModel reads one model ID. Host forms stripped: OpenRouter
-// "vendor/model", Fireworks "accounts/<x>/models/model", an Ollama ":tag",
-// and a trailing snapshot date ("-20251001").
+// ParseModel reads one model ID.
 func ParseModel(id string) ModelName {
 	var out ModelName
 	id = strings.ToLower(strings.TrimSpace(id))
 	if parts := strings.Split(id, "/"); len(parts) > 1 {
 		if parts[0] != "accounts" {
-			out.HostVendor = parts[0]
+			out.HostVendor = strings.TrimPrefix(parts[0], "~") // OpenRouter's "~vendor/x-latest" aliases
 		}
 		id = parts[len(parts)-1]
 	}
@@ -38,27 +46,39 @@ func ParseModel(id string) ModelName {
 		id = id[:cut]
 	}
 	id = snapshotDate.ReplaceAllString(id, "")
-	var family []string
-	inVersion := false
+	var name, family []string
+	prevNumber := false
 	for _, token := range strings.Split(id, "-") {
-		if versionNumber.MatchString(token) {
-			for _, part := range strings.Split(token, ".") {
-				n, _ := strconv.Atoi(part)
-				out.Version = append(out.Version, n)
+		switch m := taggedVersion.FindStringSubmatch(token); {
+		case versionNumber.MatchString(token):
+			out.Version = append(out.Version, numbers(token)...)
+			if prevNumber {
+				name[len(name)-1] += "." + token
+				continue
 			}
-			if !inVersion {
-				family = append(family, "*")
-			}
-			inVersion = true
+			name, family, prevNumber = append(name, token), append(family, "*"), true
 			continue
+		case m != nil:
+			out.Version = append(out.Version, numbers(m[2])...)
+			family = append(family, m[1]+"*")
+		default:
+			family = append(family, token)
 		}
-		inVersion = false
-		family = append(family, token)
+		name, prevNumber = append(name, token), false
 	}
 	for len(family) > 0 && family[len(family)-1] == "*" {
 		family = family[:len(family)-1]
 	}
-	out.Family = strings.Join(family, "-")
+	out.Name, out.Family = strings.Join(name, "-"), strings.Join(family, "-")
+	return out
+}
+
+func numbers(dotted string) []int {
+	var out []int
+	for _, part := range strings.Split(dotted, ".") {
+		n, _ := strconv.Atoi(part)
+		out = append(out, n)
+	}
 	return out
 }
 
