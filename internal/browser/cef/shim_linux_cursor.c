@@ -7,6 +7,9 @@
 
 extern int shim_utf16_to_utf8(const unsigned short*, int, char*, int);
 
+const char* shim_linux_cursor_stage = "none";
+#define CURSOR_FAIL(s) (shim_linux_cursor_stage = (s))
+
 static int label_utf8(shim_linux_native_t* state, char** text, int* bytes) {
   if (state->label_len < 0 || state->label_len > (INT_MAX - 1) / 4) return 0;
   size_t capacity = (size_t)state->label_len * 4 + 1;
@@ -79,7 +82,7 @@ static int make_layout(Display* dpy, shim_linux_native_t* state,
                        unsigned int* width_out, unsigned int* height_out,
                        int* unit_out, int* text_width_out) {
   char* text = NULL; int bytes = 0;
-  if (!label_utf8(state, &text, &bytes)) return 0;
+  if (!label_utf8(state, &text, &bytes)) { CURSOR_FAIL("label_encode"); return 0; }
   float scale = 1.0f;
   cef_display_t* display = p_cef_display_get_primary ?
       p_cef_display_get_primary() : NULL;
@@ -92,14 +95,19 @@ static int make_layout(Display* dpy, shim_linux_native_t* state,
   if (unit < 2) unit = 2;
   int font_size = (int)(14 * scale + 0.5f);
   if (font_size < 1) font_size = 1;
-  char pattern[96];
-  snprintf(pattern, sizeof(pattern), "-*-*-semibold-r-normal--%d-*-*-*-*-*-*-*", font_size);
+  /* X core fonts rarely include a semibold face (xfonts-base has only medium and bold), and XCreateFontSet returns NULL
+   * when no font matches, so the badge asks for semibold first and falls back through bold, medium and any font. */
+  char pattern[384];
+  snprintf(pattern, sizeof(pattern),
+      "-*-*-semibold-r-normal--%d-*-*-*-*-*-*-*,-*-*-bold-r-normal--%d-*-*-*-*-*-*-*,"
+      "-*-*-medium-r-normal--%d-*-*-*-*-*-*-*,-*-*-*-r-normal--%d-*-*-*-*-*-*-*,*",
+      font_size, font_size, font_size, font_size);
   char** missing = NULL; int missing_count = 0; char* default_string = NULL;
   XFontSet fonts = XCreateFontSet(dpy,
       pattern, &missing,
       &missing_count, &default_string);
   if (missing) XFreeStringList(missing);
-  if (!fonts) { free(text); return 0; }
+  if (!fonts) { CURSOR_FAIL("font_set_unavailable"); free(text); return 0; }
   XRectangle ink, logical;
   Xutf8TextExtents(fonts, text, bytes, &ink, &logical);
   int text_width = logical.width > 0 ? logical.width : 1;
@@ -166,6 +174,7 @@ static int make_layout(Display* dpy, shim_linux_native_t* state,
   XRectangle extent;
   XClipBox(visible, &extent);
   if (!extent.width || !extent.height) {
+    CURSOR_FAIL("visible_extent_empty");
     XDestroyRegion(visible); XFreeFontSet(dpy, fonts); free(text); return 0;
   }
   *fonts_out = fonts; *text_out = text; *bytes_out = bytes;
@@ -190,6 +199,7 @@ int shim_linux_cursor_create(Display* dpy, Window parent,
                    &left, &top, &width, &height, &unit, &text_width)) return 0;
   long long window_x = (long long)state->x + left;
   long long window_y = (long long)state->y + top;
+  shim_linux_cursor_stage = "none";
   if (window_x < SHRT_MIN || window_x > SHRT_MAX ||
       window_y < SHRT_MIN || window_y > SHRT_MAX) {
     XFreeFontSet(dpy, fonts); free(text); XDestroyRegion(visible); return 0;
@@ -198,7 +208,7 @@ int shim_linux_cursor_create(Display* dpy, Window parent,
   state->cursor = XCreateSimpleWindow(dpy, parent,
       (int)window_x, (int)window_y, width, height, 0,
       BlackPixel(dpy, screen), BlackPixel(dpy, screen));
-  if (!state->cursor) goto fail;
+  if (!state->cursor) { CURSOR_FAIL("cursor_window_create"); goto fail; }
   XWindowAttributes cursor_attributes;
   if (!XGetWindowAttributes(dpy, state->cursor, &cursor_attributes)) goto fail;
   Colormap colormap = cursor_attributes.colormap ? cursor_attributes.colormap :
