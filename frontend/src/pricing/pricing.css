@@ -34,3 +34,5 @@
 .pricing :is(button, input, summary):focus-visible { outline: var(--focus-outline-width) solid var(--color-border-focus); outline-offset: var(--focus-outline-offset); box-shadow: 0 0 0 var(--focus-shadow-spread) var(--color-text-primary); }
 @container stage-panel (max-width: 760px) { .pricing__sources { grid-template-columns: 1fr; } .pricing > header, .pricing__sourceHead, .pricing__snapshotHead { align-items: flex-start; flex-direction: column; } .pricing dl { grid-template-columns: minmax(115px, .4fr) minmax(0, 1fr); } }
 @media (forced-colors: active) { .pricing button, .pricing__snapshot, .pricing__inspect, .pricing__estimate, .pricing__tableWrap { border-color: CanvasText; } }
+.pricing__reason { margin: 4px 0 0; color: var(--color-text-secondary); font-size: var(--font-size-12-5); }
+.pricing__reason:empty { display: none; }
