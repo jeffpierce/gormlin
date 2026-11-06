@@ -18,26 +18,50 @@ import (
 )
 
 // goCefMacPageReceipt reports every page-window decision (create, bind,
-// attach, detach, close, destroy). The detail begins with "warn:" when the
-// decision is a fallback that needs attention; everything else is INFO.
+// attach, detach, stage moves, close, destroy). The detail begins with
+// "warn:" when the decision is a fallback that needs attention and with
+// "debug:" for per-change geometry (logged only with --debug=browser);
+// everything else is INFO.
 //
 //export goCefMacPageReceipt
 func goCefMacPageReceipt(action *C.char, handle, browserID C.int, windowID C.long, x, y, w, h C.int, detail *C.char) {
-	log := slog.Default()
-	if host := getActiveHost(); host != nil && host.log != nil {
-		log = host.log
-	}
+	log := macPageLog()
 	text := C.GoString(detail)
-	args := []any{"module", moduleBrowser, "receipt", true, "handle", int(handle),
+	debug := strings.HasPrefix(text, "debug:")
+	if debug {
+		text = strings.TrimSpace(strings.TrimPrefix(text, "debug:"))
+	}
+	args := []any{"module", moduleBrowser, "receipt", !debug, "handle", int(handle),
 		"browser_id", int(browserID), "window_id", int(windowID),
 		"stage_rect", fmt.Sprintf("%d,%d %dx%d", int(x), int(y), int(w), int(h)),
 		"detail", text}
 	message := "cef.mac.page_window." + C.GoString(action)
-	if strings.HasPrefix(text, "warn:") {
+	switch {
+	case strings.HasPrefix(text, "warn:"):
 		log.Warn(message, args...)
-		return
+	case debug:
+		log.Debug(message, args...)
+	default:
+		log.Info(message, args...)
 	}
-	log.Info(message, args...)
+}
+
+// goCefBrowserDebugEnabled lets native code skip building a "debug:" receipt
+// unless --debug (or a live edit) selected the browser module.
+//
+//export goCefBrowserDebugEnabled
+func goCefBrowserDebugEnabled() C.int {
+	if moduleDebugEnabled(macPageLog(), moduleBrowser) {
+		return 1
+	}
+	return 0
+}
+
+func macPageLog() *slog.Logger {
+	if host := getActiveHost(); host != nil && host.log != nil {
+		return host.log
+	}
+	return slog.Default()
 }
 
 // waitPageWindowsDestroyed blocks CEF shutdown until every page window has
