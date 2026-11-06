@@ -1,9 +1,9 @@
 /** The one money format for every Usage figure. Amounts come from the host as decimal strings. */
-const symbol = (currency: string | undefined): string => currency === 'USD' ? '$' : '';
-const suffix = (currency: string | undefined): string => currency === 'USD' ? '' : ` ${currency || 'currency unavailable'}`;
+const symbol = (currency: string | null | undefined): string => currency === 'USD' ? '$' : '';
+const suffix = (currency: string | null | undefined): string => currency === 'USD' ? '' : ` ${currency || 'currency unavailable'}`;
 
 /** 2 decimals from one unit up; 4 below it, so a fraction of a cent stays visible; "<$0.0001" under that. */
-export function formatMoney(amount: string | number, currency: string | undefined): string {
+export function formatMoney(amount: string | number, currency: string | null | undefined): string {
   const value = Number(amount);
   if (!Number.isFinite(value)) return `${amount}${suffix(currency)}`;
   const abs = Math.abs(value);
