@@ -92,7 +92,7 @@ function autoOption(base: AutoBase | null, read: AutoRead | undefined, view: Pro
       rowAction: downloadAction(auto.decider, download) };
   }
   const poolEffort = auto.pool.members.map((member) => member.effort ?? '');
-  return { ...row, poolEffort, modelNote: `${auto.decider.model} picks the lowest level per message; the cheapest model at or above it runs, cache counted: ${levelText(auto)}. ${residencyText(auto.decider)}` };
+  return { ...row, poolEffort, modelNote: `Chooses a model for each message: a level (0 to 3) is decided, then the cheapest model at or above it runs, cache counted. Levels: ${levelText(auto)}. Decision model: ${auto.decider.model}. ${residencyText(auto.decider)}` };
 }
 
 /** The chat menu's Auto rows, one per account route (autoBases). The host builds each (routing.Pools.Auto) from that

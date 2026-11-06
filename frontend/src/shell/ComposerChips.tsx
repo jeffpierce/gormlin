@@ -14,8 +14,8 @@ import type { ModelPickerPrefsController } from './useModelPickerPrefs';
 /** No host connected: nothing is pinned or recent and nothing can be saved. */
 const NO_PICKER_PREFS: ModelPickerPrefsController = { pins: new Set(), recents: new Map(), error: '', pin: () => undefined, use: () => undefined };
 import { ComposerModelMenuFocus } from './composerModelMenuFocus';
-import { NO_EFFORT_VALUE, type ComposerChipState } from './composerChipState';
-import type { PermissionTier } from '../bridge/permissionTierProjection';
+import { NO_EFFORT_VALUE } from './composerChipState';
+import { menuAboveField } from './menuAboveField';
 
 /** Composer.tsx's chip row: Model, Effort and Access. Split out to keep Composer.tsx under the file-size line. */
 
@@ -104,51 +104,6 @@ export function EffortChipSelect({ level, effective, source, options, disabled, 
       </select>
       <ChipChevron />
     </label>
-  );
-}
-
-function permissionTierLabel(tier: 'plan' | 'project' | 'full'): string {
-  return tier === 'plan' ? 'Plan' : tier === 'project' ? 'Project' : 'Full access';
-}
-
-function permissionTierSource(source: NonNullable<ComposerChipState['accessTier']>['source']): string {
-  if (source === 'conversation') return 'set for this conversation';
-  if (source === 'standing_agent') return "from this standing agent's default";
-  if (source === 'admin_default') return 'from the Admin default';
-  return "from Gormlin's full access fallback";
-}
-
-/** Native select keeps the Effort chip's keyboard behavior while the face shows the resolved tier. */
-export function AccessChip({ permission, defaultTier, disabled, error, errorId, onChange }: {
-  readonly permission: ComposerChipState['accessTier'];
-  readonly defaultTier?: PermissionTier | null;
-  readonly disabled: boolean;
-  readonly error?: string | null;
-  readonly errorId?: string;
-  readonly onChange?: (tier: PermissionTier | null) => void;
-}) {
-  if (permission === null) return <span role="status" className="gormlinComposer__chip gormlinComposer__chip--access">Access unavailable</span>;
-  const label = permissionTierLabel(permission.tier);
-  const inheritedLabel = permissionTierLabel(permission.source === 'conversation' ? defaultTier ?? permission.tier : permission.tier);
-  const source = permissionTierSource(permission.source);
-  const description = `Permission tier: ${label}, ${source}. Choose this conversation's tier.`;
-  return (
-    <>
-      <label className={`gormlinComposer__chip gormlinComposer__chip--access gormlinComposer__accessChip${permission.tier === 'full' ? ' gormlinComposer__chip--elevated' : ''}`}
-        title={description} data-tier-source={permission.source}>
-        <span className="gormlinComposer__accessChipLabel" aria-hidden="true">{label}</span>
-        <ChipChevron />
-        <select className="gormlinComposer__accessChipSelect gormlin-focus-ring" aria-label={description} title={description}
-          aria-describedby={error ? errorId : undefined} value={permission.source === 'conversation' ? permission.tier : 'default'}
-          disabled={disabled} onChange={(event) => onChange?.(event.target.value === 'default' ? null : event.target.value as PermissionTier)}>
-          <option value="default">Default ({inheritedLabel})</option>
-          <option value="plan">Plan</option>
-          <option value="project">Project</option>
-          <option value="full">Full access</option>
-        </select>
-      </label>
-      {error && <span id={errorId} className="gormlinComposer__accessError" role="alert">{error}</span>}
-    </>
   );
 }
 
@@ -247,7 +202,7 @@ export function BindingChipSelect({ bindings, options = [], selectedRouteModel, 
         <span className="gormlinComposer__bindingChipText">{account && <><span className="gormlinComposer__modelPrefix">{account} ·&nbsp;</span><wbr /></>}<span className="gormlinComposer__modelChoiceName">{modelLabel}</span>{selectedRouteModel?.explicit_unverified ? ' · unverified' : ''}{inventory && <span className="gormlinComposer__inventoryMark" data-inventory-status={selectedOption?.inventoryStatus ?? 'unchecked'}> · {inventory}</span>}{preferredSelection && <small className="gormlinComposer__bindingChipContext">Preferred · {account} / {selectedOption?.routeLabel ?? selectedRouteModel?.route_instance_id} · {selectedRouteModel?.execution_mode}</small>}</span>
         <ChipChevron />
       </button>
-      {open && <div className="gormlinComposer__modelMenu">
+      {open && <div className="gormlinComposer__modelMenu" style={menuAboveField(triggerRef.current)}>
         <ModelPickerControls query={query} onQuery={(value) => { setQuery(value); setVisibleCount(MODEL_PAGE); }} filters={filters}
           onFilters={(next) => { setFilters(next); setVisibleCount(MODEL_PAGE); }} hidden={arranged.hiddenByFilters} searchRef={searchRef}
           onSearchKeyDown={(event) => {
@@ -265,7 +220,7 @@ export function BindingChipSelect({ bindings, options = [], selectedRouteModel, 
           }} />
         {arranged.entries.length > shown.length && <button type="button" className="gormlinComposer__modelAdmin target-size"
           onClick={() => setVisibleCount((value) => value + MODEL_PAGE)}>Show more models ({arranged.entries.length - shown.length})</button>}
-        {onSetDefault && selectedRouteModel && <button type="button" className="gormlinComposer__modelAdmin target-size"
+        {onSetDefault && selectedRouteModel && <button type="button" className="gormlinComposer__modelDefault target-size gormlin-focus-ring"
           onClick={() => { onSetDefault(); close(true); }}>Use as default for new chats</button>}
         {/* Typed model IDs are not offered (AMENDMENTS: Model picker, L09). */}
         {noModels && <div className="gormlinComposer__modelEmpty" role="status">{loading ? 'Looking for models…' : 'No models observed'}</div>}
