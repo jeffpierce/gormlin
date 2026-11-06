@@ -61,7 +61,7 @@ func (a *Authority) prepareBudgetedContext(ctx context.Context, job *dispatchJob
 	}
 	job.preserveSentHarnessKeyframe(&projected)
 	if checkpoint != nil {
-		a.log.Debug("message: retained context checkpoint projected", "module", "message",
+		a.log.Debug("message: context checkpoint projected", "module", "message",
 			"operation_id", job.op.operationID, "conversation_id", target.ConversationID,
 			"checkpoint_id", checkpoint.ID, "covered_generation", checkpoint.CoveredGeneration,
 			"covered_working_sequence", checkpoint.CoveredWorkingSequence,
