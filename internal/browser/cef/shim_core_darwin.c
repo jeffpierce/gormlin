@@ -2,6 +2,7 @@
 
 #include "shim_internal.h"
 #include "shim_display_loader.h"
+#include "shim_signal.h"
 
 #include <crt_externs.h>
 #include <dlfcn.h>
@@ -202,7 +203,10 @@ int shim_start(const unsigned short* content, int content_len,
   shim_set_str(&settings.log_file, log_file, log_len);
   if (!shim_mac_app_init()) return -6;
   g_app->base.add_ref(&g_app->base);
-  if (!p_cef_initialize(&args, &settings, g_app, NULL)) return -2;
+  shim_signal_capture();
+  int initialized = p_cef_initialize(&args, &settings, g_app, NULL);
+  shim_signal_restore();
+  if (!initialized) return -2;
   if (!shim_contexts_start(content, content_len, shell, shell_len)) {
     p_cef_shutdown();
     return -4;
@@ -224,3 +228,5 @@ void shim_shutdown(void) {
   shim_contexts_stop();
   if (p_cef_shutdown != NULL) p_cef_shutdown();
 }
+
+int shim_signals_replaced(void) { return shim_signal_restored(); }

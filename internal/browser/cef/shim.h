@@ -30,6 +30,7 @@
 int shim_bootstrap(const unsigned short* cef_release_dir, int dir_len);
 
 unsigned int shim_last_error(void); /* Win32 GetLastError at the last failure */
+int shim_signals_replaced(void);
 const char* shim_creation_error(void);
 
 /* cef_initialize and the content, shell and in-memory secure request contexts;
