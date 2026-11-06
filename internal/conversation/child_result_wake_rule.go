@@ -55,7 +55,14 @@ func (s *Store) decideChildWake(obs seam.ChildResultObservation, sum seam.ChildT
 	case obs.Outcome != seam.OutcomeCompleted:
 		return childWakeDecision{Wake: true, Reason: wakeReasonOutcome}
 	case sum.FinalText != "absent":
-		return childWakeDecision{Wake: true, Reason: wakeReasonFinalText}
+		// The parent wakes for the text, but a goal still needs the child's own
+		// outstanding work, so the counts ride along for it.
+		out, err := s.childOutstanding(obs)
+		if err != nil {
+			s.log.Warn("conversation.child.outstanding_unreadable", "module", "conversation", "result_id", obs.ResultID, "child_origin_id", obs.ChildWorkOriginID,
+				"cause", err.Error(), "effect", "the parent wakes for the text; a goal cannot tell whether this child still has work outstanding")
+		}
+		return childWakeDecision{Wake: true, Reason: wakeReasonFinalText, Outstanding: out}
 	}
 	out, err := s.childOutstanding(obs)
 	if err != nil {
