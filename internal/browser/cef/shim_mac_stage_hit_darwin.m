@@ -42,16 +42,46 @@ static NSView* shell_hit(NSView* content, NSPoint in_content, NSView* page) {
   return nil;
 }
 
+static const char* hit_kind(NSView* content, NSView* page, NSView* hit) {
+  if (!hit) return "none";
+  if (hit == content) return "views_root";
+  return hit == page || [hit isDescendantOf:page] ? "page" : "shell";
+}
+
+/* One DEBUG receipt per mouse-down while a page is on stage: where the click
+ * landed in stage coordinates and which surface the routing gave it. AppKit
+ * and Chromium hit-test the same event more than once; the first is logged. */
+static NSTimeInterval g_routed_event;
+
+static NSView* routed(NSView* content, NSView* page, NSPoint in_page, NSView* result,
+                      const char* decision) {
+  NSEvent* e = [NSApp currentEvent];
+  NSEventType t = e ? [e type] : NSEventTypeApplicationDefined;
+  if ((t != NSEventTypeLeftMouseDown && t != NSEventTypeRightMouseDown &&
+       t != NSEventTypeOtherMouseDown) || [e timestamp] == g_routed_event) return result;
+  g_routed_event = [e timestamp];
+  if (!goCefBrowserDebugEnabled()) return result;
+  NSPoint s = stage_local(page, in_page);
+  shim_mac_stage_note("stage_hit_route", shim_mac_content_get(g_mac_stage.handle), 0,
+      "debug: event=%s stage_point=%.0f,%.0f decision=%s result=%s",
+      t == NSEventTypeLeftMouseDown ? "left_mouse_down" : "other_mouse_down", s.x, s.y,
+      decision, hit_kind(content, page, result));
+  return result;
+}
+
 static NSView* route(NSView* content, NSPoint point, NSView* target) {
   NSView* page = g_mac_stage.native;
   if (!g_mac_stage.handle || !page || [page window] != [content window]) return target;
   NSPoint in_content = [content convertPoint:point fromView:[content superview]];
-  if (shim_mac_stage_point_visible(page, [page convertPoint:in_content fromView:content]))
-    return target;
+  NSPoint in_page = [page convertPoint:in_content fromView:content];
+  if (shim_mac_stage_point_visible(page, in_page))
+    return routed(content, page, in_page, target, "page_visible_region");
   int page_target = target && (target == page || [target isDescendantOf:page]);
-  if (target && target != content && !page_target) return target; /* already the shell */
+  if (target && target != content && !page_target)
+    return routed(content, page, in_page, target, "already_shell");
   NSView* shell = shell_hit(content, in_content, page);
-  return shell ? shell : (page_target ? nil : target);
+  return routed(content, page, in_page, shell ? shell : (page_target ? nil : target),
+                shell ? "rerouted_to_shell" : "no_shell_view_under_point");
 }
 
 static NSView* routed_hit_test(id self, SEL cmd, NSPoint point) {
@@ -90,12 +120,6 @@ int shim_mac_stage_hit_install(NSView* content, const char** cause) {
   }
   object_setClass(content, g_routed_class);
   return 1;
-}
-
-static const char* hit_kind(NSView* content, NSView* page, NSView* hit) {
-  if (!hit) return "none";
-  if (hit == content) return "views_root";
-  return hit == page || [hit isDescendantOf:page] ? "page" : "shell";
 }
 
 /* Stage-local top-left DIP -> the point NSWindow hands the content view. */
