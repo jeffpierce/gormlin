@@ -47,10 +47,6 @@ func contextPreparationFailure(cause error, attempts []seam.OpaqueID) seam.Typed
 	reason := contextSummaryFailureReason(cause)
 	message := outcome.ContextSummaryFailureMessage(reason, len(attempts) > 0)
 	causeMessage := contextSummaryCauseDetail(cause, reason)
-	var retained contextplan.RetainedEnvelopeTooLarge
-	if errors.As(cause, &retained) {
-		message = retainedTooLargeMessage(retained, len(attempts) > 0)
-	}
 	var tooLarge contextStillTooLarge
 	if errors.As(cause, &tooLarge) {
 		message = fmt.Sprintf("Gormlin could not prepare this conversation because its completed summary still leaves a request of about %s tokens, more than the %s tokens "+
@@ -76,8 +72,7 @@ func contextPreparationFailure(cause error, attempts []seam.OpaqueID) seam.Typed
 func isContextSummaryFailure(cause error) bool {
 	var floor contextSummaryFloorError
 	var tooLarge contextStillTooLarge
-	var retained contextplan.RetainedEnvelopeTooLarge
-	return errors.As(cause, &floor) || errors.As(cause, &tooLarge) || errors.As(cause, &retained) ||
+	return errors.As(cause, &floor) || errors.As(cause, &tooLarge) ||
 		errors.Is(cause, errContextSummaryFailed) || errors.Is(cause, errContextSummaryOutputCapped) ||
 		errors.Is(cause, errContextSummaryRetryExhausted) || errors.Is(cause, errContextSummaryRetryNoSpace) ||
 		errors.Is(cause, errContextSummaryTooShort) || errors.Is(cause, errContextSummaryToolUse) ||
@@ -88,9 +83,8 @@ func isContextSummaryFailure(cause error) bool {
 }
 
 func contextSummaryCauseDetail(cause error, reason string) string {
-	var retained contextplan.RetainedEnvelopeTooLarge
-	if errors.As(cause, &retained) {
-		return retained.Error()
+	if errors.Is(cause, contextplan.ErrRetainedNarrativeTooLarge) {
+		return "the generated summary was too large to seal even with no retained excerpts"
 	}
 	var floor contextSummaryFloorError
 	if errors.As(cause, &floor) {

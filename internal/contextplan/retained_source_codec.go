@@ -1,64 +1,40 @@
 package contextplan
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"io"
 	"sort"
 	"strings"
 )
 
-type retainedEnvelope struct {
-	Format    string                  `json:"format"`
-	Narrative string                  `json:"narrative"`
-	Retained  []RetainedSourceExcerpt `json:"retained_source_data"`
-}
-
-type retainedExcerptWire struct {
-	Source           string   `json:"source"`
+// retainedTextWire is one excerpt's exact text: literal, or lines sharing a
+// repeated suffix. The suffix form is chosen only when a round-trip check
+// proves exact reconstruction and a smaller JSON representation, and it always
+// carries the original text's digest.
+type retainedTextWire struct {
 	Text             string   `json:"text,omitempty"`
-	TextSHA256       string   `json:"text_sha256"`
+	TextSHA256       string   `json:"text_sha256,omitempty"`
 	CommonLineSuffix string   `json:"common_line_suffix,omitempty"`
 	Lines            []string `json:"lines,omitempty"`
 	LineEndings      []string `json:"line_endings,omitempty"`
 	SuffixApplied    []bool   `json:"suffix_applied,omitempty"`
 }
 
-// SealRetainedSummary keeps exact host excerpts outside the generated prose.
-// Repeated line suffixes are encoded only when a round-trip check proves both
-// exact reconstruction and a smaller JSON representation.
-func SealRetainedSummary(narrative string, retained []RetainedSourceExcerpt) (string, error) {
-	if retained == nil {
-		retained = []RetainedSourceExcerpt{}
-	}
-	wire := make([]retainedExcerptWire, 0, len(retained))
-	for _, item := range retained {
-		if item.Source == "" || item.Text == "" {
-			return "", errors.New("retained source is missing its coordinate or text")
-		}
-		wire = append(wire, encodeRetainedExcerpt(item))
-	}
-	body, err := json.Marshal(struct {
-		Format    string                `json:"format"`
-		Narrative string                `json:"narrative"`
-		Retained  []retainedExcerptWire `json:"retained_source_data"`
-	}{retainedEnvelopeFormat, narrative, wire})
-	if err != nil {
-		return "", errors.New("could not encode retained summary")
-	}
-	if len(body) > retainedEnvelopeLimit {
-		return "", RetainedEnvelopeTooLarge{Bytes: len(body), Limit: retainedEnvelopeLimit}
-	}
-	return string(body), nil
+func textDigest(text string) string {
+	sum := sha256.Sum256([]byte(text))
+	return hex.EncodeToString(sum[:])
 }
 
-func encodeRetainedExcerpt(item RetainedSourceExcerpt) retainedExcerptWire {
-	sum := sha256.Sum256([]byte(item.Text))
-	full := retainedExcerptWire{Source: item.Source, Text: item.Text, TextSHA256: hex.EncodeToString(sum[:])}
-	lines, endings := splitLinesExact(item.Text)
+// encodeRetainedText encodes text, with its digest on the literal form only
+// when withDigest is set (the v1 wire required it).
+func encodeRetainedText(text string, withDigest bool) retainedTextWire {
+	full := retainedTextWire{Text: text}
+	if withDigest {
+		full.TextSHA256 = textDigest(text)
+	}
+	lines, endings := splitLinesExact(text)
 	suffix, count := bestRepeatedSuffix(lines)
 	if suffix == "" || count < 2 {
 		return full
@@ -73,10 +49,10 @@ func encodeRetainedExcerpt(item RetainedSourceExcerpt) retainedExcerptWire {
 			prefixes[i] = line
 		}
 	}
-	candidate := retainedExcerptWire{Source: item.Source, TextSHA256: full.TextSHA256, CommonLineSuffix: suffix,
+	candidate := retainedTextWire{TextSHA256: textDigest(text), CommonLineSuffix: suffix,
 		Lines: prefixes, LineEndings: endings, SuffixApplied: applied}
-	rebuilt, err := restoreRetainedExcerpt(candidate)
-	if err != nil || rebuilt != item.Text {
+	rebuilt, err := restoreRetainedText(candidate, true)
+	if err != nil || rebuilt != text {
 		return full
 	}
 	fullJSON, _ := json.Marshal(full)
@@ -87,32 +63,9 @@ func encodeRetainedExcerpt(item RetainedSourceExcerpt) retainedExcerptWire {
 	return candidate
 }
 
-func decodeRetainedEnvelope(text string) (retainedEnvelope, error) {
-	var raw struct {
-		Format    string                `json:"format"`
-		Narrative string                `json:"narrative"`
-		Retained  []retainedExcerptWire `json:"retained_source_data"`
-	}
-	decoder := json.NewDecoder(bytes.NewBufferString(text))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&raw); err != nil || raw.Format != retainedEnvelopeFormat || raw.Retained == nil || len(text) > retainedEnvelopeLimit {
-		return retainedEnvelope{}, errors.New("host-marked retained summary envelope is invalid")
-	}
-	if err := decoder.Decode(&struct{}{}); err != io.EOF {
-		return retainedEnvelope{}, errors.New("host-marked retained summary envelope has trailing data")
-	}
-	out := retainedEnvelope{Format: raw.Format, Narrative: raw.Narrative, Retained: make([]RetainedSourceExcerpt, 0, len(raw.Retained))}
-	for _, item := range raw.Retained {
-		text, err := restoreRetainedExcerpt(item)
-		if err != nil || item.Source == "" {
-			return retainedEnvelope{}, errors.New("host-marked retained summary has an invalid source excerpt")
-		}
-		out.Retained = append(out.Retained, RetainedSourceExcerpt{Source: item.Source, Text: text})
-	}
-	return out, nil
-}
-
-func restoreRetainedExcerpt(item retainedExcerptWire) (string, error) {
+// restoreRetainedText rebuilds exact text. A suffix-encoded excerpt, or any
+// excerpt when requireDigest is set, must match its digest.
+func restoreRetainedText(item retainedTextWire, requireDigest bool) (string, error) {
 	var text string
 	compressed := item.CommonLineSuffix != "" || item.Lines != nil || item.LineEndings != nil || item.SuffixApplied != nil
 	if !compressed {
@@ -142,8 +95,10 @@ func restoreRetainedExcerpt(item retainedExcerptWire) (string, error) {
 		}
 		text = b.String()
 	}
-	sum := sha256.Sum256([]byte(text))
-	if item.TextSHA256 == "" || hex.EncodeToString(sum[:]) != item.TextSHA256 {
+	if (compressed || requireDigest) && item.TextSHA256 == "" {
+		return "", errors.New("retained source digest is missing")
+	}
+	if item.TextSHA256 != "" && textDigest(text) != item.TextSHA256 {
 		return "", errors.New("retained source digest mismatch")
 	}
 	return text, nil

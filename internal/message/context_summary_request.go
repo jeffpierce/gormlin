@@ -49,6 +49,9 @@ func nextContextSummaryChunk(base seam.DispatchRequest, previous, remaining stri
 		for cut < len(remaining) && cut > 0 && !utf8.RuneStart(remaining[cut]) {
 			cut--
 		}
+		if cut < len(remaining) {
+			cut = contextplan.PlaceholderSafeCut(remaining, cut) // never split a ⟦…⟧
+		}
 		candidate := contextSummaryRequest(base, previous, remaining[:cut], outputTokens)
 		if contextplan.Estimate(candidate) <= limit {
 			best = max(best, cut)
