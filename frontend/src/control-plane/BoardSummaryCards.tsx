@@ -35,7 +35,8 @@ export function BoardSummaryCards({ active, recent, rulings, spendToday }: Board
   const spendNote = dollars && spendFace !== dollars ? spendText : spendRest.join('; ') || undefined;
   return <ul className="boardCards" aria-label="Overall status">
     <Card label="Working now" value={String(active.length)} />
-    <Card label="Needs your ruling" value={rulings === undefined ? '—' : String(rulings)} note={rulings === undefined ? 'Not observed yet' : undefined} attention={(rulings ?? 0) > 0} />
+    <Card label="Needs your ruling" value={rulings === undefined ? 'reading' : String(rulings)}
+      note={rulings === undefined ? 'not observed yet: holds and parked ceilings have not been read' : undefined} attention={(rulings ?? 0) > 0} />
     <Card label="Failed recently" value={String(failed)} attention={failed > 0} />
     <Card label="Spend today" value={spendValue} note={spendNote} />
   </ul>;

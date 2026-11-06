@@ -205,7 +205,7 @@ export function UsageStrip({
         </Tooltip>
 
         <Tooltip className="usage-strip__laneTooltip" content={laneTooltip ?? 'The payer details for this chat are unavailable.'}>
-          <span className="usage-strip__lane gormlin-focus-ring" role="group" tabIndex={0} aria-label={hasValue(lane) ? `${laneValue} payer lane` : 'No payer lane'}>
+          <span className={`usage-strip__lane gormlin-focus-ring${hasValue(lane) ? '' : ' usage-strip__lane--none'}`} role="group" tabIndex={0} aria-label={hasValue(lane) ? `${laneValue} payer lane` : 'No payer lane'}>
             {hasValue(lane) ? <span className="usage-strip__lane-dot" aria-hidden="true" /> : null}
             <span aria-hidden="true">{laneWord}</span>
           </span>
