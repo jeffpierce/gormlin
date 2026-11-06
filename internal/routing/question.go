@@ -28,9 +28,14 @@ const (
 	// sent in parallel: asked together in one request, Tev1's score answers
 	// shift. A "noul" work gate: below WorkGate the level is 0; otherwise one
 	// "score" question over Levels ordered levels, lowest first, decides by
-	// its argmax. Measured 2026-11-05 on tev1:0.8b over 16 synthetic prompts
-	// (4 per level) and 8 remarks: 11/16 exact, 16/16 within one level, 8/8
-	// remarks at level 0 (the score question alone: 12/16, 16/16, 1/8).
+	// its argmax. The legend names the four roles of Jeff's swarm tiers
+	// (implement, reconcile, join, plan). Measured 2026-11-05 on tev1:0.8b
+	// (GPU) over 16 synthetic prompts labelled by role and 8 remarks: 12/16
+	// exact, 16/16 within one level, 8/8 remarks at level 0; the earlier
+	// capability legend (trivial, routine, hard, frontier) with the same gate
+	// read 11/16, 15/16, 8/8 on those labels. Pasted content raises the work
+	// probability (a pasted config before "thanks, that's the one" read up to
+	// 0.63), yet 36 of 36 padded low-work states (128-1000 B) stayed level 0.
 	QuestionVersion = "route-level.v2"
 
 	WorkQuestionID           = "work"
@@ -51,13 +56,15 @@ const (
 	StateLimitBytes = 1024
 )
 
-// LevelLegend is the score question's criteria, level 0 first. The array
-// order is the level order Tev1 scores against.
+// LevelLegend is the score question's criteria, level 0 first: the roles of
+// Jeff's swarm tiers (Haiku/Luna implement, Sonnet/Terra reconcile, Opus/Sol
+// join, Fable/Astra plan or orchestrate deep research). The array order is
+// the level order Tev1 scores against.
 var LevelLegend = [Levels]string{
-	"trivial: greetings, acknowledgements, short facts, simple rewording",
-	"routine: ordinary questions, summaries, small or mechanical code edits",
-	"hard: multi-step reasoning, debugging, design, careful analysis",
-	"frontier: the hardest problems — novel proofs, deep research synthesis, large subtle changes",
+	"implement: greetings and remarks, short facts, rewording, and focused tasks with a clear spec (write, edit or fix code, answer a question)",
+	"reconcile: review or combine finished work, compare options, ordinary analysis and summaries",
+	"join: integrate several parts into one working whole, hard debugging across components, system design",
+	"plan: plan a large piece of work, or orchestrate deep research across many sources",
 }
 
 const (

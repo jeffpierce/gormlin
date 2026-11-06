@@ -2,7 +2,9 @@
 
 A pool is a named, ordered list of exact members. Each member is one account,
 route and model (the same fields a model chip choice carries), an effort, and a
-**level** the operator sets explicitly: 0 trivial, 1 routine, 2 hard, 3 frontier.
+**level** the operator sets explicitly: 0 implement, 1 reconcile, 2 join, 3 plan
+(the roles of Jeff's swarm tiers: Haiku/Luna implement, Sonnet/Terra reconcile,
+Opus/Sol join, Fable/Astra plan or orchestrate deep research).
 A pool is a choice value: it can be selected anywhere a model is selected (composer
 model chip, a standing agent's `model: pool:<name>`, the global default). The
 precedence of those places is unchanged.
@@ -34,7 +36,13 @@ the machine for this decision.
     as answer a question, write, explain, analyze or fix something? Greetings,
     remarks, reactions and small talk do not." Ollama returns p(yes).
   - `tier` (`score`): "How capable a model does this request need?", with the
-    four-level legend as an ordered array, level 0 first. Ollama returns a
+    four-role legend as an ordered array, level 0 first: "implement: greetings
+    and remarks, short facts, rewording, and focused tasks with a clear spec
+    (write, edit or fix code, answer a question)", "reconcile: review or combine
+    finished work, compare options, ordinary analysis and summaries", "join:
+    integrate several parts into one working whole, hard debugging across
+    components, system design", "plan: plan a large piece of work, or
+    orchestrate deep research across many sources". Ollama returns a
     probability per level (`"0"`..`"3"`), a weighted score and a confidence.
     Option order changes Tev1's answers, so it is fixed (a capable-first
     two-option build misrouted a one-line rename).
@@ -47,13 +55,19 @@ the machine for this decision.
   argmax of the four probabilities (an exact tie goes to the lower level). The
   0.5 gate is fixed; there is no setting. Either request failing refuses the
   send; there is no one-question fallback.
-- **Measured** 2026-11-05 on tev1:0.8b over 16 synthetic prompts, 4 per level,
-  and 8 remarks (greetings, reactions, small talk): 11/16 exact, 16/16 within
-  one level, 8/8 remarks at level 0, on GPU and on CPU alike. The score question
-  alone read 12/16, 16/16 and 1/8: Jeff's remark "This will either blow up
-  spectacularly, or be AMAZING." scored level 2 (p2 0.644) and went to Opus;
-  its work probability is 0.15. Level 3 is the weak one (1/4 exact; the others
-  scored 2), so most frontier work lands on the level-2 model.
+- **Measured** 2026-11-05 on tev1:0.8b (GPU) over 16 synthetic prompts labelled
+  by role and 8 remarks (greetings, reactions, small talk): 12/16 exact, 16/16
+  within one level, 8/8 remarks at level 0. The earlier capability legend
+  (trivial, routine, hard, frontier) with the same gate read 11/16, 15/16, 8/8
+  on those labels; without the gate, 1 of 8 remarks reached level 0: Jeff's
+  remark "This will either blow up spectacularly, or be AMAZING." scored level
+  2 (p2 0.644) and went to Opus; its work probability is 0.15.
+- **Length:** pasted content raises the work probability (a pasted config before
+  "thanks, that's the one" read 0.38-0.63 against 0.02 alone) and nudges the
+  score up a level, but 36 of 36 padded low-work states (128-1000 B of log,
+  config or prose) stayed at level 0, as did 3 of 4 long low-work messages up
+  to 1.8 KB (a 990 B "fix the typo" request over a paragraph read level 1,
+  p0 0.46 / p1 0.49). There is no length rule.
 - **State:** the message's text (host notes left out), then one line naming
   attachments by kind, count and file name (`[Attached: 1 image (shot.png)]`);
   attachment content is never sent. The state is at most 1024 bytes, cut on a

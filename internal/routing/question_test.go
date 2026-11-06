@@ -21,10 +21,10 @@ func TestQuestionTextsArePinnedToTheirVersion(t *testing.T) {
 		}
 	}
 	legend := [Levels]string{
-		"trivial: greetings, acknowledgements, short facts, simple rewording",
-		"routine: ordinary questions, summaries, small or mechanical code edits",
-		"hard: multi-step reasoning, debugging, design, careful analysis",
-		"frontier: the hardest problems — novel proofs, deep research synthesis, large subtle changes",
+		"implement: greetings and remarks, short facts, rewording, and focused tasks with a clear spec (write, edit or fix code, answer a question)",
+		"reconcile: review or combine finished work, compare options, ordinary analysis and summaries",
+		"join: integrate several parts into one working whole, hard debugging across components, system design",
+		"plan: plan a large piece of work, or orchestrate deep research across many sources",
 	}
 	if LevelLegend != legend {
 		t.Errorf("LevelLegend = %q (bump QuestionVersion when the legend changes)", LevelLegend)
