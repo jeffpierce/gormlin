@@ -21,8 +21,7 @@
  * restart): it is rechecked on every refresh and every 250 ms. A page that
  * cannot be mirrored keeps a shareable page window, as before. */
 
-@interface GormlinShellMirrorView : NSView
-@end
+@interface GormlinShellMirrorView : NSView @end
 @implementation GormlinShellMirrorView
 - (NSView*)hitTest:(NSPoint)point { (void)point; return nil; } /* input belongs to the page window */
 - (BOOL)isAccessibilityElement { return NO; }
@@ -38,11 +37,17 @@ static struct {
   NSWindow* page_window;        /* borrowed: excluded from capture while attached */
   dispatch_source_t recheck;
   const char* unavailable;      /* last fallback cause reported for this incarnation */
+  CFAbsoluteTime pending_since; /* first miss while waiting for a first frame, 0 if none */
 } g_mirror;
 
+static const double kPendingSeconds = 2.0; /* a newly shown page's first frame */
+static int frames_not_yet(const char* cause) {
+  return strcmp(cause, "no_layer_host_in_window_compositor_or_render_widget") == 0 ||
+         strcmp(cause, "layer_host_has_no_context") == 0;
+}
+
 static NSView* shell_content(void) {
-  if (!g_window || !g_window->get_window_handle) return nil;
-  return (NSView*)g_window->get_window_handle(g_window);
+  return g_window && g_window->get_window_handle ? (NSView*)g_window->get_window_handle(g_window) : nil;
 }
 
 /* Visible level-0 windows a capture picker can offer: 1 is the goal. */
@@ -86,6 +91,7 @@ static void detach(shim_mac_content_t* r, const char* why) {
   g_mirror.handle = 0;
   g_mirror.incarnation = 0;
   g_mirror.unavailable = NULL;
+  g_mirror.pending_since = 0;
   if (!was_attached) return;
   char d[200];
   snprintf(d, sizeof(d), "why=%s context_id=%u page_sharing=read_only shareable_windows=%d",
@@ -110,6 +116,26 @@ static void unavailable(shim_mac_content_t* r, const char* cause) {
   snprintf(d, sizeof(d), "warn: cause=%s effect=page_window_stays_shareable shareable_windows=%d"
            " page_window_views:%s", cause, shareable_windows(), tree);
   shim_mac_page_receipt_record("mirror_unavailable", r, d);
+}
+
+/* No frames yet: the page window is excluded already (the mirror attaches on
+ * a recheck within 250 ms) and the wait is DEBUG; past kPendingSeconds, or for
+ * any other cause, it is the WARN fallback above. */
+static void pending_or_unavailable(shim_mac_content_t* r, const char* cause) {
+  CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+  if (!g_mirror.view && frames_not_yet(cause)) {
+    if (!g_mirror.pending_since) {
+      g_mirror.pending_since = now;
+      set_page_sharing((NSWindow*)r->window, NSWindowSharingNone);
+      if (goCefBrowserDebugEnabled()) {
+        char d[160];
+        snprintf(d, sizeof(d), "debug: cause=%s wait_ms=%.0f", cause, kPendingSeconds * 1000);
+        shim_mac_page_receipt_record("mirror_pending", r, d);
+      }
+    }
+    if (now - g_mirror.pending_since < kPendingSeconds) return;
+  }
+  unavailable(r, cause);
 }
 
 static void recheck_tick(void);
@@ -197,7 +223,7 @@ void shim_mac_mirror_update(shim_mac_content_t* r) {
   }
   const char* cause = "none";
   uint32_t context = shim_mac_layer_host_page_context((NSWindow*)r->window, &cause);
-  if (!context) { unavailable(r, cause); start_recheck(); return; }
+  if (!context) { pending_or_unavailable(r, cause); start_recheck(); return; }
   const char* source = cause;
   int attaching = g_mirror.view == nil;
   if (attaching && !build_view(context, &cause)) { unavailable(r, cause); return; }
@@ -211,6 +237,7 @@ void shim_mac_mirror_update(shim_mac_content_t* r) {
   set_page_sharing((NSWindow*)r->window, NSWindowSharingNone);
   start_recheck();
   g_mirror.unavailable = NULL;
+  g_mirror.pending_since = 0;
   char d[260];
   if (attaching) {
     snprintf(d, sizeof(d), "context_id=%u source=%s page_window=%ld page_sharing=%lu"
@@ -244,6 +271,8 @@ static void recheck_tick(void) {
       shim_mac_page_receipt_record("mirror_context_lost", r, d);
       drop_layers();
       set_page_sharing((NSWindow*)r->window, NSWindowSharingReadOnly);
+    } else {
+      pending_or_unavailable(r, cause); /* WARN once the first frame is overdue */
     }
     return; /* keep polling: the page may get a context later */
   }
