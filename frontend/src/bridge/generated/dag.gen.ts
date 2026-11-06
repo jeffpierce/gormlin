@@ -247,6 +247,7 @@ export interface DAGRunSnapshot {
   readonly revision: number;
   readonly parent: ConversationCoordinate;
   readonly created_at: string;
+  readonly ended_at?: string;
   readonly workspace?: DAGRunWorkspace;
   readonly log_export?: DAGLogExportReceipt;
   readonly definition_digest: string;
@@ -274,6 +275,7 @@ export interface DAGRunSummary {
   readonly revision: number;
   readonly parent: ConversationCoordinate;
   readonly created_at: string;
+  readonly ended_at?: string;
 }
 
 export interface DAGRunWorkspace {

@@ -57,6 +57,8 @@ type DAGRunSummary struct {
 	Revision      int64                  `json:"revision"`
 	Parent        ConversationCoordinate `json:"parent"`
 	CreatedAt     time.Time              `json:"created_at"`
+	// EndedAt is when the run's last task result was observed; present only on a finished run whose results carry a time.
+	EndedAt *time.Time `json:"ended_at,omitempty"`
 }
 type DAGLogEntry struct {
 	CommandID OpaqueID  `json:"command_id,omitempty"`

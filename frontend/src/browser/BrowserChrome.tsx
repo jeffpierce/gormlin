@@ -25,6 +25,7 @@ import { buildSuggestions } from './browserChromeSuggestions';
 import { buildTabItems } from './browserTabItems';
 import { BrowserNewTabButtons } from './BrowserNewTabButtons';
 import { BrowserSecureBadge, BrowserSecureNotice, BrowserSecureStatusLine } from './BrowserSecureStatusLine';
+import { reportFocusAfterSubmit } from './browserFocusReceipt';
 import './BrowserChrome.css';
 
 export interface BrowserChromeProps {
@@ -176,7 +177,8 @@ export function BrowserChrome({
     if (suggestion.kind === 'navigate' || suggestion.kind === 'history' || suggestion.kind === 'bookmark') { dispatchNavigation('navigate', suggestion.value); return; }
     setNotice('No exact agent target is attached for this address.');
   };
-  const submit = (event: FormEvent<HTMLFormElement>): void => {
+  const submit = (event: FormEvent<HTMLFormElement>): void => { runSubmit(event); reportFocusAfterSubmit(mode); };
+  const runSubmit = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault();
     if (answerResting) { beginInputEditing(); return; }
     if (navigationDisabled) { setNotice('Browser input is unavailable until human ownership is observed.'); return; }
@@ -210,7 +212,7 @@ export function BrowserChrome({
     if (event.key === 'ArrowUp' && suggestionOpen) { event.preventDefault(); moveSuggestion(-1); return; }
     if (event.key === 'Enter' && suggestionOpen) {
       event.preventDefault();
-      if (selectedSuggestion) activate(selectedSuggestion);
+      if (selectedSuggestion) { activate(selectedSuggestion); reportFocusAfterSubmit(`suggestion:${selectedSuggestion.kind}`); }
       else if (typed.startsWith('@')) setNotice('Choose an exact agent target before asking.');
     }
   };

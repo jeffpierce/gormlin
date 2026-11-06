@@ -67,7 +67,7 @@ export function DAGJobsArtifacts({ model, canReviewAll, reviewAllUnavailable, re
     <header className="dagArtifacts__header">
       <h3>ARTIFACTS</h3>
       {model.fileCount !== undefined && <span className="dagArtifacts__count">{model.fileCount} {model.fileCount === 1 ? 'file' : 'files'}</span>}
-      {model.uncommittedCount !== undefined && <span className="dagArtifacts__uncommitted"><i aria-hidden="true" /><span>{model.uncommittedCount} uncommitted in your tree</span></span>}
+      {model.uncommittedCount !== undefined && model.uncommittedCount > 0 && <span className="dagArtifacts__uncommitted"><i aria-hidden="true" /><span>{model.uncommittedCount} uncommitted in your tree</span></span>}
       <div className="dagArtifacts__spacer" />
       {reviewAllPending && <span className="dagArtifacts__reviewStatus" role="status">Capturing the run review set…</span>}
       {!reviewAllPending && reviewAllError && <span className="dagArtifacts__reviewStatus" data-failed="true" role="alert">{reviewAllError}</span>}

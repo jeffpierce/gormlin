@@ -12,16 +12,16 @@ const cancelableAttemptStates = new Set(['pending', 'ready', 'running', 'held'])
 
 /** Completed/total tasks bound to this lane; the wire has no separate per-lane percent field. */
 function laneProgress(tasks: readonly DAGTaskSnapshot[]): { readonly text: string; readonly pct: number; readonly known: boolean } {
-  if (tasks.length === 0) return { text: '—', pct: 0, known: false };
+  if (tasks.length === 0) return { text: 'no tasks', pct: 0, known: false };
   const done = tasks.filter((item) => item.state === 'completed').length;
   return { text: `${done}/${tasks.length}`, pct: Math.round((done / tasks.length) * 100), known: true };
 }
 
 /** Elapsed time since the lane's current attempt was created; absent while there is no live attempt. */
 function laneElapsed(attempt: DAGAttemptSnapshot | undefined): { readonly text: string; readonly known: boolean } {
-  if (!attempt || !cancelableAttemptStates.has(attempt.state)) return { text: '—', known: false };
+  if (!attempt || !cancelableAttemptStates.has(attempt.state)) return { text: 'not running', known: false };
   const start = new Date(attempt.created_at);
-  if (!Number.isFinite(start.valueOf())) return { text: '—', known: false };
+  if (!Number.isFinite(start.valueOf())) return { text: 'start not reported', known: false };
   const seconds = Math.max(0, Math.floor((Date.now() - start.getTime()) / 1000));
   return { text: `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`, known: true };
 }
@@ -104,7 +104,7 @@ export function BoardAgentLane({ agent, tasks, parentConversationId, client, sel
     catch (cause) { if (mounted.current) setError(controlPlaneError(cause)); }
     finally { openingRef.current = false; if (mounted.current) setOpening(null); }
   };
-  const title = task ? taskTitle(task) : '—';
+  const title = task ? taskTitle(task) : 'no current task';
   const laneDismissal = agent.dismissal;
   const dismissDisabledReason = laneDismissal === undefined ? 'Dismiss unavailable: work state was not observed.'
     : laneDismissal.reason === 'work_unsettled' ? 'Dismiss unavailable while work is unsettled.' : undefined;
