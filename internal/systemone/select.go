@@ -27,6 +27,8 @@ type evidence struct {
 	size       int64
 	sizeVRAM   int64
 	observedAt time.Time
+	// decision is true when the evidence is a decision model's own entry.
+	decision bool
 }
 
 // selection is the active decision model and why.
@@ -43,33 +45,62 @@ func processorOf(r resident) string {
 	return routing.ProcessorCPU
 }
 
-// observe records the processor Ollama declares for a loaded decision model
-// (the 4B's declaration wins when both are loaded) and returns the evidence
-// to decide by, which may be an earlier one.
+// observe records the processor Ollama declares and returns the evidence to
+// decide by. A loaded decision model's own /api/ps entry decides (the 4B's
+// when both are loaded). Before any has loaded, any other resident model
+// counts: one with size_vram > 0 shows Ollama uses a GPU; models resident
+// with size_vram 0 everywhere show it runs on the CPU. Evidence from a
+// decision model is never replaced by another model's.
 func (c *Client) observe(ctx context.Context) (ev evidence, gpuLoaded bool) {
-	rg, rc := c.residency(ctx, routing.DecisionGPU), c.residency(ctx, routing.DecisionCPU)
+	models := c.loadedModels(ctx)
+	rg, rc := c.residencyIn(models, routing.DecisionGPU), c.residencyIn(models, routing.DecisionCPU)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	switch {
 	case rg.Loaded:
-		c.proc = evidence{kind: processorOf(rg), model: routing.DecisionGPU.Model, size: rg.Bytes, sizeVRAM: rg.VRAMBytes, observedAt: time.Now()}
+		c.proc = evidence{kind: processorOf(rg), model: routing.DecisionGPU.Model, size: rg.Bytes, sizeVRAM: rg.VRAMBytes, observedAt: time.Now(), decision: true}
 	case rc.Loaded:
-		c.proc = evidence{kind: processorOf(rc), model: routing.DecisionCPU.Model, size: rc.Bytes, sizeVRAM: rc.VRAMBytes, observedAt: time.Now()}
+		c.proc = evidence{kind: processorOf(rc), model: routing.DecisionCPU.Model, size: rc.Bytes, sizeVRAM: rc.VRAMBytes, observedAt: time.Now(), decision: true}
+	case !c.proc.decision && len(models) > 0:
+		c.proc = otherEvidence(models)
 	}
 	return c.proc, rg.Loaded
 }
 
+// otherEvidence reads the processor from resident models that are not a
+// decision model: GPU when any has GPU memory (the one with the most), CPU
+// when none does (the largest is named).
+func otherEvidence(models []psModel) evidence {
+	best := models[0]
+	for _, m := range models[1:] {
+		if m.SizeVRAM > best.SizeVRAM || (best.SizeVRAM == 0 && m.SizeVRAM == 0 && m.Size > best.Size) {
+			best = m
+		}
+	}
+	kind := routing.ProcessorCPU
+	if best.SizeVRAM > 0 {
+		kind = routing.ProcessorGPU
+	}
+	name := best.Name
+	if name == "" {
+		name = best.Model
+	}
+	return evidence{kind: kind, model: name, size: best.Size, sizeVRAM: best.SizeVRAM, observedAt: time.Now()}
+}
+
 // selectSpec chooses the active decision model. It reads Ollama (/api/ps, and
 // /api/tags only while nothing is known), logs a receipt when the choice
-// changes and unloads the 4B when Ollama runs it on the CPU.
-func (c *Client) selectSpec(ctx context.Context) selection {
+// changes and, when unload is set, unloads the 4B once Ollama runs it on the CPU.
+// Only Decide sets it, at the start and after its own receipts: a status poll
+// that unloaded the 4B mid-decision made the load receipt report 0 bytes.
+func (c *Client) selectSpec(ctx context.Context, unload bool) selection {
 	ev, gpuLoaded := c.observe(ctx)
 	var sel selection
 	switch ev.kind {
 	case routing.ProcessorGPU:
 		sel = selection{spec: routing.DecisionGPU, kind: ev.kind, why: fmt.Sprintf(
-			"Ollama runs %s on the GPU (%s of its %s are in GPU memory), so Auto decides with it.",
-			ev.model, sizeText(ev.sizeVRAM), sizeText(ev.size))}
+			"Ollama runs %s on the GPU (%s of its %s are in GPU memory), so Auto decides with %s.",
+			ev.model, sizeText(ev.sizeVRAM), sizeText(ev.size), routing.DecisionGPU.Model)}
 	case routing.ProcessorCPU:
 		held := fmt.Sprintf("Ollama runs %s on the CPU (%s of its %s are in GPU memory)", ev.model, sizeText(ev.sizeVRAM), sizeText(ev.size))
 		why := held + fmt.Sprintf(", so Auto decides with the smaller %s.", routing.DecisionCPU.Model)
@@ -90,7 +121,7 @@ func (c *Client) selectSpec(ctx context.Context) selection {
 		}
 	}
 	c.noteSelection(ctx, sel, ev)
-	if sel.kind == routing.ProcessorCPU && gpuLoaded {
+	if unload && sel.kind == routing.ProcessorCPU && gpuLoaded {
 		c.unloadGPUBuild(ctx, ev)
 	}
 	return sel

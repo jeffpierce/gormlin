@@ -30,10 +30,13 @@ type fakeOllama struct {
 	smallLoaded bool
 	smallVRAM   int64
 	unloaded    []string
-	replies     map[string]string
-	status      int
-	mu          sync.Mutex
-	bodies      map[string]map[string]any
+	// other is a non-decision model resident in /api/ps (empty: none), with its size_vram.
+	other     string
+	otherVRAM int64
+	replies   map[string]string
+	status    int
+	mu        sync.Mutex
+	bodies    map[string]map[string]any
 }
 
 const fakeBigSize, fakeSmallSize = 3756680806, 1251580313
@@ -43,19 +46,25 @@ func (f *fakeOllama) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/api/version":
 		_, _ = io.WriteString(w, `{"version":"`+f.version+`"}`)
 	case "/api/tags", "/api/ps":
-		models := `{"name":"kev:0.8b-q8_0","model":"kev:0.8b-q8_0","digest":"a2f4"}`
 		ps := r.URL.Path == "/api/ps"
+		var list []string
+		if !ps {
+			list = append(list, `{"name":"kev:0.8b-q8_0","model":"kev:0.8b-q8_0","digest":"a2f4"}`)
+		}
 		vram := f.vram
 		if vram < 0 {
 			vram = fakeBigSize
 		}
 		if f.digest != "" {
-			models += `,{"name":"tev1:4b-q4_K_M","model":"tev1:4b-q4_K_M","digest":"` + f.digest + `","size":` + strconv.Itoa(fakeBigSize) + `,"size_vram":` + strconv.FormatInt(vram, 10) + `}`
+			list = append(list, `{"name":"tev1:4b-q4_K_M","model":"tev1:4b-q4_K_M","digest":"`+f.digest+`","size":`+strconv.Itoa(fakeBigSize)+`,"size_vram":`+strconv.FormatInt(vram, 10)+`}`)
 		}
 		if f.smallDigest != "" && (!ps || f.smallLoaded) {
-			models += `,{"name":"tev1:0.8b-q8_0","model":"tev1:0.8b-q8_0","digest":"` + f.smallDigest + `","size":` + strconv.Itoa(fakeSmallSize) + `,"size_vram":` + strconv.FormatInt(f.smallVRAM, 10) + `}`
+			list = append(list, `{"name":"tev1:0.8b-q8_0","model":"tev1:0.8b-q8_0","digest":"`+f.smallDigest+`","size":`+strconv.Itoa(fakeSmallSize)+`,"size_vram":`+strconv.FormatInt(f.smallVRAM, 10)+`}`)
 		}
-		_, _ = io.WriteString(w, `{"models":[`+models+`]}`)
+		if ps && f.other != "" {
+			list = append(list, `{"name":"`+f.other+`","model":"`+f.other+`","digest":"e5e5","size":639150858,"size_vram":`+strconv.FormatInt(f.otherVRAM, 10)+`}`)
+		}
+		_, _ = io.WriteString(w, `{"models":[`+strings.Join(list, ",")+`]}`)
 	case "/api/generate":
 		raw, _ := io.ReadAll(r.Body)
 		var body map[string]any
@@ -171,7 +180,7 @@ func TestDecideAsksTheWorkGateTheScoreAndTheEffortInThreeRequests(t *testing.T) 
 func TestDecideFailuresAreTypedAndNeverAskAnUnpinnedModel(t *testing.T) {
 	cases := map[string]*fakeOllama{
 		routing.DeciderTooOld:      {version: "0.40.3", digest: pinnedHex, vram: -1},
-		routing.DeciderDigestOther: {version: "0.41.0", digest: strings.Repeat("0", 64)},
+		routing.DeciderDigestOther: {version: "0.41.0", digest: strings.Repeat("0", 64), vram: -1},
 		routing.DeciderModelAbsent: {version: "0.41.0", digest: ""},
 		routing.DeciderHTTPStatus:  {version: "0.40.4", digest: pinnedHex, vram: -1, status: 500, reply: `{"error":"runner crashed"}`},
 		routing.DeciderBadReply:    {version: "0.40.4", digest: pinnedHex, vram: -1, status: 200, reply: `not json`},
@@ -252,4 +261,25 @@ func TestSelectionFollowsTheProcessorOllamaDeclares(t *testing.T) {
 			t.Fatalf("status = %+v", status)
 		}
 	})
+}
+
+// Before a decision model has loaded, any resident model is the evidence.
+func TestSelectionBeforeAnyDecisionModelLoadsReadsAnyResidentModel(t *testing.T) {
+	cases := []struct {
+		name      string
+		f         *fakeOllama
+		wantModel string
+		wantKind  string
+		wantEv    string
+	}{
+		{"embedding model with GPU memory: the 4B", &fakeOllama{version: "0.40.4", other: "qwen3-embedding:0.6b", otherVRAM: 639150858}, routing.DecisionGPU.Model, routing.ProcessorGPU, "qwen3-embedding:0.6b"},
+		{"embedding model with none: the 0.8B, never the 4B", &fakeOllama{version: "0.40.4", other: "qwen3-embedding:0.6b"}, routing.DecisionCPU.Model, routing.ProcessorCPU, "qwen3-embedding:0.6b"},
+		{"nothing resident: the 4B probe", &fakeOllama{version: "0.40.4"}, routing.DecisionGPU.Model, routing.ProcessorUnknown, ""},
+	}
+	for _, c := range cases {
+		status := clientFor(t, c.f).Status(context.Background())
+		if status.Model != c.wantModel || status.Processor != c.wantKind || !status.CanDownload || (c.wantEv != "" && !strings.Contains(status.SelectionWhy, c.wantEv)) {
+			t.Errorf("%s: status = %+v", c.name, status)
+		}
+	}
 }
