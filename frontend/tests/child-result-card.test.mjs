@@ -63,6 +63,17 @@ test('a missing final text shows the host note, never the payload', () => {
   assert.doesNotMatch(markup, /transcript_blocks/);
 });
 
+// seam.ChildResultDelivery.QuietTurns: the fan-in wake's fold of quiet turns rides the same delivered payload.
+test('a fan-in wake shows the quiet turns the host folded into it', () => {
+  const note = 'The child went idle with all of its subagents and jobs finished, and its last turn had no final text.';
+  const fold = { count: 2, last_result_id: 'quiet-2', note: '2 earlier turn(s) of this child ended with no text.' };
+  const markup = visible(renderRows(entryRows([entry(item('result-7', delivered('result-7', { response: undefined, quiet_turns: fold }, { final_text: 'absent', final_text_note: note })))])));
+  assert.match(markup, /went idle with all of its subagents/);
+  assert.match(markup, /2 earlier turns ended with no text/);
+  assert.match(markup, /Quiet turns folded<\/dt><dd>2</);
+  assert.doesNotMatch(visible(renderRows(entryRows([entry(item())]))), /earlier turn|Quiet turns folded/);
+});
+
 test('child-result JSON without a declaration stays verbatim text; nothing is sniffed', () => {
   const { child_result: _, ...undeclared } = item();
   const markup = visible(renderRows(entryRows([entry(undeclared)])));
