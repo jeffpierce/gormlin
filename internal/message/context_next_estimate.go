@@ -16,7 +16,8 @@ var _ seam.UsageContextEstimator = (*Authority)(nil)
 // conversation would send when no provider has counted one: the standing
 // agent's instructions, the host tool catalog its role admits (as advertised,
 // after deferral) and the transcript. A new empty conversation is its
-// instructions plus tools. It makes no provider call and admits nothing; the
+// instructions plus tools plus the host blocks a turn adds (keyframe, Palace
+// context and bootstrap, skills index, permission tier). It makes no provider call and admits nothing; the
 // Chat meter shows it as an estimate.
 func (a *Authority) EstimateNextRequest(ctx context.Context, conversationID seam.OpaqueID) (seam.ContextRequestEstimate, error) {
 	coordinates, ok := a.store.(seam.ConversationCoordinateReader)
@@ -49,6 +50,8 @@ func (a *Authority) EstimateNextRequest(ctx context.Context, conversationID seam
 		return seam.ContextRequestEstimate{}, fmt.Errorf("load transcript: %w", err)
 	}
 	tools := seam.EstimateToolDefinitionTokens(defs)
-	body := contextplan.Estimate(seam.DispatchRequest{AgentDefinition: definition, History: transcript})
+	req := seam.DispatchRequest{AgentDefinition: definition, History: transcript}
+	a.nextRequestHostBlocks(ctx, revision, cmd, definition, transcript, &req)
+	body := contextplan.Estimate(req)
 	return seam.ContextRequestEstimate{InputTokens: body + tools, ToolTokens: tools, HistoryEntries: len(transcript.Entries)}, nil
 }
