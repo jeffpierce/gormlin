@@ -1,0 +1,127 @@
+package routing
+
+import (
+	"context"
+	"fmt"
+)
+
+// Decider is the local decision model. Status says whether it can decide now
+// (Ollama reachable and new enough, the pinned model present) and how the
+// operator's download is going; Decide asks it for one message's level.
+// StartPull is the operator's Download action: Gormlin never pulls on its own.
+type Decider interface {
+	Status(ctx context.Context) DeciderStatus
+	Decide(ctx context.Context, state DecisionState) (Verdict, error)
+	StartPull(ctx context.Context) DeciderStatus
+}
+
+// Causes a decider can report, in DeciderStatus.Cause and DecideError.Cause.
+const (
+	DeciderUnconfigured  = "decider_unconfigured"
+	DeciderUnreachable   = "decider_unreachable"
+	DeciderTooOld        = "decider_ollama_too_old"
+	DeciderModelAbsent   = "decider_model_absent"
+	DeciderDigestOther   = "decider_digest_mismatch"
+	DeciderStatusFailed  = "decider_status_unreadable"
+	DeciderTimeout       = "decider_timeout"
+	DeciderHTTPStatus    = "decider_http_status"
+	DeciderBadReply      = "decider_bad_reply"
+	DeciderRequestFailed = "decider_request_failed"
+)
+
+// DecideError is a decision that did not happen, with its typed cause and the
+// operator sentence. It never carries message text.
+type DecideError struct{ Cause, Message string }
+
+func (e *DecideError) Error() string { return e.Cause + ": " + e.Message }
+
+// DeciderStatus is the decider as the Chat menu and a send see it.
+type DeciderStatus struct {
+	Ready bool `json:"ready"`
+	// Cause and Message say exactly why it cannot decide (empty when Ready).
+	Cause   string `json:"cause,omitempty"`
+	Message string `json:"message,omitempty"`
+	// Model, Digest and DownloadBytes are the pinned decision model.
+	Model         string `json:"model"`
+	Digest        string `json:"digest"`
+	DownloadBytes int64  `json:"download_bytes"`
+	// DigestSource is "build" (the pin compiled in) or "launch_flag_test_only".
+	DigestSource string `json:"digest_source"`
+	OllamaURL    string `json:"ollama_url"`
+	// OllamaVersion is what /api/version reported; FoundDigest is the digest
+	// Ollama holds for Model when it is not the pinned one.
+	OllamaVersion string `json:"ollama_version,omitempty"`
+	FoundDigest   string `json:"found_digest,omitempty"`
+	// CanDownload is true when the operator's Download action can fix Cause.
+	CanDownload bool         `json:"can_download"`
+	Pull        *DeciderPull `json:"pull,omitempty"`
+}
+
+// DeciderPull is the latest operator-started download of the decision model.
+type DeciderPull struct {
+	PullID string `json:"pull_id"`
+	// State is "running", "success" or "failed".
+	State string `json:"state"`
+	// Status is Ollama's latest progress line ("pulling manifest", ...).
+	Status         string `json:"status,omitempty"`
+	CompletedBytes int64  `json:"completed_bytes,omitempty"`
+	TotalBytes     int64  `json:"total_bytes,omitempty"`
+	Cause          string `json:"cause,omitempty"`
+}
+
+// Pull states.
+const (
+	PullRunning = "running"
+	PullSuccess = "success"
+	PullFailed  = "failed"
+)
+
+// DecisionState is what the decision model reads for one message: its text,
+// bounded, plus attachment names and counts. Text never reaches a log.
+type DecisionState struct {
+	Text string
+	// Bytes is len(Text); Capped is true when the message or the attachment
+	// note was cut to fit StateLimitBytes.
+	Bytes  int
+	Capped bool
+	// Counts for the receipt (names are in Text, never logged).
+	ImageCount, AttachmentCount int
+	Continuation                bool
+}
+
+// Verdict is one decision: the level probabilities the model returned, the
+// level they decide, and the call's facts.
+type Verdict struct {
+	Level int
+	// P is p(level 0) .. p(level 3); Score is the model's probability-weighted
+	// level and Confidence its own confidence figure.
+	P           [Levels]float64
+	Score       float64
+	Confidence  float64
+	LatencyMS   int64
+	TimeoutMS   int64
+	ModelLoaded bool
+	Model       string
+	Digest      string
+}
+
+// LevelFor is the one decision rule: the level with the highest probability
+// (an exact tie, which the model's float output makes vanishingly rare, goes
+// to the lower level).
+func LevelFor(p [Levels]float64) int {
+	best := 0
+	for level := 1; level < Levels; level++ {
+		if p[level] > p[best] {
+			best = level
+		}
+	}
+	return best
+}
+
+// decideFailure turns any decider error into the typed refusal a send shows.
+func decideFailure(err error) *DecideError {
+	if typed, ok := err.(*DecideError); ok {
+		return typed
+	}
+	return &DecideError{Cause: DeciderRequestFailed, Message: fmt.Sprintf("The decision model could not decide (%v).", err)}
+}

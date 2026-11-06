@@ -1,29 +1,30 @@
 package routing
 
 import (
+	"context"
 	"log/slog"
-
-	"github.com/jeffpierce/gormlin/contracts/catalog"
 )
 
-// LogChoice is the routing.choice receipt: lengths and flags, never text.
-// decisionPoint is route_choice for a chat message and dag_task for a DAG task.
-// member_tiers names every member's tier and where that tier came from; for
-// Auto, tier_basis is the chosen model's declared vendor statement.
-func LogChoice(log *slog.Logger, decisionPoint string, pool Pool, d Decision, sig Signals, revision string) {
+// LogChoice is the routing.choice receipt: the decision's numbers and the
+// chosen member, never message text. decisionPoint is route_choice for a chat
+// message and dag_task for a DAG task. p0..p3 are the level probabilities.
+func LogChoice(ctx context.Context, log *slog.Logger, decisionPoint string, pool Pool, d Decision, v Verdict, state DecisionState, revision string) {
 	m := pool.Members[d.Chosen].Route
-	basis := ""
-	if pool.ID == AutoPoolID {
-		if row, ok, _ := catalog.ModelTierFor(m.VendorModelID); ok {
-			basis = row.Basis
-		}
-	}
 	log.Info("routing.choice", "receipt", true, "decision_point", decisionPoint, "pool_id", pool.ID, "pool", pool.Name,
-		"member_index", d.Chosen, "members", len(pool.Members), "account_id", m.AccountID,
-		"route_instance_id", m.RouteInstanceID, "vendor_model_id", m.VendorModelID,
-		"rule", d.Rule, "tier", d.Tier, "tier_source", MemberTierSource(pool, d.Chosen), "tier_basis", basis,
-		"member_tiers", memberTiers(pool), "effort", d.Effort, "effort_source", d.EffortSource,
-		"message_chars", sig.MessageChars, "image_count", sig.ImageCount, "document_count", sig.DocumentCount,
-		"continuation", sig.Continuation, "hint", sig.Hint, "fallback_enabled", pool.FallbackEnabled(),
-		"config_revision", revision)
+		"decider", DeciderName, "decision_model", v.Model, "model_digest", v.Digest, "question_version", QuestionVersion,
+		"level", d.Level, "p0", round3(v.P[0]), "p1", round3(v.P[1]), "p2", round3(v.P[2]), "p3", round3(v.P[3]),
+		"score", round3(v.Score), "confidence", round3(v.Confidence), "rule", "argmax",
+		"state_bytes", state.Bytes, "state_capped", state.Capped, "decision_latency_ms", v.LatencyMS,
+		"timeout_ms", v.TimeoutMS, "model_loaded", v.ModelLoaded, "member", m.VendorModelID,
+		"member_index", d.Chosen, "members", len(pool.Members), "selection", d.Selection,
+		"level_source", MemberLevelSource(pool, d.Chosen), "member_levels", memberLevels(pool), "account_id", m.AccountID,
+		"route_instance_id", m.RouteInstanceID, "vendor_model_id", m.VendorModelID, "effort", d.Effort,
+		"effort_source", d.EffortSource, "image_count", state.ImageCount, "attachment_count", state.AttachmentCount,
+		"continuation", state.Continuation, "fallback_enabled", pool.FallbackEnabled(), "config_revision", revision)
+	if log.Enabled(ctx, slog.LevelDebug) {
+		log.Debug("routing: decision detail", "decision_point", decisionPoint, "pool", pool.Name, "level", d.Level,
+			"p0", v.P[0], "p1", v.P[1], "p2", v.P[2], "p3", v.P[3], "score", v.Score)
+	}
 }
+
+func round3(v float64) float64 { return float64(int64(v*1000+0.5)) / 1000 }

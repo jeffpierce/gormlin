@@ -10,100 +10,43 @@ import (
 	"github.com/jeffpierce/gormlin/internal/settingsfile"
 )
 
-func member(model string, tier PoolTier, effort string) Member {
-	return Member{Tier: tier, Effort: effort, Route: seam.RouteModelIntent{AccountID: "acct-" + seam.OpaqueID(model),
+func member(model string, level int, effort string) Member {
+	return Member{Level: LevelPtr(level), Effort: effort, Route: seam.RouteModelIntent{AccountID: "acct-" + seam.OpaqueID(model),
 		RouteInstanceID: "route-" + seam.OpaqueID(model), RouteTypeID: "RT-X", CredentialReference: "cred",
 		BillingLaneID: "payer", VendorModelID: model, ExecutionMode: seam.ExecutionModeOrdinary}}
 }
 
 func samplePool() Pool {
-	return Pool{Name: "work", Members: []Member{member("quick", TierQuick, EffortAuto),
-		member("std", "", EffortAuto), member("deep", TierDeep, "xhigh")}}
+	return Pool{Name: "work", Members: []Member{member("quick", 0, EffortAuto),
+		member("std", 1, EffortAuto), member("deep", 3, "xhigh")}}
 }
 
-func TestChooseRules(t *testing.T) {
-	long := LongChars
-	cases := []struct {
-		name       string
-		sig        Signals
-		wantMember int
-		wantRule   string
-		wantEffort string
-		wantSource string
-	}{
-		{"deep hint wins over short length", Signals{MessageChars: 5, Hint: "deep"}, 2, RuleHintDeep, "xhigh", "pool"},
-		{"quick hint wins over documents", Signals{MessageChars: 5000, DocumentCount: 2, Hint: "quick"}, 0, RuleHintQuick, "low", EffortAuto},
-		{"long message goes deep", Signals{MessageChars: long}, 2, RuleLongOrFiles, "xhigh", "pool"},
-		{"just under long stays standard", Signals{MessageChars: long - 1}, 1, RuleDefault, "medium", EffortAuto},
-		{"any document goes deep", Signals{MessageChars: 10, DocumentCount: 1}, 2, RuleLongOrFiles, "xhigh", "pool"},
-		{"continuation goes quick", Signals{MessageChars: 900, Continuation: true}, 0, RuleContinuation, "low", EffortAuto},
-		{"short plain goes quick", Signals{MessageChars: ShortChars}, 0, RuleShortPlain, "low", EffortAuto},
-		{"short with an image is standard", Signals{MessageChars: 10, ImageCount: 1}, 1, RuleDefault, "medium", EffortAuto},
-		{"mid length is standard", Signals{MessageChars: ShortChars + 1}, 1, RuleDefault, "medium", EffortAuto},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			d, err := Choose(samplePool(), tc.sig, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if d.Chosen != tc.wantMember || d.Rule != tc.wantRule || d.Effort != tc.wantEffort || d.EffortSource != tc.wantSource {
-				t.Fatalf("got member=%d rule=%s effort=%s/%s, want member=%d rule=%s effort=%s/%s",
-					d.Chosen, d.Rule, d.Effort, d.EffortSource, tc.wantMember, tc.wantRule, tc.wantEffort, tc.wantSource)
-			}
-			if len(d.Order) != 3 || d.Order[0] != d.Chosen {
-				t.Fatalf("fallback order must lead with the choice and keep every member: %v", d.Order)
-			}
-		})
-	}
-}
-
-func TestChooseTieBreaksByPoolOrderAndRunsOfTierlessMembers(t *testing.T) {
-	pool := Pool{Name: "p", Members: []Member{member("first", "", ""), member("second", "", "")}}
-	d, _ := Choose(pool, Signals{MessageChars: 500}, nil)
-	if d.Chosen != 0 || d.Effort != "" || d.EffortSource != "" {
-		t.Fatalf("equal members must resolve to the first, with inherited effort: %+v", d)
-	}
-	// No standard member: a standard turn falls to the first member and says so.
-	pool = Pool{Name: "p", Members: []Member{member("q", TierQuick, ""), member("d", TierDeep, "")}}
-	d, _ = Choose(pool, Signals{MessageChars: 500}, nil)
-	if d.Chosen != 0 || d.Rule != RuleDefault+suffixNoTier {
-		t.Fatalf("unmatched tier must fall to member 1 and say so: %+v", d)
-	}
-}
-
-func TestChoosePrefersImageCapableMembers(t *testing.T) {
-	pool := Pool{Name: "p", Members: []Member{member("text-only", TierStandard, ""), member("vision", TierStandard, "")}}
+func TestPickPrefersImageCapableMembers(t *testing.T) {
+	pool := Pool{Name: "p", Members: []Member{member("text-only", 2, ""), member("vision", 2, "")}}
 	noImage := func(i int) bool { return i == 0 }
-	d, _ := Choose(pool, Signals{MessageChars: 500, ImageCount: 1}, noImage)
-	if d.Chosen != 1 || !strings.HasSuffix(d.Rule, suffixImageFilter) {
+	d, _ := Pick(pool, 2, 1, noImage)
+	if d.Chosen != 1 || !strings.HasSuffix(d.Selection, suffixImageFilter) {
 		t.Fatalf("image turn must skip the member that reports no image input: %+v", d)
 	}
-	d, _ = Choose(pool, Signals{MessageChars: 500, ImageCount: 1}, func(int) bool { return true })
-	if d.Chosen != 0 || !strings.HasSuffix(d.Rule, suffixNoImage) {
+	d, _ = Pick(pool, 2, 1, func(int) bool { return true })
+	if d.Chosen != 0 || !strings.HasSuffix(d.Selection, suffixNoImage) {
 		t.Fatalf("all-no-image pool must still choose by order and say so: %+v", d)
 	}
-	d, _ = Choose(pool, Signals{MessageChars: 500}, func(int) bool { t.Fatal("modalities read without images"); return true })
+	d, _ = Pick(pool, 2, 0, func(int) bool { t.Fatal("modalities read without images"); return true })
 	if d.Chosen != 0 {
 		t.Fatalf("no images, no filter: %+v", d)
 	}
-}
-
-func TestHintsAreWholeLeadingWords(t *testing.T) {
-	for text, want := range map[string]string{"/deep fix it": "deep", "  /QUICK now": "quick", "/deeper": "", "please /deep": "", "/deep": "deep"} {
-		if got := hintOf(text); got != want {
-			t.Errorf("hintOf(%q) = %q, want %q", text, got, want)
+	// No member at the decided level: the nearest level answers (the lower on a tie) and says so.
+	pool = Pool{Name: "p", Members: []Member{member("low", 0, EffortAuto), member("high", 3, EffortAuto)}}
+	for level, want := range []int{0, 0, 1, 1} {
+		d, _ = Pick(pool, level, 0, nil)
+		exact := d.Selection == SelectLevelMember
+		if d.Chosen != want || exact != (level == 0 || level == 3) {
+			t.Fatalf("level %d: %+v, want member %d", level, d, want)
 		}
 	}
-}
-
-func TestSignalsNeverCarryText(t *testing.T) {
-	cmd := seam.SendCommand{Input: seam.Content{Blocks: []seam.ContentBlock{
-		{Type: seam.ContentBlockText, Text: "/deep héllo"}, {Type: seam.ContentBlockImage}, {Type: seam.ContentBlockDocument}}}}
-	cmd.Origin = &seam.AcceptedOrigin{Work: &seam.AcceptedWorkOrigin{}}
-	got := SignalsFrom(cmd)
-	if got != (Signals{MessageChars: 11, ImageCount: 1, DocumentCount: 1, Continuation: true, Hint: "deep"}) {
-		t.Fatalf("signals: %+v", got)
+	if d.Effort != "high" {
+		t.Fatalf("level 3 auto effort = %q", d.Effort)
 	}
 }
 
@@ -159,11 +102,12 @@ func TestSaveRefusesBadPoolsWithTheCause(t *testing.T) {
 	bad := map[string]Pool{
 		"another pool is already named": dup,
 		"needs 1-16 members":            {Name: "empty"},
-		"on_failure must be":            {Name: "f", OnFailure: "retry", Members: []Member{member("m", "", "")}},
-		"tier":                          {Name: "t", Members: []Member{member("m", "huge", "")}},
+		"on_failure must be":            {Name: "f", OnFailure: "retry", Members: []Member{member("m", 0, "")}},
+		"choose a level":                {Name: "t", Members: []Member{member("m", 4, "")}},
+		"choose a level from":           {Name: "u", Members: []Member{{Route: member("m", 0, "").Route}}},
 		"exact account":                 {Name: "i", Members: []Member{{}}},
-		"pool name must be":             {Name: " ", Members: []Member{member("m", "", "")}},
-		"effort":                        {Name: "e", Members: []Member{member("m", "", "bad level\n")}},
+		"pool name must be":             {Name: " ", Members: []Member{member("m", 0, "")}},
+		"effort":                        {Name: "e", Members: []Member{member("m", 0, "bad level\n")}},
 	}
 	for want, pool := range bad {
 		if _, err := store.Save(ctx, pool); err == nil || !strings.Contains(err.Error(), want) {

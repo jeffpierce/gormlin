@@ -56,6 +56,9 @@ type cliFlags struct {
 	// resolve itself, because no running host owned the data root when it was
 	// handed one. It is set by run(), never by a flag.
 	activationURI string
+	// testDecisionDigest replaces the decision model's pinned digest; test
+	// and witness use only (provider_flags.go).
+	testDecisionDigest string
 }
 
 func main() {

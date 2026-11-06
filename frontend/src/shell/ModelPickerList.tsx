@@ -39,6 +39,9 @@ export function ModelPickerList({ entries, selectedKey, pins, optionRefs, onNavi
             duplicateDisplayLabel={(labelCount.get(`${option.accountId}\u0000${option.label}`)?.size ?? 0) > 1}
             optionRef={(node) => { if (node) optionRefs.current.set(option.key, node); else optionRefs.current.delete(option.key); }}
             onNavigate={onNavigate} onSelect={onSelect} />
+          {/* Busy is aria-disabled, not disabled: a disabled button drops focus, and the menu closes on blur, hiding the progress. */}
+          {option.rowAction && <button type="button" className="gormlinComposer__modelAction gormlin-focus-ring" aria-disabled={option.rowAction.busy === true}
+            onClick={() => { if (!option.rowAction?.busy) option.rowAction?.run(); }}>{option.rowAction.label}</button>}
           {/* A pin names a provider account's model; route pools and status rows have none, so they offer no pin. */}
           {option.modelId && !option.routeModel?.pool_id && <button type="button" className="gormlinComposer__modelPin target-size gormlin-focus-ring" aria-pressed={pinned}
             aria-label={`${pinned ? 'Unpin' : 'Pin'} ${option.label}`} title={pinned ? 'Unpin' : 'Pin to the top'}

@@ -3,9 +3,7 @@ package catalog
 import (
 	_ "embed"
 	"encoding/json"
-	"strings"
 	"sync"
-	"unicode"
 )
 
 //go:embed slash-commands.v1.json
@@ -21,8 +19,6 @@ type SlashCommand struct {
 	Handler string `json:"handler"`
 	// Method is the compaction method a host command starts ("controlled" or "summarize").
 	Method string `json:"method"`
-	// Hint is the routing hint ("deep" or "quick") a message starting with this command carries.
-	Hint string `json:"hint"`
 	// TakesMessage is true when the command prefixes the message typed after it.
 	TakesMessage bool `json:"takes_message"`
 	Common       bool `json:"common"`
@@ -48,22 +44,6 @@ func HostSlashMethod(text string) string {
 	for _, c := range SlashCommands() {
 		if c.Handler == "host" && c.Text == text {
 			return c.Method
-		}
-	}
-	return ""
-}
-
-// SlashRoutingHint returns the routing hint of the command that starts text as
-// a whole word (case-insensitive), or "" when none does. text must have its
-// leading whitespace already trimmed.
-func SlashRoutingHint(text string) string {
-	lower := strings.ToLower(text)
-	for _, c := range SlashCommands() {
-		if c.Hint == "" {
-			continue
-		}
-		if rest, ok := strings.CutPrefix(lower, c.Text); ok && (rest == "" || unicode.IsSpace([]rune(rest)[0])) {
-			return c.Hint
 		}
 	}
 	return ""

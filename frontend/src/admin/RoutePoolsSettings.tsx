@@ -10,7 +10,7 @@ import { routePoolRules } from './routePoolRules';
 import './RoutePoolsSettings.css';
 
 const blankPool = (): RoutePool => ({ pool_id: '', name: '', members: [] });
-const blankMember = (): RoutePoolMember => ({ route_model: poolRouteChoice(''), effort: 'auto' });
+const blankMember = (): RoutePoolMember => ({ route_model: poolRouteChoice(''), effort: 'auto', level: null });
 
 export function RoutePoolsSettings({ client, topology }: { readonly client: HostClient; readonly topology: ProviderTopologyObservation }) {
   const picker = useComposerModelOptions(client, topology, topology.refresh, null, async () => null, null, null, false);
@@ -50,8 +50,8 @@ export function RoutePoolsSettings({ client, topology }: { readonly client: Host
     setMembers(next);
   };
   return <section className="routePools" aria-labelledby="route-pools-heading">
-    <header><h2 id="route-pools-heading">Route pools</h2><p>A pool is a named list of exact models. Pick it like a model in the chat model menu or as the global default, or name it as an agent&apos;s model with <code>pool:NAME</code>. Gormlin picks one member per message by the rules below.</p></header>
-    <ul className="routePools__rules" aria-label="Chooser rules">{routePoolRules.map((rule) => <li key={rule}>{rule}</li>)}</ul>
+    <header><h2 id="route-pools-heading">Route pools</h2><p>A pool is a named list of exact models. Pick it like a model in the chat model menu or as the global default, or name it as an agent&apos;s model with <code>pool:NAME</code>. For each message a local decision model picks the role, as below.</p></header>
+    <ul className="routePools__rules" aria-label="How a member is picked">{routePoolRules.map((rule) => <li key={rule}>{rule}</li>)}</ul>
     {pools.length === 0 && !draft && <p className="routePools__help">No pools yet.</p>}
     <div className="routePools__list">{pools.filter((pool) => pool.pool_id !== draft?.pool_id).map((pool) => <article key={pool.pool_id} className="routePools__pool">
       <header><h3>{pool.name}</h3><button type="button" disabled={busy} onClick={() => setDraft(structuredClone(pool))}>Edit</button><button type="button" disabled={busy} onClick={() => void remove(pool)}>Delete</button></header>

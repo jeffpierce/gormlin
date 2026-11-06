@@ -63,7 +63,7 @@ func (a *Authority) announcePool(ctx context.Context, job *dispatchJob, pick *po
 	op := string(job.op.operationID)
 	label := fmt.Sprintf("%s -> %s, %s", pick.pool.Name, job.routeModel.VendorModelID, effort)
 	log.Info("routing: route label", "receipt", true, "decision_point", "route_choice", "label", label,
-		"pool", pick.pool.Name, "member_index", pick.member, "rule", pick.decision.Rule)
+		"pool", pick.pool.Name, "member_index", pick.member, "level", pick.decision.Level, "selection", pick.decision.Selection)
 	a.recordContextNotice(ctx, job, noticePoolChoice, label, op+":"+noticePoolChoice)
 	for i, step := range pick.steps {
 		text := fmt.Sprintf("Pool %q: %s could not run (%s); using %s instead.", pick.pool.Name,

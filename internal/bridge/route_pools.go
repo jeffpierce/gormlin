@@ -20,17 +20,19 @@ func init() {
 }
 
 // RoutePoolAdmin is the pool list Admin reads and edits, Auto for the Chat
-// model menu, and a choice's members for the Chat context meter (routing.Pools).
+// model menu, a choice's members for the Chat context meter, and the decision
+// model's Download action (routing.Pools).
 type RoutePoolAdmin interface {
 	List(context.Context) ([]routing.Pool, error)
 	Save(context.Context, routing.Pool) (routing.Pool, error)
 	Delete(context.Context, string) error
 	Auto(context.Context, seam.RouteModelIntent) (routing.AutoView, error)
 	Members(context.Context, seam.RouteModelIntent) (routing.Pool, []routing.MemberRoute, error)
+	PullDecisionModel(context.Context) routing.DeciderStatus
 }
 
 // routeRoutePools serves Admin and the Chat menu: "list" and "auto" queries,
-// and "save" or "delete" commands. A validation failure replies with its exact
+// and "save", "delete" or "pull_decision_model" commands. A validation failure replies with its exact
 // cause; nothing is saved.
 func (r *Router) routeRoutePools(env Envelope, deps Deps, log *slog.Logger) {
 	if deps.RoutePools == nil || deps.Lanes == nil {
@@ -41,10 +43,10 @@ func (r *Router) routeRoutePools(env Envelope, deps Deps, log *slog.Logger) {
 	decoder := json.NewDecoder(bytes.NewReader(env.Payload))
 	decoder.DisallowUnknownFields()
 	if decoder.Decode(&request) != nil || decoder.Decode(&struct{}{}) != io.EOF {
-		r.replyError(env, seam.CodeProtocolUnqualified, "Route pools require a list, auto, save or delete action.", log)
+		r.replyError(env, seam.CodeProtocolUnqualified, "Route pools require a list, auto, save, delete or pull_decision_model action.", log)
 		return
 	}
-	write := request.Action == routing.PoolsSave || request.Action == routing.PoolsDelete
+	write := request.Action == routing.PoolsSave || request.Action == routing.PoolsDelete || request.Action == routing.PoolsPullDecisionModel
 	read := request.Action == routing.PoolsList || request.Action == routing.PoolsAuto
 	if !read && !write || env.Kind == KindQuery && write || env.Kind == KindCommand && !write {
 		r.replyError(env, seam.CodeProtocolUnqualified, "The route-pool action does not match its request kind.", log)
@@ -74,8 +76,11 @@ func (r *Router) routeRoutePools(env Envelope, deps Deps, log *slog.Logger) {
 			_, err = deps.RoutePools.Save(ctx, pool)
 		case routing.PoolsDelete:
 			err = deps.RoutePools.Delete(ctx, request.PoolID)
+		case routing.PoolsPullDecisionModel:
+			status := deps.RoutePools.PullDecisionModel(ctx)
+			reply.Decider = &status
 		}
-		if err == nil && request.Action != routing.PoolsAuto {
+		if err == nil && request.Action != routing.PoolsAuto && request.Action != routing.PoolsPullDecisionModel {
 			reply.Pools, err = deps.RoutePools.List(ctx)
 		}
 		if err != nil {

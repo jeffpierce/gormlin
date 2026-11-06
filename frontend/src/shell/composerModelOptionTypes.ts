@@ -22,6 +22,15 @@ export interface ComposerModelOption {
     readonly listedPrice?: ModelListedPrice;
     /** Set only when the current route inventory does NOT confirm this choice. */
     readonly inventoryStatus?: 'reading' | 'absent' | 'unavailable';
+    /** One operator action shown beside the row, for example Auto's "Download tev1:0.8b (833 MB)". */
+    readonly rowAction?: ComposerModelRowAction;
+}
+
+export interface ComposerModelRowAction {
+    readonly label: string;
+    /** True while the action runs: the button is shown disabled with this label. */
+    readonly busy?: boolean;
+    readonly run: () => void;
 }
 
 /** Sets the conversation's next-message choice; resolves to the refusal the operator should read, or null once saved. */
