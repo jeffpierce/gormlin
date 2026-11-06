@@ -31,7 +31,7 @@ func escalatedPick(pool routing.Pool, target int) (routing.Decision, bool) {
 	if best < 0 {
 		return routing.Decision{}, false
 	}
-	d, err := routing.Pick(pool, best, 0, nil)
+	d, err := routing.Pick(pool, best, "", 0, nil)
 	return d, err == nil
 }
 

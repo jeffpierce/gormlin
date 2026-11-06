@@ -31,7 +31,7 @@ func (f *fakeOllama) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/api/version":
 		_, _ = io.WriteString(w, `{"version":"`+f.version+`"}`)
 	case "/api/tags", "/api/ps":
-		tev1 := `,{"name":"tev1:0.8b-q8_0","model":"tev1:0.8b-q8_0","digest":"` + f.digest + `"}`
+		tev1 := `,{"name":"tev1:4b-q4_K_M","model":"tev1:4b-q4_K_M","digest":"` + f.digest + `"}`
 		if f.digest == "" {
 			tev1 = ""
 		}
@@ -62,7 +62,7 @@ func (f *fakeOllama) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-const pinnedHex = "abc31fdb0bf52506cc47091145ac19c4cfb509b73a6841789324f9e32200c099"
+const pinnedHex = "608e3a13eec386ad34b657b1dcefe89e98c489f0cd6a3287ac2bb613db2f93da"
 
 func clientFor(t *testing.T, f *fakeOllama) *Client {
 	t.Helper()
@@ -73,22 +73,26 @@ func clientFor(t *testing.T, f *fakeOllama) *Client {
 
 // The tier reply below is Tev1's live answer to Jeff's remark "This will either
 // blow up spectacularly, or be AMAZING." (2026-11-05 20:49): level 2 alone.
-const remarkTier = `{"model":"tev1:0.8b-q8_0","answers":{"tier":{"type":"score","score":2.2,"legend":{},"probabilities":{"0":0.018,"1":0.05,"2":0.644,"3":0.288},"confidence":0.64}}}`
+const remarkTier = `{"model":"tev1:4b-q4_K_M","answers":{"tier":{"type":"score","score":2.2,"legend":{},"probabilities":{"0":0.018,"1":0.05,"2":0.644,"3":0.288},"confidence":0.64}}}`
+
+// effortReply is a score answer over the four efforts, high the most likely.
+const effortReply = `{"model":"tev1:4b-q4_K_M","answers":{"effort":{"type":"score","score":2.1,"probabilities":{"0":0.07,"1":0.37,"2":0.4,"3":0.16},"confidence":0.4}}}`
 
 func workReply(p string) string {
-	return `{"model":"tev1:0.8b-q8_0","answers":{"work":{"type":"noul","noul":` + p + `}},"usage":{"input_tokens":148,"output_tokens":0}}`
+	return `{"model":"tev1:4b-q4_K_M","answers":{"work":{"type":"noul","noul":` + p + `}},"usage":{"input_tokens":148,"output_tokens":0}}`
 }
 
-func TestDecideAsksTheWorkGateAndTheScoreInTwoRequests(t *testing.T) {
+func TestDecideAsksTheWorkGateTheScoreAndTheEffortInThreeRequests(t *testing.T) {
 	f := &fakeOllama{version: "0.40.4", digest: pinnedHex, status: 200,
-		replies: map[string]string{routing.WorkQuestionID: workReply("0.152"), routing.TierQuestionID: remarkTier}}
+		replies: map[string]string{routing.WorkQuestionID: workReply("0.152"), routing.TierQuestionID: remarkTier, routing.EffortQuestionID: effortReply}}
 	verdict, err := clientFor(t, f).Decide(context.Background(), routing.StateFromText("synthetic request"))
 	if err != nil || verdict.Level != 0 || verdict.Gate != routing.GateWorkBelowHalf || verdict.WorkP != 0.152 ||
 		verdict.P != [routing.Levels]float64{0.018, 0.05, 0.644, 0.288} || verdict.Score != 2.2 ||
+		verdict.Effort != "high" || verdict.EffortP != [4]float64{0.07, 0.37, 0.4, 0.16} ||
 		!verdict.ModelLoaded || verdict.TimeoutMS != routing.DecisionTimeout.Milliseconds() || verdict.Digest != routing.DecisionModelDigest {
 		t.Fatalf("verdict = %+v, err = %v (work 0.152 is below the gate: level 0)", verdict, err)
 	}
-	if len(f.bodies) != 2 {
+	if len(f.bodies) != 3 {
 		t.Fatalf("requests = %v, want one per question", f.bodies)
 	}
 	for id, body := range f.bodies {
@@ -105,6 +109,11 @@ func TestDecideAsksTheWorkGateAndTheScoreInTwoRequests(t *testing.T) {
 	if tier["type"] != "score" || tier["instructions"] != routing.TierQuestionInstructions || len(criteria) != routing.Levels {
 		t.Fatalf("tier question = %v", tier)
 	}
+	effort := f.bodies[routing.EffortQuestionID]["questions"].(map[string]any)[routing.EffortQuestionID].(map[string]any)
+	efforts, _ := effort["criteria"].([]any)
+	if effort["type"] != "score" || effort["instructions"] != routing.EffortQuestionInstructions || len(efforts) != 4 || efforts[3] != routing.EffortLegend[3] {
+		t.Fatalf("effort question = %v", effort)
+	}
 	// The legend's array order is the level order Tev1 scores against.
 	for level, text := range routing.LevelLegend {
 		if criteria[level] != text {
@@ -120,8 +129,9 @@ func TestDecideAsksTheWorkGateAndTheScoreInTwoRequests(t *testing.T) {
 	// A reply missing a level, or a work answer missing or out of range, is
 	// unreadable, never a guess.
 	for id, reply := range map[string]string{routing.TierQuestionID: `{"answers":{"tier":{"type":"score","probabilities":{"0":0.5,"1":0.5}}}}`,
-		routing.WorkQuestionID: `{"answers":{"work":{"type":"noul"}}}`, routing.WorkQuestionID + " high": workReply("1.2")} {
-		f.replies = map[string]string{routing.WorkQuestionID: workReply("0.9"), routing.TierQuestionID: remarkTier}
+		routing.WorkQuestionID: `{"answers":{"work":{"type":"noul"}}}`, routing.WorkQuestionID + " high": workReply("1.2"),
+		routing.EffortQuestionID: `{"answers":{"effort":{"type":"score","probabilities":{"0":1}}}}`} {
+		f.replies = map[string]string{routing.WorkQuestionID: workReply("0.9"), routing.TierQuestionID: remarkTier, routing.EffortQuestionID: effortReply}
 		f.replies[strings.Fields(id)[0]] = reply
 		_, err := clientFor(t, f).Decide(context.Background(), routing.StateFromText("synthetic"))
 		if err == nil || err.(*routing.DecideError).Cause != routing.DeciderBadReply || !strings.Contains(err.Error(), strings.Fields(id)[0]) {

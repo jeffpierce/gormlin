@@ -85,7 +85,7 @@ func (a *Authority) selectRouteForSend(ctx context.Context, cmd *seam.SendComman
 		return a.decisionFailed(cmd, pool, state, verdict, err, revision, settings, log)
 	}
 	noImage := func(i int) bool { return a.memberReportsNoImage(ctx, revision, pool, i, log) }
-	decision, err := routing.Pick(pool, verdict.Level, state.ImageCount, noImage)
+	decision, err := routing.Pick(pool, verdict.Level, verdict.Effort, state.ImageCount, noImage)
 	if err != nil {
 		return fail("route_pool_empty", "The selected route pool has no members.")
 	}
@@ -101,7 +101,7 @@ func (a *Authority) selectRouteForSend(ctx context.Context, cmd *seam.SendComman
 	for n, idx := range decision.Order {
 		member := pool.Members[idx]
 		pick.member = idx
-		pick.effort = routing.EffortAsResolved(member, decision.Level)
+		pick.effort = routing.EffortAsResolved(member, decision.JudgedEffort)
 		route := member.Route
 		cmd.RouteModel, cmd.ExecutionMode = &route, route.ExecutionMode
 		last = a.selectCurrentRouteModel(ctx, *cmd, revision, settings)
