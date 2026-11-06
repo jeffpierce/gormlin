@@ -23,7 +23,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// DefaultURL is the operator's local Ollama.
+// DefaultURL is the operator's local Ollama when no URL is configured.
 const DefaultURL = "http://127.0.0.1:11434"
 
 // statusTimeout bounds each status read; they are small local calls.
@@ -32,6 +32,9 @@ const statusTimeout = 2 * time.Second
 // Config is the client's fixed setup. Digest is the pinned manifest digest
 // (routing.DecisionModelDigest unless a test-only launch flag replaced it).
 type Config struct {
+	// URL reads the configured Ollama URL at each call (url.go); BaseURL is
+	// used when URL is nil or returns "".
+	URL          func(context.Context) string
 	BaseURL      string
 	Digest       string
 	DigestSource string
@@ -42,6 +45,7 @@ type Config struct {
 
 // Client is the decision model on the local Ollama.
 type Client struct {
+	url                        func(context.Context) string
 	base, digest, digestSource string
 	lifetime                   context.Context
 	http                       *http.Client
@@ -67,28 +71,34 @@ func New(cfg Config) *Client {
 	}
 	// Local calls only: no proxy, and each request carries its own deadline.
 	transport := &http.Transport{Proxy: nil, DialContext: (&net.Dialer{Timeout: statusTimeout}).DialContext, MaxIdleConns: 4}
-	return &Client{base: strings.TrimRight(cfg.BaseURL, "/"), digest: cfg.Digest, digestSource: cfg.DigestSource,
+	return &Client{url: cfg.URL, base: strings.TrimRight(cfg.BaseURL, "/"), digest: cfg.Digest, digestSource: cfg.DigestSource,
 		lifetime: cfg.Lifetime, http: &http.Client{Transport: transport},
 		log: cfg.Log.With(seam.LogKeyModule, string(seam.ModuleRouting))}
 }
 
-func (c *Client) pinned() routing.DeciderStatus {
+func (c *Client) pinned(base string) routing.DeciderStatus {
 	return routing.DeciderStatus{Model: routing.DecisionModel, Digest: c.digest, DownloadBytes: routing.DecisionModelBytes,
-		DigestSource: c.digestSource, OllamaURL: c.base}
+		DigestSource: c.digestSource, OllamaURL: base}
 }
 
 // Status reads Ollama's version and the pinned model's presence. It changes
 // nothing on the operator's machine.
 func (c *Client) Status(ctx context.Context) routing.DeciderStatus {
-	out := c.pinned()
+	base := c.baseURL(ctx)
+	out := c.pinned(base)
 	out.Pull = c.pullSnapshot()
+	if !localURL(base) {
+		out.Cause, out.Message = routing.DeciderNotLocal, fmt.Sprintf(
+			"Auto asks only this machine's Ollama; the configured Ollama URL %s is not this machine. Point it at localhost to use Auto.", base)
+		return c.noted(out)
+	}
 	var version struct {
 		Version string `json:"version"`
 	}
 	if err := c.getJSON(ctx, "/api/version", 1<<12, &version); err != nil {
 		out.Cause, out.Message = routing.DeciderUnreachable, fmt.Sprintf(
 			"Auto decides each message with %s on this machine's Ollama (%s), which could not be reached (%s). Start Ollama to use Auto.",
-			routing.DecisionModel, c.base, netCause(err))
+			routing.DecisionModel, base, netCause(err))
 		return c.noted(out)
 	}
 	out.OllamaVersion = version.Version
@@ -172,7 +182,7 @@ func (c *Client) loaded(ctx context.Context) bool {
 func (c *Client) getJSON(ctx context.Context, path string, limit int64, into any) error {
 	ctx, cancel := context.WithTimeout(ctx, statusTimeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+path, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL(ctx)+path, nil)
 	if err != nil {
 		return err
 	}

@@ -104,3 +104,18 @@ func TestDecideFailuresAreTypedAndNeverAskAnUnpinnedModel(t *testing.T) {
 		t.Fatalf("unreachable status = %+v", status)
 	}
 }
+
+// The decider asks only this machine: a configured Ollama URL elsewhere is a
+// typed reason, never a call.
+func TestConfiguredURLMustBeThisMachine(t *testing.T) {
+	for url, local := range map[string]bool{"http://localhost:11434": true, "http://127.0.0.1:11434/": true,
+		"http://[::1]:11434": true, "http://gpu-box.lan:11434": false, "http://10.0.0.5:11434": false, "ftp://localhost": false} {
+		if localURL(url) != local {
+			t.Errorf("localURL(%q) = %v, want %v", url, !local, local)
+		}
+	}
+	status := New(Config{URL: func(context.Context) string { return "http://gpu-box.lan:11434" }}).Status(context.Background())
+	if status.Ready || status.Cause != routing.DeciderNotLocal || status.OllamaURL != "http://gpu-box.lan:11434" {
+		t.Fatalf("status = %+v", status)
+	}
+}

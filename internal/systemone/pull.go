@@ -38,7 +38,7 @@ func (c *Client) StartPull(ctx context.Context) routing.DeciderStatus {
 	c.pull = &routing.DeciderPull{PullID: id, State: routing.PullRunning, Status: "starting"}
 	c.mu.Unlock()
 	c.log.Info("routing: decision model download started", "receipt", true, "pull_id", id, "decision_model", routing.DecisionModel,
-		"model_digest", c.digest, "download_bytes", routing.DecisionModelBytes, "ollama_url", c.base, "actor", "operator")
+		"model_digest", c.digest, "download_bytes", routing.DecisionModelBytes, "ollama_url", c.baseURL(ctx), "actor", "operator")
 	go c.runPull(id)
 	return c.Status(ctx)
 }
@@ -79,7 +79,7 @@ func (c *Client) runPull(id string) {
 // Ollama reported success.
 func (c *Client) streamPull(ctx context.Context, cancel context.CancelFunc, id string) string {
 	body, _ := json.Marshal(map[string]any{"model": routing.DecisionModel, "stream": true})
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+"/api/pull", bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL(ctx)+"/api/pull", bytes.NewReader(body))
 	if err != nil {
 		return "pull_request_unbuildable"
 	}

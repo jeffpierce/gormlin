@@ -13,8 +13,12 @@ Admin (Route pools). Saving checks the pool and refuses it with the exact cause.
 ## The decision model
 
 For each accepted message on a pool or on Auto, Gormlin asks a local decision
-model which of four ordered levels it needs. It calls **only the operator's local Ollama**
-(`http://127.0.0.1:11434`); nothing is embedded in Gormlin and nothing leaves
+model which of four ordered levels it needs. It calls **only the operator's
+local Ollama**: Gormlin's one Ollama URL setting, `MemoryEmbeddingOllamaURL`
+(Admin > General > Memory palace > "Embedding ollama URL"; default
+`http://localhost:11434`), read at each call so an edit applies to the next
+decision. A URL that is not localhost or a loopback address is refused
+(`decider_ollama_not_local`); nothing is embedded in Gormlin and nothing leaves
 the machine for this decision.
 
 - **API:** Ollama's decision-model endpoint, `POST /v1/systemone`
@@ -53,7 +57,7 @@ the machine for this decision.
 **No fallback, no rules.** If Ollama is not reachable, is older than 0.40.4
 (`/api/version`), or lacks the pinned model, the Chat menu's Auto row is shown
 disabled with that exact reason, and a send on Auto or a named pool is refused
-with the cause (`decider_unreachable`, `decider_ollama_too_old`,
+with the cause (`decider_ollama_not_local`, `decider_unreachable`, `decider_ollama_too_old`,
 `decider_model_absent`, `decider_digest_mismatch`). A decision that fails
 (`decider_timeout`, `decider_http_status`, `decider_bad_reply`,
 `decider_request_failed`) refuses the send the same way.

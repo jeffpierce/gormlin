@@ -19,6 +19,7 @@ type Decider interface {
 const (
 	DeciderUnconfigured  = "decider_unconfigured"
 	DeciderUnreachable   = "decider_unreachable"
+	DeciderNotLocal      = "decider_ollama_not_local"
 	DeciderTooOld        = "decider_ollama_too_old"
 	DeciderModelAbsent   = "decider_model_absent"
 	DeciderDigestOther   = "decider_digest_mismatch"
