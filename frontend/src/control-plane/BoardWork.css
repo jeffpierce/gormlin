@@ -29,7 +29,7 @@
 .boardWork__actions { display: flex; flex-wrap: wrap; gap: 6px; width: 250px; min-width: 0; }
 /* A recent row's Open tab / Archive / Delete share one line. */
 .boardWork__row--recent .boardWork__actions { flex-wrap: nowrap; justify-content: flex-end; }
-.boardSurface .boardWork__row--recent .boardWork__actions button { min-height: 32px; padding-inline: 10px; flex: 0 0 auto; }
+.boardSurface .boardWork__row--recent .boardWork__actions button { padding-inline: 10px; flex: 0 0 auto; }
 .boardSurface .boardWork__actions button { white-space: nowrap; min-height: 44px; padding-inline: 8px; flex: 1 1 auto; }
 .boardSurface .boardWork__stop:not(:disabled) { color: var(--color-error-text); border-color: var(--color-error); }
 .boardWork__reason { margin: -4px 15px 8px; font-size: 11.5px; color: var(--color-text-secondary); }

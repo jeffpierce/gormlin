@@ -69,9 +69,11 @@ export interface DAGHoldsProps {
   readonly policyParkFocusId?: string;
   /** Held runs with no worker question; the ruling inbox shows a card for each, so they keep it visible. */
   readonly stuckRunCount?: number;
+  /** The host's waiting count (the alerts badge the Board's card reads): held runs and parked ceilings together. Lets a section that reads only worker holds agree with the Board. */
+  readonly hostWaitingCount?: number;
 }
 
-export function DAGHolds({ client, runId, projection, onRefreshProjection, projectionLoading = false, projectionError = null, initiallyExpanded = false, holdView, active = true, focusTaskId, focusAttemptId, focusHold, rulingInbox, globalRulings, policyParkCount, policyParkComplete = false, policyParkLoading = false, policyParkError, policyParkAttention = false, policyParkFocusId, stuckRunCount = 0 }: DAGHoldsProps) {
+export function DAGHolds({ client, runId, projection, onRefreshProjection, projectionLoading = false, projectionError = null, initiallyExpanded = false, holdView, active = true, focusTaskId, focusAttemptId, focusHold, rulingInbox, globalRulings, policyParkCount, policyParkComplete = false, policyParkLoading = false, policyParkError, policyParkAttention = false, policyParkFocusId, stuckRunCount = 0, hostWaitingCount }: DAGHoldsProps) {
   const external = projection !== undefined;
   const [expanded, setExpanded] = useState(initiallyExpanded); const [localSnapshot, setSnapshot] = useState<DAGSnapshot | null>(null);
   const snapshot = external ? projection : localSnapshot;
@@ -167,7 +169,7 @@ export function DAGHolds({ client, runId, projection, onRefreshProjection, proje
   const more = snapshot?.holds_has_more && snapshot.next_hold_sequence !== undefined;
   const activeHoldCount = snapshot?.holds.filter(isActiveHold).length;
   const rulingHoldCount = globalRulings ? (globalRulings.observed ? globalRulings.count : undefined) : activeHoldCount;
-  const combinedCount = (rulingHoldCount ?? 0) + (policyParkCount ?? 0) + stuckRunCount;
+  const combinedCount = Math.max((rulingHoldCount ?? 0) + (policyParkCount ?? 0) + stuckRunCount, hostWaitingCount ?? 0);
   const rulingBoard = rulingInbox !== undefined && rulingInbox !== null;
   const locked = busy || retained !== null || Boolean(external && projectionError);
   const reading = external ? projectionLoading : queryBusy;
@@ -175,7 +177,7 @@ export function DAGHolds({ client, runId, projection, onRefreshProjection, proje
   // Only the ruling board renders policy parks (its rulingInbox). The plain
   // section, Admin's, passes no park observation, so its worker-hold read
   // alone decides the badge and chip.
-  const holdChip = snapshot?.holds.some(isActiveHold) || (policyParkCount ?? 0) > 0 ? stateFor('holding')
+  const holdChip = snapshot?.holds.some(isActiveHold) || (policyParkCount ?? 0) > 0 || (hostWaitingCount ?? 0) > 0 ? stateFor('holding')
     : readError || policyParkError ? stateFor('failed') : snapshot ? stateFor('empty') : reading ? stateFor('loading') : stateFor('no-data');
   const settled = external ? holdView?.includeSettled ?? false : showSettled;
   const cursor = external ? holdView?.after : after;

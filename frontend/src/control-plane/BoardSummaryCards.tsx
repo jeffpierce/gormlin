@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react';
 import { failedRecentlyCount, type BoardRow } from './boardWork';
+import { stateFor } from '../state-vocab';
 import './BoardSummaryCards.css';
 
 export interface BoardSummaryCardsProps {
@@ -27,6 +28,7 @@ function Card({ label, value, note, attention }: { readonly label: string; reado
  * Every figure comes from a read the top bar, the Board or the usage strip already makes. */
 export function BoardSummaryCards({ running, recent, rulings, spendToday }: BoardSummaryCardsProps): ReactElement {
   const failed = failedRecentlyCount(recent);
+  const agentStepFailed = recent.filter((row) => row.state === stateFor('failed') && row.agentStep === true).length;
   // Same rule as the usage strip's cost (usageStripValues.todayCost, "<face>; <detail>"): a dollar
   // figure, or the word (subscription, unpriced, reading) with its reason as the note; never a dash.
   const spendText = spendToday === undefined ? 'not ready; usage has not been read yet' : String(spendToday);
@@ -37,10 +39,11 @@ export function BoardSummaryCards({ running, recent, rulings, spendToday }: Boar
   const spendNote = dollars && spendFace !== dollars ? spendText : spendRest.join('; ') || undefined;
   return <ul className="boardCards" aria-label="Overall status">
     <Card label="Working now" value={running === undefined ? 'reading' : String(running)}
-      note={running === undefined ? 'not observed yet: the host\'s running count has not been read' : undefined} />
+      note={running === undefined ? 'not observed yet: the host\'s running count has not been read' : 'agents mid-turn; background jobs and held runs are listed below'} />
     <Card label="Needs your ruling" value={rulings === undefined ? 'reading' : String(rulings)}
       note={rulings === undefined ? 'not observed yet: holds and parked ceilings have not been read' : undefined} attention={(rulings ?? 0) > 0} />
-    <Card label="Failed recently" value={String(failed)} attention={failed > 0} />
+    <Card label="Failed recently" value={String(failed)} attention={failed > 0}
+      note={agentStepFailed > 0 ? `${agentStepFailed} failed agent tool step${agentStepFailed === 1 ? '' : 's'} not counted; see Recent jobs` : undefined} />
     <Card label="Spend today" value={spendValue} note={spendNote} />
   </ul>;
 }
