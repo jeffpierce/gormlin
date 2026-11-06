@@ -1,5 +1,6 @@
 import type { ContextCompactionSettings } from '../bridge/configClient';
 import type { ContextWindowMeasurement } from '../bridge/generated/usage.gen';
+import { nextRequestEstimateText, windowScopeText, windowUnknownText } from '../usage/contextWindowScopeText';
 
 function tokenCount(value: number | null | undefined): string | undefined {
   return value === null || value === undefined || !Number.isFinite(value)
@@ -28,7 +29,17 @@ export interface ContextStripTooltipOptions {
   readonly stale?: boolean;
   readonly pending?: boolean;
   readonly asOf?: string | null;
+  /** The host's reason when its reading for this selection has neither count nor window. */
+  readonly unavailableReason?: string;
+  /** The word the face shows when there is no reading at all (reading, no chat, host not ready). */
+  readonly fallback?: string;
 }
+
+const fallbackText: Readonly<Record<string, string>> = {
+  reading: 'Reading the context for this conversation and model.',
+  'no chat': 'No conversation is selected, so there is no context to measure.',
+  'host not ready': 'The host is not ready yet, so the context cannot be read.',
+};
 
 export function contextStripTooltipText(options: ContextStripTooltipOptions): string {
   const { measurement, settings, settingsAvailable } = options;
@@ -40,15 +51,24 @@ export function contextStripTooltipText(options: ContextStripTooltipOptions): st
     && measurement.usable_tokens !== null && measurement.usable_tokens > 0
     ? percentage(measurement.input_tokens / measurement.usable_tokens) : undefined;
   const parts: string[] = [];
+  const scope = windowScopeText(measurement);
+  if (scope) parts.push(scope);
+  const unknown = windowUnknownText(measurement);
 
-  if (options.startupZero) {
+  if (!measurement && options.fallback && fallbackText[options.fallback]) {
+    parts.push(fallbackText[options.fallback]);
+  } else if (options.startupZero) {
     parts.push('This new conversation has no completed provider request yet. The displayed zero means no usage has been measured; it does not include a count of the system instructions or tools.');
   } else if (options.noRequest) {
     parts.push('No provider request has completed in this conversation yet, so there is no measured context count.');
   } else if (options.selectionMismatch) {
     parts.push('There is no context reading for the selected conversation and model. The previous reading belongs to a different selection.');
   } else if (used && usable && percent) {
-    parts.push(`Context: ${used} of ${usable} usable tokens for this model (${percent}).`);
+    parts.push(`Context: ${used} of ${usable} usable tokens for ${measurement?.window_scope ? 'that model' : 'this model'} (${percent}).`);
+  } else if (unknown) {
+    parts.push(unknown);
+  } else if (options.unavailableReason) {
+    parts.push(`The host has no context reading for this selection (${options.unavailableReason}).`);
   } else {
     parts.push('The context percentage is unavailable because the host does not have both a complete input count and a usable context limit.');
   }
@@ -59,7 +79,10 @@ export function contextStripTooltipText(options: ContextStripTooltipOptions): st
     parts.push('The context window or reserve is unavailable, so the usable context limit cannot be fully explained.');
   }
 
-  if (measurement?.status === 'estimated') {
+  const nextEstimate = nextRequestEstimateText(measurement);
+  if (nextEstimate) {
+    parts.push(nextEstimate);
+  } else if (measurement?.status === 'estimated') {
     parts.push('This is an estimate from an earlier request because the selected model has no matching usage measurement; actual input for this model is missing.');
   } else if (used) {
     parts.push('The input count is what the host measured for the latest completed provider request. It can include the system prompt, tool definitions, and conversation so far; the host receives one combined count and cannot split those parts out.');

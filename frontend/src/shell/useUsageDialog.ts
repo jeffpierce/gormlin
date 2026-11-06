@@ -48,6 +48,8 @@ export interface UsageDialogOptions {
 export interface UsageStripAmbientProps {
   readonly contextTokens?: string | number;
   readonly contextPercent?: string | number;
+  /** The word the face shows when there is no reading at all; never empty. */
+  readonly contextFallback?: string;
   readonly contextTooltip?: string;
   readonly contextPending?: boolean;
   readonly contextStale?: boolean;
@@ -179,9 +181,14 @@ export function useUsageDialog(value: UsageDialogOptions | UseShellStateResult) 
   const contextMatches = !ambientTodayStale && contextIdentityMatches;
   const contextInput = contextIdentityMatches ? measured?.input_tokens : null;
   const contextLimit = contextIdentityMatches ? measured?.usable_tokens : null;
-  const noRequest = !ambientTodayStale && measured?.reason === 'no_request_observed'
-    && contextRequestMatchesSelection(ambientTodayReply, conversationId, selectedRouteModel);
+  const requestMatches = contextRequestMatchesSelection(ambientTodayReply, conversationId, selectedRouteModel);
+  // "No request yet" only when the host had no estimate to offer either (the estimate keeps the reason).
+  const noRequest = !ambientTodayStale && measured?.reason === 'no_request_observed' && measured.status === 'unavailable' && requestMatches;
   const startupZero = noRequest && emptyConversationHydrated === true;
+  // The meter never shows a bare dash: with no reading it says why in a word, and the tooltip says more.
+  const contextFallback = client === undefined ? 'host not ready' : !conversationId ? 'no chat'
+    : !ambientTodayReply ? ambientTodayError ? 'unavailable' : 'reading'
+    : noRequest ? 'no request yet' : requestMatches ? 'unavailable' : 'reading';
   // Once per conversation+model+cause per session: the host is compacting at
   // Gormlin's default window (and why), or automatic compaction is off.
   const notice = contextMatches && measured ? contextWindowNotice(measured) : undefined;
@@ -218,6 +225,8 @@ export function useUsageDialog(value: UsageDialogOptions | UseShellStateResult) 
     noRequest,
     startupZero,
     selectionMismatch: !contextIdentityMatches && (measured?.status === 'observed' || measured?.status === 'estimated'),
+    unavailableReason: requestMatches && measured?.status !== 'observed' && measured?.status !== 'estimated' ? measured?.reason : undefined,
+    fallback: contextFallback,
     stale: ambientTodayStale && contextIdentityMatches,
     pending: contextIdentityMatches && measured?.newer_attempt_id !== undefined,
     asOf: measured?.observed_at ?? ambientTodayReply?.as_of,
@@ -227,7 +236,8 @@ export function useUsageDialog(value: UsageDialogOptions | UseShellStateResult) 
   const stripProps: UsageStripAmbientProps = {
     contextTokens: contextInput !== null && contextInput !== undefined && contextLimit !== null && contextLimit !== undefined
       ? `${compact(contextInput)}/${compact(contextLimit)}`
-      : contextInput !== null && contextInput !== undefined ? `${compact(contextInput)} used` : startupZero ? 0 : undefined,
+      : contextInput !== null && contextInput !== undefined ? `${compact(contextInput)} tokens` : startupZero ? 0 : undefined,
+    contextFallback,
     contextPercent: contextInput !== null && contextInput !== undefined && contextLimit !== null && contextLimit !== undefined && contextLimit > 0
       ? Number((contextInput / contextLimit * 100).toFixed(1)) : undefined,
     contextEstimated: contextIdentityMatches && measured?.status === 'estimated',

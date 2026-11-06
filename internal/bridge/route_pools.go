@@ -19,13 +19,14 @@ func init() {
 	}
 }
 
-// RoutePoolAdmin is the pool list Admin reads and edits, and Auto for the Chat
-// model menu (routing.Pools).
+// RoutePoolAdmin is the pool list Admin reads and edits, Auto for the Chat
+// model menu, and a choice's members for the Chat context meter (routing.Pools).
 type RoutePoolAdmin interface {
 	List(context.Context) ([]routing.Pool, error)
 	Save(context.Context, routing.Pool) (routing.Pool, error)
 	Delete(context.Context, string) error
 	Auto(context.Context, seam.RouteModelIntent) (routing.AutoView, error)
+	Members(context.Context, seam.RouteModelIntent) (routing.Pool, []routing.MemberRoute, error)
 }
 
 // routeRoutePools serves Admin and the Chat menu: "list" and "auto" queries,
