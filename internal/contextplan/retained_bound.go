@@ -47,7 +47,7 @@ func SealRetainedSummary(narrative string, retained []RetainedSourceExcerpt, pri
 			return "", RetainedSeal{}, errors.New("retained source is missing its coordinate, id, or text")
 		}
 		last = item.ID
-		spans[i] = retainedSpanWire{ID: item.ID, Part: item.Part, retainedTextWire: encodeRetainedText(item.Text, false)}
+		spans[i] = retainedSpanWire{Ref: retainedPlaceholder(item.ID), Part: item.Part, retainedTextWire: encodeRetainedText(item.Text, false)}
 	}
 	seal := func(drop int) ([]byte, *RetainedDrop, error) {
 		dropped := addDropped(prior, retained[:drop])

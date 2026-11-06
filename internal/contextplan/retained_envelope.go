@@ -35,10 +35,28 @@ func (e retainedEnvelope) lastID() int {
 }
 
 // The v2 wire groups the spans of one source text field under its coordinate.
+// Ref is the span's placeholder itself, so a reader matches ⟦R12⟧ in the
+// narrative to its text without inferring a numbering.
 type retainedSpanWire struct {
-	ID   int    `json:"id"`
+	Ref  string `json:"ref"`
 	Part string `json:"part,omitempty"`
 	retainedTextWire
+}
+
+// placeholderID reads the id of a ⟦R<id>⟧ ref, or 0 when it is not one.
+func placeholderID(ref string) int {
+	digits, ok := strings.CutPrefix(ref, placeholderOpen+"R")
+	if digits, ok = strings.CutSuffix(digits, placeholderClose); !ok || digits == "" || digits[0] == '0' {
+		return 0
+	}
+	id := 0
+	for i := 0; i < len(digits); i++ {
+		if !isDigit(digits[i]) || id > 1<<30 {
+			return 0
+		}
+		id = id*10 + int(digits[i]-'0')
+	}
+	return id
 }
 
 type retainedGroupWire struct {
@@ -125,11 +143,11 @@ func decodeRetainedGroups(raw retainedEnvelopeWire) (retainedEnvelope, error) {
 		}
 		for _, span := range group.Spans {
 			restored, err := restoreRetainedText(span.retainedTextWire, false)
-			if err != nil || restored == "" || span.ID <= last {
+			if err != nil || restored == "" || placeholderID(span.Ref) <= last {
 				return retainedEnvelope{}, invalid
 			}
-			out.Retained = append(out.Retained, RetainedSourceExcerpt{ID: span.ID, Source: group.Source, Part: span.Part, Text: restored})
-			last = span.ID
+			out.Retained = append(out.Retained, RetainedSourceExcerpt{ID: placeholderID(span.Ref), Source: group.Source, Part: span.Part, Text: restored})
+			last = placeholderID(span.Ref)
 		}
 	}
 	return out, nil
