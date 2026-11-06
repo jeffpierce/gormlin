@@ -6,9 +6,9 @@ import { SessionBudgetTable } from './SessionBudgetTable';
 import { defaultCurrency, dayCost, fullNumber, moneyText, totalsOf } from './usageHistoryMath';
 import './usageHistory.css';
 
-interface Props { readonly client: UsageHistoryClient; /** Changes when the dashboard refreshes, so the graphs follow it. */ readonly refreshKey: string }
+interface Props { readonly titles?: ReadonlyMap<string, string>; readonly client: UsageHistoryClient; /** Changes when the dashboard refreshes, so the graphs follow it. */ readonly refreshKey: string }
 
-export function UsageHistoryPanel({ client, refreshKey }: Props): ReactElement {
+export function UsageHistoryPanel({ client, refreshKey, titles }: Props): ReactElement {
   const [days, setDays] = useState<UsageHistoryDays>(30);
   const [reply, setReply] = useState<UsageHistoryReply | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -41,11 +41,11 @@ export function UsageHistoryPanel({ client, refreshKey }: Props): ReactElement {
         {currency ? <UsageHistoryChart points={shown.points} currency={currency} kind="cost" /> : null}
         <details className="usageHistory__data"><summary>Show the daily values as a table</summary>
           <div className="usageDashboard__tableScroll"><table className="usageDashboard__table usageHistory__dataTable"><caption className="usageHistory__srOnly">Daily usage, {shown.from} to {shown.to}</caption>
-            <thead><tr><th scope="col">Day</th><th scope="col">Requests</th><th scope="col">Input</th><th scope="col">Output</th>{currency ? <th scope="col">Cost ({currency})</th> : null}</tr></thead>
-            <tbody>{[...shown.points].reverse().map((p) => <tr key={p.date}><th scope="row">{p.date}</th><td>{fullNumber(p.requests)}</td><td>{fullNumber(p.input_tokens)}</td><td>{fullNumber(p.output_tokens)}</td>{currency ? <td>{dayCost(p, currency).toFixed(2)}</td> : null}</tr>)}</tbody></table></div>
+            <thead><tr><th scope="col">Day</th><th scope="col">Requests</th><th scope="col">Input</th><th scope="col">Output</th>{currency ? <th scope="col">Cost</th> : null}</tr></thead>
+            <tbody>{[...shown.points].reverse().map((p) => <tr key={p.date}><th scope="row">{p.date}</th><td>{fullNumber(p.requests)}</td><td>{fullNumber(p.input_tokens)}</td><td>{fullNumber(p.output_tokens)}</td>{currency ? <td>{moneyText(dayCost(p, currency), currency)}</td> : null}</tr>)}</tbody></table></div>
         </details>
       </> : null}
     </section>
-    {shown !== null ? <SessionBudgetTable sessions={shown.sessions} total={shown.sessions_total} budget={shown.budget_tokens} /> : null}
+    {shown !== null ? <SessionBudgetTable sessions={shown.sessions} total={shown.sessions_total} budget={shown.budget_tokens} titles={titles} /> : null}
   </>;
 }

@@ -1,3 +1,4 @@
+import { formatMoney } from './usageMoney';
 import type { ReactElement } from 'react';
 import type { PricingEstimate } from '../bridge/generated/pricing.gen';
 import type { UsageValuationReply } from '../bridge/generated/usage.gen';
@@ -60,9 +61,7 @@ function kindLabel(kind: string | undefined): string {
 
 function windowAmountLabel(value: { readonly valued_subtotal: string; readonly valued_attempts: number; readonly currency?: string; readonly coverage: string }): string {
   if (value.valued_attempts === 0) return 'estimate unavailable';
-  const currency = value.currency === 'USD' ? '$' : '';
-  const suffix = value.currency === 'USD' ? ' USD' : ` ${value.currency || 'currency unavailable'}`;
-  return `${currency}${value.valued_subtotal}${suffix}${value.coverage === 'complete' ? ' estimated' : ' valued subtotal; partial'}`;
+  return `${formatMoney(value.valued_subtotal, value.currency)}${value.coverage === 'complete' ? ' estimated' : ' valued subtotal; partial'}`;
 }
 
 function pageGroups(valuation: UsageValuationReply): { groups: readonly ValueGroup[]; unpriced: number } {
@@ -165,7 +164,7 @@ export function UsageValuationPanel({
                   <div><dt>Original estimate</dt><dd>{estimate.original_estimate_id ? <code>{estimate.original_estimate_id}</code> : 'original retained estimate'}</dd></div>
                   <div><dt>Pricing snapshot</dt><dd><code>{estimate.pricing_snapshot_id ?? 'unavailable'}</code></dd></div>
                   <div><dt>Model and tier</dt><dd>{estimate.vendor_id} · <code>{estimate.vendor_model_id}</code> · {estimate.service_tier} ({estimate.service_tier_basis || 'basis unavailable'})</dd></div>
-                  <div><dt>Known subtotal</dt><dd>{estimate.valued_subtotal === undefined ? 'unavailable' : `${estimate.valued_subtotal} ${estimate.currency ?? 'currency unavailable'}`}</dd></div>
+                  <div><dt>Known subtotal</dt><dd>{estimate.valued_subtotal === undefined ? 'unavailable' : formatMoney(estimate.valued_subtotal, estimate.currency)}</dd></div>
                   <div><dt>Missing categories</dt><dd>{estimate.missing_categories.length ? estimate.missing_categories.join(', ') : 'none reported'}</dd></div>
                   <div><dt>Actual provider charge</dt><dd>Not reported by published-price valuation</dd></div>
                   {estimate.vendor_id.toLowerCase() === 'ollama' && estimate.kind === 'estimated_api_cost' && estimate.service_tier_basis !== 'local_inference'

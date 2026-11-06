@@ -1,4 +1,5 @@
 import type { UsageHistoryDay } from '../bridge/generated/usage.gen';
+import { formatMoney } from './usageMoney';
 
 /** Rounds a maximum up to 1, 2, 2.5, 5 or 10 times a power of ten so axis ticks read cleanly. */
 export function niceMax(value: number): number {
@@ -13,10 +14,7 @@ const compact = new Intl.NumberFormat(undefined, { notation: 'compact', maximumF
 export const compactNumber = (value: number): string => compact.format(value);
 export const fullNumber = (value: number): string => value.toLocaleString();
 
-export function moneyText(amount: number, currency: string): string {
-  const digits = amount >= 100 ? 0 : 2;
-  return `${amount.toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits })} ${currency}`;
-}
+export const moneyText = (amount: number, currency: string): string => formatMoney(amount, currency);
 
 /** The currency drawn by default: USD when any cost is in it, else the first listed. */
 export const defaultCurrency = (currencies: readonly string[]): string => currencies.includes('USD') ? 'USD' : (currencies[0] ?? '');
