@@ -40,7 +40,7 @@ func contextPreparationFailure(cause error, attempts []seam.OpaqueID) seam.Typed
 		return seam.TypedError{Code: seam.CodeProtocolUnqualified, Phase: seam.PhaseValidation,
 			Retryability: seam.RetryReconcileFirst, Fallback: seam.FallbackNever,
 			Resumption: seam.ResumptionReconcileBeforeRetry, Presentation: seam.PresentationOperatorAttention,
-			Message: "Conversation context could not be prepared. The conversation request was not sent; the original transcript and input are retained.",
+			Message:         "Conversation context could not be prepared. The conversation request was not sent; the original transcript and input are retained.",
 			UnderlyingCause: seam.UnderlyingCause{Source: "message.context", Type: token, Reason: token, Message: cause.Error()}}
 	}
 	reason := contextSummaryFailureReason(cause)
@@ -69,9 +69,8 @@ func contextPreparationFailure(cause error, attempts []seam.OpaqueID) seam.Typed
 }
 
 func isContextSummaryFailure(cause error) bool {
-	var floor contextSummaryFloorError
 	var tooLarge contextStillTooLarge
-	return errors.As(cause, &floor) || errors.As(cause, &tooLarge) ||
+	return errors.As(cause, &tooLarge) ||
 		errors.Is(cause, errContextSummaryFailed) || errors.Is(cause, errContextSummaryOutputCapped) ||
 		errors.Is(cause, errContextSummaryRetryExhausted) || errors.Is(cause, errContextSummaryRetryNoSpace) ||
 		errors.Is(cause, errContextSummaryTooShort) || errors.Is(cause, errContextSummaryToolUse) ||
@@ -82,10 +81,6 @@ func isContextSummaryFailure(cause error) bool {
 }
 
 func contextSummaryCauseDetail(cause error, reason string) string {
-	var floor contextSummaryFloorError
-	if errors.As(cause, &floor) {
-		return floor.Error()
-	}
 	var tooLarge contextStillTooLarge
 	if errors.As(cause, &tooLarge) {
 		return tooLarge.Error()

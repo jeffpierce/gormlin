@@ -3,7 +3,7 @@ package message
 import (
 	"context"
 	"errors"
-	"fmt"
+	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/provider"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -13,8 +13,6 @@ const (
 	contextSummaryMinimumOutputTokens = int64(2048)
 	contextSummaryPreferredOutputCap  = int64(32768)
 	contextSummaryRetryOutputCap      = int64(65536)
-	contextSummaryMinimumBytes        = 256
-	contextSummaryMaximumFloorBytes   = 8192
 )
 
 var (
@@ -25,16 +23,6 @@ var (
 	errContextSummaryToolUse        = errors.New("context summary requested a tool; no tool was executed")
 	errContextSummaryUnusable       = errors.New("context summary produced no usable bounded summary")
 )
-
-type contextSummaryFloorError struct {
-	InputBytes, SummaryBytes, MinimumBytes int
-}
-
-func (e contextSummaryFloorError) Error() string {
-	return fmt.Sprintf("context summary has %d bytes for %d source bytes; minimum is %d", e.SummaryBytes, e.InputBytes, e.MinimumBytes)
-}
-
-func (e contextSummaryFloorError) Unwrap() error { return errContextSummaryTooShort }
 
 func contextSummaryOutputReserve(window int64) (int64, error) {
 	if window <= contextSummaryMinimumOutputTokens {
@@ -58,19 +46,6 @@ func largerContextSummaryOutputReserve(window, current int64) (int64, error) {
 	return next, nil
 }
 
-func contextSummaryFloor(inputBytes int) int {
-	return min(contextSummaryMaximumFloorBytes, max(contextSummaryMinimumBytes, inputBytes/100))
-}
-
-func validateContextSummaryFloor(summary, previous string, sourceBytes int) error {
-	inputBytes := len(previous) + sourceBytes
-	minimum := contextSummaryFloor(inputBytes)
-	if len(summary) < minimum {
-		return contextSummaryFloorError{InputBytes: inputBytes, SummaryBytes: len(summary), MinimumBytes: minimum}
-	}
-	return nil
-}
-
 type retainContextSummaryRetry func(request seam.DispatchRequest, consumed int, attempts []seam.OpaqueID) error
 
 func (a *Authority) summarizeContextChunkWithRetry(ctx context.Context, job *dispatchJob, adapter seam.ProviderAdapter,
@@ -89,14 +64,13 @@ func (a *Authority) summarizeContextChunkWithRetry(ctx context.Context, job *dis
 			a.logContextSummaryFailure(job, chunk, contextSummaryFailureReason(err))
 			return "", firstConsumed, firstEstimate, attempts[len(priorAttempts):], err
 		}
-		if err = validateContextSummaryFloor(candidate, previous, firstConsumed); err != nil {
-			a.logContextSummaryFailure(job, chunk, "summary_below_floor", "source_bytes", firstConsumed,
-				"summary_bytes", len(candidate), "minimum_summary_bytes", contextSummaryFloor(len(previous)+firstConsumed))
-			return "", firstConsumed, firstEstimate, attempts[len(priorAttempts):], err
+		if strings.TrimSpace(candidate) == "" {
+			a.logContextSummaryFailure(job, chunk, "summary_unusable", "source_bytes", firstConsumed, "summary_bytes", len(candidate))
+			return "", firstConsumed, firstEstimate, attempts[len(priorAttempts):], errContextSummaryUnusable
 		}
 		a.log.Info("message: context summary chunk completed", "module", "message", "receipt", true,
-			"operation_id", job.op.operationID, "decision", "accept_summary_chunk", "cause", "complete_response_within_floor",
-			"chunk", chunk, "attempt_id", id, "source_bytes", firstConsumed,
+			"operation_id", job.op.operationID, "decision", "accept_summary_chunk", "cause", "complete_response",
+			"chunk", chunk, "attempt_id", id, "source_bytes", firstConsumed, "chunk_bytes", firstConsumed,
 			"summary_bytes", len(candidate), "output_reserve_tokens", firstRequest.MaxTokens)
 		return candidate, firstConsumed, firstEstimate, attempts[len(priorAttempts):], nil
 	}
@@ -137,14 +111,13 @@ func (a *Authority) summarizeContextChunkWithRetry(ctx context.Context, job *dis
 		a.logContextSummaryFailure(job, chunk, contextSummaryFailureReason(retryErr))
 		return "", retryConsumed, retryEstimate, attempts[len(priorAttempts):], retryErr
 	}
-	if err = validateContextSummaryFloor(retrySummary, previous, retryConsumed); err != nil {
-		a.logContextSummaryFailure(job, chunk, "summary_below_floor", "source_bytes", retryConsumed,
-			"summary_bytes", len(retrySummary), "minimum_summary_bytes", contextSummaryFloor(len(previous)+retryConsumed))
-		return "", retryConsumed, retryEstimate, attempts[len(priorAttempts):], err
+	if strings.TrimSpace(retrySummary) == "" {
+		a.logContextSummaryFailure(job, chunk, "summary_unusable", "source_bytes", retryConsumed, "summary_bytes", len(retrySummary))
+		return "", retryConsumed, retryEstimate, attempts[len(priorAttempts):], errContextSummaryUnusable
 	}
 	a.log.Info("message: context summary retry completed", "module", "message", "receipt", true,
-		"operation_id", job.op.operationID, "decision", "accept_retry_summary", "cause", "complete_response_within_floor",
-		"chunk", chunk, "attempt_id", retryID, "source_bytes", retryConsumed,
+		"operation_id", job.op.operationID, "decision", "accept_retry_summary", "cause", "complete_response",
+		"chunk", chunk, "attempt_id", retryID, "source_bytes", retryConsumed, "chunk_bytes", retryConsumed,
 		"summary_bytes", len(retrySummary), "output_reserve_tokens", retryTokens)
 	return retrySummary, retryConsumed, retryEstimate, attempts[len(priorAttempts):], nil
 }
