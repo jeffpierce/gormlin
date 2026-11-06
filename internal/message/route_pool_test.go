@@ -28,7 +28,7 @@ func (f fixedPools) Decide(_ context.Context, state routing.DecisionState) (rout
 	if strings.Contains(state.Text, "think") {
 		p = [routing.Levels]float64{0.01, 0.04, 0.15, 0.8}
 	}
-	return routing.Verdict{Level: routing.LevelFor(p), P: p, Model: routing.DecisionModel, Digest: routing.DecisionModelDigest}, nil
+	return routing.Verdict{Level: routing.ScoreLevel(p), Gate: routing.GateScore, WorkP: 1, P: p, Model: routing.DecisionModel, Digest: routing.DecisionModelDigest}, nil
 }
 
 func (f fixedPools) Resolve(_ context.Context, choice seam.RouteModelIntent) (routing.Pool, error) {
@@ -220,7 +220,7 @@ func TestPoolDispatchCarriesChosenMemberAccountAndEffort(t *testing.T) {
 		t.Fatalf("deep member did not reach the provider request: binding=%+v effort=%q", req.Binding, req.ReasoningEffort)
 	}
 	if !rig.logs.has("routing.choice", "decision_point=route_choice", "decider=ollama-systemone", "level=3", "p3=0.8",
-		"rule=argmax", "question_version="+routing.QuestionVersion, "pool=fast-deep", "member=m-deep") || rig.logs.has("think about") {
+		"rule="+routing.DecisionRule, "gate=score", "question_version="+routing.QuestionVersion, "pool=fast-deep", "member=m-deep") || rig.logs.has("think about") {
 		t.Fatalf("missing routing.choice receipt: %v", rig.logs.lines)
 	}
 	if !rig.logs.has("route label", "label=fast-deep -> m-deep, high") {

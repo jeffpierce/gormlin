@@ -22,7 +22,7 @@ const (
 	EffortAuto = "auto"
 
 	// Levels is the number of ordered levels the decision model scores a
-	// message on (question.go): 0 trivial, 1 routine, 2 hard, 3 frontier.
+	// message on (question.go): 0 implement, 1 reconcile, 2 join, 3 plan.
 	Levels   = 4
 	MaxLevel = Levels - 1
 

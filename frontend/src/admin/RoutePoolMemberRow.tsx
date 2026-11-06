@@ -5,7 +5,7 @@ import { sameRouteModelSelection } from '../bridge/routeModelChoiceClient';
 const efforts = ['', 'auto', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
 const effortText = (value: string) => value === '' ? 'Usual effort (chat, agent, Admin)' : value === 'auto' ? 'Auto (low for levels 0-1, medium for 2, high for 3)' : value;
 /** The decision model's levels (internal/routing question.go). */
-const levels = ['0 · trivial', '1 · routine', '2 · hard', '3 · frontier'] as const;
+const levels = ['0 · implement', '1 · reconcile', '2 · join', '3 · plan'] as const;
 
 export function RoutePoolMemberRow({ index, member, options, disabled, onChange, onMove, onRemove }: {
   readonly index: number; readonly member: RoutePoolMember; readonly options: readonly ComposerModelOption[];

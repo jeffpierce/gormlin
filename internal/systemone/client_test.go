@@ -8,17 +8,22 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/jeffpierce/gormlin/internal/routing"
 )
 
 // fakeOllama answers the four endpoints the client reads, with the shapes a
-// live Ollama 0.40.4 returned on 2026-11-05.
+// live Ollama 0.40.4 returned on 2026-11-05. Each /v1/systemone request
+// carries one question; replies[id] answers it (reply when absent), and
+// bodies[id] records what was sent.
 type fakeOllama struct {
 	version, digest, reply string
+	replies                map[string]string
 	status                 int
-	body                   map[string]any
+	mu                     sync.Mutex
+	bodies                 map[string]map[string]any
 }
 
 func (f *fakeOllama) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -33,9 +38,25 @@ func (f *fakeOllama) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, `{"models":[{"name":"kev:0.8b-q8_0","model":"kev:0.8b-q8_0","digest":"a2f4"}`+tev1+`]}`)
 	case "/v1/systemone":
 		raw, _ := io.ReadAll(r.Body)
-		_ = json.Unmarshal(raw, &f.body)
+		var body map[string]any
+		_ = json.Unmarshal(raw, &body)
+		questions, _ := body["questions"].(map[string]any)
+		id := ""
+		for key := range questions {
+			id += key
+		}
+		f.mu.Lock()
+		if f.bodies == nil {
+			f.bodies = map[string]map[string]any{}
+		}
+		f.bodies[id] = body
+		f.mu.Unlock()
+		reply, ok := f.replies[id]
+		if !ok {
+			reply = f.reply
+		}
 		w.WriteHeader(f.status)
-		_, _ = io.WriteString(w, f.reply)
+		_, _ = io.WriteString(w, reply)
 	default:
 		http.NotFound(w, r)
 	}
@@ -50,19 +71,39 @@ func clientFor(t *testing.T, f *fakeOllama) *Client {
 	return New(Config{BaseURL: server.URL})
 }
 
-func TestDecideSendsTheDeclaredScoreQuestionAndTakesTheArgmax(t *testing.T) {
+// The tier reply below is Tev1's live answer to Jeff's remark "This will either
+// blow up spectacularly, or be AMAZING." (2026-11-05 20:49): level 2 alone.
+const remarkTier = `{"model":"tev1:0.8b","answers":{"tier":{"type":"score","score":2.2,"legend":{},"probabilities":{"0":0.018,"1":0.05,"2":0.644,"3":0.288},"confidence":0.64}}}`
+
+func workReply(p string) string {
+	return `{"model":"tev1:0.8b","answers":{"work":{"type":"noul","noul":` + p + `}},"usage":{"input_tokens":148,"output_tokens":0}}`
+}
+
+func TestDecideAsksTheWorkGateAndTheScoreInTwoRequests(t *testing.T) {
 	f := &fakeOllama{version: "0.40.4", digest: pinnedHex, status: 200,
-		reply: `{"model":"tev1:0.8b","answers":{"tier":{"type":"score","score":1.96,"legend":{},"probabilities":{"0":0.004,"1":0.084,"2":0.864,"3":0.048},"confidence":0.86}}}`}
+		replies: map[string]string{routing.WorkQuestionID: workReply("0.152"), routing.TierQuestionID: remarkTier}}
 	verdict, err := clientFor(t, f).Decide(context.Background(), routing.StateFromText("synthetic request"))
-	if err != nil || verdict.Level != 2 || verdict.P != [routing.Levels]float64{0.004, 0.084, 0.864, 0.048} || verdict.Score != 1.96 ||
+	if err != nil || verdict.Level != 0 || verdict.Gate != routing.GateWorkBelowHalf || verdict.WorkP != 0.152 ||
+		verdict.P != [routing.Levels]float64{0.018, 0.05, 0.644, 0.288} || verdict.Score != 2.2 ||
 		!verdict.ModelLoaded || verdict.TimeoutMS != routing.DecisionTimeout.Milliseconds() || verdict.Digest != routing.DecisionModelDigest {
-		t.Fatalf("verdict = %+v, err = %v (the argmax is level 2)", verdict, err)
+		t.Fatalf("verdict = %+v, err = %v (work 0.152 is below the gate: level 0)", verdict, err)
 	}
-	question := f.body["questions"].(map[string]any)[routing.QuestionID].(map[string]any)
-	criteria, _ := question["criteria"].([]any)
-	if f.body["model"] != routing.DecisionModel || f.body["state"] != "synthetic request" || question["type"] != "score" ||
-		question["instructions"] != routing.QuestionInstructions || len(criteria) != routing.Levels {
-		t.Fatalf("request body = %v", f.body)
+	if len(f.bodies) != 2 {
+		t.Fatalf("requests = %v, want one per question", f.bodies)
+	}
+	for id, body := range f.bodies {
+		if body["model"] != routing.DecisionModel || body["state"] != "synthetic request" || len(body["questions"].(map[string]any)) != 1 {
+			t.Fatalf("request %q = %v", id, body)
+		}
+	}
+	work := f.bodies[routing.WorkQuestionID]["questions"].(map[string]any)[routing.WorkQuestionID].(map[string]any)
+	if work["type"] != "noul" || work["instructions"] != routing.WorkQuestionInstructions || work["criteria"] != nil {
+		t.Fatalf("work question = %v", work)
+	}
+	tier := f.bodies[routing.TierQuestionID]["questions"].(map[string]any)[routing.TierQuestionID].(map[string]any)
+	criteria, _ := tier["criteria"].([]any)
+	if tier["type"] != "score" || tier["instructions"] != routing.TierQuestionInstructions || len(criteria) != routing.Levels {
+		t.Fatalf("tier question = %v", tier)
 	}
 	// The legend's array order is the level order Tev1 scores against.
 	for level, text := range routing.LevelLegend {
@@ -70,31 +111,41 @@ func TestDecideSendsTheDeclaredScoreQuestionAndTakesTheArgmax(t *testing.T) {
 			t.Fatalf("criteria[%d] = %v, want %q", level, criteria[level], text)
 		}
 	}
-	// A reply missing a level is unreadable, never a guess.
-	f.reply = `{"answers":{"tier":{"type":"score","probabilities":{"0":0.5,"1":0.5}}}}`
-	if _, err := clientFor(t, f).Decide(context.Background(), routing.StateFromText("synthetic")); err == nil ||
-		err.(*routing.DecideError).Cause != routing.DeciderBadReply {
-		t.Fatalf("partial reply: err = %v", err)
+	// Work at the gate or above: the score's argmax decides.
+	f.replies[routing.WorkQuestionID] = workReply("0.5")
+	if verdict, err = clientFor(t, f).Decide(context.Background(), routing.StateFromText("synthetic")); err != nil ||
+		verdict.Level != 2 || verdict.Gate != routing.GateScore {
+		t.Fatalf("work 0.5: verdict = %+v, err = %v", verdict, err)
+	}
+	// A reply missing a level, or a work answer missing or out of range, is
+	// unreadable, never a guess.
+	for id, reply := range map[string]string{routing.TierQuestionID: `{"answers":{"tier":{"type":"score","probabilities":{"0":0.5,"1":0.5}}}}`,
+		routing.WorkQuestionID: `{"answers":{"work":{"type":"noul"}}}`, routing.WorkQuestionID + " high": workReply("1.2")} {
+		f.replies = map[string]string{routing.WorkQuestionID: workReply("0.9"), routing.TierQuestionID: remarkTier}
+		f.replies[strings.Fields(id)[0]] = reply
+		_, err := clientFor(t, f).Decide(context.Background(), routing.StateFromText("synthetic"))
+		if err == nil || err.(*routing.DecideError).Cause != routing.DeciderBadReply || !strings.Contains(err.Error(), strings.Fields(id)[0]) {
+			t.Fatalf("%s reply %s: err = %v", id, reply, err)
+		}
 	}
 }
 
 func TestDecideFailuresAreTypedAndNeverAskAnUnpinnedModel(t *testing.T) {
-	cases := map[string]fakeOllama{
+	cases := map[string]*fakeOllama{
 		routing.DeciderTooOld:      {version: "0.40.3", digest: pinnedHex},
 		routing.DeciderDigestOther: {version: "0.41.0", digest: strings.Repeat("0", 64)},
 		routing.DeciderModelAbsent: {version: "0.41.0", digest: ""},
 		routing.DeciderHTTPStatus:  {version: "0.40.4", digest: pinnedHex, status: 500, reply: `{"error":"runner crashed"}`},
 		routing.DeciderBadReply:    {version: "0.40.4", digest: pinnedHex, status: 200, reply: `not json`},
 	}
-	for want, fake := range cases {
-		f := fake
-		server := httptest.NewServer(&f)
+	for want, f := range cases {
+		server := httptest.NewServer(f)
 		_, err := New(Config{BaseURL: server.URL}).Decide(context.Background(), routing.StateFromText("synthetic"))
 		var typed *routing.DecideError
 		if !errors.As(err, &typed) || typed.Cause != want || typed.Message == "" {
 			t.Errorf("%s: err = %v", want, err)
 		}
-		if f.body != nil && (want == routing.DeciderTooOld || want == routing.DeciderDigestOther || want == routing.DeciderModelAbsent) {
+		if f.bodies != nil && (want == routing.DeciderTooOld || want == routing.DeciderDigestOther || want == routing.DeciderModelAbsent) {
 			t.Errorf("%s: the model was asked anyway", want)
 		}
 		server.Close()

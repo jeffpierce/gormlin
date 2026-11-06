@@ -90,26 +90,54 @@ type DecisionState struct {
 	Continuation                bool
 }
 
-// Verdict is one decision: the level probabilities the model returned, the
-// level they decide, and the call's facts.
+// Verdict is one decision: the work probability and level probabilities the
+// model returned, the level they decide and which part of the rule decided
+// it, and the calls' facts.
 type Verdict struct {
 	Level int
-	// P is p(level 0) .. p(level 3); Score is the model's probability-weighted
-	// level and Confidence its own confidence figure.
-	P           [Levels]float64
-	Score       float64
-	Confidence  float64
-	LatencyMS   int64
-	TimeoutMS   int64
-	ModelLoaded bool
-	Model       string
-	Digest      string
+	// Gate is GateWorkBelowHalf or GateScore (LevelFor).
+	Gate string
+	// WorkP is p(the message asks for work). P is p(level 0) .. p(level 3);
+	// Score is the model's probability-weighted level and Confidence its own
+	// confidence figure.
+	WorkP      float64
+	P          [Levels]float64
+	Score      float64
+	Confidence float64
+	// LatencyMS is the whole decision (both requests, in parallel);
+	// WorkLatencyMS and TierLatencyMS are each request's own.
+	LatencyMS     int64
+	WorkLatencyMS int64
+	TierLatencyMS int64
+	TimeoutMS     int64
+	ModelLoaded   bool
+	Model         string
+	Digest        string
 }
 
-// LevelFor is the one decision rule: the level with the highest probability
-// (an exact tie, which the model's float output makes vanishingly rare, goes
-// to the lower level).
-func LevelFor(p [Levels]float64) int {
+// DecisionRule names LevelFor in receipts; Gate says which part decided.
+const DecisionRule = "work_gate_then_argmax"
+
+// Which part of the rule decided the level, in Verdict.Gate and receipts.
+const (
+	GateWorkBelowHalf = "work_below_half"
+	GateScore         = "score"
+)
+
+// LevelFor is the one decision rule: a message that does not ask for work
+// (work probability below WorkGate) is level 0; otherwise the level is the
+// score's argmax.
+func LevelFor(workP float64, p [Levels]float64) (int, string) {
+	if workP < WorkGate {
+		return 0, GateWorkBelowHalf
+	}
+	return ScoreLevel(p), GateScore
+}
+
+// ScoreLevel is the score question's level: the one with the highest
+// probability (an exact tie, which the model's float output makes vanishingly
+// rare, goes to the lower level).
+func ScoreLevel(p [Levels]float64) int {
 	best := 0
 	for level := 1; level < Levels; level++ {
 		if p[level] > p[best] {
