@@ -94,12 +94,19 @@ func (s *AutoSource) Read(ctx context.Context, choice seam.RouteModelIntent) Aut
 	return view
 }
 
+// noSnapshot is the exclusion every model gets before Gormlin has read the
+// vendor's prices at all (just after start); the view's reason says it once.
+const noSnapshot = ExcludedNoPrice + ": no_successful_pricing_snapshot"
+
 // reportExclusions writes one INFO receipt per left-out model and route, once
 // per process (the set is bounded; a full set starts over).
 func (s *AutoSource) reportExclusions(choice seam.RouteModelIntent, excluded []AutoExclusion) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, item := range excluded {
+		if item.Reason == noSnapshot {
+			continue
+		}
 		key := string(choice.RouteInstanceID) + "\x00" + item.ModelID + "\x00" + item.Reason
 		if _, done := s.reported[key]; done {
 			continue

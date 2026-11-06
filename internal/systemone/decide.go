@@ -46,7 +46,7 @@ const maxReplyBytes = 64 << 10
 func (c *Client) Decide(ctx context.Context, state routing.DecisionState) (routing.Verdict, error) {
 	status := c.Status(ctx)
 	if !status.Ready {
-		return routing.Verdict{}, &routing.DecideError{Cause: status.Cause, Message: status.Message}
+		return routing.Verdict{Model: routing.DecisionModel, Digest: c.digest}, &routing.DecideError{Cause: status.Cause, Message: status.Message}
 	}
 	loaded := c.loaded(ctx)
 	timeout := routing.DecisionTimeout

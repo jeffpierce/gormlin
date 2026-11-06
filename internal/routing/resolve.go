@@ -63,7 +63,8 @@ func (p *Pools) Decide(ctx context.Context, state DecisionState) (Verdict, error
 	}
 	verdict, err := p.decider.Decide(ctx, state)
 	if err != nil {
-		return Verdict{}, decideFailure(err)
+		// The verdict keeps what the failed decision knew (model, digest, timeout) for the receipt.
+		return verdict, decideFailure(err)
 	}
 	return verdict, nil
 }
