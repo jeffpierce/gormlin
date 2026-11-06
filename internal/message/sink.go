@@ -36,6 +36,14 @@ type sequencedSink struct {
 	// sequencedSink, guarded by mu like every other mutable field, because an
 	// adapter may emit from more than one goroutine.
 	acc []seam.ContentBlock
+	// streamedBytes counts the text and tool-argument bytes the adapter has
+	// streamed on this stream (guarded by mu), for a compaction card.
+	streamedBytes int64
+	// seqMu serializes sequence assignment of visible adapter events with host
+	// status events (a compaction card ticking while the model streams);
+	// hostInserted counts those host events so adapter events shift past them.
+	seqMu        sync.Mutex
+	hostInserted int64
 }
 
 func newSequencedSink(down Sink, cfgRev seam.ConfigRevision, op *opState, cmd seam.SendCommand, streamID seam.OpaqueID) *sequencedSink {
@@ -57,6 +65,7 @@ func (s *sequencedSink) Emit(ev seam.StreamEvent) error {
 	s.expectedSeq++
 	seq := ev.Sequence
 	s.last = &seq
+	s.streamedBytes += streamedEventBytes(ev)
 	switch ev.EventType {
 	case seam.StreamContentDelta:
 		s.accumulateLocked(seam.ContentBlockText, ev.Delta, providerItemID(ev.ProviderItemID), providerPhase(ev.ProviderPhase))
@@ -171,4 +180,26 @@ func (s *sequencedSink) drainContent() []seam.ContentBlock {
 	out := s.acc
 	s.acc = nil
 	return out
+}
+
+func streamedEventBytes(ev seam.StreamEvent) int64 {
+	var n int64
+	if ev.ToolEvent != nil && ev.ToolEvent.Status {
+		return 0
+	}
+	if ev.Delta != nil {
+		for _, block := range ev.Delta.Blocks {
+			n += int64(len(block.Text))
+		}
+	}
+	if ev.ToolEvent != nil {
+		n += int64(len(ev.ToolEvent.Arguments))
+	}
+	return n
+}
+
+func (s *sequencedSink) streamedSoFar() int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.streamedBytes
 }

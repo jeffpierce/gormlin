@@ -84,25 +84,36 @@ func stamp(t *seam.Timing) {
 
 // offsetSink shifts adapter-local sequence numbers onto the operation stream.
 // When it feeds the operation stream directly (track), the shift is fixed at
-// the attempt's first event rather than at construction: host status events
-// emitted while the request is still being prepared (a compaction's live card)
-// take stream sequences before the adapter's first event.
+// the attempt's first event rather than at construction, and moves past every
+// host status event inserted since (a compaction card emitting while the
+// request is prepared or the model streams); track.seqMu makes assigning the
+// sequence and delivering the event one step against those host events.
 type offsetSink struct {
 	down   seam.StreamSink
 	offset int64
 	track  *sequencedSink
 	synced bool
+	extra  int64
 }
 
-func (s *offsetSink) sync(local int64) {
-	if s.track != nil && !s.synced {
-		s.offset = nextSequence(s.track) - local
+// begin locks the stream's sequence assignment (when tracking) and brings the
+// offset up to date for an event with the given adapter-local sequence.
+func (s *offsetSink) begin(local int64) (unlock func()) {
+	if s.track == nil {
+		return func() {}
 	}
-	s.synced = true
+	s.track.seqMu.Lock()
+	if !s.synced {
+		s.offset = nextSequence(s.track) - local
+	} else {
+		s.offset += s.track.hostInserted - s.extra
+	}
+	s.extra, s.synced = s.track.hostInserted, true
+	return s.track.seqMu.Unlock
 }
 
 func (s *offsetSink) Emit(ev seam.StreamEvent) error {
-	s.sync(ev.Sequence)
+	defer s.begin(ev.Sequence)()
 	ev.Sequence += s.offset
 	return s.down.Emit(ev)
 }
@@ -110,7 +121,7 @@ func (s *offsetSink) Emit(ev seam.StreamEvent) error {
 // insertAt places a host status event between two provider-local events and
 // shifts later events from this attempt by one stream sequence.
 func (s *offsetSink) insertAt(localSequence int64, ev seam.StreamEvent) error {
-	s.sync(localSequence)
+	defer s.begin(localSequence)()
 	ev.Sequence = localSequence + s.offset
 	if err := s.down.Emit(ev); err != nil {
 		return err

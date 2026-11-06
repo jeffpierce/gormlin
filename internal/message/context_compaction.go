@@ -167,6 +167,7 @@ func (a *Authority) prepareBudgetedContext(ctx context.Context, job *dispatchJob
 	card := newCompactionCard(job.policyStream, job.cmd.MessageID, compactionTitle(kind),
 		fmt.Sprintf("preparing, %s of history to summarize", approxBytes(len(plan.Source))))
 	job.summaryCard = card
+	card.tick(3*time.Second, nil)
 	a.log.Info("message: context compaction started", "module", "message", "receipt", true,
 		"operation_id", job.op.operationID, seam.LogKeyTraceID, job.op.traceID, "conversation_id", job.cmd.ConversationID,
 		"config_revision", job.op.configRevision.String(), "kind", kind, "source_bytes", len(plan.Source),

@@ -22,7 +22,8 @@ func (a *Authority) openControlledCompactionCard(job *dispatchJob, sink *sequenc
 		return
 	}
 	card := newCompactionCard(sink, job.cmd.MessageID, "Compacting context (agent handoff)",
-		"waiting for the agent to write its session summary and handoff")
+		"the agent is writing its session summary and handoff")
+	card.tick(3*time.Second, sink.streamedSoFar)
 	a.mu.Lock()
 	op.compaction = card
 	a.mu.Unlock()

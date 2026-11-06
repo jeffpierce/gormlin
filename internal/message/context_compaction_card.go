@@ -22,6 +22,11 @@ type compactionCard struct {
 	started time.Time
 	title   string
 	done    bool
+	current string
+	// received, when set, reports the stream bytes received so far so a long
+	// silent phase (the model writing a handoff) shows its progress.
+	received func() int64
+	stop     chan struct{}
 }
 
 // newCompactionCard opens the card on the operation's stream. A nil sink (no
@@ -55,8 +60,45 @@ func (c *compactionCard) phaseLocked(text string) {
 	if c.done {
 		return
 	}
-	_ = c.card.progress(fmt.Sprintf("%s: %s · started %s · %s elapsed", c.title, text,
-		c.started.Format("15:04:05"), compactionElapsed(time.Since(c.started))))
+	c.current = text
+	c.emitCurrentLocked()
+}
+
+func (c *compactionCard) emitCurrentLocked() {
+	note := fmt.Sprintf("%s: %s", c.title, c.current)
+	if c.received != nil {
+		note += " · " + approxBytes(int(c.received())) + " received so far"
+	}
+	_ = c.card.progress(fmt.Sprintf("%s · started %s · %s elapsed", note, c.started.Format("15:04:05"),
+		compactionElapsed(time.Since(c.started))))
+}
+
+// tick re-publishes the current phase every interval until the card finishes,
+// so the elapsed time and received bytes keep moving through a silent phase.
+func (c *compactionCard) tick(every time.Duration, received func() int64) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	c.received, c.stop = received, make(chan struct{})
+	stop := c.stop
+	c.mu.Unlock()
+	go func() {
+		t := time.NewTicker(every)
+		defer t.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-t.C:
+				c.mu.Lock()
+				if !c.done {
+					c.emitCurrentLocked()
+				}
+				c.mu.Unlock()
+			}
+		}
+	}()
 }
 
 // finish closes the card with the outcome. Only the first call acts.
@@ -70,6 +112,9 @@ func (c *compactionCard) finish(outcome string) {
 		return
 	}
 	c.done = true
+	if c.stop != nil {
+		close(c.stop)
+	}
 	_ = c.card.close(fmt.Sprintf("%s: %s · took %s", c.title, outcome, compactionElapsed(time.Since(c.started))))
 }
 
