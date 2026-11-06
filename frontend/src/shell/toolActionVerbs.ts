@@ -22,7 +22,7 @@ const verbs: Record<string, Record<string, Verb>> = {
   },
   dag: {
     cancel: ['Cancelled a DAG run', 'cancel a DAG run'], retry: ['Retried a DAG task', 'retry a DAG task'], stop_run: ['Stopped a DAG run', 'stop a DAG run'],
-    log_completed: ['Logged completed work', 'log completed work'], log_suggested: ['Logged suggested work', 'log suggested work'],
+    log_completed: ['Logged completed work', 'log completed work'], log_suggested: ['Logged suggested work', 'log suggested work'], log_verdict: ['Logged review verdict', 'log review verdict'],
   },
   conversations: {
     list: ['Listed conversations', 'list conversations'], archived: ['Listed archived conversations', 'list archived conversations'],

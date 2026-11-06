@@ -58,12 +58,12 @@ func (s *Store) validateTaskRoute(ctx context.Context, revision uint64, choice s
 // saved provider configuration; a member that cannot run fails the task
 // admission by default (held, naming the member), or, with the pool's opt-in,
 // the next member is tried and each use is returned as a note for the run log.
-func (s *Store) resolveTaskPool(ctx context.Context, run *runDoc, task *taskDoc, snapshot config.Snapshot) (seam.RouteModelCoordinate, string, []string, error) {
+func (s *Store) resolveTaskPool(ctx context.Context, run *runDoc, task *taskDoc, snapshot config.Snapshot, minLevel int) (poolChoice, error) {
 	log := s.log.With("module", string(seam.ModuleRouting), "run_id", run.RunID, "task_id", task.ID)
 	ref := task.Binding.RouteModel
-	fail := func(cause, message string) (seam.RouteModelCoordinate, string, []string, error) {
+	fail := func(cause, message string) (poolChoice, error) {
 		log.Warn("routing: pool unusable", "receipt", true, "decision_point", "dag_task", "pool_id", ref.PoolID, "cause", cause, "effect", "task held")
-		return seam.RouteModelCoordinate{}, "", nil, held(cause, message)
+		return poolChoice{}, held(cause, message)
 	}
 	if ref.IsAutoPool() {
 		return fail("task_pool_auto_chat_only", autoTaskRefusal)
@@ -79,17 +79,28 @@ func (s *Store) resolveTaskPool(ctx context.Context, run *runDoc, task *taskDoc,
 		return fail("task_pool_missing", "The task's route pool no longer exists. Edit the task to name a model or another pool.")
 	}
 	state := routing.StateFromText(task.Spec.Instructions)
-	verdict, err := s.pools.Decide(ctx, state)
-	if err != nil {
-		var failed *routing.DecideError
-		if errors.As(err, &failed) {
-			return fail(failed.Cause, failed.Message)
+	verdict := routing.Verdict{}
+	var decision routing.Decision
+	if minLevel > 0 {
+		// A reviewer rejected the last attempt: no decision model, the pool's
+		// cheapest member at or above the ordered level answers.
+		var ok bool
+		if decision, ok = escalatedPick(pool, minLevel); !ok {
+			return fail(causeNoHigherMember, fmt.Sprintf("The task's route pool has no member at level %d or above for the reviewer-ordered retry.", minLevel))
 		}
-		return fail(routing.DeciderRequestFailed, "The decision model could not decide this task's level.")
-	}
-	decision, err := routing.Pick(pool, verdict.Level, 0, nil)
-	if err != nil {
-		return fail("task_pool_empty", "The task's route pool has no members.")
+		verdict.Level = decision.Level
+	} else {
+		var err error
+		if verdict, err = s.pools.Decide(ctx, state); err != nil {
+			var failed *routing.DecideError
+			if errors.As(err, &failed) {
+				return fail(failed.Cause, failed.Message)
+			}
+			return fail(routing.DeciderRequestFailed, "The decision model could not decide this task's level.")
+		}
+		if decision, err = routing.Pick(pool, verdict.Level, 0, nil); err != nil {
+			return fail("task_pool_empty", "The task's route pool has no members.")
+		}
 	}
 	routing.LogChoice(ctx, log, "dag_task", pool, decision, verdict, state, fmt.Sprint(snapshot.Revision))
 	var notes []string
@@ -99,7 +110,7 @@ func (s *Store) resolveTaskPool(ctx context.Context, run *runDoc, task *taskDoc,
 		current, err := s.checkPoolMember(ctx, snapshot, coordinate)
 		if err == nil {
 			effort := routing.EffortAsResolved(member, decision.Level).Value
-			return current, effort, notes, nil
+			return poolChoice{Member: current, Effort: effort, Notes: notes, Level: decision.Level, Account: string(member.Route.AccountID), Model: member.Route.VendorModelID}, nil
 		}
 		reason := poolCause(err)
 		label := fmt.Sprintf("member %d (model %s, account %s)", idx+1, member.Route.VendorModelID, member.Route.AccountID)
@@ -107,7 +118,7 @@ func (s *Store) resolveTaskPool(ctx context.Context, run *runDoc, task *taskDoc,
 			"member_index", idx, "vendor_model_id", member.Route.VendorModelID, "account_id", member.Route.AccountID,
 			"reason", reason, "fallback_enabled", pool.FallbackEnabled())
 		if !pool.FallbackEnabled() || n == len(decision.Order)-1 {
-			return seam.RouteModelCoordinate{}, "", nil, held("task_pool_member_unavailable",
+			return poolChoice{}, held("task_pool_member_unavailable",
 				fmt.Sprintf("Pool %q %s cannot run: %s.", pool.Name, label, reason))
 		}
 		next := decision.Order[n+1]
@@ -117,7 +128,7 @@ func (s *Store) resolveTaskPool(ctx context.Context, run *runDoc, task *taskDoc,
 			"from_member", idx, "to_member", next, "to_vendor_model_id", pool.Members[next].Route.VendorModelID,
 			"to_account_id", pool.Members[next].Route.AccountID, "reason", reason, "at", time.Now().UTC().Format(time.RFC3339))
 	}
-	return seam.RouteModelCoordinate{}, "", nil, held("task_pool_member_unavailable", "No member of the pool can run.")
+	return poolChoice{}, held("task_pool_member_unavailable", "No member of the pool can run.")
 }
 
 // checkPoolMember refreshes the member against the current provider

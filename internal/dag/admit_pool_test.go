@@ -68,7 +68,8 @@ func taskStore(onFailure routing.FailureMode, live ...string) (*Store, *runDoc, 
 
 func TestPoolTaskReachesChildAdmissionAsChosenMember(t *testing.T) {
 	s, run, task, logs := taskStore("", "a", "b")
-	member, effort, notes, err := s.resolveTaskPool(context.Background(), run, task, poolSnapshot("a", "b"))
+	choice, err := s.resolveTaskPool(context.Background(), run, task, poolSnapshot("a", "b"), 0)
+	member, effort, notes := choice.Member, choice.Effort, choice.Notes
 	if err != nil || len(notes) != 0 {
 		t.Fatalf("resolve: %v %v", err, notes)
 	}
@@ -84,7 +85,8 @@ func TestPoolTaskReachesChildAdmissionAsChosenMember(t *testing.T) {
 		t.Fatalf("missing dag_task receipt:\n%s", logs)
 	}
 	task.Spec.Instructions = "think hard about this"
-	member, effort, _, _ = s.resolveTaskPool(context.Background(), run, task, poolSnapshot("a", "b"))
+	choice, _ = s.resolveTaskPool(context.Background(), run, task, poolSnapshot("a", "b"), 0)
+	member, effort = choice.Member, choice.Effort
 	if member.AccountID != "b" || member.VendorModelID != "m-deep" || effort != "high" {
 		t.Fatalf("deep task: %+v effort=%q", member, effort)
 	}
@@ -92,7 +94,7 @@ func TestPoolTaskReachesChildAdmissionAsChosenMember(t *testing.T) {
 
 func TestPoolTaskFailsByDefaultNamingTheMember(t *testing.T) {
 	s, run, task, logs := taskStore("", "b")
-	_, _, _, err := s.resolveTaskPool(context.Background(), run, task, poolSnapshot("a", "b"))
+	_, err := s.resolveTaskPool(context.Background(), run, task, poolSnapshot("a", "b"), 0)
 	typed, ok := err.(seam.TypedError)
 	if !ok || typed.Code != seam.CodeDAGHeld || typed.UnderlyingCause.Type != "task_pool_member_unavailable" ||
 		!strings.Contains(typed.Message, "member 1") || !strings.Contains(typed.Message, "m-quick") {
@@ -105,7 +107,8 @@ func TestPoolTaskFailsByDefaultNamingTheMember(t *testing.T) {
 
 func TestPoolTaskOptInFallbackReportsIt(t *testing.T) {
 	s, run, task, logs := taskStore(routing.OnFailureNext, "b")
-	member, _, notes, err := s.resolveTaskPool(context.Background(), run, task, poolSnapshot("a", "b"))
+	choice, err := s.resolveTaskPool(context.Background(), run, task, poolSnapshot("a", "b"), 0)
+	member, notes := choice.Member, choice.Notes
 	if err != nil || member.AccountID != "b" || len(notes) != 1 || !strings.Contains(notes[0], "member 1") || !strings.Contains(notes[0], "using member 2") {
 		t.Fatalf("fallback: %+v notes=%v err=%v", member, notes, err)
 	}

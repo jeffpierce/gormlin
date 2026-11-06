@@ -3,6 +3,7 @@ import type { HostClient } from '../bridge/client';
 import type { DAGAttemptSnapshot, DAGRunSnapshot, DAGTaskCommand, DAGTaskSnapshot } from '../bridge/generated/dag.gen';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 import { stateFor } from '../state-vocab';
+import { ReviewEvidence } from '../dag/ReviewEvidence';
 import WorkerControlsDisclosure from '../worker-control/WorkerControlsDisclosure';
 import { ChildResultProse } from './ChildResultProse';
 import { DAGJobsCostCoverage } from './DAGJobsCostCoverage';
@@ -50,7 +51,7 @@ export function DAGJobsTaskDetails({ client, run, task, stopRequested, hasHold, 
   return <section className="dagJobs__details" aria-label={`Task details for ${task.spec.title || task.spec.key}`}>
     <div className="dagJobs__detailsHeader"><div><StatusIndicator state={indicator(task.state)} /><h3>{task.spec.title || task.spec.key}</h3></div></div>
     {task.reason && task.reason !== task.state && <p>Reason: {task.reason}</p>}
-    <dl className="dagJobs__facts"><dt>Key</dt><dd>{task.spec.key}</dd><dt>Depends on</dt><dd>{task.spec.depends_on.length ? task.spec.depends_on.join(', ') : 'none observed'}</dd></dl>
+    <dl className="dagJobs__facts"><dt>Key</dt><dd>{task.spec.key}</dd><dt>Depends on</dt><dd>{task.spec.depends_on.length ? task.spec.depends_on.join(', ') : 'none observed'}</dd>{task.spec.reviews && <><dt>Reviews</dt><dd>{task.spec.reviews}</dd></>}</dl>
     <p className="dagJobs__instructions">{task.spec.instructions}</p>
     <div className="dagJobs__actions">
       {canCancel && <button type="button" disabled={busy} onClick={() => { void runControl('cancel'); }}>Cancel current attempt</button>}
@@ -83,6 +84,7 @@ function Attempt({ client, agentName, title, attempt, current, taskById, opening
     {attempt.ordinary_orphan_retry && <details><summary>Retry source · unobserved outcome acknowledged</summary><p>Source attempt {attempt.ordinary_orphan_retry.source_attempt_id} · operation {attempt.ordinary_orphan_retry.source_operation_id} · ordinary release receipt {attempt.ordinary_orphan_retry.orphan_release_receipt_id}. This attempt started fresh; the original remote outcome remains unobserved.</p></details>}
     {attempt.native_abandon_retry && <details><summary>Retry source · unobserved outcome acknowledged</summary><p>Source attempt {attempt.native_abandon_retry.source_attempt_id} · operation {attempt.native_abandon_retry.source_operation_id} · native abandonment receipt {attempt.native_abandon_retry.abandon_receipt_id}. This attempt started fresh; the original remote outcome remains unobserved.</p></details>}
     {attempt.worktree && <p className="dagJobs__ids">Worktree {attempt.worktree.state} · branch {attempt.worktree.branch}{attempt.worktree.proposal_id ? ` · changeset ${attempt.worktree.proposal_id}` : ''}{attempt.worktree.error ? ` · ${attempt.worktree.error}` : ''}</p>}
+    <ReviewEvidence attempt={attempt} className="dagJobs__ids" />
     {attempt.reports && attempt.reports.length > 0 && <section aria-label="Worker reports"><h5>Worker reports</h5><ul className="dagJobs__reports">{attempt.reports.map((report) => <li key={report.sequence}><strong>{report.kind === 'completed' ? 'Completed' : 'Suggested next'}</strong> · {report.created_at}<br />{report.text}</li>)}</ul></section>}
     {attempt.dependencies.length > 0 && <p className="dagJobs__ids">Dependencies: {attempt.dependencies.map((dependency) => `${taskById.get(dependency.task_id)?.spec.key || dependency.task_id} / attempt ${dependency.attempt_id} / result ${dependency.result_id} / receipt ${dependency.receipt_id}`).join('; ')}</p>}
     <ul className="dagJobs__results">{attempt.results.length === 0 ? <li>No result observed.</li> : attempt.results.map((result) => <li key={result.result_id}><ChildResultProse client={client} result={result} child={attempt.child} agentName={agentName} title={title} onOpenConversation={onOpen} /></li>)}</ul>

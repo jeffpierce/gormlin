@@ -62,6 +62,9 @@ func (s *Store) Reconcile(ctx context.Context, runID seam.OpaqueID) error {
 		if settleHolds(r, seen) {
 			changed = true
 		}
+		if s.settleVerdicts(r) {
+			changed = true
+		}
 		if refreshReadyTasks(r) {
 			changed = true
 		}

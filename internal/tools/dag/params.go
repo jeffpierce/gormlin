@@ -18,6 +18,7 @@ type task struct {
 	Instructions    string                 `json:"instructions"`
 	DependsOn       []string               `json:"depends_on"`
 	Effort          string                 `json:"effort"`
+	Reviews         string                 `json:"reviews"`
 }
 
 type params struct {
@@ -31,6 +32,7 @@ type params struct {
 	BeforeSequence      int64         `json:"before_sequence"`
 	Limit               int           `json:"limit"`
 	Text                string        `json:"text"`
+	Decision            string        `json:"decision"`
 }
 
 func decode(raw []byte) (params, error) {
@@ -70,8 +72,13 @@ func decode(raw []byte) (params, error) {
 		if p.Text == "" {
 			return p, errors.New("Jobs system " + p.Action + " requires text")
 		}
+	case "log_verdict":
+		allowed["text"], allowed["decision"] = true, true
+		if p.Decision != "accept" && p.Decision != "reject" || p.Decision == "reject" && p.Text == "" {
+			return p, errors.New("Jobs system log_verdict requires decision accept or reject, and text (the reasons) for a reject")
+		}
 	default:
-		return p, errors.New("Jobs system action must be spec_submit, status, cancel, retry, stop_run, log_completed or log_suggested")
+		return p, errors.New("Jobs system action must be spec_submit, status, cancel, retry, stop_run, log_completed, log_suggested or log_verdict")
 	}
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(raw, &fields) != nil || fields == nil {

@@ -54,7 +54,7 @@ var actionClassTable = map[ActionKey]ActionClassName{
 	{"jobs", "spawn_status"}: ActionRead, {"spawn_agent", "spawn"}: ActionExternal, {"jobs", "spawn_cancel"}: ActionExternal,
 	{"dag", "status"}: ActionRead, {"dag", "spec_submit"}: ActionExternal,
 	{"dag", "cancel"}: ActionExternal, {"dag", "retry"}: ActionExternal, {"dag", "stop_run"}: ActionExternal,
-	{"dag", "log_completed"}: ActionExternal, {"dag", "log_suggested"}: ActionExternal,
+	{"dag", "log_completed"}: ActionExternal, {"dag", "log_suggested"}: ActionExternal, {"dag", "log_verdict"}: ActionExternal,
 	{"notify", "send"}:   ActionExternal,
 	{"dag", "task_hold"}: ActionExternal,
 	{"jobs", "list"}:     ActionRead, {"jobs", "status"}: ActionRead, {"jobs", "output"}: ActionRead,

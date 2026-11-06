@@ -43,6 +43,9 @@ export interface DAGAttemptSnapshot {
   readonly created_at: string;
   readonly worktree?: DAGWorktree;
   readonly reports?: readonly DAGWorkerReport[];
+  readonly level?: number;
+  readonly review_verdict?: DAGReviewVerdict;
+  readonly escalation?: DAGEscalationReceipt;
 }
 
 export interface DAGCreateCommand {
@@ -68,6 +71,17 @@ export interface DAGDependencyRef {
   readonly attempt_id: string;
   readonly result_id: string;
   readonly receipt_id: string;
+}
+
+export interface DAGEscalationReceipt {
+  readonly reviewer_task_id: string;
+  readonly reviewer_attempt_id: string;
+  readonly from_level: number;
+  readonly to_level: number;
+  readonly account_id: string;
+  readonly model: string;
+  readonly reasons: string;
+  readonly created_at: string;
 }
 
 export type DAGHoldAction = 'reply' | 'approve_proposal' | 'cancel';
@@ -237,6 +251,16 @@ export interface DAGResultRef {
   readonly observed_at?: string;
 }
 
+export interface DAGReviewVerdict {
+  readonly decision: string;
+  readonly reasons: string;
+  readonly reviewed_task_id: string;
+  readonly reviewed_attempt_id: string;
+  readonly outcome?: string;
+  readonly outcome_reason?: string;
+  readonly created_at: string;
+}
+
 export interface DAGRunSnapshot {
   readonly stop_requested: boolean;
   readonly progress?: DAGTaskCounts;
@@ -343,6 +367,7 @@ export interface DAGTaskSpec {
   readonly instructions: string;
   readonly depends_on: readonly string[];
   readonly effort?: string;
+  readonly reviews?: string;
 }
 
 export type DAGTaskState = 'pending' | 'ready' | 'running' | 'completed' | 'failed' | 'cancelled' | 'held' | 'interrupted';

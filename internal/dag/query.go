@@ -205,6 +205,11 @@ func attemptSnapshot(a *attemptDoc) (seam.DAGAttemptSnapshot, error) {
 	if w := a.Worktree; w != nil {
 		out.Worktree = &seam.DAGWorktree{Branch: w.Branch, Path: w.Path, State: seam.DAGWorktreeState(w.State), ProposalID: w.ProposalID, Error: w.Error}
 	}
+	out.Level, out.Escalation = a.Level, a.Escalation
+	if a.Verdict != nil {
+		v := verdictSnapshot(a.Verdict)
+		out.Verdict = &v
+	}
 	for _, rep := range a.Reports {
 		out.Reports = append(out.Reports, seam.DAGWorkerReport{Sequence: rep.Sequence, Kind: seam.DAGWorkerReportKind(rep.Kind), Text: rep.Text, CreatedAt: parseTime(rep.CreatedAt)})
 	}
