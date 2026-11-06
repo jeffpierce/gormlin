@@ -51,6 +51,8 @@ export interface StageProps {
   jobs?: ReactNode;
   board?: ReactNode;
   teams?: ReactNode;
+  /** The in-app manual; mounted only while Help is the open surface. */
+  help?: ReactNode;
   boardProbeGeneration?: number;
   /**
    * Admin slot: the join mounts the wave-2 DiagnosticView (or any future
@@ -69,6 +71,7 @@ function panelClassName(active: SurfaceTab): string {
     case 'chat': return 'stage__panel stage__panel--chat';
     case 'admin': return 'stage__panel stage__panel--admin';
     case 'jobs': return 'stage__panel stage__panel--jobs';
+    case 'help': return 'stage__panel stage__panel--help';
     case 'browser': return 'stage__panel stage__panel--browser';
     default: return 'stage__panel stage__panel--control-plane';
   }
@@ -96,6 +99,7 @@ export function Stage({
   jobs,
   board,
   teams,
+  help,
   boardProbeGeneration,
   children,
 }: StageProps): ReactElement {
@@ -119,7 +123,8 @@ export function Stage({
         <div
           id={stagePanelDomId(active)}
           role="tabpanel"
-          aria-labelledby={stageTabDomId(active)}
+          aria-labelledby={active === 'help' ? undefined : stageTabDomId(active)}
+          aria-label={active === 'help' ? 'Help' : undefined}
           // Wave-3 join: SkipLinks' "Skip to stage" targets
           // [data-stage-content], which its doc assigns to the stage's own
           // content region; no landed leaf rendered it, so the link no-oped.
@@ -136,6 +141,8 @@ export function Stage({
             <SurfaceErrorBoundary key="browser" surface="browser">
               <BrowserSurface hostRef={hostRef} attachedNote={attachedNote} browser={browser} onAsk={browserAsk} answer={browserAnswer} askTargets={browserAskTargets} askTargetId={browserAskTargetId} />
             </SurfaceErrorBoundary>
+          ) : active === 'help' ? (
+            <SurfaceErrorBoundary key="help" surface="help">{help ?? <p className="stage__empty-copy">Help unavailable.</p>}</SurfaceErrorBoundary>
           ) : active === 'jobs' ? (
             <SurfaceErrorBoundary key="jobs" surface="jobs">{jobs ?? <p className="stage__empty-copy">Jobs surface unavailable.</p>}</SurfaceErrorBoundary>
           ) : (

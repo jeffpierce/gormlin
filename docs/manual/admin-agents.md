@@ -1,0 +1,79 @@
+# Admin: Agents and heartbeats
+
+## Agents
+
+**Admin > Agents** manages standing agents: the long-lived identities Gormlin runs conversations as. Each agent is a soul, a role and agent instructions, kept as three entries in the Palace `agents` database (see [Memory](memory.md)), plus a small definition entry that names them.
+
+### The agent list
+
+The left side lists every agent with an `Enabled` or `Disabled` mark. Click one to edit it. **New agent** starts a blank one. If agents have been retired, a **Retired** list appears with a **Restore** button on each. If an agent's definition entry cannot be read, its row offers **Delete** (after **Confirm deleting <agent>**; **Cancel** backs out) so you can clear it.
+
+### Editing an agent
+
+- **Agent id** (new agents only): no spaces, for example `agent:name:main`.
+- **Name**: the display name.
+- **Enabled for new turns**: off keeps the agent defined but stops it taking new turns.
+- **Start on boot (standing)**: the agent is brought up when Gormlin starts.
+- Three text areas, each with a **agents entry** chooser above it:
+  - **Soul**: who the agent is, its voice and values.
+  - **Role**: the job it does.
+  - **Agent instructions**: its operating rules.
+
+  The chooser lists existing Palace entries (`#12 subject`) so you can point the agent at one, or choose **New entry**. Under it Gormlin says `Editing entry #N.` or `Saving creates a new entry.`
+- **Runtime overrides** (see below).
+
+Buttons:
+
+- **Save** writes the entries and the definition. Gormlin says `Saved <agent>. Its next turn reads these entries.` A new agent needs an id without spaces and a name, or saving is refused.
+- **Reload agents** discards your edits and rereads from the Palace.
+- **New conversation** starts a fresh conversation as this agent and switches to it.
+- **Retire agent** asks for confirmation (`Retire <name>? Its agent_def, soul, role and instruction entries are archived and it leaves the roster. You can restore it from the Retired list.`), then archives its entries. The primary agent (`agent:prime:main`) cannot be retired.
+
+A dot beside **Agents** in the rail means you have unsaved edits.
+
+### Runtime overrides
+
+Leave a field empty to inherit the [General](admin-general.md) defaults. These are read by the agent's next turn.
+
+| Label | Meaning |
+| --- | --- |
+| Model | A provider model id for this agent. A route pool can be named here as `pool:NAME` (see [Route pools](admin-integrations.md#route-pools)). |
+| Fallback models (one per line, tried in order) | Models to try if the first cannot run. |
+| Effort | The agent's own effort, or empty to inherit. |
+| Max tokens | A whole number from 1 to 1000000, or empty. |
+| Context window | A whole number from 1 to 1000000000, or empty. |
+| Temperature (0 to 2) | A number or empty. |
+| Personal Palace database | The agent's own Palace database name (at most 256 bytes), or empty for the default. |
+
+An invalid value is refused with a message naming the field.
+
+## Heartbeats
+
+Under the selected agent's form, **Heartbeats** lets you give the agent a recurring instruction. The schedule stays with its agent and conversation; each time one is due, the instruction is queued into that agent's fixed conversation, and when the inbox starts a provider turn that turn uses the conversation's current model and account selection.
+
+Controls:
+
+- **Refresh heartbeats** rereads what is saved.
+- **Pause all (N)** pauses every enabled schedule across all agents; **Resume all (N)** resumes only the ones that **Pause all** paused (schedules you paused one at a time stay paused). The counts show how many each would change. A button is disabled with a reason when there is nothing to change.
+
+Each saved heartbeat shows its instruction, its timing, and `Next due` (or `Saved due time` while paused), and has:
+
+- **Pause new occurrences**: stops new occurrences. Work already queued or accepted is unchanged. A schedule paused this way is marked `Paused by Pause all` when applicable.
+- **Edit heartbeat**: loads it into the form below.
+- **Read occurrence history**: shows up to 20 recent occurrences, each with its number, due time and outcome (for example delivery failed or held). When an occurrence is stuck and releasable, **Release occurrence N** frees that exact occurrence so the next one can proceed.
+- **Delete heartbeat**: asks **Confirm delete heartbeat**; **Keep heartbeat** backs out. Work already queued is unchanged.
+
+The form below is titled **New heartbeat** (or **Edit heartbeat**, with **Cancel edit**):
+
+- **Timing**: `Repeat every N minutes (heartbeat)` or `Cron expression (local time)`.
+  - **Interval in minutes**: from 0.5 to 525600.
+  - **Cron expression**: five fields in local time, for example `30 9 * * 1-5` (09:30 on weekdays).
+- **Instructions**: what the agent should check or work on (required, up to 60000 characters).
+- **Enable recurring work when saved**: leave it off to save the schedule paused.
+- **Save heartbeat** (or **Save heartbeat changes**).
+
+After a save, Gormlin says whether the heartbeat is enabled or paused and at which revision. If the host did not confirm a save, it tells you the save may have completed and reuses the same request if you press **Save** again with the same draft, so you do not get a duplicate.
+
+## Team channels
+
+The **Team channels** entry (create named team destinations, assign agents to them, rename or remove them) exists in the code but is switched off in this build, so it does not appear in the rail. Nothing on this page depends on it.

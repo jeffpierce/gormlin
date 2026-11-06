@@ -3,7 +3,7 @@ import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 import { stateFor } from '../state-vocab';
 import './surface-error.css';
 
-export type SurfaceName = 'board' | 'jobs' | 'teams' | 'browser' | 'admin' | 'chat';
+export type SurfaceName = 'board' | 'jobs' | 'teams' | 'browser' | 'admin' | 'chat' | 'help';
 type FailureClass = 'render failure' | 'explicit diagnostic';
 type CopyState = 'idle' | 'copied' | 'failed' | 'unavailable';
 

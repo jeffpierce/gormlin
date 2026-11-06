@@ -36,6 +36,7 @@ packages/
 !/docs/CONTRIBUTING.md
 !/docs/SECURITY.md
 !/docs/howto/
+!/docs/manual/
 !/docs/examples/
 /design/
 /provenance/

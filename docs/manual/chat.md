@@ -1,0 +1,199 @@
+# Chat
+
+Chat is where you talk to Gormlin's agents. This page covers the conversation itself, the composer you type into, attachments, slash commands, compaction, branching, child agents, questions the agent asks you, stopping a reply, and where your conversations are stored.
+
+## Conversations and Main
+
+Every agent has one standing conversation called its Main. When you open Gormlin you land in it, and its tab title ends in "Main" in the saved-conversation list. Main is a pointer, not a special file: you can start a new conversation, or promote any saved one, and Main moves to it.
+
+- The conversation picker at the top of Chat is the button showing the current title and a count of saved conversations. Click it to open "Saved conversations": a search box ("Search all conversations"), and the buttons **New**, **Make Main** and **Repository…**.
+- **New** creates a new conversation on the prime standing route. The plus button at the end of the tab strip ("New conversation") does the same job from the tab bar, and `/new` in the composer does it from the keyboard.
+- **Make Main** makes the selected conversation the Main of its agent.
+- Each row has **Rename** (1 to 200 characters), **Archive** and **Delete**. Delete asks "Delete for good?" in the row and needs a second click on **Delete** (or **Keep** to back out).
+- Open conversations show as tabs under the label "Conversation tabs". The active tab has a close button. Right-click a tab for "Conversation tab actions": **Branch (empty, no history)**, **Mute this stream** / **Unmute this stream**, **Repository…** and **Close tab**. A muted tab shows "Muted"; other tabs show an unread count when something new arrives.
+
+## The composer
+
+The message box says "Message…" until you type. It grows as you type, up to a limit, then scrolls.
+
+| Key | What it does |
+| --- | --- |
+| Enter | Sends the message. While a reply is running, it queues the message instead. |
+| Shift+Enter | New line. |
+| Ctrl+Enter or Cmd+Enter | While a reply is running, sends now and interrupts it. |
+| Escape | Takes back a message that is still in its short hold (see below). If the box is empty and a reply is running, it stops the reply. |
+
+The send button changes with the state of the conversation. It reads "Send message", then "Send message to the running agent" while a reply is running. When the box and attachments are empty during a running reply it becomes "Stop current chat". If Send is greyed out, hover it: the tooltip names the reason, for example "Send unavailable: choose a provider model." or "Send unavailable: enter a message or attach a file."
+
+### Queued messages
+
+When you send while the agent is still working, the message does not vanish into the transcript. It appears as a pending message with a status word: **Queued**, **Sending**, **Stopped** or **Delivery failed**.
+
+- For about 1.5 seconds after you press Enter (the default; the host configuration holds the value) the message is held. Press Escape in that window and it goes back into the composer, text and attachments, with "Send cancelled. Message and attachments restored."
+- Open a pending message's status to **Edit** it, **Remove** it, **Restore to composer**, or **Dismiss** a failed one. If the host could not confirm a submission, **Check saved submission** asks it again.
+- Ctrl or Cmd+Enter skips the hold and interrupts the running reply.
+
+### Chips under the box
+
+A row labeled "Composer settings" sits under the message box. From left to right:
+
+- **Model chip.** Shows the account and the model, such as the account name, a dot, then the model name. Click it to open the model menu (next section). If no model is set it says "Choose model". A saved model that the route's current list does not confirm gets a short mark: "checking model list", "not in current model list", "model list unavailable" or "model list not read". The choice is still sent exactly as shown; the mark is only advice.
+- **Effort chip.** A drop-down for how hard the model should think. Hover it to see the effective level and where it came from: "chat override", "agent default", "model default", "model fallback" or "Admin default". Choosing a level sets an override for this chat only. Some models publish their own thinking control, in which case the chip is labeled "Thinking" and offers that model's own levels. A model with no effort control shows "No effort control" and the tooltip says why.
+- **Access chip.** The permission tier for the next turn: **Plan**, **Project** or **Full access**. The first option, "Default (...)", clears this conversation's own setting and goes back to the agent's default, then the Admin default. Full access is drawn as elevated. If the host cannot tell, it says "Access unavailable".
+- **Images off.** Appears only when the selected model can generate images but the account has not allowed it. Its tooltip reads "Image generation is off for this account — enable it in Admin → Providers." Click it to open Admin.
+
+Below the chips, the usage strip shows the context meter, today's totals, the payer lane and the **Usage detail** button. See [Context meter](#context-meter).
+
+## The model menu
+
+<!-- recheck: model-menu -->
+Click the model chip to open the menu.
+
+- A search box, "Search models", filters by name or id. Under it are toggles **Tool calling**, **Reasoning** and **Vision**, and a "Min context" drop-down (Any, 32K, 128K, 200K, 1M). The toggles hide models known not to have that ability; a model whose ability is unknown is never hidden. A line under the controls says how many are "hidden by filters", or otherwise states the order.
+- The order is: Auto first, then pinned, then recently used, then A to Z by vendor with the newest releases first. Group headings read "Automatic routing", "Pinned", "Recently used", and then the vendor name.
+- **Auto** is always at the top, one row per account route. It lets Gormlin choose the model for each message. How it chooses is on the [Auto routing](auto-routing.md) page.
+- Each model row shows the account, the model name and a caption: context length and list price, release date, "Native agent" or "Ordinary" mode, an image line ("Accepts images", "Text only, no images" or "Image input not reported"), and any reason the row cannot be picked. Models known not to support tool calling are shown disabled with "No tool calling - agents need tools".
+- The star next to a row pins it ("Pin to the top") or unpins it. Pins and recents are saved by the host. Route pools have no star.
+- **Show more models (N)** loads the next page. **Use as default for new chats** saves the selected model as the default for new conversations.
+- With no providers set up the menu says "No models observed" and offers **Set up a provider in Admin**. Typed model ids are not offered; you can only pick from the list.
+
+Keyboard: ArrowDown or Enter opens the menu, ArrowUp opens it at the last row, arrows and Home/End move, Escape closes and returns to the chip.
+
+## Attachments
+
+You can attach files three ways:
+
+- Click the paperclip button ("Attach file").
+- Drag files onto the chat. The overlay says "Drop files to attach them to this conversation".
+- Paste an image from the clipboard into the message box. (Only images paste as attachments; pasted text is just text.)
+
+What Gormlin accepts is decided by the file's contents, not its name:
+
+- Images: PNG, JPEG, GIF and WebP. Each side must be 8192 pixels or less and the picture at most about 16 million pixels. Other image types are refused and the message names the detected type.
+- PDF files.
+- UTF-8 text files. The extension only labels the type (for example `.md`, `.json`, `.csv`, `.go`); any text file without a known extension is stored as plain text. A file with binary content is refused with a message naming what it looked like.
+
+Limits for one message: at most 8 files, 8 MiB per file (7,500,000 bytes for an image), and 20 MiB in total. The check is all or nothing: if any file is too large, empty, or would push you past the limits, nothing is attached and the message names the files at fault.
+
+Each attached file shows as a chip under the box with a state: "Uploading N%", "Processing", "Ready", "Failed" or "Aborted", and a **Remove** button. You cannot send while a file is still uploading or if one has failed; remove the failed one to continue. Images show a preview and their size in pixels.
+
+If the selected model does not take images, the note under the box says so ("... does not accept images, so Gormlin won't send this image to it") and the attach button's label says the same. If Gormlin does not know, the note says it does not know and you will be told at send time. Pick a model marked "Accepts images" if you need the picture read.
+
+If attachments are unavailable (no host connected, or no conversation open), the attach button reads "File attachments unavailable" and pasting an image tells you why.
+
+## Slash commands
+
+Type `/` as the first character in the composer and a list called "Slash commands" opens above it. Keep typing to narrow it; arrows move, Tab inserts the command text, Enter runs it, Escape closes the list. The short list shows the common commands then a row "All commands (4)" that expands to everything.
+
+| Command | What it does |
+| --- | --- |
+| `/new` | Start a new conversation. Handled by the app and never sent to the agent. |
+| `/compact` | Compact the context (controlled): the agent writes a handoff and a fresh conversation opens. |
+| `/compact controlled` | Same as `/compact`. |
+| `/compact summarize` | Compact the context by summarizing it. |
+
+The `/compact` commands are sent as a normal message and recognized by the host. Choosing one of them from the list inserts the text; press Enter again to send it.
+
+## Compaction
+
+<!-- recheck: compact-rules -->
+A model can only read so much at once. Compaction shrinks a long conversation so work can go on. Gormlin offers two kinds, and one that happens by itself.
+
+**Compaction is lossy by design.** What carries forward is a narrative written by a model. It is not a copy of the old messages. Gormlin never re-attaches old exact text, placeholders or recall tools to each request. The exact history stays in the durable transcript on disk (see [Where conversations are stored](#where-conversations-are-stored)) and in the conversation you compacted from. If an exact value matters, say so in your next message or open the earlier conversation.
+
+### Fresh conversation with handoff (`/compact`)
+
+This is the preferred kind. When you send `/compact`:
+
+1. A live card titled "Compacting context (agent handoff)" appears and says "the agent is writing its session summary and handoff".
+2. The agent writes a session summary and a handoff note (each up to 64 KiB) and asks the host to record them. The card then says "handoff recorded; the fresh conversation opens as soon as this turn ends".
+3. The host saves the summary and the handoff into the memory palace under the roles it was told to use (the sessions and handoff databases), reads the handoff back to check it, and builds an orientation from the palace. See [Memory](memory.md).
+4. A new conversation opens and Gormlin switches to it. The handoff, with that orientation, is written once as the first entry of the new conversation's transcript, so the agent reads it as ordinary history. It is not added to every request. A later compaction summarizes it like any other turn. The new conversation keeps the old one's model choice and workspace.
+
+What is kept: whatever the agent put in the summary and handoff, plus whatever the palace orientation returns. What is dropped: every other message of the old conversation as far as the model's view goes. The old conversation stays saved and you can open it.
+
+If the agent ends its turn without asking for the handoff, the card says "the agent ended its turn without requesting the handoff; nothing was compacted". If you press Stop, it says "stopped; the conversation is unchanged". The handoff needs a palace scope that has both sessions and handoff databases; without one, the request is refused and the agent is told why. If the host stops partway, it finishes the handoff on restart.
+
+### Summarize context (`/compact summarize`)
+
+This keeps the same conversation and replaces older history with a summary for future requests.
+
+- A live card shows progress ("preparing, N of history to summarize") and finishes with "done, the history is replaced by a N summary", or "stopped; the conversation is unchanged", or "failed, the conversation is unchanged: ..." with the cause.
+- The summary is written by the same model on the same account, as separate requests that are billed like any others. It reads the old messages and any earlier summary and returns a continuity summary. Any non-empty summary is accepted, whatever its size. An empty one fails.
+- Everything up to the point it covers is replaced, in what the model sees, by that summary. Messages sent after that point are kept as they are. A manual `/compact summarize` summarizes the whole history so far; the automatic kind keeps a recent tail where there is room.
+- The summary tells the summarizer to keep the objective, requirements and corrections, decisions and reasons, unfinished work, working directories and branches, changed files, active children and their ids, and what was done versus what is still uncertain. It also says to keep key exact values in the summary text. That is the summarizer's job; Gormlin adds nothing around it.
+- If nothing is eligible to summarize, the request has no effect and the log records it.
+
+### Automatic compaction
+
+Before each request Gormlin compares the conversation's size to the model's usable context. Usable context is the window minus a reserve for the handoff and a margin. At "warn" the context stamp recommends compaction. Once usage goes above "hard", Gormlin summarizes automatically before sending. The defaults are: handoff reserve 48,000 tokens, window margin 0.10, warn at 0.9, hard at 1.0. You can change them in Admin, General, under "Context compaction" (fields "Handoff reserve (tokens)", "Window margin (fraction)", "Warn at (fraction)", "Hard at (fraction)"). See [Admin](admin.md). The reserve is never more than half the window, so small windows still work.
+
+If the provider rejects a request as too large, Gormlin compacts and retries. If even a summary cannot make it fit, the turn fails with a message and the original transcript is kept.
+
+### Where to start a compaction by clicking
+
+Usage detail, then its **Context** section, shows the saved context status and two buttons: **Fresh conversation with handoff (preferred)** and **Summarize context**. These send `/compact` and `/compact summarize` for you. The section reads, for example, "No saved context checkpoint is recorded for this conversation." or "Checkpoint covers generation N and working sequence N; estimated input A → B tokens." After a handoff it shows **Open successor**, **Open previous conversation** and, in the new conversation, **Open predecessor**. For native-agent models it may say "The provider confirmed native context compaction."
+
+## Context meter
+
+The usage strip under the composer has a bar labeled "Context usage". It reads like `ctx 12,345 · 23%` and fills as the conversation grows. The percentage is of usable context, not of the full window.
+
+- It uses the provider's own count from the latest completed request when it has one. If it has to guess it adds "estimated" and shows `~`. "previous" means a newer request is still running. "stale" means the last refresh failed.
+- With no reading it says why instead of showing a dash: "ctx no request yet", "ctx reading", "ctx no chat" or "ctx host not ready".
+- Hover or focus the bar for the full explanation: tokens used of usable tokens, the window and reserve arithmetic, and the current warn and automatic thresholds.
+- Next to it, "Today" shows input and output tokens for the day and an estimated spend, the lane chip names the payer lane, and **Usage detail** opens the full usage view.
+
+## Branching
+
+Two actions create a new conversation beside the one you are in. Neither changes or shortens the original.
+
+- **Branch from here** appears on a saved answer. It copies the exchanges up to that answer into a new conversation titled "Branch of ..." and opens it. The new tab says how many exchanges and about how much history were copied and which model it runs on. If the source had a context summary, it was not carried over, so the first message sends the whole copied history; use Summarize context first if it is long.
+- **Edit and resend** appears on a message you sent. It opens a new conversation that stops just before that message with its text in the composer. Nothing is sent until you press Send. Only the text comes back: images and other parts of the original are listed in the new tab as not carried over, and you attach them again if needed.
+- **Branch (empty, no history)** on a tab's right-click menu is different. It opens an empty conversation with that tab's agent, model and workspace and copies no messages. Use "Fresh conversation with handoff" if you want to carry context forward.
+
+## Child agents and result cards
+
+An agent can start child agents to do part of the work. Children run in their own conversations, which stay out of your saved-conversation list. When a child finishes, its result arrives in the parent as a card in the transcript.
+
+A child result card shows:
+
+- The child's agent name and title, a state word (completed, failed, cancelled, holding or interrupted) and a one-line summary when collapsed. It starts expanded.
+- The child's final reply, or a note saying why there is none ("The child returned no final text.").
+- A tool-call count, such as "3 tool calls".
+- If the child had turns that ended with no text while its own work ran, a line such as "2 earlier turns ended with no text while this child's own work ran; recorded without waking this conversation."
+- **Open child conversation** to read everything the child did, and **Technical details** with the outcome, agent id and result id.
+
+If a card cannot be read, it says "Child result could not be shown: ..." with the cause and a "Raw text" disclosure. Pending results from children, jobs or other automatic sources also show in the queue with the labels "Worker result", "Job result" or "Automated input".
+
+Stopping a reply also asks the children that reply started to stop. See [Work](work.md) for how running agents, jobs and the board show up beyond Chat.
+
+## When the agent asks you a question
+
+When the agent needs a decision it can ask you with a dialog. The title is the question. It has either 2 to 4 choices (one at a time, or several when it says "Choose one or more"), or a typed answer only.
+
+- Pick a choice, or press **Type your own** to write an answer. Nothing is preselected. A suggested answer may be filled in for you, but it is never sent automatically.
+- **Send answer** submits. **Dismiss** declines to answer. **Stop agent** stops the running reply. If sending fails, **Retry same answer** resends exactly what you chose.
+- If the agent asks for a secret, the box is a password field and the dialog says your answer goes directly to the provider, is hidden while you type and is not saved as a tool result.
+- If several questions are waiting, the dialog says "Question 1 of N".
+- The question waits with no timeout until you answer, dismiss or stop. A "Dictate answer" button appears when the browser engine offers speech input.
+- The transcript records the question as "Answered" or "Question" with the label you picked. Typed and secret answers are never copied into that caption.
+
+## Stopping a reply
+
+Press the send button when it reads "Stop current chat", or press Escape in an empty composer. Gormlin asks the running reply to stop, and also asks the child agents that reply started to stop. A stop is a request: Gormlin does not claim the work has stopped until it observes that. If a turn has not yet reached the provider, it is simply cancelled before it starts. A stopped compaction leaves the conversation unchanged.
+
+To interrupt and send something new in one step, press Ctrl or Cmd+Enter.
+
+## Archive and delete
+
+**Archive** in the conversation picker moves a conversation out of the list without deleting it. Open **Archived…** at the bottom of the picker to see archived conversations, each with its kind (conversation, branch or child), **Unarchive** and **Delete**. **Hide archived** closes the list. The list shows a notice if more exist than it displays.
+
+Archive and Delete are refused while a reply is running in that conversation ("Stop it first"), and for the current conversation of an agent ("Start a new conversation for ... first"). Make another conversation Main first if you want to archive or delete it.
+
+## Where conversations are stored
+
+Each conversation is one append-only text file in the `transcripts` folder of Gormlin's data root. The file is named `gen-<hex>.jsonl`, where the hex is the conversation id. Each line is one JSON record: messages, results and the facts that describe the conversation (its title, head, model choice and workspace). Records are only ever added at the end.
+
+Archiving moves the file into `transcripts/archive/`. Unarchiving moves it back. Deleting removes it for good, after the confirmation in the row. Because the transcript is the exact record, it is also where to look for anything compaction left out.
+
+For where the data root is on your machine, see [Install](install.md).

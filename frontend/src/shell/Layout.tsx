@@ -52,6 +52,7 @@ import { useContextStatusPanel } from './ContextStatusPanel';
 import { NativeCatalogRefresh } from './NativeCatalogRefresh';
 import { GoalsPanel } from '../goals/GoalsPanel';
 import { QuickActions } from './QuickActions';
+import { HelpView } from '../help/HelpView';
 import { useQuickActions } from './useQuickActions';
 import { useShellContextMenu } from './useShellContextMenu';
 import { sendAgain, type SendAgainActionRequest } from './messageActions';
@@ -124,7 +125,13 @@ export function Layout() {
   const hostProblems = useRecentProblems(host.client, false);
   const [quickActionsOpen, setQuickActionsOpen] = useState(false);
   useShellKeyboard({ enabled: !controlPanels.onboardingActive, announce, driving, browser, focus, navigation, usage,
-    conversationPickerRef, usageModalOpen: shell.usageModalOpen, openQuickActions: () => setQuickActionsOpen(true) });
+    conversationPickerRef, usageModalOpen: shell.usageModalOpen, openQuickActions: () => setQuickActionsOpen(true), openHelp: () => openStage('help') });
+  // The macOS Help menu runs this event in the shell page (shim_mac_help_darwin.m).
+  useEffect(() => {
+    const open = (): void => openStage('help');
+    window.addEventListener('gormlin:open-help', open);
+    return () => window.removeEventListener('gormlin:open-help', open);
+  }, [openStage]);
   const quickActions = useQuickActions({ openStage, usage, conversationPickerRef, newConversation: () => runConversationAction(host.create()), driving });
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -181,6 +188,7 @@ export function Layout() {
       browserAskTargets={browserAnswer.askTargets}
       browserAskTargetId={browserAnswer.askTargetId}
       jobs={controlPanels.jobs} board={controlPanels.board} teams={controlPanels.teams}
+      help={<HelpView onOpenLink={openTranscriptLink} />}
       boardProbeGeneration={boardProbeGeneration}
     >
       {controlPanels.admin}
@@ -226,6 +234,7 @@ export function Layout() {
           dispatches={host.active?.dispatches}
         />}
         onSearch={() => conversationPickerRef.current?.openSearch()}
+        onHelp={() => openStage('help')}
       />
       <div className="layout__body" ref={responsive.bodyRef}>
         {compact ? stage : (

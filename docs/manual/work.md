@@ -1,0 +1,233 @@
+# The Board, Jobs and runs
+
+This page covers everything Gormlin is doing besides the conversation in front of you: background commands, helper agents, multi-task runs, heartbeats and goals. You watch it on the Board, dig into it on the Jobs tab, and answer its questions when it needs you. Goals have their own page: [Goals](goals.md).
+
+## What a job is
+
+A job is a piece of work Gormlin keeps a record of, so it survives closing the app. Each job is one file, `jobs/<id>.json`, in the `jobs` folder of Gormlin's data folder. A command job's output sits beside it as `jobs/<id>.log`, and a run's review changesets as `jobs/<run id>.review`. Archived jobs move, with their side files, into `jobs/archive/`.
+
+There are four kinds of job file:
+
+| Kind | What it is |
+|---|---|
+| Command job | A shell command an agent started in the background. |
+| Job run | A set of tasks with dependencies between them (a DAG), each task done by an agent. Agents create runs; you can also create one by hand in Admin. |
+| Goal | A standing objective an agent keeps working toward. See [Goals](goals.md). |
+| Child agent | One assignment given to a helper agent. |
+
+A job file records one of these states: `running`, `held`, `done`, `failed`, `cancelled`, `interrupted`. If Gormlin quits while a child agent's job is running or held, it comes back marked `interrupted` with the cause "Gormlin stopped while this job was running." Command jobs, runs and goals settle their own interruption when Gormlin starts again.
+
+You cannot archive or delete a job that is still `running` or `held`. The host refuses with "job ... is still running; stop it before it can be archived." Stop it first.
+
+## Where to look
+
+The stage tabs along the top are, in order, **Board**, **Browser**, **Jobs** and **Admin**. Chat stays beside them in the wide layout.
+
+- **Board**: what is working now, what is waiting on you, what finished lately.
+- **Jobs**: one run at a time, with its task graph, task details, results and cost.
+- **Admin, Runs & worker controls**: the raw views. It has the worker holds list, the **Job runs** panel (where **Create job run** lives), stop diagnostics and the **Command jobs** panel.
+
+When something needs your answer, an alerts badge on the Board tab shows it even from Chat, and a banner reads "N rulings waiting" with a **Rule on it** button. The button takes you to the first waiting hold.
+
+## The Board
+
+The Board reads top to bottom.
+
+### Summary cards
+
+Four cards sit at the top, under the label "Overall status".
+
+- **Working now**: how many things are running. It matches the running chip in the top bar. A held run is not counted, because it is not working. The card reads "reading" until the host has reported.
+- **Needs your ruling**: held runs plus parked policy ceilings waiting on you. It is highlighted when the count is above zero.
+- **Failed recently**: failed rows in Recent jobs. A command an agent ran as a tool step is left out, because that agent got the failure back and may fix and rerun it.
+- **Spend today**: today's spend as the Usage view reports it. If it cannot be a dollar figure it says why (for example subscription or unpriced) instead of a dash.
+
+### Needs your ruling
+
+This section opens when something is waiting and disappears when nothing is. Its heading is **NEEDS YOUR RULING** with a count. It can contain three kinds of card:
+
+- **Worker hold** cards, a question an agent in a run asked you. See [Holds](#holds).
+- **Stuck run** cards, a held run with no worker question. See [Stuck runs](#stuck-runs).
+- Policy ceiling cards, headed "A policy ceiling is waiting for your decision." with the buttons **Raise the ceiling**, **Send once** and **Cancel**. These are covered with the other limits in [Admin](admin.md).
+
+Beneath the cards, **Show settled history** reveals holds that are already answered, and **More holds** and **First holds** page through them.
+
+### Active agents
+
+The heading is **Active agents** with a count, and the empty text is "Nothing is working right now." Each row is one live piece of work, with these columns: agent, state, current task, progress, elapsed, and buttons. A small label under the name says what the row is:
+
+| Label | What it is |
+|---|---|
+| Main | The main conversation, mid-turn. |
+| Tab | Another conversation, mid-turn. |
+| Child agent | A helper agent. |
+| Job worker | An agent working one task of a run. |
+| Job run | A whole run. |
+| Command job | A background command. |
+| Heartbeat | A scheduled wake-up. |
+| Goal | A goal that is not completed or stopped. |
+
+The state word is one of `running`, `pending`, `holding`, `completed`, `failed`, `cancelled` or `interrupted`, sometimes with a plain note beside it: "starting", "queued", "waiting for you", "stopping", or for a conversation waiting on its provider "waiting on provider cooldown" or "waiting on account pace".
+
+Buttons on a row:
+
+- **Open tab** opens the conversation behind the row. It is greyed out, with the reason on hover, when the host did not report one.
+- **Stop** asks the host to stop that exact piece of work (a conversation turn, a helper, a whole run, a command, a goal). It reads "Stopping…" while the request is in flight. If a row cannot be stopped, the reason shows under the row: "Stop already requested.", "This worker is not running." and so on.
+- **Pause** and **Resume** appear on goal rows only. See [Goals](goals.md).
+
+Clicking a run's name opens its detail underneath the lists (see [Run detail](#run-detail-on-the-board)).
+
+### Recent jobs
+
+The heading is **Recent jobs** with a count and the empty text is "No finished jobs or runs yet." It lists the 20 most recently finished rows. Rows backed by a job file add two buttons:
+
+- **Archive** moves the job out of this list into the archive. Nothing is lost.
+- **Delete** asks "Delete <name> and its log for good?" with **Delete for good** and **Keep**.
+
+A job worker has no file of its own, so its Archive and Delete are greyed out with the note "A job worker has no job file of its own; archive or delete its run instead."
+
+### Archived jobs
+
+**Show archived jobs** reads the archive when you open it and shows "Nothing is archived." if it is empty. Each archived row has **Unarchive**, which returns it to Recent jobs, and **Delete** with the same **Delete for good** confirmation. A long archive shows the newest rows with a note such as "Showing the newest 20 of 35 archived jobs."
+
+### Run detail on the Board
+
+Choose a run (click its name, or use the **Selected run** menu) and **Run detail** opens with:
+
+- the run title under the label ACTIVE JOB, a progress bar and the count, for example `3/5`, plus a tally of **Active**, **Held**, **Failed** and **Cancelled** tasks that are not zero;
+- **Stop job** (see [Stopping](#stopping-and-cancelling)); **Newest runs** and **Older runs** to page through runs;
+- **Run identity**, a folded section with the run id, revision, parent conversation, creation time and the run's transition evidence;
+- **Agents**, one lane per agent with columns AGENT, STATE, CURRENT TASK, PROGRESS and ELAPSED. **Restore dismissed lanes (N)** brings back lanes you dismissed, and **View all tasks in Jobs** jumps to the Jobs tab.
+
+## Job runs
+
+A run is a list of tasks. Each task has a key, a title, instructions, an agent, a model, and the keys of the tasks it depends on. A task starts only when everything it depends on has finished. A task can also be marked as reviewing another task, which is covered in [Reviewer verdicts](#reviewer-verdicts-and-escalation).
+
+### Run and task states
+
+A run shows one of: Pending, Planning, Awaiting approval, Running, Complete, Failed, Canceled, plus `held` and `interrupted`. A task shows `pending`, `ready`, `running`, `held`, `completed`, `failed`, `cancelled` or `interrupted`. When a task's reason adds something, it shows under the task as "Reason: ...".
+
+### The Jobs tab
+
+The left column is **Job run list** with the filters **All**, **Running**, **Holds** and **Failed**, each with a count. Runs are grouped under **Active**, **Today** and **Earlier**. Choose one to see:
+
+- the run header: title, state, a short id, "started 12m", **Stop job**, and a task tally (`running`, `completed`, `holding`, `failed`, `pending`, plus `cancelled` and `interrupted` when not zero);
+- **Graph** and **Table** buttons. The graph shows the dependency arrows between tasks; on a narrower window the Table is the default and **Open graph full screen** opens the graph in a window of its own. The table has the columns Task, Agent, State, Result and Elapsed;
+- the selected task's details;
+- **ARTIFACTS**, the files the run produced, grouped under UNCOMMITTED IN YOUR WORKING TREE ("needs a decision before this job lands"), COMMITTED THIS RUN, OUTSIDE THE REPO, and LOGS & TRANSCRIPTS. **Diff** and **Open** work per file, and **Review as one change** reviews all the run's uncommitted changes together.
+
+Opening a task in the table expands it with **Rule on it** (when it has an open hold), **Open tab** (its helper's conversation) and **Copy log path**.
+
+### Task details
+
+Selecting a task shows its key, **Depends on**, **Reviews** (for a reviewer task), the instructions, and then:
+
+- **Cancel current attempt** (while the attempt is pending, ready, running or held, with no hold waiting for you) sends a cancel request. Wording is deliberate: the request is not the same as the attempt being cancelled; the attempt's own outcome decides.
+- **Start fresh retry** appears for a failed or cancelled attempt and creates a new attempt of the same task.
+- **Rule on it** appears when the task has an open hold and takes you to the Board.
+- Retry after an abandoned attempt: when the host gave up on an attempt and the remote result was never observed, **Retry as new task** is offered after you tick "I acknowledge the remote outcome remains unobserved." That confirms you know the first attempt may have partly run.
+
+Under the buttons are **Cost & coverage** (see [Usage per job](#usage-per-job)), worker controls for a live attempt, and **Attempts, results, and dependency evidence (N)**. Each attempt lists its state, child conversation (**Open child conversation**), worktree and changeset, **Worker reports** (kinds "Completed" and "Suggested next") and its results.
+
+## Holds
+
+A hold is a worker stopping to ask you something. The task goes to `held`, the run goes to `held`, and a card appears under **NEEDS YOUR RULING** titled "Worker hold: <the question>".
+
+A card shows the question, the evidence the worker gave, and **Show the order** (the task's original instructions). If the worker cannot receive your answer it says "Worker unavailable". Your choices:
+
+- **Reply & release** sends your reply text (up to 8192 bytes) to the worker and releases the hold. In the box, "Reply to worker", Ctrl+Enter does the same.
+- **Approve as proposed** accepts the resolution the worker proposed, shown under **Proposed resolution**. If the worker stored none, the card says "No proposed resolution is stored; approval unavailable."
+- **Cancel task** cancels the held task.
+
+Each card's status line tells you where it stands: "Waiting for your decision.", "Ruling recorded.", "Ruling delivered to worker.", "Cancel requested; waiting for the outcome.", or the worker's own end ("Worker completed." / "Worker failed." / "Worker cancelled." / "Worker interrupted."). If the host does not answer a ruling, the card keeps your exact command and shows **Retry exact ruling**. It resends the same command so it cannot be applied twice, and the warning says it will not be retargeted.
+
+## Reviewer verdicts and escalation
+
+<!-- recheck: review-hold-actions -->
+A task can be a reviewer of another task. When the reviewer finishes, it logs a verdict: accept or reject (a reject needs reasons). The host acts when the reviewer's attempt completes:
+
+- **Accept**: nothing further; work depending on the reviewed task proceeds.
+- **Reject, task on an automatic model choice**: the host orders a fresh attempt of the reviewed task one level up, with the reviewer's reasons passed to the new worker. It will go up at most two steps above the task's first level, and never above level 3. When the new attempt completes, the reviewer runs again over the new result. No task behind the rejected one starts in the meantime.
+- **Reject, task pinned to one model**: the host cannot move it up, so it holds the reviewed task and its reviewer for you.
+- **Reject with no level left**: the same hold, when the ladder is used up or the level is unknown.
+- **Reviewer finished without any verdict**: the reviewer holds, and so do tasks behind it. Silence is not approval.
+- A verdict about an attempt that has since been replaced is recorded as stale and does nothing.
+
+An attempt created by a rejection shows a **Review evidence** block: "Routing level N", "Escalated by reviewer rejection: level A → B · model ... · account ... · reviewer attempt ... · reasons: ..." and "Review verdict: reject · host escalating ... · reasons: ...". The host's outcome words are accepted, escalating, held and stale.
+
+A review hold is not a worker question, so it has no reply box. The task's reason reads `review_rejected_pinned_model`, `review_rejected_level_unknown`, `review_rejected_exhausted`, `review_no_higher_member` or `review_no_verdict` (with the reviewer's reasons after the colon), and the run appears as a stuck run (next section). What you can do from the app today is read the reasons in Jobs, open the run, and use **Stop job**.
+
+## Stuck runs
+
+A run can be `held` with no worker question to answer, for example when a task failed and others depend on it. Those runs are still waiting on you, so the Board shows a **Stuck run: <title>** card marked "Waiting on you" with a sentence saying why. The sentence is built from the run's tasks, for example:
+
+- "build failed; test and package wait on it."
+- "build failed and lint was cancelled; deploy waits on them."
+- "No task is running and the run has not finished."
+- "review-step is waiting to start (review_rejected_exhausted: ...)."
+
+The card has **Open run** (to the Run detail) and **Stop run** ("Requesting Stop…", then "Stop requested"). If the run's tasks cannot be read, the card says "The run's tasks could not be read. Open the run to see why it waits."
+
+## Stopping and cancelling
+
+There are four distinct requests, and the app words them differently on purpose.
+
+- **Stop job / Stop run** (a whole run). The host fences the run: nothing new starts, tasks that never had an attempt become cancelled, and every live attempt gets a cancel request. The run then says "Stop requested; existing attempts retain their observed outcomes." A run already finished cannot be stopped, and the second Stop on a run is refused as already requested.
+- **Cancel current attempt** (one task). Same idea for one attempt.
+- **Cancel task** (a held task's hold card). Cancels through the hold ruling instead of the plain cancel button.
+- **Cancel command** (a command job, in Admin, Command jobs). Shows "Requesting cancellation…" and then a receipt line:
+  - "Cancellation admitted; process stop is still being observed."
+  - "Termination requested; process stop is still being observed."
+  - "Process stop observed."
+  - "Command completed before cancellation."
+  - "No owned process was available to cancel."
+  - "Cancellation failed (reason)."
+
+Nothing is called stopped until Gormlin has seen it stop, so these messages can lag the click by a moment.
+
+## Restarting work
+
+There is no single Restart button. What exists:
+
+- **Start fresh retry** on a failed or cancelled task attempt. The earlier attempts stay in the task's history.
+- **Retry as new task** for an abandoned attempt (see Task details), after you acknowledge the unobserved outcome.
+- **Resume** on a paused, blocked or out-of-budget goal.
+- **Unarchive** to bring an archived job back to Recent jobs.
+
+If Gormlin itself was closed while work ran, that work comes back `interrupted` and is not resumed automatically.
+
+## Command jobs
+
+Admin, then **Runs & worker controls**, ends with **Command jobs** ("Background command work retained by the host."). The list shows each command with a state indicator and a short job id; choose one to see:
+
+- **State** (accepted, starting, running, terminal), **Revision**, **Outcome** (succeeded, failed, cancelled, interrupted) and **Reason**;
+- **Cancel command**, if it can still be cancelled;
+- **Output**, the retained output per source, with **Reload output view**, **Load more output** and a note when only a recent window is shown ("Rendered output is clipped to a bounded recent view.") or when the end is missing ("Output has an incomplete tail."); the **Retained**, **Dropped**, **Drain** and **Tail** figures say exactly how much was kept;
+- **Execution and provenance**: arguments, runtime, working folder, and which conversation and operation started it.
+
+If you archive or delete the selected job, the panel says "The selected job was archived or deleted."
+
+## Usage per job
+
+On the Jobs tab, choose a task and look at **Cost & coverage**. It reads the usage recorded for that attempt's own helper conversation and shows **Tokens**, **Cost** (or "not observed" when no price applies) and **Attempts** with how many are complete, partial and unobserved. A status marker shows whether the usage evidence is complete. For goals, the same idea is summed over the whole goal. See [Goals](goals.md#cost-and-limits). The totals across everything live in the Usage view; see [Admin](admin.md).
+
+## Reviewing a run's changes
+
+When a run's agents edit files, the changes come back as a proposal you approve before they land. It shows on the Board next to the run, titled **What changes** until a proposal exists ("No change has been proposed for this run."), then with the intent, file count and `+`/`-` line totals, a file index and one continuous diff. The layout buttons are **Board only**, **Board over diff** and **Board beside diff**.
+
+The buttons on a proposal:
+
+- **Approve change** lands the change. While landing it shows "Approving…"; if only some repositories landed it becomes **Retry remaining repositories**.
+- **Request changes** (then **Send feedback**) sends your comments back to the agent, which can propose a replacement.
+- **Reject change** (optionally with a reason).
+- **Revert this change** after landing: it creates an inverse commit and keeps unrelated work.
+- **Open in editor** opens the file you are on in your editor.
+- **Refresh changes** re-reads the proposal.
+
+States read as "Approved · waiting for landing", "Change landed", "Change partially landed", "Change rejected", "Change reverted by an inverse commit". A landing or revert that was cut off shows "Landing interrupted · reconcile before another attempt" and a recovery panel where you record what actually happened.
+
+## See also
+
+- [Goals](goals.md) for objectives that keep running.
+- [Admin](admin.md) for limits, usage and diagnostics.
+- [Troubleshooting](troubleshooting.md) when work seems stuck.

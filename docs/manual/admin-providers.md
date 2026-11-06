@@ -1,0 +1,79 @@
+# Admin: Providers and Credentials
+
+This page covers the account controls in Admin. Choosing which provider route suits you, and what each costs, is in [Accounts](accounts.md).
+
+## Providers
+
+**Admin > Providers** lists every provider account Gormlin knows about. The first row of controls is:
+
+- A status indicator and word for the whole provider system (`active`, `held`, and similar). Hover it to see the configuration and runtime revision numbers.
+- **Refresh** rereads the provider status and the account names.
+- **Add account** opens the add-account form (below).
+- **Add an OpenAI-compatible host** opens the form for hosts that speak the OpenAI chat format (below).
+
+Each account is one row you can open. The collapsed row shows the account name, provider and route kind, where its credential comes from, the payer, how many routes it has, and the current readiness of each route, plus any cause if something is wrong. Open it to reach everything else.
+
+### Add account
+
+1. Press **Add account**.
+2. Choose a **Provider** from the list: `Claude subscription`, `Claude API`, `OpenAI Codex`, `OpenAI API`, `Gemini API`, `Ollama Cloud`, `Ollama Cloud (signed in)` or `Ollama (local)`.
+3. A line under the list tells you what Gormlin found on this machine for that route. What you see next depends on the route:
+   - **Install Claude Code** or **Install Codex** appears when the program is missing. It opens a consent panel showing the exact install command; **Run the install** runs it. Nothing runs until you press that button.
+   - **Sign in** opens the program's own sign-in. Finish there, then **Check again**.
+   - For an API-key route where a key was found in your environment, you can choose **The key found in your environment** or **A different key I paste**. A pasted key comes with where to get it, an **Open key page** link and what a real key looks like. The key goes straight to Gormlin's protected credential store and is not shown again.
+   - **Endpoint (optional)** appears for local Ollama. Leave it empty to use the Ollama found on this machine, or enter another address on this computer, for example `http://127.0.0.1:11435`.
+   - For Codex, **Resolved executable** and **Installation locator** show what Gormlin found; **Choose a different file** opens a file picker. Codex's path is never typed in.
+4. Press **Connect**. While it works the button reads `Connecting...` and **Cancel** asks the host to stop (`Requesting cancellation...`).
+
+On success the new account appears in the list and its models are read.
+
+### Add an OpenAI-compatible host
+
+Press **Add an OpenAI-compatible host** and fill in:
+
+- **Host**: choose from the list of host presets. A **Try again** button appears if the preset list could not be read.
+- **Display name**
+- **Base URL**, for example `https://host.example/v1`
+- **API key**
+- **Price source**: `Use the price the host publishes`, `I type a price per million input and output tokens` (which shows **Input dollars per million tokens** and **Output dollars per million tokens**), or `No price: spending is shown as not valued`.
+
+**Connect** tests the host and reads its models; **Cancel connection** stops it; **Close** (or **Done** after success) closes the form. After it is added, the account row shows a **host details** card. **Probe this host** asks for a **Model id to probe with** and **Run probe**, which sends one tiny request to the host (it may cost a fraction of a cent) and records what Gormlin learned about how the host answers: its model listing, whether it streams usage, its reasoning field, and its token-limit parameter. The probe result and a table of those findings (Field, State, Value, Was) are shown.
+
+### Inside an account row
+
+Opened, an account row shows these controls.
+
+**Account shortname.** Shows `default` or `custom`. **Edit shortname**, then **Save** or **Cancel**. Use at most 48 bytes with no control characters. Leave it blank to restore the provider and route default. This is the short name used for the account in the model menu.
+
+**Full input window** (OpenAI API accounts). A switch labelled `Use the full input window for <account>`. On: conversations run to the model's documented limit, and OpenAI bills the whole request at its long-context rate (2x input, 1.5x output) once input passes the tier. Off (the default): Gormlin compacts before input reaches OpenAI's long-context price tier.
+
+**Image generation** (OpenAI API accounts). A switch labelled `Let models generate images on <account>`. On: GPT-5.4 and newer models on this account can use OpenAI's image generation tool (`gpt-image-2`). Each image is billed separately (about $0.006 to $0.21 at 1024x1024, depending on quality) and shows in the chat. Off (the default): models on this account are told image generation is off and point you here.
+
+**Ollama plan** (Ollama Cloud accounts). **Billing day** (1 to 31) and **Monthly credit (USD)** (a positive dollar amount, for a custom credit), then **Save plan credit**. When a plan is set the row shows a plan-credit meter; with a free plan it says `Free plan - no published dollar credit; no meter is shown.` If the billing day is not set it says `Billing day not set; period spend is unavailable.`
+
+**Change.** One choice then **Save**. Choosing only stages the change; nothing happens until **Save**.
+
+- **Disable account** / **Enable account**: keeps the account and its models, and stops anything from billing it until you enable it.
+- **Replace key** (key-based accounts): puts a different key on the same account, payer and models. Enter it in **New key for <account>**. If the account was using a key from your environment, it then uses the pasted key instead.
+- **Remove account**: deletes the account, its models and its payer lane from Gormlin, and erases the key Gormlin stored for it. Past turns keep their record.
+- **Sign in** (Codex accounts): opens Codex's own login for this account. The account picks up the new sign-in within a few seconds.
+
+**Models.** One block per route with its status, the payer, and **Refresh models** (`Finding...` while it reads). The list shows each model's name and id, with a note beside any model that cannot be used and why. Local Ollama routes also show **Pull a model**: type a model name (for example `llama3.2`), press **Pull**, and watch `Queued` / `Pulling` progress; **Cancel pull** stops it. When it finishes the model list refreshes.
+
+**Details Gormlin keeps.** A fold-out listing the account's id, purpose, credential source, and for each route its type, generation, instance id, credential reference and payer. Useful when reporting a problem.
+
+## Credentials
+
+**Admin > Credentials** is the same accounts seen from the credential side.
+
+- A line says how provider keys and MCP secrets are protected (the credential store in use). If the store reports a problem it appears as a warning in its place.
+- **Add credential** opens the same form as **Add account**.
+- Each row is one credential reference: a status indicator, the provider, the account name and route kind, any cause of trouble, and an expiry when the credential has one. **Replace or remove** opens the same **Change** controls as on the account row.
+
+The Providers and Credentials sections work on the same accounts; use either.
+
+## See also
+
+- [Accounts](accounts.md) for choosing routes and what each bills.
+- [Auto routing](auto-routing.md), which needs at least one account whose model list has been read.
+- [Usage and limits](admin-limits.md) to put a ceiling on an account's model.

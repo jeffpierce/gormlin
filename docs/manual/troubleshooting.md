@@ -1,0 +1,332 @@
+# Troubleshooting
+
+Gormlin explains itself through its log. When something goes wrong you should be able to find out what happened by reading what the running app wrote, not by reading source code. This page shows where that evidence is, how to turn up the detail without restarting, and what the common warnings and errors mean.
+
+Warnings, errors and the required operation receipts are always written. Debug modules only add the extra detail.
+
+## The quick way: Admin, Diagnostics
+
+Open Admin, then Diagnostics. Three panels matter here:
+
+- **Recent problems** lists the warnings and errors the host kept, newest first, with the level (WARN or ERROR), the time, the module, a plain-language message and, when there is one, the operation ID with a Copy button. "Technical details" expands every field of the record. Rows from the session before this one are marked "Previous session". The panel shows the full log path, the session ID, and how many older entries "rolled off" (it keeps the latest 500 from this session plus up to 200 from earlier ones).
+- **Build and host** shows the running build and host values. "Copy all" copies them, which is useful when you ask someone for help.
+- **Storage and settings file** shows the data root, each home on disk, and the latest result of reading `gormlin.json`, including any keys that were skipped and why.
+
+The Admin rail shows a red "N ERR" badge on Diagnostics while there are unseen errors.
+
+## Debug modules
+
+A debug module is a named area of Gormlin (the browser, the message pipeline, the Memory palace and so on). Naming a module asks for its detailed records.
+
+### Start Gormlin with a selection
+
+```
+gormlin --debug=browser,bridge
+```
+
+- `--debug` takes a comma-separated list of module names. Spaces around a name are ignored. A name may not repeat and may not be empty.
+- `--debug-list` prints every valid module name, one per line in alphabetical order, ending with the line `all: enable all registered debug modules`, then exits.
+- `--debug=all` turns on every module. It is only accepted by itself (`--debug=browser,all` is refused). You have to ask for it.
+- A bare `--debug` with no value does not turn anything on. It prints the usage line below and exits with code 2:
+
+```
+gormlin (*diag.UsageError): usage: gormlin --debug=<module,...|all>
+```
+
+- An unknown name is rejected and Gormlin exits with code 2. The message names the bad value and lists every valid module:
+
+```
+gormlin (*diag.UnknownModuleError): unknown debug module "browsr"; valid modules: cli, config, diag, ...
+```
+
+The other malformed forms read `usage: gormlin --debug=<module,...|all>: debug module names may not be empty`, `...: all must be requested by itself` and `...: debug module names may not repeat`.
+
+A selected module also turns on the modules under it. `browser` covers `browser.webmcp` and any other `browser.` descendant, `palace` covers every `palace.` family, and `provider.codex` covers its managed-process records. Select a child on its own (for example `palace.recall`) to trace just that family.
+
+### Change the selection while Gormlin is running
+
+You do not have to restart.
+
+1. Open Admin, then Diagnostics, then **Debug modules**.
+2. Tick the modules you want. **All modules** ticks everything and disables the individual boxes.
+3. Click **Save changes** (or **Discard** to throw the edits away). A line under the list reads "Saved at revision N." When the app reports a problem applying the change, it reads "Saved at revision N; consumers reported: ..." instead.
+
+The new selection takes effect at once. The log records it:
+
+```
+msg="debug selection applied" module=config receipt=true revision=42 modules=[browser bridge] count=2 source=...
+```
+
+If a saved selection names something that is not a registered module, the log shows `debug selection rejected` at ERROR with the same "unknown debug module" text, and nothing is enabled.
+
+You can also set it in the settings file. Put `"debugModules": ["browser", "bridge"]` in `gormlin.json` in the data root; Gormlin watches the file, and Diagnostics, Storage and settings file shows what it did with each key. Launch flags only seed the starting selection. A later edit in Admin or in the file changes it, and the flag is not re-applied.
+
+### Log level and debug modules
+
+Admin, General, Logging has a **Level** (debug, info, warn, error). It is a live setting.
+
+- A module you named is traced at every level, including debug. The Level setting does not hide what you asked for.
+- With `all`, records are only shown at or above the Level. Set Level to debug as well if you want debug records from `all`.
+- Warnings, errors and required receipts ignore both settings.
+
+### The module list
+
+These are the names `gormlin --debug-list` prints, in the registry's order. The meaning is the area whose records the module carries.
+
+| Module | What it covers |
+| --- | --- |
+| `cli` | Startup and shutdown: boot stages, the browser-engine check, crash and previous-session reports |
+| `config` | The configuration authority: settings applied, edits from Admin or `gormlin.json`, debug and logging changes |
+| `diag` | The diagnostics system itself, including log file overflow |
+| `conversation` | Conversations and the standing main conversation |
+| `credential` | Provider credentials: reading sign-ins, refreshing tokens, storing keys |
+| `provider.anthropic` | The Claude provider |
+| `provider.codex` | The Codex (ChatGPT subscription) provider and its managed process |
+| `provider.gemini` | The Gemini provider |
+| `provider.ollama` | The Ollama provider |
+| `provider.openai` | The OpenAI provider |
+| `providerhost` | Provider setup on this machine, such as searching for prerequisite programs |
+| `modeldiscovery` | Discovering which models an account offers |
+| `message` | Sending a message and running the turn |
+| `usage` | The usage log |
+| `goals` | Goals |
+| `pricing` | Price lists, refresh and per-request price estimates |
+| `billing` | Billing sources and their usage reports |
+| `jobs` | Jobs and background work |
+| `bridge` | The channel between the app window and the host |
+| `poll` | The routine reads the page repeats on a timer, kept out of `bridge` so an idle window stays quiet |
+| `shell` | The application window |
+| `assets` | The built-in interface files |
+| `tools` | The shared tool surface: permission decisions, the artifact store, the workspace-root receipt |
+| `tools.exec` | Command-running tool actions |
+| `tools.fs` | File tool actions |
+| `tools.web_search` | Web search tool actions |
+| `web_fetch` | Fetching web pages for the model |
+| `mcp.client` | MCP servers Gormlin connects to |
+| `browser` | The built-in browser: engine host, page bridge and browser tools |
+| `browser.webmcp` | WebMCP: pages offering tools, consent, calls and audit |
+| `computer` | Computer use |
+| `singleinstance` | Making sure one Gormlin owns a data root |
+| `teams` | Team channels, wakes and reply posting |
+| `discord` | The operator Discord gateway |
+| `palace` | The Memory palace (selecting it enables all `palace.` families) |
+| `palace.recall` | Palace recall |
+| `palace.similarity` | Palace similarity |
+| `palace.citations` | Palace citations |
+| `palace.crosslink` | Palace crosslinks |
+| `palace.backup` | Palace backups |
+| `palace.toolface` | The Palace tool face |
+| `palace.index_coverage` | Palace index coverage |
+| `review` | Review of work |
+| `dag` | DAG runs |
+| `alerts` | Alerts |
+| `heartbeat` | Heartbeats |
+| `routing` | Route pools and Auto: each decision-model request and its probabilities, Auto's members and prices, the decision model's status and download, rejections and fallback |
+| `imageimport` | Importing images |
+| `process` | Starting child processes; on macOS every start, failure and exit, by program name only |
+| `claudecode` | Claude Code setup: the consented install and the launch of its sign-in |
+| `ui` | Interface activity reported by the page |
+| `ui.events` | UI events the page sends to the host, accepted or refused |
+| `securejar` | The secure browser profile's cookie jar: counts and durations only, never cookie names, values or domains |
+| `sso` | Sign-in to the identity provider: discovery, sign-in, token checks, refresh, sign-out and each secure-browsing reach decision |
+
+<!-- recheck: cpu-decision -->
+`routing` is where to look when Auto or a pool refuses a message; see [Auto routing](auto-routing.md).
+
+## Where the logs live
+
+Everything is under the data root: `%LOCALAPPDATA%\Gormlin` on Windows, `~/.gormlin` on macOS and Linux, or the folder you gave with `--data-root`. The files are in its `logs` folder.
+
+| File | What it is |
+| --- | --- |
+| `gormlin.log.jsonl` | The main log. One JSON object per line by default. |
+| `gormlin.log.jsonl.segment-<start>-<end>.gz` | Closed, compressed pieces of the main log |
+| `cef.log`, `cef.log.1` to `cef.log.3` | The browser engine's own log, with the previous three runs kept |
+| `crash-output.txt` | This session's Go crash trace file (see Crashes below) |
+| `crash-<UTC date-time>-<session>.txt` | A previous session's crash trace, archived at the next start. The newest 5 are kept. |
+| `goroutines-<unix time>.txt` | A stack dump of every running task, written only when you ask for it |
+
+Admin, General, Logging lets you change the log's **Format** (text or json), **File path** (relative paths resolve under the data root; blank uses `logs/gormlin.log.jsonl`) and **Retention budget (MiB)**. The new sink takes over without a restart. A line under the fields says what is being written and how much is kept, and, if the saved settings could not be applied, "Saved logging settings could not be applied." with a **Retry saved logging settings** button.
+
+### How big the logs get
+
+- The active file rotates at 8 MiB.
+- Closed pieces are compressed. They are kept until the compressed total passes the retention budget (default 1 GiB, allowed 1 to 65536 MiB) or they are older than 14 days.
+- Writing is queued in memory (4096 records). If a very noisy module fills the queue, the extra records are dropped and a WARN `diag.file_sink_overflow` records how many (`dropped`). Chat and everything else keep running.
+- Rotation and cleanup write receipts, `diag.log.rotated` and `diag.log.pruned`.
+
+Gormlin never writes credentials, secret material or page and transcript bodies to the log by default.
+
+## Reading a log line
+
+Each line in the JSON log has `time`, `level`, `msg`, plus the fields below. The same records go to the terminal as `key=value` text when you start Gormlin from a shell.
+
+| Field | Meaning |
+| --- | --- |
+| `module` | The debug module that wrote it (the table above) |
+| `session_id` | Identifies this run of Gormlin. All lines from one run share it. |
+| `op_id` or `operation_id` | The operation this line belongs to. Search for it to follow one action across modules. Some receipts use `command_id` instead. |
+| `trace_id` | Groups the lines of one traced request |
+| `receipt` | `true` marks a required operation receipt, which is written even with no debug selection |
+| `effect` | What the problem means for you, in words |
+| `cause` / `error` / `error_type` | Why it happened |
+| `revision` | The configuration revision in force |
+| `generation` | The exact generation of the thing acted on, where there is one (for example `generation` on the standing conversation) |
+| `stage` | The boot or shutdown stage, on startup receipts |
+
+Timings, queue depths and target identity appear as extra fields on the lines that make a decision, with names such as `elapsed_ms`, `attempts` or `source_id`. They vary by module; use "Technical details" in Diagnostics to see all of them for a row.
+
+A WARN or ERROR line almost always has an `effect` field. Read `msg`, then `effect`, then `cause`.
+
+### Receipts you can always find
+
+Startup writes one `boot receipt` per stage, each with `receipt=true`, in this order: `diag-sinks`, the browser-engine check (`cef-gate`), `config-seed`, `homes-open`, `jobs-interrupted`, `goals-interrupted`, `standing-main`, then the window. A clean shutdown writes `shutdown receipt` at stage `shutdown-diag` (with `dropped` and `stderr_dropped` counts) and then stage `exit` with `code=0`. If you see the boot receipts but no shutdown receipt for an earlier session, that session ended abruptly. Gormlin says so itself at the next start (see Crashes).
+
+## Symptom, what the log says, what to do
+
+### Gormlin will not start
+
+An alert titled **Gormlin could not start** appears with a short stage name, the type and cause, and a `Log:` line giving the log file's path. The log has an ERROR:
+
+```
+msg="boot failed" effect=gormlin_did_not_start module=cli receipt=true stage=<stage> error_type=<type> error=<cause>
+```
+
+The process exits with code 1. The exit codes are 0 for success, 1 for a boot failure (the typed cause is printed on stderr), and 2 for a command-line mistake (a usage error or an unknown debug module).
+
+The alert's heading is the stage in plain words:
+
+| `stage` | Alert heading | What failed |
+| --- | --- | --- |
+| `diag-sinks` | Starting diagnostics | The log folder or file under the data root could not be created or opened |
+| `config-seed` | Loading configuration | The starting configuration could not be read |
+| `homes-open` | Opening the data folders | The data folders under the data root could not be opened |
+| `config-authority` | Loading settings | The settings could not be loaded |
+| `standing-main` | Opening the main conversation | The main conversation could not be opened |
+| `cef-gate` | Starting the browser engine | The browser engine is missing (see below) |
+| `user-home`, `profile-selector` | Choosing the data folder | Your home folder or the profile selector could not be resolved |
+| `cef-main-thread` | Starting the application | The application thread could not start |
+
+Other stages (`profile-adoption`, `profile-relocation`, `single-instance`, `jobs-interrupted`, `goals-interrupted`, `transcript-authority`, `diagnostic-wiring`, `window`) show the heading "Starting Gormlin"; the `stage` and `error` fields say which one. Anything that looks like a key or token in the error text is replaced with `[redacted]` in the alert.
+
+What to do: read the `error` field, fix the named folder or file (check disk space and folder permissions first), and start again. If the data root is the problem, `--data-root DIR` starts Gormlin on a different folder.
+
+If Gormlin exits with code 2 immediately, you typed a flag wrong. Read the line it printed; for `--debug` see above.
+
+### The browser engine is missing
+
+Symptom: a normal launch stops at once with the alert "Starting the browser engine". Log:
+
+```
+msg="cef gate degraded" effect=browser_unavailable_until_cef_is_present stage=cef-gate error="ERR-BROWSER-ENGINE-MISSING: <reason>"
+msg="boot failed" effect=gormlin_did_not_start stage=cef-gate ...
+```
+
+The reason usually reads `<path>\libcef.dll is unavailable` (the exact file depends on the platform). The `cef-gate` boot receipt also records `release_dir` and `engine_missing`.
+
+What to do: the engine (the `cef` folder) must sit beside the Gormlin program. Reinstall or rebuild so it is there. The same `cef` folder is needed on every launch because the browser engine runs as helper copies of the Gormlin program.
+
+Headless runs (`--no-window` and `--dump-transcript`) do not need the browser and keep working without it. In a windowed run that reaches browser setup without the engine, the log says `browser wiring degraded` with `effect=browser_unavailable_until_engine_is_present`.
+
+### The browser pane will not load pages, or I need network detail
+
+The browser engine writes its own `cef.log` in the logs folder. If a page will not load, read it together with the `browser` module (`--debug=browser`, or tick `browser` in Debug modules).
+
+To capture what the engine did on the network, start Gormlin with `--net-log=<absolute file>`, for example `--net-log=C:/logs/net.json`. The path must be absolute, ASCII, at most 1023 bytes, and inside an existing folder. The capture records Chromium's NetLog without the bytes of the traffic. The `cef.host.start` receipt names the file. `--net-log` is refused with `--no-window` and `--dump-transcript`, since they do not start the browser.
+
+### Auto or a pool will not send: Ollama is too old, off, or missing the model
+
+Auto asks a small decision model on your own machine's Ollama before it picks a model. When it cannot, the send is refused, the chat says why, and the log has a WARN `routing: decision failed` with `effect` "the send is refused and the chat says why". The status is also logged once per change as `routing: decision model status` with a `cause`.
+
+<!-- recheck: cpu-decision -->
+| `cause` | What the message says | What to do |
+| --- | --- | --- |
+| `decider_ollama_too_old` | "This machine runs Ollama X; tev1:4b-q4_K_M needs Ollama 0.40.4 or newer. Update Ollama to use Auto." | Update Ollama |
+| `decider_unreachable` | "...which could not be reached (...). Start Ollama to use Auto." | Start Ollama |
+| `decider_ollama_not_local` | "Auto asks only this machine's Ollama; the configured Ollama URL ... is not this machine. Point it at localhost to use Auto." | Set the Ollama URL (Admin, General, Memory palace, "Embedding ollama URL") to localhost |
+| `decider_model_absent` | "The decision model tev1:4b-q4_K_M is not in this machine's Ollama. Download it (...) to use Auto." | Download the decision model (Gormlin offers the download; `ollama pull tev1:4b-q4_K_M` also fetches it) |
+| `decider_digest_mismatch` | "Ollama's tev1:4b-q4_K_M is ..., not the pinned ..., so Gormlin does not ask it. Download the pinned model to use Auto." | Download the pinned model again |
+| `decider_status_unreadable` | "Ollama's model list could not be read (...)." | Check Ollama is healthy, then retry |
+| `decider_timeout`, `decider_http_status`, `decider_bad_reply`, `decider_request_failed` | The decision request timed out, returned an error status or an unreadable reply, or could not be made | Read the message in the chat; it names the question and the cause |
+
+A failed download logs WARN `routing: decision model download failed`; a started or finished one logs `routing: decision model download started` and `routing: decision model download finished`. Run with `--debug=routing` to see each decision request.
+
+The embedding side of Memory also uses Ollama. A WARN such as `ollama model facts unavailable` or `ollama request send failed` (with `effect` "turn failed") means the Ollama server answered badly or did not answer; an `owned Ollama serve process ended with an error` WARN means Gormlin started the Ollama server and it stopped, so pulls and local chat fail until it is started again.
+
+### A Claude or Codex account stops working: sign-in expired
+
+Gormlin reads the Claude sign-in that Claude Code keeps (a file, or on macOS the keychain) and refreshes it when it is close to expiring. Look for these in the log, all under module `credential`:
+
+| `msg` | Meaning |
+| --- | --- |
+| `claude sign-in refreshed` (INFO) | A refresh worked. Nothing to do. |
+| `claude sign-in refreshed by Claude Code` (INFO) | Claude Code refreshed it first; Gormlin used that one. |
+| `claude sign-in refresh failed` (WARN) | `effect`: requests through this Claude account fail until the sign-in is refreshed. `cause` names why, for example `refresh_token_unavailable`. Sign in again with Claude Code, then try again. |
+| `claude sign-in file write retry` / `claude sign-in keychain write retry` (WARN) | The refreshed token could not be saved; it is held in memory only and will be lost on restart until it is written back. Gormlin keeps retrying. Check the file's permissions, or the keychain. |
+| `credential read retried` (WARN) | A read of the credential file or keychain needed retries, so the request was delayed |
+| `message: credential resolution failed` (WARN) | The turn failed before anything was sent; nothing reached the provider. The `err` field says why. |
+| `codex token refresh did not complete` (WARN) | The ChatGPT sign-in may expire and not survive the session. Sign in to Codex again. |
+| `codex sign-in now belongs to a different ChatGPT account` (WARN) | The login on this machine changed to another ChatGPT account |
+
+### macOS keychain trouble
+
+Gormlin uses the macOS keychain for the Claude sign-in and for keys it stores. Log lines to look for:
+
+- WARN `claude sign-in keychain read failed`, `effect`: "the Claude sign-in cannot be read from the keychain; requests through this account fail". The `cause` is one of `keychain_locked` (unlock the keychain), `keychain_denied` (access was refused; allow Gormlin when macOS asks, or in Keychain Access), or `keychain_unreadable`. A `security_exit` field carries the exit code of the macOS `security` command.
+- WARN `credential.material.unprotected`, `effect` "secret kept in plaintext": the keychain could not store a key, so Gormlin kept the key instead of refusing it. The `subject` says which key (for example "provider key ..."). Admin shows the same notice as "... is stored unprotected: ... failed: ...". Fix the keychain problem and re-save the key.
+- WARN `provider material keychain item not removed`, `mcp environment keychain item not removed`, `web search keychain item not removed`: removing a key left a keychain item behind. Delete it in Keychain Access if you want it gone.
+- WARN `sso: refresh token cannot be sealed; sessions end when Gormlin exits`: you will have to sign in again at the next start.
+
+### A model shows no cost ("unpriced")
+
+Usage and limits shows "unpriced" or "estimate unavailable" when Gormlin has no usable price. Usage rows say "Unpriced because: ..." with the reasons. The log records each decision as `pricing.estimate.observed` with `decision=unpriced` and a `cause` naming the missing price categories. Related lines:
+
+- INFO `Ollama cloud pricing rate row missing`, `effect` "the request is shown unpriced": the price list has no row for that Ollama cloud model.
+- INFO `pricing estimate left a context-banded request unpriced`, `effect` "the request is shown unpriced".
+- WARN `published long-context prices unavailable; long-context requests stay unpriced`, `published pricing sources disagree; affected bands stay unpriced`, `context-banded rates have no published threshold; those bands stay unpriced`: the published price pages are incomplete or conflict, so those bands are left unpriced rather than guessed.
+- WARN `pricing refresh did not settle` or `pricing refresh status unavailable`, with `effect` "prices_not_refreshed_this_cycle": the price refresh will try again on its next cycle.
+
+An unpriced request is still counted; only its money value is missing. For a compatible host you add yourself, the price setting is on the host form: choose a price source, and "No price: spending is shown as not valued" means exactly that. In `routing`, a candidate without a price is logged as `routing: candidate unpriced`, with `effect` "left out of the cost comparison".
+
+### Gormlin vanished or the window closed by itself
+
+At the next start Gormlin checks what the last session left behind and writes receipts about it. They show in Diagnostics, Recent problems, marked "Previous session".
+
+| `msg` | Meaning |
+| --- | --- |
+| `previous session crashed` (WARN) | A Go runtime crash. The fields give the kind (`crash_kind`), message, the goroutine, the top frame and place, the old version and session, and `crash_file`: the archived trace in the logs folder. Send that file with a bug report. |
+| `previous crash report` (WARN) | A native crash of the main process, read from the operating system's report: Windows Error Reporting's "Application Error" record on Windows, a `.ips` report in `~/Library/Logs/DiagnosticReports` on macOS. It names the exception, the faulting module or thread and the top frames. Crashes of the browser engine's helper processes are named as helper crashes at INFO and are not blamed for ending the session. |
+| `previous session ended without a clean shutdown` (WARN) | Its records stop with no shutdown receipt: it was killed, lost power, or crashed in a way that left no report. `cause` is `records_stop_without_shutdown`. |
+| `previous session ended during browser input dispatch` or `previous session browser input dispatch never completed` (WARN) | The last thing it was doing was sending input to a web page |
+| `crash output unavailable` (WARN) | The crash-trace file could not be armed; a Go crash in this session would show only on stderr |
+
+Crash traces list every task (`traceback=all`), not just the one that failed, because the cause of a fatal error is often another task.
+
+### Gormlin seems stuck
+
+If the window stops responding, start it from a terminal with a dump armed:
+
+```
+gormlin --dump-goroutines-after-seconds 60
+```
+
+Sixty seconds after boot Gormlin writes `logs/goroutines-<unix time>.txt` holding the stack of every running task and logs `boot receipt` stage `goroutine-dump` with the `path`, `bytes` and `goroutines` count. Send the file with your report. Other diagnostics-only flags: `--exit-after-seconds N` closes Gormlin N seconds after boot (0 means immediately), `--no-window` runs without the window, and `--dump-transcript` prints the main conversation as JSON and exits.
+
+### Gormlin did not pick up a setting from `gormlin.json`
+
+Open Diagnostics, Storage and settings file. It shows the result of the last read, and lists any skipped key with the reason. In the log the WARN is `configuration file key skipped` (`effect`: the skipped key is not applied; the rest of the file input is). An unknown key reads `"<key>" is not a gormlin.json setting; did you mean "<key>"?`. A file that is not valid JSON reads `gormlin.json is not valid JSON at line N, column M`.
+
+### Starting a second copy
+
+One Gormlin owns each data root. A second launch for the same root hands over to the running one and prints `gormlin: launch acknowledged by the running host (root ...)`, then exits with code 0. To run two at once, give each its own `--data-root`. `--debug=singleinstance` shows the claim being made.
+
+## When you report a problem
+
+Send what the app already collected:
+
+- The build from Diagnostics, Build and host ("Copy all").
+- The rows from Recent problems around the time it happened, with their operation IDs.
+- The relevant part of `gormlin.log.jsonl`, found by searching for the operation ID. Turn on the module involved first, repeat the action, then read again.
+- Any `crash-*.txt`, `goroutines-*.txt` or `cef.log` that the sections above point to.
+
+`gormlin --version` prints the build (`gormlin version ...`).
