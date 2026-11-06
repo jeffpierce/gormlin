@@ -28,3 +28,4 @@
 .gormlinComposer__modelAction { flex: 0 0 auto; align-self: center; margin: 0 6px; padding: 4px 10px; border: 1px solid currentColor; border-radius: 4px; background: transparent; color: inherit; cursor: pointer; white-space: nowrap; }
 .gormlinComposer__modelAction[aria-disabled="true"] { opacity: 0.6; cursor: default; }
 .gormlinComposer__modelPin { position: relative; flex: 0 0 var(--target-min); width: var(--target-min); padding: 0; background: transparent; border: 0; color: inherit; cursor: pointer; }
+.gormlinComposer__modelHidden { padding: 0 var(--space-xs); }

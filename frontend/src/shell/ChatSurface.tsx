@@ -47,6 +47,7 @@ import { usePlanSurface } from './usePlanSurface';
 import { PlanSurfaceContext } from './planSurface';
 import { GoalPanel } from './GoalPanel';
 import { useActiveGoal } from './useActiveGoal';
+import { useModelPriceRefresh } from './useModelPriceRefresh';
 
 type Controller = ReturnType<typeof useConversationControllers>;
 type ModelPicker = ReturnType<typeof useComposerModelOptions>;
@@ -130,6 +131,7 @@ export function ChatSurface({
   const reportFocusObservation = (observation: ComposerFocusObservation): void => focusReporter.report({
     level: 'debug', event: 'shell.focus.observe', surface: 'shell', fields: { ...observation },
   });
+  const refreshModelPrices = useModelPriceRefresh(modelPicker.options, modelPicker.load);
   const setModelDefault = (): void => {
     if (!effectiveRouteChoice) return;
     const choice = effectiveRouteChoice;
@@ -220,7 +222,7 @@ export function ChatSurface({
         noHost={host.hostState === 'no-host'}
         selectedRouteModel={effectiveRouteChoice} preferredSelection={host.modelChoiceSource === 'agent_preference'} preferenceReason={modelPicker.preferenceReason} modelSelectionReady={modelPicker.selectedReady}
         onSetModelDefault={effectiveRouteChoice ? setModelDefault : undefined}
-        onModelChange={modelPicker.choose} modelOptions={modelPicker.options} manualRoutes={modelPicker.manualRoutes} onManualModelChoice={modelPicker.chooseManual} modelPickerBusy={modelPicker.busy} modelPickerLoading={modelPicker.loading} onOpenProviderAdmin={() => openStage('admin')} pickerPrefs={pickerPrefs}
+        onModelChange={modelPicker.choose} onModelPickerFocus={refreshModelPrices} modelOptions={modelPicker.options} manualRoutes={modelPicker.manualRoutes} onManualModelChoice={modelPicker.chooseManual} modelPickerBusy={modelPicker.busy} modelPickerLoading={modelPicker.loading} onOpenProviderAdmin={() => openStage('admin')} pickerPrefs={pickerPrefs}
         imageOutputNotice={imageNotice}
         value={host.active?.draft ?? ''}
         onValueChange={host.setDraft}
