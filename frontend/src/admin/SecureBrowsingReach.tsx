@@ -15,7 +15,8 @@ export function SecureBrowsingReach({ drafts, disabled, onChange }: {
 }) {
   const set = (index: number, next: ReachDraft) => onChange(drafts.map((item, at) => at === index ? next : item));
   return <fieldset className="secureBrowsing__reach" disabled={disabled}>
-    <legend>Reach: which sites each role may open in a secure tab</legend>
+    <legend>Reach</legend>
+    <p className="secureBrowsing__help">Which sites each role may open in a secure tab.</p>
     <p className="secureBrowsing__help">A role is an app role&apos;s <strong>Value</strong> from the identity provider. Each origin is <code>https://host</code> or <code>https://host:port</code>, one per line, with no path. A signed-in person reaches the origins of every role they hold; the identity provider&apos;s own sign-in pages are always reachable.</p>
     {drafts.length === 0 && <p className="secureBrowsing__help">No roles yet. While SSO is configured and no role lists an origin, signed-in secure tabs reach only the sign-in pages.</p>}
     {drafts.map((draft, index) => <div key={index} className="secureBrowsing__rule">
@@ -24,6 +25,6 @@ export function SecureBrowsingReach({ drafts, disabled, onChange }: {
         placeholder="https://claims.example.com" onChange={(event) => set(index, { ...draft, origins: event.target.value })} /></label>
       <button type="button" onClick={() => onChange(drafts.filter((_, at) => at !== index))}>Remove role</button>
     </div>)}
-    <button type="button" onClick={() => onChange([...drafts, { role: '', origins: '' }])}>Add role</button>
+    <button type="button" className="secureBrowsing__add" onClick={() => onChange([...drafts, { role: '', origins: '' }])}>Add role</button>
   </fieldset>;
 }

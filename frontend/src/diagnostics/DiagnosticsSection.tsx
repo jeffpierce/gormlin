@@ -3,6 +3,8 @@ import { BuildIdentityPanel } from './BuildIdentityPanel';
 import { StorageDiagnosticsPanel } from './StorageDiagnosticsPanel';
 import { DebugModulesPanel } from './DebugModulesPanel';
 import { CopyDiagnosticButton } from './CopyDiagnosticButton';
+import { plainDiagnostic } from './diagnosticPlainText';
+import { adminTime } from '../admin/adminTime';
 import './diagnostics.css';
 
 function RecentProblemsPanel({ reply, error }: { readonly reply: HostDiagnosticsReply | null; readonly error: string | null }) {
@@ -19,12 +21,14 @@ function RecentProblemsPanel({ reply, error }: { readonly reply: HostDiagnostics
 }
 function DiagnosticRow({ entry }: { readonly entry: HostDiagnosticEntry }) {
   const level = entry.level.toLocaleUpperCase();
+  const plain = plainDiagnostic(entry);
+  const technical: (readonly [string, string])[] = [...plain.technical, ...Object.entries(entry.attrs)];
   return <article className={`diagnostics__row${entry.previous_session ? ' diagnostics__row--previous' : ''}`}>
-    <div className="diagnostics__rowTop"><span className={`diagnostics__level diagnostics__level--${level.toLowerCase()}`}><span aria-hidden="true">{level === 'ERROR' ? '●' : '▲'}</span> {level}</span><time dateTime={entry.time}>{new Date(entry.time).toLocaleString()}</time><span className="diagnostics__module">{entry.module || 'module not reported'}</span>{entry.previous_session && <span className="diagnostics__previous">Previous session</span>}</div>
-    <p>{entry.message}</p>
-    {(entry.error_type || entry.cause) && <p className="diagnostics__cause">{entry.error_type}{entry.error_type && entry.cause ? ': ' : ''}{entry.cause}</p>}
+    <div className="diagnostics__rowTop"><span className={`diagnostics__level diagnostics__level--${level.toLowerCase()}`}><span aria-hidden="true">{level === 'ERROR' ? '●' : '▲'}</span> {level}</span><time dateTime={entry.time}>{adminTime(entry.time)}</time><span className="diagnostics__module">{entry.module || 'module not reported'}</span>{entry.previous_session && <span className="diagnostics__previous">Previous session</span>}</div>
+    <p>{plain.message}</p>
+    {plain.detail !== '' && <p className="diagnostics__cause">{plain.detail}</p>}
     {entry.operation_id && <div className="diagnostics__operation">Operation <code>{entry.operation_id}</code> <CopyDiagnosticButton text={entry.operation_id} label="Copy" description={`Copy operation ID ${entry.operation_id}`} /></div>}
-    {Object.keys(entry.attrs).length > 0 && <details><summary>Additional observed fields</summary><dl>{Object.entries(entry.attrs).map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl></details>}
+    {technical.length > 0 && <details><summary>Technical details</summary><dl>{technical.map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl></details>}
   </article>;
 }
 export function DiagnosticsSection({ reply, error, unseen, client, active }: { readonly reply: HostDiagnosticsReply | null; readonly error: string | null; readonly unseen: number; readonly client: import('../bridge/client').HostClient; readonly active: boolean }) {

@@ -1,6 +1,7 @@
 import type { ProviderTopologyAccount, ProviderTopologyBinding, ProviderTopologyCredential, ProviderTopology, ProviderTopologyRoute, ProviderTopologyRuntimeBinding } from '../bridge/generated/providers.gen';
 import { currentProviderTopology } from '../bridge/providerCatalog';
 import { stateFor, type PresentationState } from '../state-vocab';
+import { vendorName } from './vendorName';
 /*
  * Pure projection of the sanitized provider topology into what the Providers
  * page shows: one row per account, its models, and one state each. State is
@@ -128,7 +129,7 @@ export function providerAccountRows(view: ProviderTopology): readonly ProviderAc
         const state = !account.enabled || allDisabled ? stateFor('unavailable') : needsAttention ? stateFor('unavailable')
             : allReady ? stateFor('healthy') : stateFor('pending');
         return {
-            account, provider: view.vendors.find(item => item.vendor_id === account.vendor_id)?.label ?? providerName(routeType), kind: routeKind(routeType), payer: routes.length === 1 ? routes[0].payer : '', routes, state, models: [], ...(!account.enabled ? {
+            account, provider: vendorName(view.vendors.find(item => item.vendor_id === account.vendor_id)?.label, providerName(routeType)), kind: routeKind(routeType), payer: routes.length === 1 ? routes[0].payer : '', routes, state, models: [], ...(!account.enabled ? {
                 note: 'Account is disabled.'
             } : {})
         };

@@ -36,7 +36,7 @@
 .standingAgents__legacy button:disabled { cursor: not-allowed; opacity: .55; }
 .standingAgents__error, .standingAgents__status { padding: var(--space-md); border: 1px solid var(--color-border-default); border-radius: var(--radius-control); background: var(--color-surface-raised); }
 .standingAgents__error { border-inline-start: var(--space-md) solid var(--color-error); color: var(--color-error-text); }
-.standingAgents__status { color: var(--color-info-text); }
+.standingAgents__status { color: var(--color-text-primary); }
 .standingAgents__form input:focus-visible, .standingAgents__form select:focus-visible, .standingAgents__form textarea:focus-visible, .standingAgents__actions button:focus-visible, .standingAgents__legacy summary:focus-visible, .standingAgents__legacy button:focus-visible, .standingAgents__new:focus-visible, .standingAgents__row:focus-visible { outline: var(--focus-outline-width) solid var(--color-border-focus); outline-offset: var(--focus-outline-offset); }
 @container stage-panel (max-width: 48rem) { .standingAgents { padding: var(--space-md); } .standingAgents__header { flex-direction: column; } .standingAgents__revision { text-align: start; } .standingAgents__body { grid-template-columns: minmax(0, 1fr); } }
 @media (forced-colors: active) { .standingAgents__actions button, .standingAgents__legacy button, .standingAgents__new, .standingAgents__form input, .standingAgents__form select, .standingAgents__form textarea, .standingAgents__error, .standingAgents__status, .standingAgents__row { border-color: ButtonText; } }

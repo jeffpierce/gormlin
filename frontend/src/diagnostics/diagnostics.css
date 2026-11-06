@@ -42,3 +42,12 @@
 .diagnostics__srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); }
 .diagnostics :is(button, input, summary):focus-visible { outline: var(--focus-outline-width) solid var(--color-border-focus); outline-offset: var(--focus-outline-offset); }
 @media (forced-colors: active) { .diagnostics__sectionHead, .diagnostics__row, .diagnostics__footer, .diagnostics__modules { border-color: CanvasText; } .diagnostics__dirty--on { background: Highlight; } .diagnostics__footer button { color: ButtonText; background: ButtonFace; } }
+/* The page never scrolls sideways: grid tracks may shrink below their content and long values wrap. */
+.diagnostics__mounts { grid-template-columns: minmax(0, 1fr); }
+.diagnostics, .diagnostics__row, .diagnostics__row dl, .diagnostics__build, .diagnostics__provenance { min-width: 0; max-width: 100%; }
+.diagnostics__row details dl div, .diagnostics__build div { grid-template-columns: minmax(130px, .3fr) minmax(0, 1fr); }
+.diagnostics__row dt, .diagnostics__build dt { overflow-wrap: anywhere; }
+.diagnostics__provenance code, .diagnostics__operation code, .diagnostics__build dd { overflow-wrap: anywhere; word-break: break-word; }
+.diagnostics__row details summary { min-height: 32px; color: var(--color-text-secondary); font-size: var(--font-size-12-5); }
+/* The footer sits inside the page column; negative margins pushed it past the column and made the page scroll sideways. */
+.diagnostics__footer { bottom: 0; margin: 18px 0 0; padding: 0 12px; border-radius: var(--radius-control); }

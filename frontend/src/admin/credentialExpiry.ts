@@ -1,4 +1,5 @@
 import type { ProviderTopologyCredential } from '../bridge/generated/providers.gen';
+import { adminTime } from './adminTime';
 
 /**
  * What the Credentials row says about expiry, from what the host observed.
@@ -14,7 +15,7 @@ export function credentialExpiryText(credential: ProviderTopologyCredential, now
   if (!credential.access_expires_at) return undefined;
   const at = Date.parse(credential.access_expires_at);
   if (Number.isNaN(at)) return `Expiry unreadable: host sent ${credential.access_expires_at}`;
-  const when = new Date(at).toLocaleString();
+  const when = adminTime(credential.access_expires_at);
   return at <= now
     ? `Access token expired ${when}; it is renewed from the refresh token on next use (refresh-token expiry is not recorded)`
     : `Access token expires ${when} (refresh-token expiry is not recorded)`;

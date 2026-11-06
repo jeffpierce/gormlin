@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { HostClient, HostReady } from '../bridge/client';
 import type { PalaceAccessLevel, PalaceFaceState, PalaceToolFaceConfig } from '../bridge/configClient';
 import { adminErrorText } from './adminErrorText';
+import { adminTime } from './adminTime';
 import './PalaceToolFacesSettings.css';
 
 const levels: readonly PalaceAccessLevel[] = ['none', 'read', 'write'];
@@ -154,7 +155,7 @@ export function PalaceToolFacesSettings({ client, ready }: { readonly client: Ho
   return <section className="palaceFaces" aria-labelledby="palace-faces-heading">
     <header><h2 id="palace-faces-heading">Palace MCP faces</h2><p>Each face has its own listener and database access table. An omitted access default means read.</p></header>
     <p className="palaceFaces__notice">Validation: IDs must be unique tokens; listening addresses must be host:port and cannot collide. A face with any database resolving to “none” cannot enable the hook or palace_backup. Exact database names are preserved.</p>
-    <div className="palaceFaces__runtimeHeader"><span>{runtime ? `${runtime.composed ? 'Live runtime state' : 'No FaceSet composed this boot'} · captured ${runtime.capturedAt}` : 'Live runtime state unavailable'}. Compared with loaded configuration revision {revision}.</span><button type="button" onClick={() => void refreshRuntime(true)} disabled={refreshing || busy}>{refreshing ? 'Refreshing…' : 'Refresh saved and runtime state'}</button></div>
+    <div className="palaceFaces__runtimeHeader"><span>{runtime ? `${runtime.composed ? 'Live runtime state' : 'No FaceSet composed this boot'} · captured ${adminTime(runtime.capturedAt)}` : 'Live runtime state unavailable'}. Compared with loaded configuration revision {revision}.</span><button type="button" onClick={() => void refreshRuntime(true)} disabled={refreshing || busy}>{refreshing ? 'Refreshing…' : 'Refresh saved and runtime state'}</button></div>
     {runtimeError && <p className="palaceFaces__error" role="alert">{runtimeError} {ready?.tool_faces || ready?.tool_face ? 'Showing startup host-ready data as a labeled fallback.' : 'No startup runtime observation is available.'}</p>}
     <div className="palaceFaces__list">{draft.map((face, index) => {
       const savedFace = saved.find((item) => item.draftKey === face.draftKey);

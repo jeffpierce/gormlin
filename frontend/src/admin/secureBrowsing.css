@@ -13,7 +13,7 @@
 .secureBrowsing .secureBrowsing__primary { color: var(--color-action-primary-text); background: var(--color-action-primary-background); }
 .secureBrowsing__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); min-width: 0; }
 .secureBrowsing__copy { display: grid; grid-template-columns: minmax(8rem, 14rem) minmax(0, 1fr) auto; align-items: center; gap: var(--space-sm); min-width: 0; }
-.secureBrowsing__reach { display: flex; flex-direction: column; gap: var(--space-md); min-width: 0; margin: 0; padding: 0; border: 0; }
+.secureBrowsing__reach { display: flex; flex-direction: column; gap: var(--space-sm); min-width: 0; margin: 0; padding: 0; border: 0; }
 .secureBrowsing__rule { display: grid; grid-template-columns: minmax(10rem, 16rem) minmax(0, 1fr) auto; align-items: start; gap: var(--space-sm); min-width: 0; padding: var(--space-sm); border: 1px dashed var(--color-border-subtle); border-radius: var(--radius-control); }
 .secureBrowsing dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-xs) var(--space-md); }
 .secureBrowsing dt { color: var(--color-text-secondary); font-size: var(--font-size-12-5); }
@@ -21,3 +21,6 @@
 .secureBrowsing :is(button, input, textarea):focus-visible { outline: var(--focus-outline-width) solid var(--color-border-focus); outline-offset: var(--focus-outline-offset); }
 @container stage-panel (max-width: 640px) { .secureBrowsing__copy, .secureBrowsing__rule { grid-template-columns: minmax(0, 1fr); } }
 @media (forced-colors: active) { .secureBrowsing :is(input, textarea, button) { border-color: CanvasText; } .secureBrowsing :is(input, textarea) { color: FieldText; background: Field; } .secureBrowsing button { color: ButtonText; background: ButtonFace; } .secureBrowsing :is(button, input, textarea):focus-visible { outline-color: Highlight; } }
+/* The Reach heading is a section heading like its siblings (Sign-in, Identity provider), not a small field label. */
+.secureBrowsing .secureBrowsing__reach > legend { margin: 0; padding: 0; color: var(--color-text-primary); font-size: var(--font-size-15); font-weight: var(--font-weight-semibold); line-height: var(--line-height-heading-tight); }
+.secureBrowsing__add { align-self: flex-start; }

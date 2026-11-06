@@ -77,3 +77,14 @@
   .alertsCeilings__header { flex-direction: column; }
   .alertsCeilings__badgePreview { padding: var(--space-md); }
 }
+
+/* Alerts & Ceilings follows the Admin page pattern: the page header is the Admin one, each section is a plain h2 with its
+ * description under it, and the badge sample sits beside its words instead of in a narrow centred column. */
+.alertsCeilings__sectionTitle { border-bottom: 0; padding-bottom: 0; }
+.alertsCeilings__block { margin: 0 0 22px; padding: 0 0 18px; border-bottom: 1px solid var(--color-border-subtle); }
+.alertsCeilings .alertActivity__header { border-bottom: 0; padding-bottom: 0; }
+.alertsCeilings .alertActivity__header p { margin-top: 6px; font-size: var(--font-size-13-5); }
+.alertsCeilings__badgePreview { display: flex; margin-top: 12px; }
+.alertsCeilings__badgeExample { width: auto; flex-direction: row; align-items: center; gap: 16px; text-align: start; }
+.alertsCeilings__badgeExample > span { text-align: start; max-width: 44rem; }
+.alertsCeilings__badgeExample > strong { white-space: nowrap; }
