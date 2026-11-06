@@ -34,7 +34,7 @@ func TestSummarySourceViewsKeepIntentProseAndExactSpans(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(view.Rows) != 1 || len(view.Rows[0].User) != 2 ||
-		view.Rows[0].User[0].Text != "Please reconcile all ⟦R1⟧ constraints and the ⟦R2⟧ associated rows before calling this complete." {
+		view.Rows[0].User[0].Text != "Please reconcile all ⟦R1: 8⟧ constraints and the ⟦R2: 180⟧ associated rows before calling this complete." {
 		t.Fatalf("spans view lost the objective's prose: %s", spans)
 	}
 	want := []string{"8", "180", "CASE_A=alpha", "CASE_B=βeta"}

@@ -33,10 +33,12 @@ type RetainedSeal struct {
 	EnvelopeBytes, Limit  int
 }
 
-// SealRetainedSummary keeps exact host excerpts outside the generated prose.
-// When the narrative and every excerpt exceed the envelope bound, it keeps the
-// newest excerpts that fit and drops the oldest, adding them to prior's record.
+// SealRetainedSummary keeps exact host excerpts outside the generated prose,
+// and writes each short span's retained text inline where the narrative names
+// it. When the narrative and every excerpt exceed the envelope bound, it keeps
+// the newest excerpts that fit and drops the oldest, adding them to prior's record.
 func SealRetainedSummary(narrative string, retained []RetainedSourceExcerpt, prior *RetainedDrop) (string, RetainedSeal, error) {
+	narrative = renderNarrative(narrative, retained)
 	last := 0
 	if prior != nil {
 		last = prior.LastID

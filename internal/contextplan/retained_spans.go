@@ -14,6 +14,9 @@ import (
 type spanRetainer struct {
 	next int
 	out  []RetainedSourceExcerpt
+	// The last JSON "text" string seen (keyed by source, part and pointer), so
+	// a sibling "data" copy of it is not retained twice.
+	textKey, textValue string
 }
 
 func retainedPlaceholder(id int) string {
@@ -45,7 +48,7 @@ func (r *spanRetainer) text(text, source, part string) string {
 func (r *spanRetainer) keep(source, part, text string) string {
 	r.next++
 	r.out = append(r.out, RetainedSourceExcerpt{ID: r.next, Source: source, Part: part, Text: text})
-	return retainedPlaceholder(r.next)
+	return renderPlaceholder(r.next, text)
 }
 
 type textSpan struct{ start, end int }
@@ -130,6 +133,12 @@ func (r *spanRetainer) walkJSON(decoder *json.Decoder, out *bytes.Buffer, source
 				writeJSONString(out, name)
 				out.WriteByte(':')
 				child = pointer + "/" + strings.NewReplacer("~", "~0", "/", "~1").Replace(name)
+				if name == "data" && r.textKey == source+"|"+part+pointer+"/text" {
+					if err = r.dataOnce(decoder, out, source, part, child); err != nil {
+						return err
+					}
+					continue
+				}
 			}
 			if err = r.walkJSON(decoder, out, source, part, child); err != nil {
 				return err
@@ -140,7 +149,11 @@ func (r *spanRetainer) walkJSON(decoder *json.Decoder, out *bytes.Buffer, source
 		}
 		out.WriteByte(closing)
 	case string:
-		writeJSONString(out, r.text(value, source, part+"json:"+pointer+";"))
+		view := r.text(value, source, part+"json:"+pointer+";")
+		if strings.HasSuffix(pointer, "/text") {
+			r.textKey, r.textValue = source+"|"+part+pointer, value
+		}
+		writeJSONString(out, view)
 	case json.Number:
 		writeJSONString(out, r.keep(source, part+"json:"+pointer, value.String()))
 	case bool:
@@ -154,4 +167,21 @@ func (r *spanRetainer) walkJSON(decoder *json.Decoder, out *bytes.Buffer, source
 func writeJSONString(out *bytes.Buffer, s string) {
 	raw, _ := json.Marshal(s)
 	out.Write(raw)
+}
+
+// dataOnce reads a "data" value after its sibling "text". When both hold the
+// same JSON (an exec result carries its JSON both ways) it writes a note in
+// its place, so the copy is retained once; a different value is walked.
+func (r *spanRetainer) dataOnce(decoder *json.Decoder, out *bytes.Buffer, source, part, pointer string) error {
+	var raw json.RawMessage
+	if err := decoder.Decode(&raw); err != nil {
+		return err
+	}
+	if sameJSON(raw, r.textValue) {
+		writeJSONString(out, "same JSON as text")
+		return nil
+	}
+	inner := json.NewDecoder(bytes.NewReader(raw))
+	inner.UseNumber()
+	return r.walkJSON(inner, out, source, part, pointer)
 }

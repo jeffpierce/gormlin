@@ -40,10 +40,10 @@ func TestRetainedSourceLiftsOnlyExactSpansAndLeavesReasoningForSummary(t *testin
 	if err := json.Unmarshal(source.Rows[0], &entry); err != nil {
 		t.Fatal(err)
 	}
-	if len(entry.User) != 2 || entry.User[0].Text != "⟦R1⟧ — exact shared observation\r\n⟦R2⟧ — exact shared observation\n" {
+	if len(entry.User) != 2 || entry.User[0].Text != "⟦R1: CASE_A=alpha⟧ — exact shared observation\r\n⟦R2: CASE_B=βeta⟧ — exact shared observation\n" {
 		t.Fatalf("record view = %q", entry.User[0].Text)
 	}
-	if entry.User[1].Text != "I was reasoning about item ⟦R3⟧; this is still user text." {
+	if entry.User[1].Text != "I was reasoning about item ⟦R3: 314⟧; this is still user text." {
 		t.Fatalf("prose around one number was not kept in place: %q", entry.User[1].Text)
 	}
 	if len(entry.Assistant) != 1 || entry.Assistant[0].Text != reasoning || entry.Assistant[0].Type != "reasoning" {
@@ -121,7 +121,7 @@ func TestRetainedSourceWalksQuotedToolBlocksByField(t *testing.T) {
 		t.Fatalf("tool block view is not JSON: %v", err)
 	}
 	// The block's keys are in its JSON order: content, is_error, tool_call_id.
-	if view.Result.CallID != "⟦R3⟧" || view.Result.Content.Blocks[0].Text != `{"exit_code":"⟦R1⟧","stdout":"⟦R2⟧\n","status":"completed"}` {
+	if view.Result.CallID != "⟦R3: call_9f3a⟧" || view.Result.Content.Blocks[0].Text != `{"exit_code":"⟦R1: 0⟧","stdout":"⟦R2⟧\n","status":"completed"}` {
 		t.Fatalf("tool block fields were not retained by field: %s", turns[0].Quoted[0].Text)
 	}
 	got := []RetainedSourceExcerpt{}
@@ -173,7 +173,7 @@ func TestRetainedSourceHostSealCarriesAndModelJSONCannotSelfQualify(t *testing.T
 	if err := json.Unmarshal([]byte(priorCycle), &prior); err != nil {
 		t.Fatal(err)
 	}
-	if prior["prior_summary"] != "summary narrative ⟦R1⟧" || !strings.Contains(priorCycle, `value ⟦R2⟧`) {
+	if prior["prior_summary"] != "summary narrative ⟦R1⟧" || !strings.Contains(priorCycle, `value ⟦R2: 42⟧`) {
 		t.Fatalf("summarizer received envelope or stale ids: %s", priorCycle)
 	}
 	_, legacy, _, err := prepareRetainedSource(sourceFixture(t, sealed, []any{}), false)
