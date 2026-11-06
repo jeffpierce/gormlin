@@ -31,6 +31,7 @@ function configsForSave(rows: readonly Draft[]): MCPServerPatch[] {
     const common = { name: row.name, enabled: row.enabled, transport: row.transport };
     if (row.transport === 'stdio') return { ...common, command: row.command ?? '', arguments: row.argumentsText === '' ? [] : row.argumentsText.split(/\r?\n/),
       ...(row.working_directory ? { working_directory: row.working_directory } : {}), environment_from: pairs(row.environmentFromText, 'Environment sources'),
+      ...(row.hidden_tools?.length ? { hidden_tools: row.hidden_tools } : {}),
       ...(row.sandbox ? { sandbox: row.sandbox.mode === 'container' ? { mode: 'container', image: row.sandbox.image ?? '' } : { mode: 'os' } } : {}) };
     return { ...common, url: row.url ?? '', header_environment: pairs(row.headersText, 'Header sources'),
       ...(row.bearer_token_environment ? { bearer_token_environment: row.bearer_token_environment } : {}),

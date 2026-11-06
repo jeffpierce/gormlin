@@ -25,6 +25,7 @@ func cloneMCPServers(servers []seam.MCPServerConfig) []seam.MCPServerConfig {
 	for i, server := range servers {
 		out[i] = server
 		out[i].Arguments = cloneStrings(server.Arguments)
+		out[i].HiddenTools = cloneStrings(server.HiddenTools)
 		out[i].Environment = cloneStringMap(server.Environment)
 		out[i].EnvironmentFrom = cloneStringMap(server.EnvironmentFrom)
 		out[i].HeaderEnvironment = cloneStringMap(server.HeaderEnvironment)
@@ -159,6 +160,14 @@ func validateMCPServers(servers []seam.MCPServerConfig) error {
 		seen[server.Name] = struct{}{}
 		if len(server.Arguments) > 128 {
 			return fmt.Errorf("MCP server %q has more than 128 argv entries", server.Name)
+		}
+		if len(server.HiddenTools) > 128 {
+			return fmt.Errorf("MCP server %q hides more than 128 tools", server.Name)
+		}
+		for _, hidden := range server.HiddenTools {
+			if strings.TrimSpace(hidden) == "" || len(hidden) > 128 {
+				return fmt.Errorf("MCP server %q has a blank or overlong hidden tool name", server.Name)
+			}
 		}
 		if err := validateMCPEnvironment(server); err != nil {
 			return err

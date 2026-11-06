@@ -47,6 +47,10 @@ func (l Layout) ServerConfig(s Settings) (seam.MCPServerConfig, error) {
 	return seam.MCPServerConfig{
 		Name: ServerName, Enabled: true, ReadOnly: true, Transport: seam.MCPTransportStdio,
 		Command: node, Arguments: append([]string{l.Entry()}, scopeArgs()...),
-		WorkingDirectory: l.Root, Environment: l.serverEnv(s),
+		WorkingDirectory: l.Root, Environment: l.serverEnv(s), HiddenTools: accountTools,
 	}, nil
 }
+
+// accountTools are the server's own sign-in and account tools. Admin owns the
+// account, so agents never see them: a logout call would sign the user out.
+var accountTools = []string{"login", "logout", "verify-login", "list-accounts", "select-account", "remove-account"}

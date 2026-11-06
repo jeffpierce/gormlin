@@ -31,6 +31,7 @@ type runtimeSession struct {
 	catalog         []seam.MCPRemoteTool
 	catalogStale    bool
 	catalogCause    string
+	hidden          map[string]bool
 	resolvedCommand string
 	processID       int
 	stderr          *stderrTail
@@ -112,6 +113,7 @@ func (s *runtimeSession) refreshCatalog(ctx context.Context) error {
 	cursor := ""
 	seen := map[string]bool{}
 	totalBytes := 0
+	hiddenCount := 0
 	for page := 0; page < maxCatalogPages; page++ {
 		token := uuid.NewString()
 		params := &mcp.ListToolsParams{Meta: mcp.Meta{"progressToken": token}, Cursor: cursor}
@@ -141,6 +143,10 @@ func (s *runtimeSession) refreshCatalog(ctx context.Context) error {
 				s.markCatalogStale(errors.New("malformed catalog descriptor"))
 				return errors.New("MCP catalog contains a malformed descriptor")
 			}
+			if s.hidden[tool.Name] {
+				hiddenCount++
+				continue
+			}
 			totalBytes += len(descriptor)
 			if totalBytes > maxCatalogBytes {
 				s.markCatalogStale(errors.New("catalog exceeds retention bound"))
@@ -151,6 +157,9 @@ func (s *runtimeSession) refreshCatalog(ctx context.Context) error {
 		if pageResult.NextCursor == "" {
 			s.mu.Lock()
 			s.catalog = next
+			if hiddenCount > 0 {
+				logHiddenTools(s, hiddenCount, len(next))
+			}
 			s.catalogStale = false
 			s.catalogCause = ""
 			s.mu.Unlock()
@@ -239,7 +248,7 @@ func openRuntime(ctx, ownerCtx context.Context, cfg seam.MCPServerConfig, operat
 	if command != nil && command.Process != nil {
 		processID = command.Process.Pid
 	}
-	s := &runtimeSession{client: cs, observer: obs, ctx: baseCtx, cancel: cancel, generation: generation, configRevision: revision, resolvedCommand: resolved, processID: processID, stderr: stderr, protocolVersion: version, closeTransport: closeTransport, changed: changed, serverName: cfg.Name, done: make(chan struct{})}
+	s := &runtimeSession{client: cs, observer: obs, ctx: baseCtx, cancel: cancel, generation: generation, configRevision: revision, resolvedCommand: resolved, processID: processID, stderr: stderr, protocolVersion: version, closeTransport: closeTransport, changed: changed, serverName: cfg.Name, hidden: hiddenSet(cfg.HiddenTools), done: make(chan struct{})}
 	runtime.Store(s)
 	catalogCtx, stopCatalog := context.WithTimeout(baseCtx, 30*time.Second)
 	defer stopCatalog()

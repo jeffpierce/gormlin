@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"time"
 )
@@ -36,16 +35,9 @@ func (l Layout) installedVersion() (string, bool) {
 // install writes the embedded project and runs npm ci: lockfile versions only,
 // every package's sha512 verified, install scripts off, nothing global and no
 // administrator rights (the project lives in the user's own folder).
-func (l Layout) install(ctx context.Context, log *slog.Logger, op string) error {
+func (l Layout) install(ctx context.Context, log *slog.Logger, op string, tc toolchain) error {
 	if !bytes.Contains(lockFile, []byte(PackageIntegrity)) {
 		return errors.New("lock_integrity_mismatch: the embedded lockfile does not carry the pinned package's integrity")
-	}
-	npm, err := exec.LookPath("npm")
-	if err != nil {
-		return errors.New("npm_not_found: install Node.js 18 or newer (it includes npm), then try again")
-	}
-	if _, err := exec.LookPath("node"); err != nil {
-		return errors.New("node_not_found: install Node.js 18 or newer, then try again")
 	}
 	if err := l.ensure(); err != nil {
 		return fmt.Errorf("layout_failed: %w", err)
@@ -56,10 +48,11 @@ func (l Layout) install(ctx context.Context, log *slog.Logger, op string) error 
 		}
 	}
 	log.Info("ms365 install starting", "module", "mcp.ms365", "operation_id", op, "version", Version, "pkg_dir", l.Pkg,
+		"npm", tc.npm, "node", tc.node, "path_source", tc.pathSource,
 		"decision", "npm ci --ignore-scripts from the embedded lockfile")
 	ictx, cancel := context.WithTimeout(ctx, installTimeout)
 	defer cancel()
-	res := runChild(ictx, l.Pkg, npm, []string{"ci", "--ignore-scripts", "--no-audit", "--no-fund", "--loglevel=error"},
+	res := runChild(ictx, l.Pkg, tc.npm, []string{"ci", "--ignore-scripts", "--no-audit", "--no-fund", "--loglevel=error"},
 		helperEnv("npm_config_update_notifier=false"))
 	if res.err != nil || res.exit != 0 {
 		cause := fmt.Sprintf("npm_ci_failed: exit %d: %s", res.exit, redactLine(lastLine(res.stderr)))

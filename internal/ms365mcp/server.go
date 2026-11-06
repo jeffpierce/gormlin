@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"os/exec"
 	"sort"
 	"strings"
 	"time"
@@ -17,9 +16,9 @@ import (
 // host, not an agent, runs it) with the same environment and scope flags as
 // the running server, so a sign-in lands in the cache the server reads.
 func (m *Manager) runServer(ctx context.Context, timeout time.Duration, flag string) childResult {
-	node, err := exec.LookPath("node")
+	tc, err := m.resolveToolchain(false)
 	if err != nil {
-		return childResult{exit: -1, err: errors.New("node_not_found: install Node.js 18 or newer")}
+		return childResult{exit: -1, err: err}
 	}
 	cctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -27,7 +26,7 @@ func (m *Manager) runServer(ctx context.Context, timeout time.Duration, flag str
 	if flag == "--login" {
 		args = append(args, "--auth-browser")
 	}
-	return runChild(cctx, m.layout.Root, node, args, helperEnv(envList(m.layout.serverEnv(m.settings))...))
+	return runChild(cctx, m.layout.Root, tc.node, args, helperEnv(envList(m.layout.serverEnv(m.settings))...))
 }
 
 type loginReport struct {

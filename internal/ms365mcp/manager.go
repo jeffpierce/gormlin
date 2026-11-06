@@ -25,14 +25,15 @@ type Manager struct {
 	log    *slog.Logger
 	life   context.Context
 
-	mu       sync.Mutex
-	settings Settings
-	scopes   []string
-	state    string
-	account  string
-	cause    string
-	cancelIn context.CancelFunc // non-nil while a sign-in helper runs
-	op       string
+	mu        sync.Mutex
+	settings  Settings
+	scopes    []string
+	state     string
+	account   string
+	cause     string
+	cancelIn  context.CancelFunc // non-nil while a sign-in helper runs
+	envSource func() string
+	op        string
 }
 
 var _ seam.MS365Gateway = (*Manager)(nil)
@@ -90,7 +91,13 @@ func (m *Manager) configureLocked(ctx context.Context, req seam.MS365ActionReque
 		return seam.MS365Status{}, err
 	}
 	if _, ok := m.layout.installedVersion(); !ok {
-		if err := m.layout.install(ctx, m.log, op); err != nil {
+		tc, terr := m.resolveToolchain(true)
+		if terr != nil {
+			m.log.Warn("ms365 install refused", "module", "mcp.ms365", "operation_id", op, "cause", terr.Error())
+			m.state, m.cause = "error", terr.Error()
+			return m.snapshotLocked(), terr
+		}
+		if err := m.layout.install(ctx, m.log, op, tc); err != nil {
 			m.state, m.cause = "error", err.Error()
 			return m.snapshotLocked(), err
 		}

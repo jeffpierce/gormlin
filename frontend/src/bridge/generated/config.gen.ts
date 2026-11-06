@@ -223,6 +223,7 @@ export interface MCPServerPatch {
   readonly environment_from?: Readonly<Record<string, string>>;
   readonly header_environment?: Readonly<Record<string, string>>;
   readonly bearer_token_environment?: string;
+  readonly hidden_tools?: readonly string[];
   readonly sandbox?: MCPSandbox;
   readonly preserve_url?: boolean;
 }
@@ -240,6 +241,7 @@ export interface MCPServerView {
   readonly environment_from?: Readonly<Record<string, string>>;
   readonly header_environment?: Readonly<Record<string, string>>;
   readonly bearer_token_environment?: string;
+  readonly hidden_tools?: readonly string[];
   readonly sandbox?: MCPSandbox;
   readonly environment_keys?: readonly string[];
   readonly url_redacted?: boolean;
