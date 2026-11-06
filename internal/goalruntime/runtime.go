@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/goals"
@@ -39,32 +38,13 @@ type Runtime struct {
 	stopEffectsContext       func(context.Context) (context.Context, func())
 	kickoff                  func(context.Context, seam.GoalReceipt, seam.GoalCommandContext) error
 	runs                     seam.GoalRunLister
+	tag                      jobTagDeps
 }
 
 // SetRunLister connects the Jobs run list shown on goal views.
 func (r *Runtime) SetRunLister(lister seam.GoalRunLister) {
 	if r != nil {
 		r.runs = lister
-	}
-}
-
-// attachRuns fills each view's Runs from the Jobs store. A failed list leaves
-// the runs empty and logs the cause; goal state never depends on it.
-func (r *Runtime) attachRuns(ctx context.Context, page *seam.GoalReadReply) {
-	for i := range page.Goals {
-		page.Goals[i].Runs = []seam.GoalRunRef{}
-		if r.runs == nil || page.Goals[i].HistoryOmitted {
-			continue
-		}
-		runs, more, err := r.runs.ListGoalRuns(ctx, page.Goals[i].GoalID, seam.MaxGoalRuns)
-		if err != nil {
-			slog.Warn("goal runs not listed", "module", "goals", "goal_id", page.Goals[i].GoalID, "cause", err.Error(), "effect", "goal shown without its runs")
-			continue
-		}
-		if runs != nil {
-			page.Goals[i].Runs = runs
-		}
-		page.Goals[i].RunsMore = more
 	}
 }
 
@@ -94,6 +74,7 @@ func (r *Runtime) SetGoalDAGRunReader(reader seam.GoalDAGRunReader) {
 		if lister, ok := reader.(seam.GoalRunLister); ok {
 			r.runs = lister
 		}
+		r.tag.runs, _ = reader.(seam.GoalRunTagger)
 	}
 }
 

@@ -64,7 +64,7 @@ func (s *Store) ListGoalRuns(ctx context.Context, goalID seam.OpaqueID, limit in
 				continue
 			}
 			stamp, _ := time.Parse(time.RFC3339Nano, r.CreatedAt)
-			found = append(found, seam.GoalRunRef{RunID: r.RunID, Title: r.Title, State: r.State, CreatedAt: stamp.UTC()})
+			found = append(found, seam.GoalRunRef{RunID: r.RunID, Title: r.Title, State: r.State, CreatedAt: stamp.UTC(), Tagged: r.GoalTagOperationID != ""})
 		}
 		return nil
 	})

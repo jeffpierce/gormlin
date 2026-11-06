@@ -1,8 +1,22 @@
 package alerts
 
-// holdNotice is the one mapping from a held run's cause to the words the
-// operator sees: the OS toast reads it directly and the in-app notice reads it
-// from the event's notice fields, so the two cannot drift apart.
+import "github.com/jeffpierce/gormlin/internal/seam"
+
+// noticeText is the one mapping from an event that waits on the operator to
+// the words the operator sees: the OS toast reads it directly and the in-app
+// notice reads it from the event's notice fields, so the two cannot drift
+// apart. Other kinds have no host-worded notice.
+func noticeText(event seam.AlertEvent) (title, body string) {
+	switch event.EventKind {
+	case seam.AlertTaskHolding:
+		return holdNotice(event.Reason)
+	case seam.AlertGoalBlocked:
+		return goalBlockedNotice(event.Reason)
+	}
+	return "", ""
+}
+
+// holdNotice words a held run by its cause.
 func holdNotice(cause string) (title, body string) {
 	switch cause {
 	case "blocked_by_failed_tasks":
@@ -13,4 +27,12 @@ func holdNotice(cause string) (title, body string) {
 		return "Gormlin needs a ruling", "A worker is waiting for your answer. Open the Board to reply."
 	}
 	return "Gormlin needs a ruling", "A task is parked on a hold. Open Gormlin to review the saved evidence."
+}
+
+// goalBlockedNotice words a blocked goal: its text is the blocker's cause.
+func goalBlockedNotice(cause string) (title, body string) {
+	if cause == "" {
+		cause = "A goal stopped continuing; it waits for you to resume or stop it."
+	}
+	return "A goal is blocked", cause
 }

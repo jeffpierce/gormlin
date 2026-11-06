@@ -26,7 +26,7 @@ type Store struct {
 	deliveries map[string]*deliveryState
 	discord    map[string]*discordPin
 	attempts   map[string]*discordAttempt
-	derived    func(context.Context) []seam.AlertEvent
+	derived    []func(context.Context) []seam.AlertEvent
 	// loadOnce folds the alert delivery home (alerts/<YYYY-MM>.jsonl) into
 	// deliveries and discord at the first prime.
 	loadOnce sync.Once
@@ -50,7 +50,7 @@ func defaultEnabled(kind seam.AlertEventKind, channel seam.AlertChannel) bool {
 		return true
 	}
 	if channel == seam.AlertOSToast {
-		return kind == seam.AlertTaskHolding || kind == seam.AlertCeilingReached || kind == seam.AlertSessionBudget || kind == seam.AlertAgentNotify
+		return kind == seam.AlertTaskHolding || kind == seam.AlertCeilingReached || kind == seam.AlertSessionBudget || kind == seam.AlertAgentNotify || kind == seam.AlertGoalBlocked
 	}
 	return kind == seam.AlertTaskHolding || kind == seam.AlertCeilingReached || kind == seam.AlertTaskFailed || kind == seam.AlertDAGComplete
 }

@@ -31,6 +31,7 @@ type runDoc struct {
 	CallerToolCallID   string                      `json:"caller_tool_call_id,omitempty"`
 	GoalID             seam.OpaqueID               `json:"goal_id,omitempty"`
 	GoalRevision       uint64                      `json:"goal_revision,omitempty"`
+	GoalTagOperationID string                      `json:"goal_tag_operation_id,omitempty"` // the tool call operation that tagged the running run with its goal; empty when submitted under it
 	StopRequested      bool                        `json:"stop_requested,omitempty"`
 	Workspace          *seam.DAGRunWorkspace       `json:"workspace,omitempty"`
 	Isolation          string                      `json:"isolation,omitempty"`     // "", "worktree" or "none": decided once at the first admission

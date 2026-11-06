@@ -1,5 +1,6 @@
 import type { GoalAction, GoalView } from '../bridge/generated/goals.gen';
 import { GoalAccountingPanel } from './GoalAccountingPanel';
+import { GoalRuns } from './GoalRuns';
 import { hasOllamaVendor, OLLAMA_RATE_PROVENANCE } from '../usage/usageOllamaProvenance';
 
 interface Props {
@@ -52,6 +53,7 @@ export function GoalCard({ goal, busy, onEdit, onReopen, onEfficiency, onAction 
     {latestProgress && <p>Progress: {latestProgress.summary}</p>}
     {completion && <p className="goals__completion">Completion: {completion.summary}</p>}
     <p>Budget: {budgetSummary(goal)}</p>
+    <GoalRuns runs={goal.runs ?? []} runsMore={goal.runs_more === true} />
     {goal.blocker && <p className="goals__cause">{goal.blocker.kind}: {goal.blocker.cause}{goal.blocker.missing_coverage?.length ? ` · Missing: ${goal.blocker.missing_coverage.join(', ')}` : ''}</p>}
     {goal.target.chain_state !== 'current' && <p className="goals__cause">Target {goal.target.chain_state}{goal.target.chain_reason ? `: ${goal.target.chain_reason}` : ''}</p>}
     <GoalAccountingPanel live={goal.accounting} snapshots={goal.completion_accounting} />

@@ -67,6 +67,8 @@ export function useWorkspacePanels({ host, usage, enabled, activeSurface, onSele
   const onOpenAlertEvent = (event: AlertEvent) => {
     if (event.policy_park_id) { onOpenPolicyPark(event.policy_park_id); return; }
     if (panels.onOpenAlertRun(event)) return;
+    // A blocked goal opens its conversation, whose goal panel shows the cause with Resume and Stop.
+    if (event.event_kind === 'goal:blocked' && event.conversation_id) { void onOpenConversation(event.conversation_id); return; }
     onOpenAdmin('alerts');
     requestAnimationFrame(() => { const target = document.getElementById(event.event_kind === 'tokens:ceiling_reached' ? 'alerts-ceilings-heading-table' : 'alert-activity-heading'); target?.focus({ preventScroll: true }); target?.scrollIntoView({ block: 'start' }); });
   };

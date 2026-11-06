@@ -354,6 +354,8 @@ export interface GoalRunRef {
   readonly title: string;
   readonly state: string;
   readonly created_at: string;
+  readonly kind?: string;
+  readonly tagged?: boolean;
 }
 
 export interface GoalSpec {

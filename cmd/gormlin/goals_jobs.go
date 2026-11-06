@@ -32,14 +32,16 @@ func composeGoalChildJobs(lifetime context.Context, jobs *jobcontrol.Authority, 
 		return recoverContinuations
 	}
 	jobs.SetAdmissionLink(goalChildJobLink(goals))
-	jobs.SetTerminalObserver(func(job seam.JobRecord) {
+	observeEnd := func(job seam.JobRecord) {
 		ctx, cancel := context.WithTimeout(lifetime, goalChildJobTimeout)
 		defer cancel()
 		if err := goals.ObserveChildJobTerminal(ctx, lifetime, store, job, selectRoute); err != nil && lifetime.Err() == nil {
 			log.Warn("goal child job terminal observation failed", "effect", "goal_not_advanced_by_that_job_result", "module", "goals", "job_id", job.JobID,
 				"job_attempt_id", job.JobAttemptID, "outcome", job.Outcome, "cause", err.Error())
 		}
-	})
+	}
+	jobs.SetTerminalObserver(observeEnd)
+	goals.SetCommandJobTagging(commandJobLookup(jobs), observeEnd)
 	read := func(ctx context.Context, target seam.JobTarget) (seam.JobRecord, bool, error) {
 		record, err := jobs.Store.Get(ctx, target)
 		var coded interface{ JobErrorCode() seam.Code }
@@ -77,5 +79,24 @@ func goalChildJobLink(goals *goalruntime.Runtime) jobcontrol.AdmissionLink {
 			return errors.New("job goal inheritance differs from the accepted parent snapshot")
 		}
 		return nil
+	}
+}
+
+// commandJobLookup reads a command job by the job id alone, for a goal tag. A
+// job store without that read, or an id no command job has, finds nothing.
+func commandJobLookup(jobs *jobcontrol.Authority) goalruntime.CommandJobLookup {
+	lookup, ok := jobs.Store.(interface {
+		Lookup(context.Context, seam.OpaqueID) (seam.JobRecord, error)
+	})
+	return func(ctx context.Context, id seam.OpaqueID) (seam.JobRecord, bool, error) {
+		if !ok {
+			return seam.JobRecord{}, false, nil
+		}
+		record, err := lookup.Lookup(ctx, id)
+		var coded interface{ JobErrorCode() seam.Code }
+		if errors.As(err, &coded) && coded.JobErrorCode() == seam.CodeJobMissing {
+			return seam.JobRecord{}, false, nil
+		}
+		return record, err == nil, err
 	}
 }

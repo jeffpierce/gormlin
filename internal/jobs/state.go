@@ -16,6 +16,19 @@ func (s *Store) Get(_ context.Context, target seam.JobTarget) (seam.JobRecord, e
 	return b.Record, err
 }
 
+// Lookup reads one command job by its job id alone, for a caller that holds
+// only the id an agent saw (a goal tag); the record names its attempt. A job
+// file of another kind is missing here.
+func (s *Store) Lookup(_ context.Context, id seam.OpaqueID) (seam.JobRecord, error) {
+	if id == "" {
+		return seam.JobRecord{}, jobErr(seam.CodeJobInvalid, "job id is required")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b, err := s.load(seam.JobTarget{JobID: id})
+	return b.Record, err
+}
+
 // Settle writes the terminal evidence. A job that is already terminal keeps
 // its first evidence. A detached foreground job's parent is told through the
 // in-process result outbox once the file is written.
