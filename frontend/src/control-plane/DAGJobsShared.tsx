@@ -25,7 +25,7 @@ export const indicator = (state: string): PresentationState => {
 };
 
 export const runStateLabel = (state: string): string => {
-  const label = ({ pending: 'Pending', planning: 'Planning', awaiting_approval: 'Awaiting approval', running: 'Running', complete: 'Complete', completed: 'Complete', failed: 'Failed', canceled: 'Cancelled', cancelled: 'Cancelled' } as Record<string, string>)[state];
+  const label = ({ pending: 'Pending', planning: 'Planning', awaiting_approval: 'Awaiting approval', held: 'Held', interrupted: 'Interrupted', running: 'Running', complete: 'Complete', completed: 'Complete', failed: 'Failed', canceled: 'Cancelled', cancelled: 'Cancelled' } as Record<string, string>)[state];
   return label ?? (state || 'No state');
 };
 
