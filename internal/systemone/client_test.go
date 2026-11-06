@@ -31,7 +31,7 @@ func (f *fakeOllama) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/api/version":
 		_, _ = io.WriteString(w, `{"version":"`+f.version+`"}`)
 	case "/api/tags", "/api/ps":
-		tev1 := `,{"name":"tev1:0.8b-q8_0","model":"tev1:0.8b-q8_0","digest":"` + f.digest + `"}`
+		tev1 := `,{"name":"tev1:4b-q4_K_M","model":"tev1:4b-q4_K_M","digest":"` + f.digest + `"}`
 		if f.digest == "" {
 			tev1 = ""
 		}
@@ -62,7 +62,7 @@ func (f *fakeOllama) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-const pinnedHex = "abc31fdb0bf52506cc47091145ac19c4cfb509b73a6841789324f9e32200c099"
+const pinnedHex = "608e3a13eec386ad34b657b1dcefe89e98c489f0cd6a3287ac2bb613db2f93da"
 
 func clientFor(t *testing.T, f *fakeOllama) *Client {
 	t.Helper()
@@ -73,13 +73,13 @@ func clientFor(t *testing.T, f *fakeOllama) *Client {
 
 // The tier reply below is Tev1's live answer to Jeff's remark "This will either
 // blow up spectacularly, or be AMAZING." (2026-11-05 20:49): level 2 alone.
-const remarkTier = `{"model":"tev1:0.8b-q8_0","answers":{"tier":{"type":"score","score":2.2,"legend":{},"probabilities":{"0":0.018,"1":0.05,"2":0.644,"3":0.288},"confidence":0.64}}}`
+const remarkTier = `{"model":"tev1:4b-q4_K_M","answers":{"tier":{"type":"score","score":2.2,"legend":{},"probabilities":{"0":0.018,"1":0.05,"2":0.644,"3":0.288},"confidence":0.64}}}`
 
 // effortReply is a score answer over the four efforts, high the most likely.
-const effortReply = `{"model":"tev1:0.8b","answers":{"effort":{"type":"score","score":2.1,"probabilities":{"0":0.07,"1":0.37,"2":0.4,"3":0.16},"confidence":0.4}}}`
+const effortReply = `{"model":"tev1:4b-q4_K_M","answers":{"effort":{"type":"score","score":2.1,"probabilities":{"0":0.07,"1":0.37,"2":0.4,"3":0.16},"confidence":0.4}}}`
 
 func workReply(p string) string {
-	return `{"model":"tev1:0.8b-q8_0","answers":{"work":{"type":"noul","noul":` + p + `}},"usage":{"input_tokens":148,"output_tokens":0}}`
+	return `{"model":"tev1:4b-q4_K_M","answers":{"work":{"type":"noul","noul":` + p + `}},"usage":{"input_tokens":148,"output_tokens":0}}`
 }
 
 func TestDecideAsksTheWorkGateTheScoreAndTheEffortInThreeRequests(t *testing.T) {

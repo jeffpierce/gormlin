@@ -115,10 +115,10 @@ type Verdict struct {
 	WorkLatencyMS   int64
 	TierLatencyMS   int64
 	EffortLatencyMS int64
-	TimeoutMS     int64
-	ModelLoaded   bool
-	Model         string
-	Digest        string
+	TimeoutMS       int64
+	ModelLoaded     bool
+	Model           string
+	Digest          string
 }
 
 // DecisionRule names LevelFor in receipts; Gate says which part decided.

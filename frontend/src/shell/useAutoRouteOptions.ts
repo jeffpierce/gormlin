@@ -51,7 +51,7 @@ function rereadMs(view: RouteAutoView | undefined, selected: boolean): number | 
   return selected && !view.decider.ready ? 10000 : undefined;
 }
 
-const megabytes = (bytes: number) => `${Math.floor(bytes / 1_000_000)} MB`;
+const downloadSize = (bytes: number) => (bytes >= 1_000_000_000 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.floor(bytes / 1_000_000)} MB`);
 
 function downloadAction(decider: RouteDeciderStatus, start: () => void): ComposerModelRowAction | undefined {
   const pull = decider.pull;
@@ -59,7 +59,7 @@ function downloadAction(decider: RouteDeciderStatus, start: () => void): Compose
     const done = pull.total_bytes ? ` ${Math.floor(((pull.completed_bytes ?? 0) * 100) / pull.total_bytes)}%` : '';
     return { label: `Downloading ${decider.model}… ${pull.status ?? ''}${done}`.trim(), busy: true, run: () => undefined };
   }
-  return decider.can_download ? { label: `Download ${decider.model} (${megabytes(decider.download_bytes)})`, run: start } : undefined;
+  return decider.can_download ? { label: `Download ${decider.model} (${downloadSize(decider.download_bytes)})`, run: start } : undefined;
 }
 
 function levelText(view: RouteAutoView): string {

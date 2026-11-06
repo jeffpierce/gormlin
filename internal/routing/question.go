@@ -16,12 +16,12 @@ const (
 	// DecisionModelBytes its download size, shown on the Download action.
 	// Ollama cannot pull or run a model by digest, so the pin is checked: a
 	// tag with any other digest is "not the pinned model" and is never asked.
-	DecisionModel       = "tev1:0.8b-q8_0"
-	DecisionModelDigest = "sha256:abc31fdb0bf52506cc47091145ac19c4cfb509b73a6841789324f9e32200c099"
-	DecisionModelBytes  = 833606657
+	DecisionModel       = "tev1:4b-q4_K_M"
+	DecisionModelDigest = "sha256:608e3a13eec386ad34b657b1dcefe89e98c489f0cd6a3287ac2bb613db2f93da"
+	DecisionModelBytes  = 2783461248
 	// DecisionModelURL is the model's library page.
 	DecisionModelURL = "https://ollama.com/library/tev1"
-	// MinOllamaVersion is the version tev1:0.8b-q8_0 declares it requires
+	// MinOllamaVersion is the version tev1:4b-q4_K_M declares it requires
 	// (Ollama /api/show "requires").
 	MinOllamaVersion = "0.40.4"
 
@@ -98,14 +98,21 @@ var LevelLegend = [Levels]string{
 
 const (
 	// DecisionTimeout bounds one decision (all its requests) when the model is
-	// already loaded. Measured 2026-11-05 on CPU-only Ollama 0.40.4 (default
-	// OLLAMA_NUM_PARALLEL=1, which runs the requests one after another): the
-	// three at StateLimitBytes p95 2104 ms, max 2117 ms (40 unique 1 KB states;
-	// two read 1393 ms); short messages p95 1122 ms. About 1.4x that p95 (the
-	// score question alone was 912 ms when this was set).
-	DecisionTimeout = 3 * time.Second
+	// already loaded. Measured 2026-11-06 on tev1:4b-q4_K_M, Ollama 0.40.4
+	// (OLLAMA_NUM_PARALLEL=1: the three requests run one after another),
+	// 120 mixed messages plus 60 states at the 1 KB bound, total decision time:
+	// GPU (RTX 5070 Ti) p50 140 ms, p95 339 ms, p99 401 ms, max 413 ms;
+	// CPU-only (Ryzen 7 9800X3D, 8 threads; CUDA and Vulkan hidden) mixed
+	// p50 2.9 s, p95 5.0 s, p99 6.9 s, 1 KB states p50 7.8 s, p95 12.1 s,
+	// p99 12.7 s, max 12.7 s. 15 s is the CPU p99 plus about 18%: a CPU-only
+	// machine can run Auto but every message waits seconds for the decision
+	// (a message near the 1 KB bound about 8 s); a GPU machine decides in
+	// well under a second. The earlier 3 s fitted the 0.8b and is not enough
+	// for the 4B on a CPU.
+	DecisionTimeout = 15 * time.Second
 	// DecisionLoadAllowance is added when Ollama does not list the model as
-	// loaded (/api/ps): measured cold loads were 1.3 s (CPU) and 4.2 s (GPU,
-	// first load from disk).
+	// loaded (/api/ps): measured cold decisions (unload, then one decision,
+	// disk cache warm) were 3.9 and 4.1 s on the GPU and 5.3 s on the CPU,
+	// load included; 10 s is about twice the larger.
 	DecisionLoadAllowance = 10 * time.Second
 )

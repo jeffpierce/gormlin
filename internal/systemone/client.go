@@ -220,6 +220,11 @@ func shortDigest(digest string) string {
 	return digest
 }
 
-func sizeText(bytes int64) string { return fmt.Sprintf("%d MB", bytes/1_000_000) }
+func sizeText(bytes int64) string {
+	if bytes >= 1_000_000_000 {
+		return fmt.Sprintf("%.1f GB", float64(bytes)/1e9)
+	}
+	return fmt.Sprintf("%d MB", bytes/1_000_000)
+}
 
 var _ routing.Decider = (*Client)(nil)

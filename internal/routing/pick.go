@@ -9,7 +9,7 @@ import (
 // Selection names how the member was found for the decided level, as it
 // appears in the routing.choice receipt.
 const (
-	SelectLevelMember  = "level_member"
+	SelectLevelMember = "level_member"
 	// SelectCacheCost: Auto's cheapest member at or above the level (cost.go).
 	SelectCacheCost    = "cache_cost"
 	suffixNearestLevel = "+nearest_level"
@@ -19,13 +19,13 @@ const (
 
 // Decision is the member chosen for one message's decided level.
 type Decision struct {
-	Chosen    int    // index into Pool.Members
-	Order     []int  // Chosen first, then the rest in pool order: the fallback sequence
-	Level     int    // the level the decision model chose
+	Chosen int   // index into Pool.Members
+	Order  []int // Chosen first, then the rest in pool order: the fallback sequence
+	Level  int   // the level the decision model chose
 	// JudgedEffort is the effort the decision model judged for the message
 	// (EffortLevels), applied to every member whose effort is "auto".
 	JudgedEffort string
-	Selection string // SelectLevelMember plus any suffix
+	Selection    string // SelectLevelMember plus any suffix
 	// Effort is the level this turn asks for ("" means inherit the usual
 	// sources) and EffortSource is "auto" (from the level) or "pool" (the
 	// member's own fixed level). Admission clamps it to what the model accepts.

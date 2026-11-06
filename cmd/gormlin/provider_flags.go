@@ -10,7 +10,7 @@ import (
 func registerProviderFlags(fs *flag.FlagSet, flags *cliFlags) {
 	fs.StringVar(&flags.codexExecutable, "codex-executable", "", "optional literal absolute Codex executable hint for importing a legacy provider profile")
 	fs.StringVar(&flags.testDecisionDigest, "test-decision-model-digest", "",
-		"test and witness only: pin the decision model (tev1:0.8b-q8_0) to this sha256:<64 hex> manifest digest instead of the built-in one; receipts say digest_source=launch_flag_test_only")
+		"test and witness only: pin the decision model (tev1:4b-q4_K_M) to this sha256:<64 hex> manifest digest instead of the built-in one; receipts say digest_source=launch_flag_test_only")
 }
 
 var decisionDigestPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
