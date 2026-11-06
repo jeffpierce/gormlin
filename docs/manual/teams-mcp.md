@@ -7,6 +7,8 @@ server named `teams` with `--org-mode --read-only` and only the read tools for
 chats, chat messages, teams, channels and channel messages. Built-in Teams
 tools replace this after 1.0.
 
+Agents see only the 14 read tools. The server's own account tools are hidden from them, so an agent cannot sign you in or out. Signing in and out happens only in Admin, under Integrations, Microsoft Teams.
+
 ## What you need
 
 - Node.js 18 or newer on the machine (it brings npm). Nothing is installed
@@ -20,7 +22,7 @@ This mirrors how the ChatGPT Teams connector is set up: delegated Microsoft
 Graph permissions, one admin consent, then access limited to an Entra group.
 
 1. Entra admin center, **App registrations**, **New registration**. Name it
-   Gormlin. Supported account types: this organizational directory only.
+   Gormlin. Supported account types: this organizational directory only (single tenant).
 2. **Authentication**, **Add a platform**, **Mobile and desktop applications**.
    Add the redirect URI `http://localhost` (Entra ignores the loopback port).
    Under Advanced settings set **Allow public client flows** to **Yes**. There is
@@ -29,8 +31,8 @@ Graph permissions, one admin consent, then access limited to an Entra group.
    permissions**. The exact list is shown in Admin under Integrations, Microsoft
    Teams (it is what the pinned server requests with the read tools enabled):
    `Channel.ReadBasic.All`, `ChannelMessage.Read.All`, `Chat.ReadBasic`,
-   `ChatMember.Read`, `ChatMessage.Read`, `Team.ReadBasic.All`, plus the
-   defaults `User.Read` and `offline_access`. Then **Grant admin consent for
+   `ChatMember.Read`, `ChatMessage.Read`, `Team.ReadBasic.All` and `User.Read`
+   (plus the default `offline_access`). Then **Grant admin consent for
    your tenant**.
 4. **Enterprise applications**, Gormlin, **Properties**: set **Assignment
    required** to **Yes**. Then **Users and groups**: assign the same Entra group
