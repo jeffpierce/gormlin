@@ -109,6 +109,11 @@ func (c *Client) Decide(ctx context.Context, state routing.DecisionState) (routi
 	verdict.Effort = routing.EffortOf(verdict.EffortP)
 	verdict.Level, verdict.Gate = routing.LevelFor(verdict.WorkP, verdict.P)
 	verdict.Score, verdict.Confidence = tierAnswer.Score, tierAnswer.Confidence
-	// The processor Ollama declares now that the model has answered: a model this	// decision just loaded shows where Ollama runs it, and a CPU-only answer	// switches the next decision to the smaller build.	after := c.selectSpec(ctx)	verdict.Processor, verdict.SelectionWhy = after.kind, after.why
+	// The processor Ollama declares now that the model has answered: a model this
+	// decision just loaded shows where Ollama runs it, and a CPU-only answer
+	// switches the next decision to the smaller build.
+	after := c.selectSpec(ctx)
+	verdict.Processor, verdict.SelectionWhy = after.kind, after.why
 	return verdict, nil
+}
 }
