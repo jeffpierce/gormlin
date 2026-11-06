@@ -116,4 +116,3 @@ func (c *Client) Decide(ctx context.Context, state routing.DecisionState) (routi
 	verdict.Processor, verdict.SelectionWhy = after.kind, after.why
 	return verdict, nil
 }
-}

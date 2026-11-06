@@ -253,4 +253,3 @@ func TestSelectionFollowsTheProcessorOllamaDeclares(t *testing.T) {
 		}
 	})
 }
-
