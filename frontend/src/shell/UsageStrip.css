@@ -113,6 +113,12 @@
   overflow-wrap: anywhere;
 }
 
+/* No lane is a stated fact, not a payer: neutral, so green always means a named lane. */
+.usage-strip__lane--none {
+  background: color-mix(in oklch, var(--color-text-secondary) 16%, transparent);
+  color: var(--color-text-secondary);
+}
+
 .usage-strip__lane-dot {
   flex: 0 0 auto;
   width: calc(var(--space-xs) + var(--space-hairline) * 2);
