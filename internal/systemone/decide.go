@@ -30,7 +30,7 @@ func (c *Client) Decide(ctx context.Context, state routing.DecisionState) (routi
 	verdict := routing.Verdict{Model: routing.DecisionModel, Digest: c.digest, TimeoutMS: timeout.Milliseconds(), ModelLoaded: loaded}
 	c.log.Debug("routing: decision request", "decision_model", routing.DecisionModel, "model_digest", c.digest,
 		"question_version", routing.QuestionVersion, "questions", routing.WorkQuestionID+","+routing.TierQuestionID,
-		"requests", 2, "state_bytes", state.Bytes, "state_capped", state.Capped, "timeout_ms", verdict.TimeoutMS, "model_loaded", loaded)
+		"requests", 2, "state_bytes", state.Bytes, "state_capped", state.Capped, "state_cut", state.Cut, "timeout_ms", verdict.TimeoutMS, "model_loaded", loaded)
 	callCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	started := time.Now()

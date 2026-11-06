@@ -70,8 +70,14 @@ the machine for this decision.
   p0 0.46 / p1 0.49). There is no length rule.
 - **State:** the message's text (host notes left out), then one line naming
   attachments by kind, count and file name (`[Attached: 1 image (shot.png)]`);
-  attachment content is never sent. The state is at most 1024 bytes, cut on a
-  UTF-8 boundary. 1 KB is the largest measured bound whose CPU-only p95 stays at
+  attachment content is never sent. The state is at most 1024 bytes. Longer
+  text is its start and its end: the first half and the last half of the room
+  left after the attachment line, joined by a line holding "…", each cut on a
+  UTF-8 boundary (`state_cut=head_tail` in receipts; `whole` otherwise), so a
+  request written after a long paste reaches the decision model. Measured
+  2026-11-05 (GPU, 18 messages over 1 KB, 10 of them with the request at the
+  end): head and tail 15-16/18 exact, 17-18/18 within one, against 10-15/18 and
+  16/18 for the first 1024 bytes alone, over two runs. 1 KB is the largest measured bound whose CPU-only p95 stays at
   or under 1 s for one question (tev1:0.8b, CPU-only Ollama 0.40.4, the score
   question: 768 B 725 ms, 1 KB 912 ms, 1.5 KB 1111 ms, 2 KB 1366 ms, 4 KB
   2042 ms, 8 KB 4384 ms p95).

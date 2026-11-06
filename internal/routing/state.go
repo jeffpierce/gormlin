@@ -16,8 +16,10 @@ const maxAttachmentNote = 256
 // text blocks (host notes left out), then one line naming its attachments by
 // kind, count and file name. Attachment content is never sent. A host-driven
 // turn (child result, job result, wake) is decided the same way, on its text.
+// Text past the bound keeps its start and its end (boundState), so a request
+// written after a long paste still reaches the decision model.
 func StateFrom(cmd seam.SendCommand) DecisionState {
-	var text strings.Builder
+	var text boundedText
 	kinds := map[string][]string{}
 	var order []string
 	images, attachments := 0, 0
@@ -25,14 +27,13 @@ func StateFrom(cmd seam.SendCommand) DecisionState {
 		kind := ""
 		switch block.Type {
 		case seam.ContentBlockText:
-			// Past the bound nothing more can be sent (the state is capped either way).
-			if block.HostPromptMetadata || block.HostGoalControlMetadata || text.Len() > StateLimitBytes {
+			if block.HostPromptMetadata || block.HostGoalControlMetadata {
 				continue
 			}
-			if text.Len() > 0 {
-				text.WriteString("\n")
+			if text.total > 0 {
+				text.add("\n")
 			}
-			text.WriteString(block.Text)
+			text.add(block.Text)
 		case seam.ContentBlockImage:
 			kind, images = "image", images+1
 		case seam.ContentBlockDocument:
@@ -51,14 +52,18 @@ func StateFrom(cmd seam.SendCommand) DecisionState {
 		}
 		kinds[kind] = append(kinds[kind], block.Filename)
 	}
-	state := boundState(text.String(), attachmentNote(order, kinds))
+	state := boundState(&text, attachmentNote(order, kinds))
 	state.ImageCount, state.AttachmentCount = images, attachments
 	state.Continuation = cmd.Origin != nil && cmd.Origin.Work != nil
 	return state
 }
 
 // StateFromText is the decision state of a DAG task prompt.
-func StateFromText(text string) DecisionState { return boundState(text, "") }
+func StateFromText(text string) DecisionState {
+	var bounded boundedText
+	bounded.add(text)
+	return boundState(&bounded, "")
+}
 
 // attachmentNote is "[Attached: 2 images (a.png, b.png); 1 document]".
 func attachmentNote(order []string, kinds map[string][]string) string {
@@ -86,10 +91,42 @@ func attachmentNote(order []string, kinds map[string][]string) string {
 	return "[Attached: " + strings.Join(parts, "; ") + "]"
 }
 
+// Cuts a state reports (DecisionState.Cut).
+const (
+	CutWhole    = "whole"
+	CutHeadTail = "head_tail"
+)
+
+// headTailMarker joins the start and the end of text cut to fit the state.
+const headTailMarker = "\n…\n"
+
+// boundedText collects message text for the state without holding more than
+// its first and last StateLimitBytes bytes, and counts its whole length.
+type boundedText struct {
+	head  strings.Builder
+	tail  string
+	total int
+}
+
+func (b *boundedText) add(s string) {
+	if room := StateLimitBytes - b.head.Len(); room > 0 {
+		b.head.WriteString(s[:min(room, len(s))])
+	}
+	if len(s) >= StateLimitBytes {
+		b.tail = s[len(s)-StateLimitBytes:]
+	} else if b.tail += s; len(b.tail) > StateLimitBytes {
+		b.tail = b.tail[len(b.tail)-StateLimitBytes:]
+	}
+	b.total += len(s)
+}
+
 // boundState joins text and note within StateLimitBytes. The note is kept
-// (cut to maxAttachmentNote); the text gets the rest, cut at a UTF-8 boundary.
-func boundState(text, note string) DecisionState {
-	capped := false
+// (cut to maxAttachmentNote). Text that fits the room left is sent whole;
+// longer text is its first half and its last half of that room, joined by
+// headTailMarker, each cut on a UTF-8 boundary, so a request at either end
+// of a long paste reaches the decision model.
+func boundState(text *boundedText, note string) DecisionState {
+	capped, cut := false, CutWhole
 	if len(note) > maxAttachmentNote {
 		note, capped = cutUTF8(note, maxAttachmentNote-1)+"]", true
 	}
@@ -97,17 +134,31 @@ func boundState(text, note string) DecisionState {
 	if note != "" {
 		room -= len(note) + 2
 	}
-	if len(text) > room {
-		text, capped = cutUTF8(text, room), true
+	out := text.head.String()
+	if text.total > room {
+		room -= len(headTailMarker)
+		start := cutUTF8(out, room/2)
+		out, capped, cut = start+headTailMarker+suffixUTF8(text.tail, room-len(start)), true, CutHeadTail
 	}
-	out := text
 	if note != "" {
 		if out != "" {
 			out += "\n\n"
 		}
 		out += note
 	}
-	return DecisionState{Text: out, Bytes: len(out), Capped: capped}
+	return DecisionState{Text: out, Bytes: len(out), Capped: capped, Cut: cut}
+}
+
+// suffixUTF8 is the longest suffix of s of at most n bytes that starts on a rune boundary.
+func suffixUTF8(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	start := len(s) - n
+	for start < len(s) && !utf8.RuneStart(s[start]) {
+		start++
+	}
+	return s[start:]
 }
 
 // cutUTF8 is the longest prefix of s of at most n bytes that ends on a rune boundary.
