@@ -51,3 +51,34 @@ func TestBootConvertsAnOldShapeAgentDef(t *testing.T) {
 		t.Fatalf("instructions %q database %v", agent.Instructions, agent.Database)
 	}
 }
+
+// Witnessed 2026-11-06 10:04 on Jeff's Mac profile (0.9.979+06dd38bc): agents
+// entry #2, the agent_def for "prime" (name, enabled, standing and inline
+// instructions, no persona), was refused on every boot since 2026-10-27
+// ("instructions is not an agent_def field") because the conversion only
+// examined the default agent's agent_def. Every agent's old shape converts.
+func TestBootConvertsAnotherAgentsOldShapeAgentDef(t *testing.T) {
+	ctx := context.Background()
+	palace, err := palacestore.Open(ctx, filepath.Join(t.TempDir(), "palace"), "gormlin", slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = palace.Close() })
+	if err := palace.EnsureAgentsDatabase(ctx); err != nil {
+		t.Fatal(err)
+	}
+	old := "name: \"Prime\"\nenabled: true\nstanding: true\ninstructions: \"be direct\\nsay what you did\"\n"
+	if _, err := palace.Set(ctx, palacestore.AgentsDatabase, seam.PalaceMemory{MemoryType: "agent_def", Subject: "prime", Content: old}); err != nil {
+		t.Fatal(err)
+	}
+
+	ensureStandingAgentEntries(ctx, palace, slog.New(slog.DiscardHandler))
+
+	agent, err := palace.ReadStandingAgent(ctx, "prime")
+	if err != nil || agent == nil {
+		t.Fatalf("converted agent = %+v, %v", agent, err)
+	}
+	if agent.InstructionsEntry == 0 || agent.Instructions != "Agent instructions:\nbe direct\nsay what you did" || !agent.Standing {
+		t.Fatalf("instructions entry %d %q standing %v", agent.InstructionsEntry, agent.Instructions, agent.Standing)
+	}
+}

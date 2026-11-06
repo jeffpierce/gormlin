@@ -20,13 +20,19 @@ import (
 // instructions text moves unchanged to its own agent_instructions entry, and
 // every other line is kept; only the digests go, which nothing reads. An
 // entry it cannot convert is left untouched and logged with the cause.
+//
+// Every agent_def leaves one receipt per boot naming its shape and what boot
+// did (converted, current, or not converted with the cause), so a missed
+// conversion and one that was never needed read differently in the log.
 func convertOldShapeAgentDef(ctx context.Context, palace *palacestore.Store, entry palacestore.Memory, log *slog.Logger) {
 	kept, refs, instructions, old, err := parseOldShapeAgentDef(entry.Content)
 	if !old {
+		log.Info("agent_def already current", "module", "agents", "receipt", true, "agent_def_entry", entry.ID,
+			"standing_agent_id", entry.Subject, "shape", "current", "action", "none")
 		return
 	}
 	if err != nil {
-		log.Warn("old-shape agent_def not converted", "module", "agents", "agent_def_entry", entry.ID, "standing_agent_id", entry.Subject, "error", err.Error())
+		notConverted(log, entry, err)
 		return
 	}
 	body := kept
@@ -44,7 +50,7 @@ func convertOldShapeAgentDef(ctx context.Context, palace *palacestore.Store, ent
 		saved, err := palace.Set(ctx, palacestore.AgentsDatabase, seam.PalaceMemory{MemoryType: "agent_instructions",
 			Subject: entry.Subject + " agent_instructions", Content: instructions})
 		if err != nil {
-			log.Warn("old-shape agent_def not converted", "module", "agents", "agent_def_entry", entry.ID, "standing_agent_id", entry.Subject, "error", err.Error())
+			notConverted(log, entry, err)
 			return
 		}
 		instructionsEntry = saved.ID
@@ -52,12 +58,30 @@ func convertOldShapeAgentDef(ctx context.Context, palace *palacestore.Store, ent
 	}
 	if _, err := palace.Set(ctx, palacestore.AgentsDatabase, seam.PalaceMemory{ID: entry.ID, MemoryType: "agent_def",
 		Subject: entry.Subject, Content: strings.Join(body, "\n") + "\n"}); err != nil {
-		log.Warn("old-shape agent_def not converted", "module", "agents", "agent_def_entry", entry.ID, "standing_agent_id", entry.Subject, "error", err.Error())
+		notConverted(log, entry, err)
 		return
 	}
 	log.Info("old-shape agent_def converted", "module", "agents", "receipt", true, "agent_def_entry", entry.ID,
-		"standing_agent_id", entry.Subject, "soul_entry", refs["persona"], "role_entry", refs["role"],
+		"standing_agent_id", entry.Subject, "shape", "old", "action", "converted", "soul_entry", refs["persona"], "role_entry", refs["role"],
 		"agent_instructions_entry", instructionsEntry, "instruction_bytes", len(instructions))
+}
+
+// convertOldShapeAgentDefs converts every agent's agent_def, not only the
+// default agent's.
+func convertOldShapeAgentDefs(ctx context.Context, palace *palacestore.Store, log *slog.Logger) {
+	defs, err := palace.AllAgentDefEntries(ctx)
+	if err != nil {
+		log.Warn("agent_defs unreadable; old-shape conversion skipped", "module", "agents", "receipt", true, "error", err.Error())
+		return
+	}
+	for _, entry := range defs {
+		convertOldShapeAgentDef(ctx, palace, entry, log)
+	}
+}
+
+func notConverted(log *slog.Logger, entry palacestore.Memory, err error) {
+	log.Warn("old-shape agent_def not converted", "module", "agents", "receipt", true, "agent_def_entry", entry.ID,
+		"standing_agent_id", entry.Subject, "shape", "old", "action", "not_converted", "error", err.Error())
 }
 
 // parseOldShapeAgentDef splits an old-shape agent_def. old is false when the

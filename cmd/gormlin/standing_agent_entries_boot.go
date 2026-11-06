@@ -29,15 +29,13 @@ func ensureStandingAgentEntries(ctx context.Context, palace *palacestore.Store, 
 		return
 	}
 	ctx = seam.WithWriter(ctx, seam.WriterStamp{Kind: seam.WriterKindHostAPI, OperationID: "ensure_standing_agent_entries"})
+	convertOldShapeAgentDefs(ctx, palace, log)
 	existing, err := palace.AgentDefEntries(ctx, seam.StandingAgentID)
 	if err != nil {
 		log.Warn("default agent entries unreadable; seeding skipped", "module", "agents", "standing_agent_id", seam.StandingAgentID, "error", err.Error())
 		return
 	}
 	if len(existing) != 0 {
-		for _, entry := range existing {
-			convertOldShapeAgentDef(ctx, palace, entry, log)
-		}
 		return
 	}
 	entries, err := writeAgentEntries(ctx, palace, seam.StandingAgentID, "Prime", true, true, defaultSoul, defaultRole, defaultInstructions, 0)
