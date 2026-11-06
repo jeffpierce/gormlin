@@ -23,6 +23,7 @@ export function useQuickActions({ openStage, usage, conversationPickerRef, newCo
       { id: 'browser', label: 'Open Browser', hint: 'Ctrl+6', run: () => openStage('browser') },
       ...(TEAMS_UI_RELEASED ? [{ id: 'teams', label: 'Open Teams', hint: 'Ctrl+5', run: () => openStage('teams') }] : []),
       { id: 'admin', label: 'Open Admin', run: () => openStage('admin') },
+      { id: 'help', label: 'Open Help', hint: 'F1', run: () => openStage('help') },
       { id: 'new', label: 'New conversation', run: newConversation },
       { id: 'search', label: 'Search conversations', hint: 'Ctrl+K', run: () => conversationPickerRef.current?.openSearch() },
       { id: 'usage', label: 'Open usage detail', hint: 'Ctrl+8', run: usage.open },

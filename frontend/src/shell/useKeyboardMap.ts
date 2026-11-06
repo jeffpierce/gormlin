@@ -18,6 +18,8 @@ export interface KeyboardMapCallbacks {
   openUsage?: () => void;
   openPicker?: () => void;
   openSearch?: () => void;
+  /** F1: open the in-app manual. */
+  openHelp?: () => void;
   /** Ctrl/Cmd+Shift+P. Ctrl+K stays on conversation search. */
   openQuickActions?: () => void;
 }
@@ -39,6 +41,11 @@ export function useKeyboardMap(callbacks: KeyboardMapCallbacks = {}): void {
       const current = callbacksRef.current;
       if (current.enabled === false) return;
       const ctrl = event.ctrlKey || event.metaKey;
+      if (event.key === 'F1' && !ctrl && !event.altKey && !event.shiftKey && current.openHelp !== undefined) {
+        event.preventDefault();
+        current.openHelp();
+        return;
+      }
       if (ctrl && event.shiftKey && !event.altKey && event.key.toLowerCase() === 'p' && current.openQuickActions !== undefined) {
         event.preventDefault();
         current.openQuickActions();

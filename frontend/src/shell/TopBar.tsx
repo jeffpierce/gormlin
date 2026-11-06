@@ -10,9 +10,11 @@ export interface TopBarProps {
   readonly conversationPicker?: ReactNode;
   readonly onSelectSession?: () => void;
   readonly onSearch?: () => void;
+  /** Opens the in-app manual (also F1 and the macOS Help menu). */
+  readonly onHelp?: () => void;
 }
 
-export function TopBar({ conversationCount, liveCluster, conversationPicker, onSelectSession, onSearch }: TopBarProps) {
+export function TopBar({ conversationCount, liveCluster, conversationPicker, onSelectSession, onSearch, onHelp }: TopBarProps) {
   return (
     <header className="gormlinTopBar" data-focus-zone="topbar" data-testid="top-bar" aria-label="Workspace controls">
       {conversationPicker ?? (
@@ -29,6 +31,12 @@ export function TopBar({ conversationCount, liveCluster, conversationPicker, onS
         <span className="gormlinTopBar__searchLabel">Search conversations</span>
         <span className="gormlinTopBar__searchKey">Ctrl K</span>
       </button>
+      {onHelp !== undefined ? (
+        <button type="button" className="gormlinTopBar__help target-size" onClick={onHelp} aria-label="Help" aria-keyshortcuts="F1" title="Help (F1)">
+          <svg className="gormlinTopBar__icon" width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true" focusable="false"><circle cx="10" cy="10" r="7.7" /><path d="M7.7 7.9c0-1.4 1-2.3 2.4-2.3s2.3.9 2.3 2.1c0 1.7-2.3 1.8-2.3 3.4M10.1 14.1v.2" /></svg>
+          <span>Help</span>
+        </button>
+      ) : null}
     </header>
   );
 }

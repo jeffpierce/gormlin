@@ -1,0 +1,51 @@
+import { HELP_PAGES, plainInline, type HelpPage } from './helpPages';
+
+export interface HelpHit {
+  readonly page: HelpPage;
+  /** Anchor of the section the match is in; null for text above a page's first heading. */
+  readonly slug: string | null;
+  readonly heading: string;
+  readonly snippet: string;
+  readonly score: number;
+}
+
+const MAX_HITS = 40;
+const SNIPPET_RADIUS = 70;
+
+function snippetAround(text: string, term: string): string {
+  const at = text.toLowerCase().indexOf(term);
+  if (at < 0) return text.slice(0, SNIPPET_RADIUS * 2).trim();
+  const start = Math.max(0, at - SNIPPET_RADIUS);
+  const end = Math.min(text.length, at + term.length + SNIPPET_RADIUS);
+  return `${start > 0 ? '… ' : ''}${text.slice(start, end).trim()}${end < text.length ? ' …' : ''}`;
+}
+
+/** Every word must appear in a section; sections whose heading matches rank first. */
+export function searchHelp(query: string, pages: readonly HelpPage[] = HELP_PAGES): readonly HelpHit[] {
+  const terms = query.toLowerCase().split(/\s+/).filter((term) => term.length > 0);
+  if (terms.length === 0) return [];
+  const hits: HelpHit[] = [];
+  for (const page of pages) {
+    for (const section of page.sections) {
+      const title = section.heading?.text ?? page.title;
+      const body = plainInline(section.body.replace(/\s+/g, ' '));
+      const haystackTitle = `${page.title} ${title}`.toLowerCase();
+      const haystackBody = body.toLowerCase();
+      if (!terms.every((term) => haystackTitle.includes(term) || haystackBody.includes(term))) continue;
+      let score = 0;
+      for (const term of terms) {
+        if (haystackTitle.includes(term)) score += 10;
+        score += Math.min(8, haystackBody.split(term).length - 1);
+      }
+      const lead = terms.find((term) => haystackBody.includes(term));
+      hits.push({
+        page,
+        slug: section.heading === null || section.heading.level === 1 ? null : section.heading.slug,
+        heading: title,
+        snippet: lead === undefined ? body.slice(0, SNIPPET_RADIUS * 2).trim() : snippetAround(body, lead),
+        score,
+      });
+    }
+  }
+  return hits.sort((a, b) => b.score - a.score).slice(0, MAX_HITS);
+}

@@ -3,6 +3,8 @@
 #import <AppKit/AppKit.h>
 #include "shim_internal.h"
 
+void shim_mac_help_menu_install(NSMenu* main); /* shim_mac_help_darwin.m */
+
 /* AppKit routes Command-key equivalents through the main menu's responder
  * actions. CEF's native browser view handles cut/copy/paste/select-all when
  * those standard actions reach it; without an Edit menu, the mouse context
@@ -49,6 +51,7 @@ void shim_mac_menu_install(void) {
   [window addItemWithTitle:@"Minimize" action:@selector(performMiniaturize:) keyEquivalent:@"m"];
   [window addItemWithTitle:@"Zoom" action:@selector(performZoom:) keyEquivalent:@""];
   [NSApp setWindowsMenu:window];
+  shim_mac_help_menu_install(main);
   [NSApp setMainMenu:main];
 #if !__has_feature(objc_arc)
   [window release];

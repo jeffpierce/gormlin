@@ -13,7 +13,7 @@ import './Stage.css';
  * tab in the current shell contract; the older conditional/closable Admin
  * treatment is superseded by Jeff's current UI instruction.
  */
-export type StageTab = 'board' | 'jobs' | 'browser' | 'teams' | 'admin';
+export type StageTab = 'board' | 'jobs' | 'browser' | 'teams' | 'admin' | 'help';
 
 /**
  * §10 (README.md:342-352): below the measured collapse point the split is
@@ -59,6 +59,7 @@ const TAB_LABEL: Record<SurfaceTab, string> = {
   browser: 'Browser',
   teams: 'Teams',
   admin: 'Admin',
+  help: 'Help',
 };
 
 /** Fixed ids: exactly one Stage mounts per shell, so no collision risk. */
@@ -116,6 +117,12 @@ const ICONS: Record<SurfaceTab, ReactElement> = {
       <path d="M10 2.2v2.4M10 15.4v2.4M2.2 10h2.4M15.4 10h2.4M4.5 4.5l1.7 1.7M13.8 13.8l1.7 1.7M15.5 4.5l-1.7 1.7M6.2 13.8l-1.7 1.7" />
     </svg>
   ),
+  help: (
+    <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.5} aria-hidden="true">
+      <circle cx="10" cy="10" r="7.7" />
+      <path d="M7.7 7.9c0-1.4 1-2.3 2.4-2.3s2.3.9 2.3 2.1c0 1.7-2.3 1.8-2.3 3.4M10.1 14.1v.2" />
+    </svg>
+  ),
 };
 
 /**
@@ -142,7 +149,8 @@ export function StageTabBar({
 }: StageTabBarProps): ReactElement {
   const surfaceOrder: readonly StageTab[] = ['board', 'jobs', 'browser', ...(TEAMS_UI_RELEASED ? ['teams' as const] : []), 'admin'];
   const order: readonly SurfaceTab[] = [...(chatTab === undefined ? [] : ['chat' as const]), ...(variant === 'surface' ? surfaceOrder : TAB_ORDER)];
-  const activeTab: SurfaceTab = chatTab?.selected === true ? 'chat' : order.includes(stageTab) ? stageTab : 'board';
+  // Help is opened from the top bar, F1 or the Help menu rather than from the strip, so while it shows no strip tab is selected.
+  const activeTab: SurfaceTab = chatTab?.selected === true ? 'chat' : stageTab === 'help' || order.includes(stageTab) ? stageTab : 'board';
   const activeIndex = Math.max(0, order.indexOf(activeTab));
   const barRef = useRef<HTMLDivElement | null>(null);
   const tabsRef = useRef<HTMLDivElement | null>(null);
