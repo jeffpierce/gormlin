@@ -11,7 +11,8 @@ import (
 
 // applyDebugSelection keeps the diag handler in step with live configuration
 // edits (CLAUDE.md: debug selection is live-configurable without restart).
-// Wave 1 has no edit surface yet; the subscription is the contract wiring.
+// Admin, Diagnostics, Debug modules and a watched gormlin.json edit the
+// selection; this is where either takes effect.
 func applyDebugSelection(log *slog.Logger, handler *diag.Handler, snapshot config.Snapshot, last *lastApplied) error {
 	raw := strings.Join(snapshot.Config.DebugModules, ",")
 	if len(snapshot.Config.DebugModules) == 0 {

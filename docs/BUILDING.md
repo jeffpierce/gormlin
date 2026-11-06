@@ -128,15 +128,6 @@ destination, launch the executable with both `--adopt-profile-from SOURCE` and
 `--data-root DESTINATION`. Keep the source application closed while adopting a
 profile. See [provider setup](howto/provider-setup.md) for first-run behavior.
 
-Before a new build upgrades an existing ledger's schema, it takes a verified
-copy into `<ledger dir>/backups` (the newest three are kept). With Gormlin
-closed, `--list-ledger-backups` prints them and `--restore-ledger=latest` (or a
-file path) restores one. Work recorded after that copy is set aside under
-`<ledger dir>/replaced`, together with the replaced ledger and the transcript
-lines written after the copy; nothing there is deleted. If the copy cannot be
-made, the upgrade is refused and the alert says how much free space it needs;
-`--upgrade-ledger-without-backup` lets that one start upgrade without a copy.
-
 ## Measuring the browser's own network traffic (`--net-log`)
 
 Ship rule: the bundled Chromium makes no request of its own to Google, Chromium

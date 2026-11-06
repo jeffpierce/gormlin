@@ -130,7 +130,7 @@ export function HelpView({ onOpenLink }: HelpViewProps) {
       </div>
       <article ref={articleRef} className="help__page" aria-label={page.title} tabIndex={-1}>
         <div className="help__bar">
-          <button type="button" className="help__back target-size" onClick={back} disabled={trail.length === 0}>Back</button>
+          {trail.length > 0 ? <button type="button" className="help__back target-size" onClick={back}>Back</button> : null}
           {page.id !== HELP_HOME ? <button type="button" className="help__back target-size" onClick={() => go(HELP_HOME, null)}>Contents</button> : null}
         </div>
         <HelpMarkdown page={page} onNavigate={go} onOpenLink={onOpenLink} />

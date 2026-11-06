@@ -90,17 +90,17 @@ the machine for this decision.
   request written after a long paste reaches the decision model. Measured
   2026-11-05 (GPU, 18 messages over 1 KB, 10 of them with the request at the
   end): head and tail 15-16/18 exact, 17-18/18 within one, against 10-15/18 and
-  16/18 for the first 1024 bytes alone, over two runs. 1 KB is the largest measured bound whose CPU-only p95 stays at
-  or under 1 s for one question (tev1:0.8b, CPU-only Ollama 0.40.4, the score
-  question: 768 B 725 ms, 1 KB 912 ms, 1.5 KB 1111 ms, 2 KB 1366 ms, 4 KB
-  2042 ms, 8 KB 4384 ms p95).
-- **Latency of the three requests:** GPU p50 61 ms, p95 110 ms (34 messages up
-  to 1 KB). A CPU-only Ollama at its default `OLLAMA_NUM_PARALLEL=1` runs them
-  one after another: at 1 KB p50 1939 ms, p95 2104 ms, max 2117 ms (40 unique
-  states); short messages p95 1122 ms. (Two requests read 1393 ms p95 at 1 KB.)
-- **Timeout:** 3 s for all requests together when Ollama lists the model as
-  loaded (`/api/ps`), about 1.4x that CPU p95; plus 10 s when it does not
-  (cold loads measured 1.3 s CPU, 4.2 s GPU).
+  16/18 for the first 1024 bytes alone, over two runs. The 1 KB cap is a fixed bound; the per-build latencies measured at
+  it (4B and 0.8B, GPU and CPU-only) are in `decision_model.go`.
+- **Latency of the three requests:** a CPU-only Ollama at its default
+  `OLLAMA_NUM_PARALLEL=1` runs them one after another. The measurements for each
+  build (4B on GPU and on CPU, 0.8B on CPU, mixed messages and 1 KB states, cold
+  loads) are in `decision_model.go`, the one place they are kept.
+- **Timeout:** per build, for all requests together when Ollama lists the model
+  as loaded (`/api/ps`): 3 s for the 4B on a GPU, 7 s for the 0.8B on the CPU,
+  15 s for the first decision while the processor is still unknown; plus 10 s
+  when the model is not loaded. The values are `DecisionGPU`, `DecisionCPU` and
+  `DecisionProbeTimeout` in `decision_model.go`.
 - **Host-driven turns** (child results, job results, wakes) are decided the
   same way, on their own text. **DAG tasks** naming a pool are decided on the
   task prompt.

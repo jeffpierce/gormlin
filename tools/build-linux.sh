@@ -29,7 +29,7 @@ if [ ! -x "$go_bin" ]; then
     go_bin=$(command -v go || true)
 fi
 if [ -z "$go_bin" ] || [ ! -x "$go_bin" ]; then
-    printf 'Go 1.26.0 is required; install it under the task-specific WSL cache or set GORMLIN_LINUX_GO\n' >&2
+    printf 'Go 1.26.x is required; install it under the task-specific WSL cache or set GORMLIN_LINUX_GO\n' >&2
     exit 1
 fi
 go_version=$("$go_bin" version)

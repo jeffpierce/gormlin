@@ -10,6 +10,18 @@ export interface HelpHit {
 }
 
 const MAX_HITS = 40;
+
+/** A section's text as plain prose: table pipes, rules, list and quote markers, code fences and emphasis removed. */
+function plainBody(markdown: string): string {
+  const lines: string[] = [];
+  for (const raw of markdown.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (/^(```|~~~)/.test(line) || /^[|\s:-]+$/.test(line)) continue;
+    const text = plainInline(line.replace(/^(?:[>*+-]|\d+[.)])\s+/, '').replace(/\|/g, ' '));
+    if (text !== '') lines.push(text);
+  }
+  return lines.join(' ').replace(/\s+/g, ' ').trim();
+}
 const SNIPPET_RADIUS = 70;
 
 function snippetAround(text: string, term: string): string {
@@ -30,7 +42,7 @@ export function searchHelp(query: string, pages: readonly HelpPage[] = HELP_PAGE
       // Text above a page's first heading is empty in every page; it would only echo the title.
       if (section.heading === null && section.body.trim() === '') continue;
       const title = section.heading?.text ?? page.title;
-      const body = plainInline(section.body.replace(/\s+/g, ' '));
+      const body = plainBody(section.body);
       const haystackTitle = `${page.title} ${title}`.toLowerCase();
       const haystackBody = body.toLowerCase();
       if (!terms.every((term) => haystackTitle.includes(term) || haystackBody.includes(term))) continue;
