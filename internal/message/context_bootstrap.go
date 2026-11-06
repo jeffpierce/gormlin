@@ -1,45 +1,11 @@
 package message
 
 import (
-	"context"
-	"fmt"
 	"strings"
 
 	"github.com/jeffpierce/gormlin/contracts/catalog"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
-
-func (a *Authority) withContextBootstrap(ctx context.Context, req seam.DispatchRequest) (seam.DispatchRequest, error) {
-	if a.finishContextRollover == nil || req.Purpose != "" {
-		return req, nil
-	}
-	// The handoff rides the successor's first request only; after that its turn
-	// is in the transcript like any other message.
-	if len(req.History.Entries) > 0 {
-		return req, nil
-	}
-	store, ok := a.store.(seam.ContextRolloverStore)
-	if !ok {
-		return req, nil
-	}
-	bootstrap, err := store.ReadContextBootstrap(ctx, req.Command.ConversationID)
-	if err != nil {
-		return req, fmt.Errorf("read fresh-conversation bootstrap: %w", err)
-	}
-	if bootstrap == "" {
-		return req, nil
-	}
-	recovery := seam.HarnessRecovery{}
-	if req.History.Recovery != nil {
-		recovery = *req.History.Recovery
-	}
-	a.log.Info("message: fresh-conversation handoff included", "module", "message", "receipt", true,
-		"conversation_id", req.Command.ConversationID, "decision", "include_handoff", "cause", "first_request_of_successor",
-		"handoff_bytes", len(bootstrap), "included", true)
-	recovery.Text = strings.TrimSpace(bootstrap + "\n\n" + recovery.Text)
-	req.History.Recovery = &recovery
-	return req, nil
-}
 
 func compactionSlashMethod(content seam.Content) string {
 	var text strings.Builder

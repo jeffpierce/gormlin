@@ -86,8 +86,8 @@ func TestPreparedKeyframeFreezesAfterFirstProviderRequestPreservingContext(t *te
 					strings.Count(prepared.Keyframe, "Human requested /compact:") != 1 {
 					t.Fatalf("prepared context was removed or duplicated: %s", prepared.Keyframe)
 				}
-				if retainedBootstrap != "" && (prepared.History.Recovery == nil || prepared.History.Recovery.Text != retainedBootstrap) {
-					t.Fatal("retained rollover bootstrap was removed during preparation")
+				if prepared.History.Recovery != nil {
+					t.Fatal("preparation prepended the rollover handoff; it is the successor's first transcript entry")
 				}
 				if !strings.Contains(prepared.Keyframe, "ctx 29% used of 852k usable") {
 					t.Fatalf("prepared keyframe lost its occupancy observation: %s", prepared.Keyframe)
