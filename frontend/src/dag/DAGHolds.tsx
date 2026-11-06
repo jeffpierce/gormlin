@@ -69,12 +69,16 @@ export interface DAGHoldsProps {
   readonly policyParkFocusId?: string;
   /** Held runs with no worker question; the ruling inbox shows a card for each, so they keep it visible. */
   readonly stuckRunCount?: number;
+  /** The host's waiting count (the alerts badge the Board's card reads): held runs and parked ceilings together. Lets a section that reads only worker holds agree with the Board. */
+  readonly hostWaitingCount?: number;
 }
 
-export function DAGHolds({ client, runId, projection, onRefreshProjection, projectionLoading = false, projectionError = null, initiallyExpanded = false, holdView, active = true, focusTaskId, focusAttemptId, focusHold, rulingInbox, globalRulings, policyParkCount, policyParkComplete = false, policyParkLoading = false, policyParkError, policyParkAttention = false, policyParkFocusId, stuckRunCount = 0 }: DAGHoldsProps) {
+export function DAGHolds({ client, runId, projection, onRefreshProjection, projectionLoading = false, projectionError = null, initiallyExpanded = false, holdView, active = true, focusTaskId, focusAttemptId, focusHold, rulingInbox, globalRulings, policyParkCount, policyParkComplete = false, policyParkLoading = false, policyParkError, policyParkAttention = false, policyParkFocusId, stuckRunCount = 0, hostWaitingCount }: DAGHoldsProps) {
   const external = projection !== undefined;
   const [expanded, setExpanded] = useState(initiallyExpanded); const [localSnapshot, setSnapshot] = useState<DAGSnapshot | null>(null);
   const snapshot = external ? projection : localSnapshot;
+  // A section that owns its read (Admin's) watches the host while collapsed too, so its chip says what the Board says.
+  const watching = expanded || !external;
   const globalHolds = globalRulings?.observedHolds ?? [];
   const holdKey = (hold: DAGHoldSnapshot) => `${hold.run_id}:${hold.task_id}:${hold.attempt_id}:${hold.hold_id}:${hold.generation}`;
   const globalHoldKeys = new Set(globalHolds.map(holdKey));
@@ -115,7 +119,7 @@ export function DAGHolds({ client, runId, projection, onRefreshProjection, proje
   const queryKey = `${runId ?? ''}:${after ?? 0}:${showSettled ? 'settled' : 'active'}`; queryKeyRef.current = queryKey;
   const inspect = useCallback(async () => {
     if (external) { onRefreshProjection?.(); return; }
-    if (!expanded || queryInFlight.current || mutationInFlight.current) return;
+    if (!watching || queryInFlight.current || mutationInFlight.current) return;
     const key = queryKey; const token = ++queryToken.current; queryInFlight.current = true; setQueryBusy(true);
     try {
       const next = await client.queryDAG({ ...(runId ? { run_id: runId } : {}), ...(after === undefined ? {} : { holds_after_sequence: after }), hold_limit: 32, ...(showSettled ? { include_settled_holds: true } : {}) });
@@ -123,16 +127,16 @@ export function DAGHolds({ client, runId, projection, onRefreshProjection, proje
         setSnapshot(next); setQueryError(null);
       }
     } catch { /* A failed background read keeps the last observed snapshot; the bridge already logged the cause. */ }
-    finally { queryInFlight.current = false; if (mounted.current && queryToken.current === token) setQueryBusy(false); if (mounted.current && queryKeyRef.current !== key && expanded && !mutationInFlight.current) inspectRef.current(); }
-  }, [after, client, expanded, external, onRefreshProjection, queryKey, runId, showSettled]);
+    finally { queryInFlight.current = false; if (mounted.current && queryToken.current === token) setQueryBusy(false); if (mounted.current && queryKeyRef.current !== key && watching && !mutationInFlight.current) inspectRef.current(); }
+  }, [after, client, watching, external, onRefreshProjection, queryKey, runId, showSettled]);
   inspectRef.current = () => { void inspect(); };
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; queryToken.current += 1; mutationToken.current += 1; }; }, []);
   useEffect(() => {
     queryToken.current += 1;
     if (external) return;
-    if (!expanded) return; setSnapshot(null); setQueryError(null);
+    if (!watching) return; setSnapshot(null); setQueryError(null);
     return subscribePushedRead(client, 'dag', async () => { inspectRef.current(); });
-  }, [client, expanded, external, queryKey]);
+  }, [client, watching, external, queryKey]);
   const rule = useCallback(async (command: DAGHoldRulingCommand, hold: DAGHoldSnapshot, replay = false) => {
     if (mutationInFlight.current || (!replay && retained !== null)) return;
     const token = ++mutationToken.current; mutationInFlight.current = true; setBusy(true); setMutationError(null);
@@ -165,7 +169,7 @@ export function DAGHolds({ client, runId, projection, onRefreshProjection, proje
   const more = snapshot?.holds_has_more && snapshot.next_hold_sequence !== undefined;
   const activeHoldCount = snapshot?.holds.filter(isActiveHold).length;
   const rulingHoldCount = globalRulings ? (globalRulings.observed ? globalRulings.count : undefined) : activeHoldCount;
-  const combinedCount = (rulingHoldCount ?? 0) + (policyParkCount ?? 0) + stuckRunCount;
+  const combinedCount = Math.max((rulingHoldCount ?? 0) + (policyParkCount ?? 0) + stuckRunCount, hostWaitingCount ?? 0);
   const rulingBoard = rulingInbox !== undefined && rulingInbox !== null;
   const locked = busy || retained !== null || Boolean(external && projectionError);
   const reading = external ? projectionLoading : queryBusy;
@@ -173,7 +177,7 @@ export function DAGHolds({ client, runId, projection, onRefreshProjection, proje
   // Only the ruling board renders policy parks (its rulingInbox). The plain
   // section, Admin's, passes no park observation, so its worker-hold read
   // alone decides the badge and chip.
-  const holdChip = snapshot?.holds.some(isActiveHold) || (policyParkCount ?? 0) > 0 ? stateFor('holding')
+  const holdChip = snapshot?.holds.some(isActiveHold) || (policyParkCount ?? 0) > 0 || (hostWaitingCount ?? 0) > 0 ? stateFor('holding')
     : readError || policyParkError ? stateFor('failed') : snapshot ? stateFor('empty') : reading ? stateFor('loading') : stateFor('no-data');
   const settled = external ? holdView?.includeSettled ?? false : showSettled;
   const cursor = external ? holdView?.after : after;

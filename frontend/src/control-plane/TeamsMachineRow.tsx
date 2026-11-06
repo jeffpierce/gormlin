@@ -8,7 +8,7 @@ const isOutcome = (value: string | undefined): value is Outcome => canonicalOutc
 interface Presentation { readonly verb: string; readonly state: StateKind }
 const outcomePresentation = (outcome: Outcome): Presentation => outcome === 'completed' ? { verb: 'complete', state: 'completed' }
   : outcome === 'failed' ? { verb: 'failed', state: 'failed' }
-    : outcome === 'cancelled' ? { verb: 'canceled', state: 'cancelled' }
+    : outcome === 'cancelled' ? { verb: 'cancelled', state: 'cancelled' }
       : outcome === 'held' ? { verb: 'held', state: 'holding' }
         : { verb: 'interrupted', state: 'failed' };
 const neutral = (verb: string): Presentation => ({ verb, state: 'pending' });

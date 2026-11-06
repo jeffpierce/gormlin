@@ -25,7 +25,7 @@ export const indicator = (state: string): PresentationState => {
 };
 
 export const runStateLabel = (state: string): string => {
-  const label = ({ pending: 'Pending', planning: 'Planning', awaiting_approval: 'Awaiting approval', running: 'Running', complete: 'Complete', completed: 'Complete', failed: 'Failed', canceled: 'Canceled', cancelled: 'Canceled' } as Record<string, string>)[state];
+  const label = ({ pending: 'Pending', planning: 'Planning', awaiting_approval: 'Awaiting approval', held: 'Held', interrupted: 'Interrupted', running: 'Running', complete: 'Complete', completed: 'Complete', failed: 'Failed', canceled: 'Cancelled', cancelled: 'Cancelled' } as Record<string, string>)[state];
   return label ?? (state || 'No state');
 };
 
@@ -46,10 +46,11 @@ export const ageText = (value: string): string => {
 
 /** A finished task's elapsed time runs to `ended` (when the host observed its result); without one it is unknown. */
 export const elapsedText = (value: string | undefined, state: string, ended?: string): string => {
-  if (!value || (terminalTask.has(state) && !ended)) return '—';
+  if (!value) return 'not started';
+  if (terminalTask.has(state) && !ended) return 'not recorded';
   const start = new Date(value);
   const end = terminalTask.has(state) && ended ? new Date(ended).getTime() : Date.now();
-  if (!Number.isFinite(start.valueOf()) || !Number.isFinite(end)) return '—';
+  if (!Number.isFinite(start.valueOf()) || !Number.isFinite(end)) return 'not recorded';
   const seconds = Math.max(0, Math.floor((end - start.getTime()) / 1000));
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 };

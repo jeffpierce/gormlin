@@ -20,6 +20,6 @@ export function DAGJobsResultCell({ client, target, active }: { readonly client:
     : read.phase === 'ready' ? 'No plain-text result preview' : 'Saved result has not been read yet.';
   return <td ref={cell} data-context-menu-message-id={target.result.result_id}
     data-context-menu-markdown={line?.markdown ?? ''} data-context-menu-failed="false">
-    <div data-context-menu-message-content="">{line?.text ?? <span aria-label={absent}>—</span>}</div>
+    <div data-context-menu-message-content="">{line?.text ?? <span aria-label={absent} title={absent} className="dagJobs__muted">{read.phase === 'error' ? 'unreadable' : read.phase === 'ready' ? 'no preview' : 'reading…'}</span>}</div>
   </td>;
 }
