@@ -15,14 +15,12 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Plan describes a detached prompt projection. Source is the narrative view;
-// retained excerpts bypass rewriting. SourceDigest covers the canonical input.
+// Plan describes a detached prompt projection. Source is the canonical source
+// text the summarizer reads, in SourceView. SourceDigest covers it.
 type Plan struct {
 	Request                seam.DispatchRequest
 	Source                 string
 	SourceView             string
-	RetainedSource         []RetainedSourceExcerpt
-	RetainedDropped        *RetainedDrop // the chain's drop record, carried from the prior seal
 	CoveredGeneration      int
 	CoveredWorkingSequence uint64
 	SourceDigest           string
@@ -187,12 +185,15 @@ func EstimateBytes(n int) int64 { return (int64(n) + 2) / 3 }
 // entries and closed current-operation tool cohorts until the requested tail
 // budget is met (or no safe unit remains).
 func Prepare(req seam.DispatchRequest, cp *seam.ContextCheckpoint, keepTailTokens int64, views ...string) (Plan, error) {
-	view := SourceViewSpans
+	view := SourceViewHistorical
 	if len(views) > 1 {
 		return Plan{}, errors.New("multiple summary source views requested")
 	}
 	if len(views) == 1 {
 		view = views[0]
+	}
+	if !ValidSourceView(view) {
+		return Plan{}, fmt.Errorf("unknown summary source view %q", view)
 	}
 	projected, err := Project(req, cp)
 	if err != nil {
@@ -245,12 +246,8 @@ func Prepare(req seam.DispatchRequest, cp *seam.ContextCheckpoint, keepTailToken
 	if len(source) > 0 {
 		canonical = marshalSource(projected.ContextSummary, source, summarized)
 	}
-	compact, retained, dropped, err := prepareSummarySource(canonical, cp != nil && cp.Method == seam.ContextRetainedSummaryMethod, view)
-	if err != nil {
-		return Plan{}, err
-	}
 	hash := sha256.Sum256([]byte(canonical))
-	return Plan{Request: projected, Source: compact, SourceView: view, RetainedSource: retained, RetainedDropped: dropped, CoveredGeneration: coveredGen,
+	return Plan{Request: projected, Source: canonical, SourceView: view, CoveredGeneration: coveredGen,
 		CoveredWorkingSequence: coveredSeq, SourceDigest: hex.EncodeToString(hash[:]), SummarizedTurns: summarized,
 		EstimatedTokensBefore: before, EstimatedTokensAfter: Estimate(projected)}, nil
 }

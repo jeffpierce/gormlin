@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"io"
 
-	"github.com/jeffpierce/gormlin/internal/contextplan"
 	"github.com/jeffpierce/gormlin/internal/provider"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -29,7 +28,6 @@ func (a *Authority) logPreparedContext(job *dispatchJob, source, prepared seam.D
 		return
 	}
 	inputBytes, inputDigest := preparedContextDigest(prepared)
-	spans, firstRef, lastRef := contextplan.RetainedSummaryRefs(prepared.ContextSummary)
 	goalDigest := sha256.Sum256(goalPolicy)
 	goalID, goalRevision := seam.OpaqueID(""), uint64(0)
 	if job.op.goalExecution != nil {
@@ -45,8 +43,7 @@ func (a *Authority) logPreparedContext(job *dispatchJob, source, prepared seam.D
 		"goal_policy_present", len(goalPolicy) > 0, "goal_policy_bytes", len(goalPolicy),
 		"goal_policy_sha256", hex.EncodeToString(goalDigest[:]),
 		"projected_context_bytes", inputBytes, "projected_context_sha256", inputDigest,
-		"context_summary_bytes", len(prepared.ContextSummary), "context_summary_spans", spans,
-		"context_summary_first_ref", firstRef, "context_summary_last_ref", lastRef)
+		"context_summary_bytes", len(prepared.ContextSummary))
 }
 
 type providerContextEntry struct {

@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/jeffpierce/gormlin/internal/contextplan"
 	"github.com/jeffpierce/gormlin/internal/outcome"
 	"github.com/jeffpierce/gormlin/internal/provider"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -83,9 +82,6 @@ func isContextSummaryFailure(cause error) bool {
 }
 
 func contextSummaryCauseDetail(cause error, reason string) string {
-	if errors.Is(cause, contextplan.ErrRetainedNarrativeTooLarge) {
-		return "the generated summary was too large to seal even with no retained excerpts"
-	}
 	var floor contextSummaryFloorError
 	if errors.As(cause, &floor) {
 		return floor.Error()
