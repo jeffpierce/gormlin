@@ -238,7 +238,7 @@ export function BrowserChrome({
           onReorder={(id, to) => { if (id.startsWith('page:') && to < state.tabs.length) dispatchNavigation('move_tab', undefined, { tab_id: id.slice(5), to_index: to }); }}
           ariaLabel="Browser tabs"
           className="browser-chrome__tab-primitive" />
-        <span className="browser-chrome__tab-count" aria-label={`${state.tabs.length} browser tabs`}>{state.tabs.length}</span>
+        <span className="browser-chrome__tab-count gormlin-visually-hidden" aria-label={`${state.tabs.length} browser tabs`}>{state.tabs.length}</span>
         <BrowserNewTabButtons onNewTab={() => dispatchNavigation('new_tab', 'about:blank')} onNewSecureTab={() => dispatchNavigation('new_secure_tab', 'about:blank')} />
         </div>
         <form ref={toolbarRef} className="browser-chrome__toolbar" onSubmit={submit} onBlur={handleFocusBoundaryBlur} aria-label={`${toolbarLabel} browser input`}>

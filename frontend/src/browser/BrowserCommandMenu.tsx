@@ -3,7 +3,7 @@ import type { BrowserControlAction, BrowserControlOptions } from './browserSchem
 import type { BrowserViewState } from './browserControl';
 
 export interface BrowserCommandMenuProps {
-  readonly state: Pick<BrowserViewState, 'active_tab_id' | 'tabs'>;
+  readonly state: Pick<BrowserViewState, 'active_tab_id' | 'tabs' | 'input_owner'>;
   readonly nativeLoading: boolean;
   readonly onSitePermissions: () => void;
   readonly onBookmarks: () => void;
@@ -51,7 +51,7 @@ export function BrowserCommandMenu({ state, nativeLoading, onSitePermissions, on
     <div className="browser-chrome__menu-panel" data-browser-overlay-rect="menu">
       <strong>COMMAND</strong>
       <button type="button" className="target-size" onClick={() => run('take_wheel')}>Take the wheel</button>
-      <button type="button" className="target-size" onClick={() => run('stop_agent')}>Stop agent</button>
+      <button type="button" className="target-size" disabled={state.input_owner.state !== 'agent'} title={state.input_owner.state === 'agent' ? undefined : 'No agent is driving this browser'} onClick={() => run('stop_agent')}>Stop agent</button>
       <button type="button" onClick={() => run('reopen_closed_tab')}>Reopen closed tab</button>
       <button type="button" disabled={state.active_tab_id === ''} onClick={() => run('set_tab_pinned', { tab_id: activeTab?.id ?? '', pinned: !(activeTab?.pinned ?? false) })}>
         {activeTab?.pinned ? 'Unpin this tab' : 'Pin this tab'}
