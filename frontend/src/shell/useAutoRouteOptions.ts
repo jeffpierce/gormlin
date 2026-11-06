@@ -78,7 +78,9 @@ function autoOption(base: AutoBase | null, read: AutoRead | undefined, view: Pro
   const row: ComposerModelOption = { key: base ? autoPickerKey(base.key) : autoPickerKey(''), accountId: base?.accountId ?? AUTO_POOL_ID,
     shortname: account?.label ?? base?.accountId ?? 'No account', routeId: base?.routeId ?? AUTO_POOL_ID,
     routeLabel: route?.label ?? 'Automatic routing', modelId: AUTO_LABEL, label: AUTO_LABEL, mode: base?.choice?.execution_mode,
-    routeModel: base?.choice ?? poolRouteChoice(AUTO_POOL_ID) };
+    routeModel: base?.choice ?? poolRouteChoice(AUTO_POOL_ID),
+    // Every Auto member declares effort "auto" (routing.Auto), so the chip says so even before or without a read.
+    poolEffort: ['auto'] };
   // Shown, never hidden: an Auto that cannot run says exactly why.
   if (!base) return { ...row, unavailableReason: AUTO_NEEDS_ACCOUNT };
   if (!base.choice) return { ...row, unavailableReason: base.cause };
