@@ -1,0 +1,17 @@
+[Desktop Entry]
+# Packager template. A normal run writes its own per-user copy of this entry with
+# the real executable path (internal/defaultbrowser/linux.go); a system package
+# ships this one, with Exec adjusted to the installed path.
+# https://specifications.freedesktop.org/desktop-entry-spec/latest/
+Version=1.0
+Type=Application
+Name=Gormlin
+GenericName=Web Browser
+Comment=An agent workbench with a built-in web browser
+Exec=gormlin %u
+Icon=gormlin
+Terminal=false
+StartupNotify=true
+Categories=Network;WebBrowser;
+MimeType=x-scheme-handler/http;x-scheme-handler/https;text/html;
+StartupWMClass=gormlin

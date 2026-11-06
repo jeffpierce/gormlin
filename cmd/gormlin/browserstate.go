@@ -165,10 +165,11 @@ func (b *browserWiring) postState() {
 		KeyboardShortcut: b.lastKeyboard,
 		SourceProgress:   b.sourceProgressLocked(),
 		Tabs:             b.tabSnapshotsLocked(), ActiveTabID: b.activeTabID,
-		HistoryStatus: b.historyStatus,
-		History:       append([]seam.BrowserHistoryEntry(nil), b.history...),
-		Bookmarks:     append([]seam.BrowserBookmark(nil), b.bookmarks...),
-		Answers:       append([]seam.BrowserAnswerReference(nil), b.answers...),
+		HistoryStatus:   b.historyStatus,
+		History:         append([]seam.BrowserHistoryEntry(nil), b.history...),
+		Bookmarks:       append([]seam.BrowserBookmark(nil), b.bookmarks...),
+		Answers:         append([]seam.BrowserAnswerReference(nil), b.answers...),
+		ExternalOpenSeq: b.externalOpenSeq,
 	}
 	b.addChromeState(&state)
 	stateError := b.stateError

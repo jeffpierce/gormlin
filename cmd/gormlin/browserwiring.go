@@ -52,6 +52,9 @@ func browserTargetFromContext(ctx context.Context) (browserTargetBinding, bool) 
 }
 
 type browserWiring struct {
+	// externalOpenSeq counts links the OS handed this host (Gormlin as the default
+	// browser); the page reveals the Browser stage when it changes. Guarded by mu.
+	externalOpenSeq uint64
 	ownership       *ownership.Authority
 	ownerStore      *ownership.Store
 	ownerEndpoint   seam.SurfaceEndpoint

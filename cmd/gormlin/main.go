@@ -33,6 +33,7 @@ type cliFlags struct {
 	debug                      string
 	debugSet                   bool
 	debugList                  bool
+	defaultBrowser             string
 	showVersion                bool
 	dumpTranscript             bool
 	noWindow                   bool
@@ -97,6 +98,7 @@ func run(args []string, stdout, stderr io.Writer, gate Gate, gateErr error) int 
 	registerProviderFlags(fs, &flags)
 	registerToolFaceFlags(fs, &flags)
 	registerProfileFlags(fs, &flags)
+	registerDefaultBrowserFlag(fs, &flags)
 	fs.StringVar(&flags.debug, "debug", "", "comma-separated list of registered debug modules, or all")
 	fs.BoolVar(&flags.debugList, "debug-list", false, "print the registered debug module names and exit")
 	fs.BoolVar(&flags.showVersion, "version", false, "print the version and exit")
@@ -181,6 +183,10 @@ func run(args []string, stdout, stderr io.Writer, gate Gate, gateErr error) int 
 		}
 	}
 
+	if code, handled := runDefaultBrowserMode(flags, stdout, stderr); handled {
+		return code
+	}
+
 	// A gormlin: URI in argv is an OS notification activation (activation.go).
 	// It is handled before boot so the forwarding process never materializes a
 	// window, the homes, or a second host for one data root.
@@ -189,6 +195,13 @@ func run(args []string, stdout, stderr io.Writer, gate Gate, gateErr error) int 
 			return code
 		}
 		flags.activationURI = uri
+	} else if payload, present, tooLong := openTargetArgument(fs.Args()); present {
+		// The OS handed this process a link or HTML file because Gormlin is the
+		// browser. It travels the same single-instance route to the running host.
+		flags.activationURI = payload
+	} else if tooLong {
+		fmt.Fprintln(stderr, "gormlin: refused an address too long to forward (url_too_long)")
+		return exitUsage
 	}
 
 	return boot(flags, stdout, stderr, gate, gateErr)

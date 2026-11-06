@@ -108,12 +108,15 @@ type BrowserStateEvent struct {
 	History          []BrowserHistoryEntry     `json:"history"`
 	Bookmarks        []BrowserBookmark         `json:"bookmarks"`
 	Answers          []BrowserAnswerReference  `json:"answers"`
-	Downloads        []BrowserDownload         `json:"downloads"`
-	Find             *BrowserFind              `json:"find"`
-	PagePermissions  []BrowserPagePermission   `json:"page_permissions"`
-	Popups           []BrowserPopup            `json:"popups"`
-	PageRules        []PagePermissionRule      `json:"page_permission_rules"`
-	Secure           *BrowserSecureStatus      `json:"secure,omitempty"`
-	Error            string                    `json:"error,omitempty"`
-	Reason           string                    `json:"reason,omitempty"`
+	// ExternalOpenSeq counts links the OS handed this host; the page shows the
+	// Browser stage when it increases.
+	ExternalOpenSeq uint64                  `json:"external_open_seq"`
+	Downloads       []BrowserDownload       `json:"downloads"`
+	Find            *BrowserFind            `json:"find"`
+	PagePermissions []BrowserPagePermission `json:"page_permissions"`
+	Popups          []BrowserPopup          `json:"popups"`
+	PageRules       []PagePermissionRule    `json:"page_permission_rules"`
+	Secure          *BrowserSecureStatus    `json:"secure,omitempty"`
+	Error           string                  `json:"error,omitempty"`
+	Reason          string                  `json:"reason,omitempty"`
 }

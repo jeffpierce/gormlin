@@ -282,6 +282,7 @@ export interface BrowserStateEvent {
   readonly history: readonly BrowserHistoryEntry[];
   readonly bookmarks: readonly BrowserBookmark[];
   readonly answers: readonly BrowserAnswerReference[];
+  readonly external_open_seq: number;
   readonly downloads: readonly BrowserDownload[];
   readonly find: BrowserFind | null;
   readonly page_permissions: readonly BrowserPagePermission[];

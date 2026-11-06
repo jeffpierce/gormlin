@@ -58,6 +58,7 @@ func (w *windowStartup) wireNormalPermissions(d windowDeps, normal *windowNormal
 	}
 	normal.deps.Permissions = perms
 	normal.deps.Containers = newContainerRuntimeBridge(w.log)
+	normal.deps.DefaultBrowser = newDefaultBrowserBridge(d.homes.Settings, w.log)
 	review, err := mcpReviewTable()
 	if err != nil {
 		return fmt.Errorf("face permissions: %w", err)

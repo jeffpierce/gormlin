@@ -1,0 +1,197 @@
+//go:build linux
+
+package defaultbrowser
+
+// Linux registration is a freedesktop.org Desktop Entry that declares the
+// browser MIME types, and the default is the desktop's own preference store:
+//
+//	https://specifications.freedesktop.org/desktop-entry-spec/latest/  (Exec quoting, %u, MimeType)
+//	https://specifications.freedesktop.org/mime-apps-spec/latest/      (mimeapps.list)
+//	https://portland.freedesktop.org/doc/xdg-settings.html            (xdg-settings get/set default-web-browser)
+//
+// The file lives in $XDG_DATA_HOME/applications (default ~/.local/share), so it
+// needs no root and a packaged install can ship the same file system-wide.
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+const toolDeadline = 8 * time.Second
+
+var browserMIME = []string{"x-scheme-handler/http", "x-scheme-handler/https", "text/html"}
+
+func desktopID() string { return strings.ToLower(identity()) + ".desktop" }
+
+func applicationsDir() (string, error) {
+	if base := os.Getenv("XDG_DATA_HOME"); base != "" {
+		return filepath.Join(base, "applications"), nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".local", "share", "applications"), nil
+}
+
+// execQuote quotes one Exec argument as the Desktop Entry spec requires:
+// double quotes, with backslash, quote, backtick and dollar escaped, and a
+// literal percent doubled so it is not read as a field code.
+func execQuote(arg string) string {
+	var out strings.Builder
+	out.WriteByte('"')
+	for _, r := range arg {
+		switch r {
+		case '\\':
+			out.WriteString(`\\\\`) // the spec: a literal backslash in a quoted argument is four
+		case '"', '`', '$':
+			out.WriteString(`\\`)
+			out.WriteRune(r)
+		case '%':
+			out.WriteString("%%")
+		default:
+			out.WriteRune(r)
+		}
+	}
+	out.WriteByte('"')
+	return out.String()
+}
+
+func desktopEntry(executable, dataRoot string) string {
+	cmdline := execQuote(executable)
+	if root := strings.TrimSpace(dataRoot); root != "" {
+		cmdline += " " + execQuote("--data-root="+root)
+	}
+	cmdline += " %u"
+	return "[Desktop Entry]\nVersion=1.0\nType=Application\nName=Gormlin\nGenericName=Web Browser\n" +
+		"Comment=An agent workbench with a built-in web browser\nExec=" + cmdline + "\nIcon=gormlin\n" +
+		"Terminal=false\nStartupNotify=true\nCategories=Network;WebBrowser;\nMimeType=" +
+		strings.Join(browserMIME, ";") + ";\nStartupWMClass=gormlin\n"
+}
+
+// Register writes the .desktop file when it differs and refreshes the desktop
+// MIME cache with update-desktop-database when that tool exists.
+func Register(executable, dataRoot string) (Registration, error) {
+	if strings.TrimSpace(executable) == "" {
+		return Registration{}, errors.New("defaultbrowser: registration needs this host's executable path")
+	}
+	dir, err := applicationsDir()
+	if err != nil {
+		return Registration{}, fmt.Errorf("defaultbrowser: resolve applications dir: %w", err)
+	}
+	path := filepath.Join(dir, desktopID())
+	out := Registration{Where: path}
+	want := []byte(desktopEntry(executable, dataRoot))
+	if have, readErr := os.ReadFile(path); readErr == nil && bytes.Equal(have, want) {
+		return out, nil
+	}
+	if err = os.MkdirAll(dir, 0o755); err != nil {
+		return out, fmt.Errorf("defaultbrowser: create %s: %w", dir, err)
+	}
+	tmp := path + ".tmp"
+	if err = os.WriteFile(tmp, want, 0o644); err != nil {
+		return out, fmt.Errorf("defaultbrowser: write %s: %w", tmp, err)
+	}
+	if err = os.Rename(tmp, path); err != nil {
+		return out, fmt.Errorf("defaultbrowser: install %s: %w", path, err)
+	}
+	out.Changed = true
+	if tool, lookErr := exec.LookPath("update-desktop-database"); lookErr == nil {
+		ctx, cancel := context.WithTimeout(context.Background(), toolDeadline)
+		defer cancel()
+		_ = exec.CommandContext(ctx, tool, dir).Run() // a stale cache only delays the menu entry
+	}
+	return out, nil
+}
+
+// Unregister removes the .desktop file. A missing file is not an error.
+func Unregister() error {
+	dir, err := applicationsDir()
+	if err != nil {
+		return err
+	}
+	if err = os.Remove(filepath.Join(dir, desktopID())); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+// Read observes the .desktop file and asks xdg-settings who the default is.
+func Read(ctx context.Context) State {
+	state := newState("linux", seam.DefaultBrowserDirect)
+	if err := ctxErr(ctx); err != nil {
+		state.Cause = err.Error()
+		return state
+	}
+	if dir, err := applicationsDir(); err == nil {
+		_, statErr := os.Stat(filepath.Join(dir, desktopID()))
+		state.Registered = statErr == nil
+	}
+	handler, err := currentHandler(ctx)
+	if err != nil {
+		state.Cause = err.Error()
+		return state
+	}
+	state.Handler = handler
+	state.IsDefault = state.Registered && handler == desktopID()
+	return state
+}
+
+// currentHandler prefers xdg-settings; xdg-mime answers where xdg-settings does
+// not know the desktop environment.
+func currentHandler(ctx context.Context) (string, error) {
+	if out, err := run(ctx, "xdg-settings", "get", "default-web-browser"); err == nil && out != "" {
+		return out, nil
+	}
+	out, err := run(ctx, "xdg-mime", "query", "default", "x-scheme-handler/https")
+	if err != nil {
+		return "", fmt.Errorf("default_browser_unreadable: %w", err)
+	}
+	return out, nil
+}
+
+// MakeDefault sets the default through xdg-settings, falling back to xdg-mime
+// for the three browser MIME types, then reads the result back: success is what
+// the desktop reports, not what the tool's exit status implied.
+func MakeDefault(ctx context.Context) (string, error) {
+	if state := Read(ctx); state.IsDefault {
+		return OutcomeAlreadyDefault, nil
+	} else if !state.Registered {
+		return "", errors.New("defaultbrowser: Gormlin is not registered as a browser yet")
+	}
+	_, setErr := run(ctx, "xdg-settings", "set", "default-web-browser", desktopID())
+	if setErr != nil {
+		args := append([]string{"default", desktopID()}, browserMIME...)
+		if _, mimeErr := run(ctx, "xdg-mime", args...); mimeErr != nil {
+			return "", fmt.Errorf("defaultbrowser: xdg-settings: %v; xdg-mime: %w", setErr, mimeErr)
+		}
+	}
+	if state := Read(ctx); !state.IsDefault {
+		return "", fmt.Errorf("defaultbrowser: the desktop still reports %q as the default browser", state.Handler)
+	}
+	return OutcomeSet, nil
+}
+
+func run(ctx context.Context, tool string, args ...string) (string, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(ctx, toolDeadline)
+	defer cancel()
+	var stdout, stderr bytes.Buffer
+	cmd := exec.CommandContext(ctx, tool, args...)
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		return "", fmt.Errorf("%s: %w: %s", tool, err, strings.TrimSpace(stderr.String()))
+	}
+	return strings.TrimSpace(stdout.String()), nil
+}

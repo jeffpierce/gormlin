@@ -48,6 +48,8 @@ export interface BrowserViewState {
   readonly keyboard_shortcut?: BrowserKeyboardShortcut | null;
   readonly source_progress?: BrowserSourceProgress | null;
   readonly secure?: BrowserSecureStatus | null;
+  /** Links the OS handed this host; the page shows the Browser stage when it grows. */
+  readonly external_open_seq?: number;
 }
 
 export const unavailableInputOwner: BrowserOwnership = {

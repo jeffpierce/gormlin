@@ -57,3 +57,10 @@
 @container admin-body (max-width: 660px) { .generalPanel__sectionHead { align-items: flex-start; flex-direction: column; gap: 4px; } .generalPanel__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .generalPanel__grid > * { grid-column: span 1 !important; } .generalPanel__toggleRow { grid-column: span 2 !important; } }
 @container admin-body (max-width: 400px) { .generalPanel__grid { grid-template-columns: 1fr; } .generalPanel__field, .generalPanel__toggleRow { grid-column: span 1 !important; } }
 @media (forced-colors: active) { .generalPanel__control, .generalPanel__capability { border-color: CanvasText; } .generalPanel__toggle { border: 1px solid CanvasText; background: Canvas; } .generalPanel__toggle span { background: CanvasText; } .generalPanel__toggle[aria-checked="true"] { background: Highlight; } .generalPanel__toggle:disabled { border-color: GrayText; } .generalPanel__toggle:disabled span { background: GrayText; } }
+.generalPanel__defaultBrowser { margin-top: 18px; padding: 12px; border: 1px solid var(--color-border-default); border-radius: var(--radius-control); background: var(--color-surface-raised); color: var(--color-text-emphasis); font-size: var(--font-size-12-5); line-height: var(--line-height-prose-tight); }
+.generalPanel__defaultBrowser h4 { margin: 0 0 6px; color: var(--color-text-primary); font-size: var(--font-size-13); font-weight: var(--font-weight-semibold); }
+.generalPanel__defaultBrowser p { margin: 0 0 8px; }
+.generalPanel__defaultBrowserActions { display: flex; flex-wrap: wrap; gap: 10px; }
+.generalPanel__defaultBrowserActions button { min-height: var(--target-min); padding: 0 12px; border: 1px solid var(--color-border-default); border-radius: var(--radius-control); color: var(--color-text-primary); background: var(--color-surface-sunken); font: inherit; cursor: pointer; }
+.generalPanel__defaultBrowserActions button:disabled { cursor: not-allowed; opacity: .55; }
+.generalPanel__defaultBrowserActions button:focus-visible { outline: var(--focus-outline-width) solid var(--color-border-focus); outline-offset: var(--focus-outline-offset); }
