@@ -10,6 +10,7 @@ import (
 func TestRoundTrip(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		keyring.MockInit()
+		useGoKeyringForTest()
 	}
 	wire, err := Protect("t1", []byte("sk-secret"))
 	if err != nil || !IsProtected(wire) || wire == "sk-secret" {
