@@ -34,6 +34,7 @@ type mainThreadLoop struct {
 	engineState cefEngineState
 	application context.Context
 	watch       *mainThreadWatch // stage attribution; begin/end on this thread only
+	tracking    trackingLoop     // AppKit tracking-loop service accounting, this thread only
 }
 
 type cefEngineState uint8
@@ -91,6 +92,7 @@ func RunMainThread(run func() error) error {
 	}
 	// NSApp exists; CEF initialization calls finishLaunching later.
 	runApplicationCreatedHooks()
+	installTrackingPump()
 	if C.shim_mac_stall_probe_install() == 0 {
 		slog.Warn("cef.mainthread.menu_probe_unavailable", "module", moduleBrowser, "receipt", true,
 			"effect", "stall lines cannot say whether a menu tracking loop held the thread")
@@ -159,6 +161,7 @@ func RunMainThread(run func() error) error {
 				loop.watch.begin(mainStageAppKit, nil)
 				C.shim_mac_pump_events()
 				loop.watch.end()
+				loop.endTracking()
 			}
 		case <-stopping:
 			h := loop.host

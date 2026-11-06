@@ -110,9 +110,23 @@ func observeWindowLayoutEvents(bounds <-chan cef.WindowBounds, closed <-chan str
 	go func() {
 		defer close(done)
 		failing := false // a save that keeps failing logs ERROR once, repeats at DEBUG, recovery at INFO
+		var saved cef.WindowBounds
+		haveSaved := false
 		for {
 			select {
 			case current := <-bounds:
+				// A live resize reports every drag tick; its final rectangle
+				// arrives with LiveResize false and is the one saved.
+				if current.LiveResize {
+					log.Debug("shell window layout save deferred", "module", "shell", "cause", "live_resize",
+						"x", current.X, "y", current.Y, "width", current.W, "height", current.H)
+					continue
+				}
+				if haveSaved && !failing && current == saved {
+					log.Debug("shell window layout unchanged", "module", "shell",
+						"x", current.X, "y", current.Y, "width", current.W, "height", current.H)
+					continue
+				}
 				if err := observe(current); err != nil {
 					if failing {
 						log.Debug("shell window layout save failed", "module", "shell", "cause", err, "repeat", true)
@@ -126,6 +140,7 @@ func observeWindowLayoutEvents(bounds <-chan cef.WindowBounds, closed <-chan str
 						"x", current.X, "y", current.Y, "width", current.W, "height", current.H,
 						"maximized", current.Maximized, "minimized", current.Minimized)
 					failing = false
+					saved, haveSaved = current, true
 				}
 			case <-closed:
 				persistPendingWindowBounds(bounds, observe, log)

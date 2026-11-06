@@ -6,6 +6,11 @@
 #include "shim_presentation_mac.h"
 #include "shim_mac_key_route.h"
 
+void shim_mac_menu_install(void);                      /* shim_mac_menu_darwin.m */
+void shim_mac_attention_report(int requested, int critical, int active,
+                               long request);          /* shim_mac_attention_darwin.m */
+void shim_mac_launch_state_report(const char* when);  /* shim_mac_attention_darwin.m */
+
 /* CEF Views puts the shell and content in one native window. The active
  * content overlay, when present, owns physical input; otherwise the shell
  * BrowserView does. Do not guess when more than one overlay is visible. */
@@ -72,6 +77,18 @@ static BOOL cefWindowIsKey(NSApplication* app) {
 @end
 
 @implementation GormlinApplication
+/* A Dock bounce is an attention request (Chromium asks for one for a page
+ * dialog or download in a window that is not active). Each request and
+ * cancel is a receipt; AppKit's own answer is unchanged. */
+- (NSInteger)requestUserAttention:(NSRequestUserAttentionType)requestType {
+  NSInteger request = [super requestUserAttention:requestType];
+  shim_mac_attention_report(1, requestType == NSCriticalRequest, [self isActive], (long)request);
+  return request;
+}
+- (void)cancelUserAttentionRequest:(NSInteger)request {
+  [super cancelUserAttentionRequest:request];
+  shim_mac_attention_report(0, 0, [self isActive], (long)request);
+}
 - (BOOL)isHandlingSendEvent { return handlingSendEvent_; }
 - (void)setHandlingSendEvent:(BOOL)value { handlingSendEvent_ = value; }
 - (void)requestApplicationQuit {
@@ -177,70 +194,13 @@ static BOOL cefWindowIsKey(NSApplication* app) {
 }
 @end
 
-/* AppKit routes Command-key equivalents through the main menu's responder
- * actions. CEF's native browser view handles cut/copy/paste/select-all when
- * those standard actions reach it; without an Edit menu, the mouse context
- * menu works but Command-V has no equivalent to dispatch. */
-static void installGormlinMenu(void) {
-  NSMenu* main = [[NSMenu alloc] initWithTitle:@"Gormlin"];
-  NSMenu* app = [[NSMenu alloc] initWithTitle:@"Gormlin"];
-  NSMenu* services = [[NSMenu alloc] initWithTitle:@"Services"];
-  NSMenu* file = [[NSMenu alloc] initWithTitle:@"File"];
-  NSMenu* edit = [[NSMenu alloc] initWithTitle:@"Edit"];
-  NSMenu* window = [[NSMenu alloc] initWithTitle:@"Window"];
-
-  [[main addItemWithTitle:@"Gormlin" action:nil keyEquivalent:@""] setSubmenu:app];
-  [app addItemWithTitle:@"About Gormlin" action:@selector(orderFrontStandardAboutPanel:) keyEquivalent:@""];
-  [app addItem:[NSMenuItem separatorItem]];
-  [[app addItemWithTitle:@"Services" action:nil keyEquivalent:@""] setSubmenu:services];
-  [NSApp setServicesMenu:services];
-  [app addItem:[NSMenuItem separatorItem]];
-  [app addItemWithTitle:@"Hide Gormlin" action:@selector(hide:) keyEquivalent:@"h"];
-  NSMenuItem* hideOthers = [app addItemWithTitle:@"Hide Others"
-                                            action:@selector(hideOtherApplications:)
-                                     keyEquivalent:@"h"];
-  [hideOthers setKeyEquivalentModifierMask:NSEventModifierFlagCommand |
-                                         NSEventModifierFlagOption];
-  [app addItemWithTitle:@"Show All" action:@selector(unhideAllApplications:)
-         keyEquivalent:@""];
-  [app addItem:[NSMenuItem separatorItem]];
-  [app addItemWithTitle:@"Quit Gormlin" action:@selector(terminate:) keyEquivalent:@"q"];
-
-  [[main addItemWithTitle:@"File" action:nil keyEquivalent:@""] setSubmenu:file];
-  [file addItemWithTitle:@"Close Window" action:@selector(performClose:) keyEquivalent:@"w"];
-
-  [[main addItemWithTitle:@"Edit" action:nil keyEquivalent:@""] setSubmenu:edit];
-  [edit addItemWithTitle:@"Undo" action:@selector(undo:) keyEquivalent:@"z"];
-  NSMenuItem* redo = [edit addItemWithTitle:@"Redo" action:@selector(redo:) keyEquivalent:@"z"];
-  [redo setKeyEquivalentModifierMask:NSEventModifierFlagCommand | NSEventModifierFlagShift];
-  [edit addItem:[NSMenuItem separatorItem]];
-  [edit addItemWithTitle:@"Cut" action:@selector(cut:) keyEquivalent:@"x"];
-  [edit addItemWithTitle:@"Copy" action:@selector(copy:) keyEquivalent:@"c"];
-  [edit addItemWithTitle:@"Paste" action:@selector(paste:) keyEquivalent:@"v"];
-  [edit addItemWithTitle:@"Select All" action:@selector(selectAll:) keyEquivalent:@"a"];
-
-  [[main addItemWithTitle:@"Window" action:nil keyEquivalent:@""] setSubmenu:window];
-  [window addItemWithTitle:@"Minimize" action:@selector(performMiniaturize:) keyEquivalent:@"m"];
-  [window addItemWithTitle:@"Zoom" action:@selector(performZoom:) keyEquivalent:@""];
-  [NSApp setWindowsMenu:window];
-  [NSApp setMainMenu:main];
-#if !__has_feature(objc_arc)
-  [window release];
-  [edit release];
-  [file release];
-  [services release];
-  [app release];
-  [main release];
-#endif
-}
-
 int shim_mac_app_init(void) {
   @autoreleasepool {
     [GormlinApplication sharedApplication];
     if (![NSApp isKindOfClass:[GormlinApplication class]]) return 0;
     GormlinApplication* app = (GormlinApplication*)NSApp;
     [NSApp setDelegate:app];
-    installGormlinMenu();
+    shim_mac_menu_install(); /* shim_mac_menu_darwin.m */
     /* Before CEF initializes, so this monitor is offered key-downs first. */
     shim_mac_key_route_install();
     return [NSApp mainMenu] != nil ? 1 : 0;
@@ -268,33 +228,7 @@ void shim_mac_app_activate(void) {
     [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
     [NSApp finishLaunching];
     [NSApp activateIgnoringOtherApps:YES];
+    shim_mac_launch_state_report("after_finish_launching");
   }
 }
-
-void shim_mac_pump_events(void) {
-  @autoreleasepool {
-    /* CEF's external pump invokes CefDoMessageLoopWork separately. Keep Cocoa
-     * responsive, including window input and tracking-mode callbacks. */
-    CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.001, true);
-    for (int i = 0; i < 32; ++i) {
-      NSEvent* event = [NSApp nextEventMatchingMask:NSEventMaskAny
-                                        untilDate:[NSDate dateWithTimeIntervalSinceNow:0]
-                                           inMode:NSDefaultRunLoopMode
-                                          dequeue:YES];
-      if (event == nil) break;
-      /* Command key-downs have been seen to vanish before sendEvent: while
-       * CEF content has focus. Report every key-down this pump dequeues and
-       * act on Command-Q here, at the source, before dispatch. */
-      if ([event type] == NSEventTypeKeyDown) {
-        BOOL quit = shim_mac_key_is_quit(event);
-        shim_mac_key_route_report(event, SHIM_MAC_KEY_STAGE_PUMP_DEQUEUE, quit ? 1 : 0);
-        if (quit) {
-          shim_mac_request_application_quit();
-          continue;
-        }
-      }
-      [NSApp sendEvent:event];
-    }
-    [NSApp updateWindows];
-  }
-}
+/* shim_mac_pump_events lives in shim_mac_event_pump_darwin.m. */

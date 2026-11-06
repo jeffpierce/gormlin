@@ -61,20 +61,54 @@ type mainThreadWatch struct {
 	// drag-resize runs AppKit's tracking loop on the main thread, so long stages
 	// during it are the platform's normal behavior, not a fault to act on.
 	resizing atomic.Bool
+	// resizeEnded is when the last live resize ended (unix nanoseconds). The
+	// end event arrives inside the tracking loop, before the stalled stage
+	// returns, so a stall is classified by overlap, not by the state at the
+	// moment it is measured.
+	resizeEnded atomic.Int64
 }
 
 // setResizing records the live-resize gesture state for stall classification.
 func (w *mainThreadWatch) setResizing(active bool) {
-	if w != nil {
-		w.resizing.Store(active)
+	if w == nil {
+		return
 	}
+	if !active && w.resizing.Load() {
+		w.resizeEnded.Store(time.Now().UnixNano())
+	}
+	w.resizing.Store(active)
 }
 
-// expectedStall reports whether the longest stage since the last CEF work call
-// ran under AppKit menu tracking or a live resize: normal macOS behavior that a
-// desktop operator cannot act on, so it is logged at INFO, not WARN. Main thread only.
-func (w *mainThreadWatch) expectedStall() bool {
-	return w != nil && (w.longest.menu || w.resizing.Load())
+// overlapsResize reports whether a live resize was active at any point since.
+func (w *mainThreadWatch) overlapsResize(since time.Time) bool {
+	return w != nil && (w.resizing.Load() || w.resizeEnded.Load() >= since.UnixNano())
+}
+
+// expectedStall reports whether the interval since the last CEF work call ran
+// under AppKit menu tracking or overlapped a live resize: normal macOS
+// behavior that a desktop operator cannot act on, so it is logged at INFO,
+// not WARN. Main thread only.
+func (w *mainThreadWatch) expectedStall(since time.Time) bool {
+	return w != nil && (w.longest.menu || w.overlapsResize(since))
+}
+
+// suspend detaches the running stage while a tracking-loop service runs
+// nested stages on the same thread; resume restarts it, so its clock measures
+// only the time since the thread last did Gormlin work. Main thread only.
+func (w *mainThreadWatch) suspend() *mainThreadOperation {
+	if w == nil {
+		return nil
+	}
+	return w.active.Swap(nil)
+}
+
+func (w *mainThreadWatch) resume(outer *mainThreadOperation) {
+	if w == nil || outer == nil {
+		return
+	}
+	w.sequence++
+	w.active.Store(&mainThreadOperation{id: w.sequence, stage: outer.stage,
+		started: time.Now(), menuSessions: outer.menuSessions})
 }
 
 // logStall logs one stall line at INFO when AppKit menu tracking, a live
@@ -133,7 +167,7 @@ func (w *mainThreadWatch) end() {
 	}
 	attrs := mainThreadFields(op, elapsed, "menu_tracked", menu)
 	if op.warned.CompareAndSwap(false, true) {
-		w.logStall("cef.mainthread.slow_return", menu || w.resizing.Load(), attrs)
+		w.logStall("cef.mainthread.slow_return", menu || w.overlapsResize(op.started), attrs)
 	} else {
 		slog.Default().Info("cef.mainthread.recovered", attrs...)
 	}

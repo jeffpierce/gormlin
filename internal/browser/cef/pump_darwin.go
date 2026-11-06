@@ -93,11 +93,12 @@ func (p *pump) schedule(delayMS int64) {
 // cadence itself is the reason for this wake); an early wake from a
 // schedule() call for a still-future due time is a no-op here, and the next
 // loop iteration's nextWait() computes the correct remaining sleep.
-func (p *pump) fire() {
+// It reports whether shim_do_work ran.
+func (p *pump) fire() bool {
 	due := p.dueAt.Load()
 	now := time.Now()
 	if due != 0 && now.UnixNano() < due {
-		return
+		return false
 	}
 	// fire runs only on the main thread, the same thread that owns the
 	// stage watch, so reading its interval here needs no lock.
@@ -112,12 +113,16 @@ func (p *pump) fire() {
 			// lag_ms counts from CEF's due time and can understate the
 			// freeze; since_last_work_ms counts from the previous return.
 			attrs := []any{"module", moduleBrowser, "lag_ms", lag.Milliseconds()}
+			since := time.Unix(0, due) // the stalled interval starts at the earlier of due and last work
 			if last := p.lastWork.Load(); last != 0 {
 				attrs = append(attrs, "since_last_work_ms", now.Sub(time.Unix(0, last)).Milliseconds())
+				if last < due {
+					since = time.Unix(0, last)
+				}
 			}
-			// Starvation under AppKit menu tracking or a live resize is normal macOS
-			// behavior (INFO); anything else froze the pump and is a fault (WARN).
-			expected := watch.expectedStall()
+			// Starvation under AppKit menu tracking or overlapping a live resize is
+			// normal macOS behavior (INFO); anything else froze the pump (WARN).
+			expected := watch.expectedStall(since)
 			attrs = append(attrs, watch.takeLongest()...)
 			late = true
 			p.starve.lag(p.log, lag, expected, attrs)
@@ -131,6 +136,7 @@ func (p *pump) fire() {
 	C.shim_do_work()
 	p.lastWork.Store(time.Now().UnixNano())
 	p.pumpCount.Add(1)
+	return true
 }
 
 // nextWait returns how long to sleep before the pump loop should next check
