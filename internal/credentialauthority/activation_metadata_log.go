@@ -17,7 +17,7 @@ func (a *Authority) noteMetadataOutcome(target ResolveTarget, err error) {
 		return
 	}
 	key := target.ReferenceID + "|" + target.RouteInstanceID + "|" + string(target.Mode)
-	args := []any{"module", "credential", "reference_id", target.ReferenceID, "route_instance_id", target.RouteInstanceID,
+	args := []any{"reference_id", target.ReferenceID, "route_instance_id", target.RouteInstanceID,
 		"mode", target.Mode, "effect", "the route that reads this credential is unavailable until the metadata read succeeds"}
 	if err == nil {
 		a.metadataOutcomes.Recover(a.log, key, "activation metadata target available", args...)

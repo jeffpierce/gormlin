@@ -189,7 +189,7 @@ func (a *Authority) logHTTPAttempt(job *dispatchJob, binding seam.BindingCoordin
 		cause = failure.Cause
 	}
 	a.logWith(job.op.operationID, job.op.traceID).Info("message: provider HTTP attempt",
-		"module", "message", "operation_id", job.op.operationID, "config_revision", job.op.configRevision,
+		"operation_id", job.op.operationID, "config_revision", job.op.configRevision,
 		"model_binding_id", binding.ModelBindingID, "account_id", binding.AccountID,
 		"route_type_id", binding.RouteTypeID, "route_instance_id", binding.RouteInstanceID,
 		"route_generation", binding.RouteGeneration, "vendor_model_id", binding.VendorModelID,

@@ -21,12 +21,12 @@ func (a *Authority) newToolLoad(op *opState, defs []seam.ToolDefinition) *toollo
 		names[i] = d.Name
 	}
 	if set == nil {
-		log.Info("message: deferred tool loading not used", "receipt", true, "module", string(seam.ModuleMessage),
+		log.Info("message: deferred tool loading not used", "receipt", true,
 			"decision_point", "tool_deferral", "decision", "none_deferred", "admitted_tools", len(defs), "admitted_names", strings.Join(names, ","))
 		return nil
 	}
 	deferred := set.DeferredNames()
-	log.Info("message: deferred tool loading enabled", "receipt", true, "module", string(seam.ModuleMessage),
+	log.Info("message: deferred tool loading enabled", "receipt", true,
 		"decision_point", "tool_deferral", "decision", "deferred", "admitted_tools", len(defs),
 		"always_loaded", len(defs)-len(deferred), "deferred_tools", strings.Join(deferred, ","), "admitted_names", strings.Join(names, ","))
 	return set
@@ -53,14 +53,14 @@ func (p ToolLoopParams) runCall(ctx context.Context, call tools.ToolCall, iterat
 	if call.Name == toolload.SearchToolName {
 		outcome, err := p.Loader.Search(call.Arguments)
 		if err != nil {
-			log.InfoContext(ctx, "message: tool_search refused", "module", string(seam.ModuleMessage),
-				seam.LogKeyOperationID, string(p.OperationID), "tool_call_id", call.ID, "decision_point", "tool_search",
+			log.InfoContext(ctx, "message: tool_search refused",
+				"tool_call_id", call.ID, "decision_point", "tool_search",
 				"decision", "refused", "cause", err.Error(), "iteration", iteration)
 			return tools.ToolResult{ToolCallID: call.ID, Content: err.Error(), IsError: true}, nil
 		}
 		result := p.Loader.Result(call.ID, outcome)
-		log.InfoContext(ctx, "message: tool_search resolved", "module", string(seam.ModuleMessage),
-			seam.LogKeyOperationID, string(p.OperationID), "tool_call_id", call.ID, "decision_point", "tool_search",
+		log.InfoContext(ctx, "message: tool_search resolved",
+			"tool_call_id", call.ID, "decision_point", "tool_search",
 			"decision", searchDecision(outcome), "query_chars", len(outcome.Query), "limit", outcome.Limit,
 			"loaded_now", strings.Join(outcome.Matched, ","), "not_deferred", strings.Join(outcome.Missing, ","),
 			"loaded_total", strings.Join(p.Loader.Loaded(), ","), "iteration", iteration)
@@ -70,7 +70,7 @@ func (p ToolLoopParams) runCall(ctx context.Context, call tools.ToolCall, iterat
 		// Not refused: an Anthropic route keeps tools it loaded in an earlier
 		// turn through tool_reference history, which this operation never saw.
 		log.InfoContext(ctx, "message: deferred tool called without a tool_search in this operation",
-			"module", string(seam.ModuleMessage), seam.LogKeyOperationID, string(p.OperationID), "tool_call_id", call.ID,
+			"tool_call_id", call.ID,
 			"decision_point", "tool_search", "decision", "run_unloaded_deferred", "tool", call.Name, "iteration", iteration)
 	}
 	return p.Registry.Run(ctx, call)

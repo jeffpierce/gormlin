@@ -62,7 +62,7 @@ func (a *Authority) logGenerationDecision(plan ActivationPlan, source SourceReco
 	if kept {
 		decision = "kept"
 	}
-	a.log.Debug("credential generation decided", "module", "credential",
+	a.log.Debug("credential generation decided",
 		"credential_reference_id", safeLogID(plan.Target.ReferenceID), "account_id", safeLogID(plan.Target.AccountID),
 		"source_id", safeLogID(source.SourceID), "source_kind", source.Kind, "source_revision", source.Revision,
 		"reference_revision", reference.Revision, "config_revision", safeLogID(plan.ConfigRevision.String()),

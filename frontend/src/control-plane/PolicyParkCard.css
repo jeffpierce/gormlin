@@ -22,7 +22,7 @@
 .policyParkCard__details summary { min-height: 28px; cursor: pointer; }
 .policyParkCard__details p { margin: 4px 0; overflow-wrap: anywhere; font-family: 'JetBrains Mono', monospace; }
 .policyParkInbox__more { border-radius: 7px; }
-@media (max-width: 600px) {
+@container board-pane (max-width: 600px) {
   .policyParkCard__actions { display: grid; grid-template-columns: 1fr; }
   .policyParkCard__actions button { width: 100%; }
   .policyParkCard__raise label, .policyParkCard__raise input, .policyParkCard__raise select { width: 100%; }

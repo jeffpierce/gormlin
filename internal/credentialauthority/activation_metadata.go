@@ -68,7 +68,7 @@ func (a *Authority) ReadActivationMetadataEach(ctx context.Context, targets []Re
 		a.noteMetadataOutcome(target, row.Err)
 	}
 	if a.log != nil {
-		a.log.Debug("credential activation metadata read", "module", "credential", "target_count", len(targets))
+		a.log.Debug("credential activation metadata read", "target_count", len(targets))
 	}
 	return result
 }
@@ -143,7 +143,7 @@ func (a *Authority) readActivationMetadataTarget(ctx context.Context, target Res
 			return ActivationMetadata{}, unavailableFailure("metadata_generation_unavailable")
 		}
 		if a.log != nil {
-			a.log.Debug("activation metadata target awaits its first resolve", "module", "credential",
+			a.log.Debug("activation metadata target awaits its first resolve",
 				"reference_id", target.ReferenceID, "route_instance_id", target.RouteInstanceID,
 				"source_kind", source.Kind, "reference_state", ref.State)
 		}

@@ -16,10 +16,11 @@ const (
 	SchemaChildResultNavigation      = seam.ChildResultNavigationSchema
 	SchemaChildResultObservation     = seam.ChildResultObservationSchema
 	SchemaChildResultCaptureRefusals = seam.ChildResultCaptureRefusalSchema
+	SchemaChildResultLabel           = seam.ChildResultLabelSchema
 )
 
 func init() {
-	for _, schema := range []string{SchemaChildResultNavigation, SchemaChildResultObservation, SchemaChildResultCaptureRefusals} {
+	for _, schema := range []string{SchemaChildResultNavigation, SchemaChildResultObservation, SchemaChildResultCaptureRefusals, SchemaChildResultLabel} {
 		schemaTable[KindQuery][schema] = struct{}{}
 		schemaTable[KindReply][schema] = struct{}{}
 	}
@@ -53,6 +54,8 @@ func (r *Router) routeChildResult(env Envelope, deps Deps, log *slog.Logger) {
 				ParentConversationID: req.ParentConversationID, AfterSequence: req.AfterSequence, Limit: req.Limit})
 		} else if env.SchemaVersion == SchemaChildResultObservation && deps.ChildResultObservations != nil {
 			out, err = deps.ChildResultObservations.ReadChildResultObservation(ctx, seam.ChildResultObservationRequest{Endpoint: endpoint, ResultID: req.ResultID})
+		} else if env.SchemaVersion == SchemaChildResultLabel && deps.ChildResultLabels != nil {
+			out, err = deps.ChildResultLabels.ReadChildResultLabel(ctx, seam.ChildResultObservationRequest{Endpoint: endpoint, ResultID: req.ResultID})
 		} else if env.SchemaVersion == SchemaChildResultNavigation && deps.ChildResultNavigation != nil {
 			out, err = deps.ChildResultNavigation.ReadChildResultNavigation(ctx, seam.ChildResultNavigationRequest{Endpoint: endpoint, ResultID: req.ResultID, ParentConversationID: req.ParentConversationID, ParentMessageID: req.ParentMessageID})
 		} else {
@@ -85,7 +88,7 @@ func validChildResultRequest(schema string, req seam.ChildResultReadRequest) boo
 	switch schema {
 	case SchemaChildResultNavigation:
 		return req.ResultID != "" && req.ParentConversationID != "" && req.ParentMessageID != "" && req.AfterSequence == 0 && req.Limit == 0
-	case SchemaChildResultObservation:
+	case SchemaChildResultObservation, SchemaChildResultLabel:
 		return req.ResultID != "" && req.ParentConversationID == "" && req.ParentMessageID == "" && req.AfterSequence == 0 && req.Limit == 0
 	case SchemaChildResultCaptureRefusals:
 		return req.ResultID == "" && req.ParentConversationID != "" && req.ParentMessageID == "" && req.AfterSequence >= 0 && req.Limit >= 0 && req.Limit <= 100

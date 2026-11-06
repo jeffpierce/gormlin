@@ -27,6 +27,7 @@ import { TranscriptImageErrors } from './TranscriptImageErrors';
 import { ChatDropOverlay } from './ChatDropOverlay';
 import { useChatFileDrop } from './useChatFileDrop';
 import { ChildResultCaptureRefusalRows } from './ChildResultCaptureRefusalRows';
+import { ChildResultLabelSource } from './childResultLabels';
 import { Composer, type ComposerFocusObservation } from './Composer';
 import type { ComposerImageInput } from './composerInterface';
 import { UsageStrip } from './UsageStrip';
@@ -171,6 +172,7 @@ export function ChatSurface({
         run={runConversationAction} />
       <div className="layout__transcript">
         <TranscriptViewport key={conversationId ?? 'no-active-conversation'} revision={`${inbox.chips.map((chip) => `${chip.item.item_id}:${chip.item.state}:${chip.submitting}:${chip.error}`).join(',')}:${transcriptContentRevision}:${compact ? controlPanels.inlineReview?.revision ?? '' : ''}:${workflowError ?? ''}:${pasteError ?? ''}:${modelPicker.error}:${effortMutation.error ?? ''}:${usage.stripProps.error ?? ''}:${usage.notReadyNotice}:${usage.stripProps.cacheSpike ?? ''}:${host.chatModelsError ?? ''}:${host.operations.map((operation) => `${operation.requestId}:${operation.state}`).join(',')}:${host.active?.liveOperations.map((operation) => operation.provider_wait?.until ?? '').join(',') ?? ''}:${host.images.map((item) => `${item.id}:${item.state}:${item.error ?? ''}`).join(',')}`}>
+          <ChildResultLabelSource.Provider value={host.client.readChildResultLabel}>
           <Transcript emptyMessage={branchEmptyMessage(conversationId, host.catalog, chatTabs)} pendingInbox={inbox} turnRoutes={turnRoutes} waitingReply={waitingReply} onOpenPolicyPark={controlPanels.onOpenPolicyPark} thinkingDefaultOpen={displayDefaults.showThinkingByDefault ?? true} messages={host.messages} assistantLabel={host.active?.coordinate.standing_agent_id} renderToolCall={renderToolCall} parentConversationId={conversationId} onOpenChildResult={childNavigation.handleOpenChildResult} onOpenLink={openTranscriptLink}
             onBranch={conversationId ? (request) => runConversationAction(host.branch(conversationId, request)) : undefined} localNotices={<>
             {host.active?.branchNotice && <TranscriptLocalNotice message={host.active.branchNotice} action="Dismiss" onAction={host.dismissBranchNotice} />}
@@ -193,6 +195,7 @@ export function ChatSurface({
               qualifiedLiveOperationIds={host.active?.liveOperations.map((operation) => operation.operation_id)} onReleased={host.refreshTranscript} />
             {childNavigation.childResultPanel}
           </>} />
+          </ChildResultLabelSource.Provider>
           {compact && controlPanels.inlineReview && <div className="layout__inlineReview">{controlPanels.inlineReview.content}</div>}
         </TranscriptViewport>
       </div>

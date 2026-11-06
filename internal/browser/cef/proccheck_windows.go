@@ -59,10 +59,11 @@ func countCEFChildProcesses(ctx context.Context, pid uint32) (int, error) {
 		if entry.ParentProcessID == pid && strings.EqualFold(windows.UTF16ToString(entry.ExeFile[:]), filepath.Base(expected)) {
 			image, err := processImageIdentity(entry.ProcessID)
 			if err != nil {
-				if !errors.Is(err, windows.ERROR_INVALID_PARAMETER) && !errors.Is(err, windows.ERROR_NOT_FOUND) {
+				if !errors.Is(err, windows.ERROR_INVALID_PARAMETER) && !errors.Is(err, windows.ERROR_NOT_FOUND) && !errors.Is(err, errChildExited) {
 					return count, fmt.Errorf("cef: query child pid %d image: %w", entry.ProcessID, err)
 				}
-				// It exited between the snapshot and OpenProcess.
+				// It exited between the snapshot and OpenProcess, or between
+				// OpenProcess and the image query: gone, not a failed check.
 			} else if normalizeExecutableIdentity(image) == expected {
 				count++
 			}
@@ -108,6 +109,14 @@ func waitForCEFChildProcesses(ctx context.Context, pid uint32) (int, error) {
 	}
 }
 
+// errChildExited marks a child that exited while its process object was still
+// open: QueryFullProcessImageName then fails with ERROR_GEN_FAILURE ("A device
+// attached to the system is not functioning") and GetExitCodeProcess no longer
+// reads STILL_ACTIVE.
+var errChildExited = errors.New("child exited during the image query")
+
+const stillActive = 259 // STILL_ACTIVE
+
 func processImageIdentity(pid uint32) (string, error) {
 	handle, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
 	if err != nil {
@@ -118,6 +127,10 @@ func processImageIdentity(pid uint32) (string, error) {
 	path := make([]uint16, maxProcessImagePath)
 	size := uint32(len(path))
 	if err := windows.QueryFullProcessImageName(handle, 0, &path[0], &size); err != nil {
+		var code uint32
+		if windows.GetExitCodeProcess(handle, &code) == nil && code != stillActive {
+			return "", fmt.Errorf("%w (exit code %d): %w", errChildExited, code, err)
+		}
 		return "", err
 	}
 	return windows.UTF16ToString(path[:size]), nil

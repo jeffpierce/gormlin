@@ -73,7 +73,7 @@
 .alertsCeilings .alertActivity__header p { margin-top: 6px; font-size: var(--font-size-13-5); line-height: var(--line-height-prose-tight); }
 .alertsCeilings .alertActivity__cards { gap: var(--space-lg); }
 .alertsCeilings .alertActivity__item { flex-basis: 340px; min-width: min(340px, 100%); }
-@media (max-width: 700px) {
+@container stage-panel (max-width: 700px) {
   .alertsCeilings__header { flex-direction: column; }
   .alertsCeilings__badgePreview { padding: var(--space-md); }
 }

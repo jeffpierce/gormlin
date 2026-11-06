@@ -10,5 +10,5 @@
 .dagStopDiagnostics dd { margin: 0; overflow-wrap: anywhere; }
 .dagStopDiagnostics p { margin: 0; overflow-wrap: anywhere; }
 .dagStopDiagnostics [role='alert'] { border-inline-start: 3px solid var(--color-error); padding: var(--space-sm); }
-@media (max-width: 40rem) { .dagStopDiagnostics dl { grid-template-columns: minmax(0, 1fr); } }
+@container stage-panel (max-width: 40rem) { .dagStopDiagnostics dl { grid-template-columns: minmax(0, 1fr); } }
 @media (forced-colors: active) { .dagStopDiagnostics, .dagStopDiagnostics button, .dagStopDiagnostics select, .dagStopDiagnostics [role='alert'] { border-color: ButtonText; } }

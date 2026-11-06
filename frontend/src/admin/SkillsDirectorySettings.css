@@ -54,7 +54,7 @@
 .skillsDirectorySettings__error { color: var(--color-error-text); }
 .skillsDirectorySettings__status { color: var(--color-success-text); }
 
-@media (max-width: 480px) {
+@container stage-panel (max-width: 480px) {
   .skillsDirectorySettings footer span { flex-basis: 100%; }
 }
 

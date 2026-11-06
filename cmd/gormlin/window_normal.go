@@ -265,7 +265,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 		SubscriptionComparison: economics.subscription,
 		GoalEfficiency:         economics.efficiency,
 		AgentLifecycle:         agentLifecycle,
-		ChildResultNavigation:  w.store, ChildResultObservations: w.store, ChildResultCaptureRefusals: w.store,
+		ChildResultNavigation:  w.store, ChildResultObservations: w.store, ChildResultCaptureRefusals: w.store, ChildResultLabels: w.store,
 		Lanes: w.lanes, Log: w.log, StageRect: browser.StageRect,
 		WindowControl: windowControlHandler(w.sh), BrowserControl: browser.BrowserControl, ClipboardResult: w.acceptShellClipboardResult,
 		ShellZoom: browser.ShellZoom, ShellFocusObservation: shellFocusObservation(w.sh),

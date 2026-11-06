@@ -110,8 +110,24 @@ export interface TodayStripTooltipOptions {
   readonly cost?: string;
   readonly pricedAttempts?: number;
   readonly unpricedAttempts?: number;
+  /** From the host's window valuation; undefined when no valuation was read. */
+  readonly apiAttempts?: number;
+  readonly subscriptionAttempts?: number;
+  /** Every provider request today, priced or not. */
+  readonly totalAttempts?: number;
   readonly stale?: boolean;
   readonly asOf?: string | null;
+}
+
+/** A day with no metered API request has no API spend to price, which is not a pricing failure. */
+function noApiSpendText(options: TodayStripTooltipOptions): string {
+  const total = options.totalAttempts ?? 0;
+  const subscription = Math.min(options.subscriptionAttempts ?? 0, total);
+  const other = total - subscription;
+  const split = other === 0 ? `${total === 1 ? 'It' : `All ${total}`} ran on a subscription plan, which has no per-request price.`
+    : subscription > 0 ? `${subscription} ran on a subscription plan, which has no per-request price; the other ${other} used a local model or never reached a provider.`
+      : `${total === 1 ? 'It' : 'They'} used a local model or never reached a provider.`;
+  return `None of today's ${total} provider ${total === 1 ? 'request' : 'requests'} used a metered API account. ${split}`;
 }
 
 export function todayStripTooltipText(options: TodayStripTooltipOptions): string {
@@ -130,14 +146,16 @@ export function todayStripTooltipText(options: TodayStripTooltipOptions): string
   // Cost text is "<face>; <detail>" (usageStripValues.todayCost).
   const [face = '', ...rest] = (options.cost ?? '').split(';').map((part) => part.trim());
   const detail = rest.filter((part) => !/^\d+\s+unpriced$/i.test(part)).join('; ');
+  // No metered API request today: which lanes today's requests ran on instead, counted from the host's per-model rows.
+  const noApi = options.apiAttempts === 0 && (options.totalAttempts ?? 0) > 0 ? noApiSpendText(options) : '';
   if (priced > 0) {
     parts.push(`Spend is shown as ${face || 'an estimated amount'}. It is an estimate for ${priced} priced API requests${unpriced > 0 ? `; ${unpriced} requests had no available price` : ''}, not a confirmed billed amount.${detail ? ` Also: ${detail}.` : ''}`);
   } else if (face === 'unpriced') {
     parts.push(`Spend is unpriced: ${detail || 'no supported API price is available for today’s metered usage'}. Unpriced does not mean free or $0.00.`);
   } else if (face === 'subscription') {
-    parts.push(`Spend: subscription. ${detail ? `${detail[0].toUpperCase()}${detail.slice(1)}.` : 'Today’s usage was on subscription lanes.'} A subscription is paid by its plan, not per request.`);
+    parts.push(`Spend: subscription. ${detail ? `${detail[0].toUpperCase()}${detail.slice(1)}.` : 'Today’s usage was on subscription lanes.'} A subscription is paid by its plan, not per request.${noApi ? ` ${noApi}` : ''}`);
   } else if (face === '$0.00') {
-    parts.push('Spend: $0.00. No metered request ran today.');
+    parts.push(`Spend: $0.00. No metered request ran today.${noApi ? ` ${noApi}` : ''}`);
   } else {
     parts.push(`Spend: ${face || 'unavailable'}${detail ? ` (${detail})` : ''}.`);
   }

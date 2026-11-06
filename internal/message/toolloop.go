@@ -91,7 +91,7 @@ type ToolLoopParams struct {
 	// BeforeRedispatch runs after every tool result was retained and before
 	// the next provider request. The common conversation inbox owns this boundary.
 	BeforeRedispatch func(context.Context, []seam.ContentBlock, seam.DispatchOutcome) error
-	Log              *slog.Logger
+	Log              *slog.Logger  // carries module and op_id (Authority.logWith); receipts do not repeat them
 	Loader           *toolload.Set // answers tool_search; nil when nothing is deferred (tool_search is then unknown)
 }
 
@@ -193,11 +193,9 @@ func RunToolLoop(ctx context.Context, p ToolLoopParams, initial ToolLoopOutcome)
 			if result.IsError {
 				decision = "failed"
 			}
-			attrs := []any{"module", string(seam.ModuleMessage)}
-			// An absent identifier is omitted, never replaced by a placeholder.
-			if p.OperationID != "" {
-				attrs = append(attrs, seam.LogKeyOperationID, string(p.OperationID))
-			}
+			// p.Log already carries module and op_id. An absent tool call id is
+			// omitted, never replaced by a placeholder.
+			var attrs []any
 			if call.ID != "" {
 				attrs = append(attrs, "tool_call_id", call.ID)
 			}

@@ -23,14 +23,6 @@ type childQuietResult struct {
 	CreatedAt  time.Time     `json:"created_at"`
 }
 
-// childQuietFold is what the next waking delivery says about the quiet turns
-// since the last wake: their count, not copies of them.
-type childQuietFold struct {
-	Count        int           `json:"count"`
-	LastResultID seam.OpaqueID `json:"last_result_id"`
-	Note         string        `json:"note"`
-}
-
 // recordQuietChildResult keeps the no-wake disposition of a result. The hook
 // (goal accounting) still runs, exactly as it would after a wake.
 func (s *Store) recordQuietChildResult(ctx context.Context, st *childState, obs seam.ChildResultObservation, decision childWakeDecision, hook func(context.Context) error) (seam.ChildResultPublication, error) {
@@ -69,7 +61,7 @@ func quietPublication(obs seam.ChildResultObservation, rec childQuietResult) sea
 
 // pendingQuietFold collects the quiet results of a child origin that no wake
 // has carried yet.
-func (st *childState) pendingQuietFold(origin seam.OpaqueID) (*childQuietFold, []seam.OpaqueID) {
+func (st *childState) pendingQuietFold(origin seam.OpaqueID) (*seam.ChildQuietFold, []seam.OpaqueID) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	var ids []seam.OpaqueID
@@ -87,7 +79,7 @@ func (st *childState) pendingQuietFold(origin seam.OpaqueID) (*childQuietFold, [
 		return nil, nil
 	}
 	note := fmt.Sprintf("%d earlier turn(s) of this child ended with no text while its own subagents or jobs were still running; they were recorded without waking you.", len(ids))
-	return &childQuietFold{Count: len(ids), LastResultID: last.ResultID, Note: note}, ids
+	return &seam.ChildQuietFold{Count: len(ids), LastResultID: last.ResultID, Note: note}, ids
 }
 
 // markQuietFolded records which wake carried the quiet results' count, so a
