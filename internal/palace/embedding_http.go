@@ -86,7 +86,7 @@ func (s *Store) generateEmbeddings(ctx context.Context, inputs []string) (vector
 		if errors.As(err, &typed) {
 			cause = typed.UnderlyingCause.Type
 			if typed.UnderlyingCause.Message != cause {
-				providerError = typed.UnderlyingCause.Message
+				providerError = strings.TrimPrefix(typed.UnderlyingCause.Message, cause+": ")
 			}
 		}
 		timeoutScope := "none"
