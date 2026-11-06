@@ -30,8 +30,10 @@ export interface UsageStripProps {
   readonly todayInput?: UsageValue;
   /** Host-observed output tokens for today. */
   readonly todayOutput?: UsageValue;
-  /** Host-observed cost for today. */
+  /** Today's spend as "<face>; <detail>" (usageStripValues.todayCost). */
   readonly todayCost?: UsageValue;
+  /** The word the Today block shows before any totals exist; never a bare dash. */
+  readonly todayFallback?: string;
   readonly coverageLabel?: string;
   readonly todayInputPartial?: boolean;
   readonly todayOutputPartial?: boolean;
@@ -87,19 +89,20 @@ function percentValue(value: UsageValue): number | undefined {
   return Math.max(0, Math.min(100, parsed));
 }
 
+/** A bare number is dollars; a word (subscription, unpriced, reading) stands as written; nothing is "unavailable". */
 function costText(value: UsageValue): string {
-  if (!hasValue(value)) return '$—';
+  if (!hasValue(value)) return 'unavailable';
   const raw = supplied(value);
-  return raw.startsWith('$') || raw.startsWith('~') || /estimate unavailable/i.test(raw) ? raw : `$${raw}`;
+  return /^\d/.test(raw) ? `$${raw}` : raw;
 }
 
-/* The strip shows the design's short money form ("$0.00"); the full host
- * text (estimate wording, unpriced count, full precision) stays in the
- * accessible label and the title. */
+/* The strip shows the design's short money form ("$0.00"), or the cost's
+ * word (the part before ";"); the full host text (estimate wording,
+ * unpriced count, full precision, the reason) stays in the tooltip. */
 function compactCostText(value: UsageValue): string {
   const full = costText(value);
   const match = /^(~?)\$(\d+(?:\.\d+)?)/.exec(full);
-  if (!match) return full;
+  if (!match) return full.split(';')[0].trim();
   const amount = Number(match[2]);
   return Number.isFinite(amount) ? `${match[1]}$${amount.toFixed(2)}` : full;
 }
@@ -125,6 +128,7 @@ export function UsageStrip({
   todayInput,
   todayOutput,
   todayCost,
+  todayFallback,
   todayInputPartial,
   todayOutputPartial,
   todayTooltip,
@@ -149,7 +153,10 @@ export function UsageStrip({
   const contextHelp = contextTooltip ?? 'Context usage is unavailable until the host can measure a provider request.';
   const todayHelp = todayTooltip ?? 'Today shows host-local input, output, and spend totals across the host account.';
   const laneValue = supplied(lane);
-  const laneWord = hasValue(lane) ? `${laneValue} lane` : laneValue;
+  const laneWord = hasValue(lane) ? `${laneValue} lane` : 'no lane';
+  // Totals are a value or the stated word; no-usage days are "↑0 ↓0" (usageStripValues.todayCounts).
+  const todayCounts = !hasValue(todayInput) && !hasValue(todayOutput) ? todayFallback ?? 'unavailable'
+    : `↑${inputLowerBound ? '≥' : ''}${hasValue(todayInput) ? compactCount(todayInput) : '0'} ↓${outputLowerBound ? '≥' : ''}${hasValue(todayOutput) ? compactCount(todayOutput) : '0'}`;
 
   return (
     <section className="usage-strip" aria-label="Usage summary">
@@ -192,15 +199,13 @@ export function UsageStrip({
         <Tooltip className="usage-strip__todayTooltip" content={todayHelp}>
           <span className="usage-strip__today gormlin-focus-ring" role="group" tabIndex={0} aria-label="Today's usage totals">
             <span aria-hidden="true">Today</span>
-            <span className="usage-strip__mono" aria-hidden="true">
-              ↑{inputLowerBound ? '≥' : ''}{compactCount(todayInput)} ↓{outputLowerBound ? '≥' : ''}{compactCount(todayOutput)}
-            </span>
+            <span className="usage-strip__mono" aria-hidden="true">{todayCounts}</span>
             <span className="usage-strip__cost" aria-hidden="true">{compactCostText(todayCost)}</span>
           </span>
         </Tooltip>
 
         <Tooltip className="usage-strip__laneTooltip" content={laneTooltip ?? 'The payer details for this chat are unavailable.'}>
-          <span className="usage-strip__lane gormlin-focus-ring" role="group" tabIndex={0} aria-label={hasValue(lane) ? `${laneValue} payer lane` : 'Payer lane unavailable'}>
+          <span className="usage-strip__lane gormlin-focus-ring" role="group" tabIndex={0} aria-label={hasValue(lane) ? `${laneValue} payer lane` : 'No payer lane'}>
             {hasValue(lane) ? <span className="usage-strip__lane-dot" aria-hidden="true" /> : null}
             <span aria-hidden="true">{laneWord}</span>
           </span>
@@ -218,7 +223,7 @@ export function UsageStrip({
             <span className="usage-strip__detailLabel" aria-hidden="true">Usage detail
               <svg aria-hidden="true" focusable="false" viewBox="0 0 12 12" width="11" height="11"><path d="M2.6 4.4 6 7.8l3.4-3.4" /></svg>
             </span>
-            <span className="usage-strip__compactTotals" aria-hidden="true">↑{inputLowerBound ? '≥' : ''}{compactCount(todayInput)} ↓{outputLowerBound ? '≥' : ''}{compactCount(todayOutput)} · {compactCostText(todayCost)}</span>
+            <span className="usage-strip__compactTotals" aria-hidden="true">{todayCounts} · {compactCostText(todayCost)}</span>
           </button>
         </Tooltip>
       </div>

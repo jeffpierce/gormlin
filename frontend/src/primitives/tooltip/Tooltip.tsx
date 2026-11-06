@@ -8,6 +8,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
@@ -15,6 +16,35 @@ import '../focus/focus.css';
 import './Tooltip.css';
 
 const CLOSE_DELAY_MS = 300;
+/** Space kept between an open tooltip and the window edge. */
+const EDGE_MARGIN_PX = 8;
+
+/** The horizontal span an open tooltip can be seen in: the window, narrowed by every ancestor that
+ * clips its overflow (the chat column cuts off anything past its edge). */
+function visibleSpan(node: HTMLElement): { readonly left: number; readonly right: number } {
+  let left = 0;
+  let right = document.documentElement.clientWidth || window.innerWidth;
+  for (let el = node.parentElement; el; el = el.parentElement) {
+    if (getComputedStyle(el).overflowX === 'visible') continue;
+    const box = el.getBoundingClientRect();
+    left = Math.max(left, box.left);
+    right = Math.min(right, box.right);
+  }
+  return { left, right };
+}
+
+/** Shifts an open tooltip sideways so it stays inside the window and its clipping panel: a trigger
+ * near an edge (the usage strip's context meter at the left) no longer pushes half its centred
+ * tooltip out of sight. */
+function keepInsideWindow(node: HTMLElement | null): void {
+  if (!node || typeof window === 'undefined') return;
+  node.style.setProperty('--tooltip-shift-x', '0px');
+  const rect = node.getBoundingClientRect();
+  const span = visibleSpan(node);
+  const shift = rect.left < span.left + EDGE_MARGIN_PX ? span.left + EDGE_MARGIN_PX - rect.left
+    : rect.right > span.right - EDGE_MARGIN_PX ? span.right - EDGE_MARGIN_PX - rect.right : 0;
+  node.style.setProperty('--tooltip-shift-x', `${Math.round(shift)}px`);
+}
 
 export type TooltipPlacement = 'top' | 'right' | 'bottom' | 'left';
 
@@ -50,6 +80,7 @@ export function Tooltip({
   className,
 }: TooltipProps) {
   const rootRef = useRef<HTMLSpanElement | null>(null);
+  const contentRef = useRef<HTMLSpanElement | null>(null);
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pointerInsideRef = useRef(false);
   const focusInsideRef = useRef(false);
@@ -86,6 +117,9 @@ export function Tooltip({
   }, [clearCloseTimer, requestOpen]);
 
   useEffect(() => clearCloseTimer, [clearCloseTimer]);
+  useLayoutEffect(() => {
+    if (isOpen) keepInsideWindow(contentRef.current);
+  }, [content, isOpen]);
 
   const handlePointerEnter = useCallback(() => {
     if (disabled) return;
@@ -165,7 +199,7 @@ export function Tooltip({
     >
       {trigger}
       {isOpen ? (
-        <span id={tooltipId} className="tooltip__content" role="tooltip">
+        <span ref={contentRef} id={tooltipId} className="tooltip__content" role="tooltip">
           {content}
         </span>
       ) : null}

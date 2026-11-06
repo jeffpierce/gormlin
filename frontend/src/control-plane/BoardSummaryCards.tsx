@@ -25,12 +25,18 @@ function Card({ label, value, note, attention }: { readonly label: string; reado
  * Every figure comes from a read the Board or the usage strip already makes. */
 export function BoardSummaryCards({ active, recent, rulings, spendToday }: BoardSummaryCardsProps): ReactElement {
   const failed = failedRecentlyCount(recent);
-  const spendText = spendToday === undefined ? undefined : String(spendToday);
-  const spendValue = spendText?.match(DOLLARS)?.[0] ?? '—';
+  // Same rule as the usage strip's cost (usageStripValues.todayCost, "<face>; <detail>"): a dollar
+  // figure, or the word (subscription, unpriced, reading) with its reason as the note; never a dash.
+  const spendText = spendToday === undefined ? 'not ready; usage has not been read yet' : String(spendToday);
+  const [spendFace = '', ...spendRest] = spendText.split(';').map((part) => part.trim());
+  const dollars = spendText.match(DOLLARS)?.[0];
+  const spendValue = dollars ?? spendFace;
+  // A face that is only the figure ("$0.00; no metered spend today") leaves the note to its reason.
+  const spendNote = dollars && spendFace !== dollars ? spendText : spendRest.join('; ') || undefined;
   return <ul className="boardCards" aria-label="Overall status">
     <Card label="Working now" value={String(active.length)} />
     <Card label="Needs your ruling" value={rulings === undefined ? '—' : String(rulings)} note={rulings === undefined ? 'Not observed yet' : undefined} attention={(rulings ?? 0) > 0} />
     <Card label="Failed recently" value={String(failed)} attention={failed > 0} />
-    <Card label="Spend today" value={spendValue} note={spendText ?? 'Not reported'} />
+    <Card label="Spend today" value={spendValue} note={spendNote} />
   </ul>;
 }

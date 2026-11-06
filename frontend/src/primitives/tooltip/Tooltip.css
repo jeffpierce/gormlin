@@ -29,25 +29,25 @@
 .tooltip[data-placement='top'] .tooltip__content {
   bottom: calc(100% + var(--space-sm));
   left: 50%;
-  transform: translateX(-50%);
+  transform: translateX(calc(-50% + var(--tooltip-shift-x, 0px)));
 }
 
 .tooltip[data-placement='right'] .tooltip__content {
   top: 50%;
   left: calc(100% + var(--space-sm));
-  transform: translateY(-50%);
+  transform: translate(var(--tooltip-shift-x, 0px), -50%);
 }
 
 .tooltip[data-placement='bottom'] .tooltip__content {
   top: calc(100% + var(--space-sm));
   left: 50%;
-  transform: translateX(-50%);
+  transform: translateX(calc(-50% + var(--tooltip-shift-x, 0px)));
 }
 
 .tooltip[data-placement='left'] .tooltip__content {
   top: 50%;
   right: calc(100% + var(--space-sm));
-  transform: translateY(-50%);
+  transform: translate(var(--tooltip-shift-x, 0px), -50%);
 }
 
 .tooltip__sr-only {
