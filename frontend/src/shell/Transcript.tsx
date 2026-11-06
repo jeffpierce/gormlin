@@ -193,7 +193,7 @@ function TranscriptSegmentView<TToolCall>({ segment, renderToolCall, parentConve
     return <section className="gormlinTranscript__inputItem" aria-label={label} data-inbox-item={segment.itemID}
       data-context-menu-message-content=""
       data-context-menu-message-id={segment.itemID} data-context-menu-markdown={markdownText(segment.segments)} data-context-menu-failed={failed ? 'true' : 'false'}>
-      <strong>{label}{segment.transport === 'discord' && <DiscordMark />}</strong>
+      <strong className="gormlinTranscript__roleLabel gormlinTranscript__inboxLabel">{label}{segment.transport === 'discord' && <DiscordMark />}</strong>
       {segment.childResult !== undefined ? <ChildResultCard declaration={segment.childResult} itemID={segment.itemID} content={markdownText(segment.segments)}
         onOpen={onOpenChildResult} parentConversationId={parentConversationId} parentMessageId={parentMessageId} onOpenLink={onOpenLink} />
         : segment.segments.map((part) => <TranscriptSegmentView key={part.id} segment={part} renderToolCall={renderToolCall}

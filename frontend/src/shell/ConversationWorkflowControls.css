@@ -1,12 +1,13 @@
 .conversationWorkflowControls {
+  width: min(360px, 42vw);
   position: relative;
-  min-width: 0;
+  min-width: 96px;
 }
 .conversationWorkflowControls__summary {
   box-sizing: border-box;
   display: flex;
   min-width: 96px;
-  width: min(360px, 42vw);
+  width: 100%;
   flex: 0 1 auto;
   height: 32px;
   align-items: center;
