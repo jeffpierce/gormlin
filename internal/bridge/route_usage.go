@@ -106,7 +106,15 @@ func (r *Router) routeUsageSummary(env Envelope, deps Deps, log *slog.Logger) {
 			"context_budget_reason", reply.ContextWindow.BudgetReason,
 			"context_budget_config_revision", reply.ContextWindow.BudgetConfigRevision,
 			"context_budget_standing_agent_id", reply.ContextWindow.BudgetStandingAgentID,
-			"context_budget_operation_id", reply.ContextWindow.BudgetOperationID)
+			"context_budget_operation_id", reply.ContextWindow.BudgetOperationID,
+			"context_measurement_source", reply.ContextWindow.MeasurementSource)
+		if scope := reply.ContextWindow.WindowScope; scope != nil {
+			log.Debug("usage query context window rule", "module", string(seam.ModuleUsage), "operation_id", env.CorrelationID,
+				"rule", scope.Rule, "pool_id", scope.PoolID, "pool", scope.PoolName, "members", scope.Members,
+				"admissible", scope.Admissible, "member_model_id", scope.ModelID, "member_window_tokens", scope.WindowTokens,
+				"reason", scope.Reason, "context_status", reply.ContextWindow.Status, "context_reason", reply.ContextWindow.Reason,
+				"context_measurement_source", reply.ContextWindow.MeasurementSource, "context_model_id", reply.ContextWindow.ModelID)
+		}
 		if log.Enabled(queryCtx, slog.LevelDebug) {
 			for _, credit := range reply.PlanCredits {
 				log.Debug("usage.plan_credit.period", "module", "pricing", "operation_id", env.CorrelationID,

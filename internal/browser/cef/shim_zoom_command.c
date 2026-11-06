@@ -36,6 +36,26 @@ static int CEF_CALLBACK on_zoom_command(cef_command_handler_t* self,
   return 1;
 }
 
+/* A zoom-only handler keeps Chrome's answer (true) for every menu item, page
+ * action and toolbar button rather than leaving the members NULL. */
+static int CEF_CALLBACK keep_menu_item(cef_command_handler_t* self,
+    cef_browser_t* browser, int command_id) {
+  (void)self; (void)browser; (void)command_id;
+  return 1;
+}
+
+static int CEF_CALLBACK keep_page_action(cef_command_handler_t* self,
+    cef_chrome_page_action_icon_type_t icon_type) {
+  (void)self; (void)icon_type;
+  return 1;
+}
+
+static int CEF_CALLBACK keep_toolbar_button(cef_command_handler_t* self,
+    cef_chrome_toolbar_button_type_t button_type) {
+  (void)self; (void)button_type;
+  return 1;
+}
+
 static cef_command_handler_t* CEF_CALLBACK get_zoom_command_handler(cef_client_t* client) {
   (void)client;
   if (g_zoom_command == NULL) return NULL;
@@ -48,6 +68,10 @@ void shim_zoom_command_install(cef_client_t* client) {
     g_zoom_command = shim_rc_new(sizeof(*g_zoom_command));
     if (g_zoom_command == NULL) return;
     g_zoom_command->on_chrome_command = on_zoom_command;
+    g_zoom_command->is_chrome_app_menu_item_visible = keep_menu_item;
+    g_zoom_command->is_chrome_app_menu_item_enabled = keep_menu_item;
+    g_zoom_command->is_chrome_page_action_icon_visible = keep_page_action;
+    g_zoom_command->is_chrome_toolbar_button_visible = keep_toolbar_button;
   }
   client->get_command_handler = get_zoom_command_handler;
 }

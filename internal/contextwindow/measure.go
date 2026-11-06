@@ -39,6 +39,11 @@ func Measure(ctx context.Context, reader seam.UsageContextReader, inventory Inve
 	if target.ConversationID == "" {
 		return unavailable("conversation_not_selected")
 	}
+	if target.RouteModel != nil && target.RouteModel.IsPool() {
+		// A pool or Auto choice names no model: its caller measures the member
+		// the window rule picks (SmallestMemberWindow), never the reference.
+		return unavailable("pool_choice_not_resolved_to_member")
+	}
 	if reader == nil {
 		return unavailable("usage_reader_unavailable")
 	}

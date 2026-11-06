@@ -120,6 +120,18 @@ export interface ContextWindowMeasurement {
   readonly observed_at?: string;
   readonly newer_attempt_id?: string;
   readonly newer_admitted_at?: string;
+  readonly window_scope?: ContextWindowScope;
+}
+
+export interface ContextWindowScope {
+  readonly pool_id: string;
+  readonly pool_name: string;
+  readonly rule: string;
+  readonly members: number;
+  readonly admissible: number;
+  readonly model_id?: string;
+  readonly window_tokens?: number;
+  readonly reason?: string;
 }
 
 export interface ContinuationDecision {

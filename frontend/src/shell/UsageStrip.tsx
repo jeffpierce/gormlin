@@ -8,10 +8,12 @@ type UsageValue = string | number | undefined;
 
 export interface UsageStripProps {
   readonly composerSettings?: ReactNode;
-  /** Host-observed context token count. Undefined is rendered as an honest empty. */
+  /** Host-observed or estimated context token count. */
   readonly contextTokens?: UsageValue;
-  /** Host-observed context percentage. Undefined leaves the meter indeterminate. */
+  /** Context percentage. Undefined leaves the bar indeterminate; the face then shows the count. */
   readonly contextPercent?: UsageValue;
+  /** The word the face shows when there is neither a count nor a percentage (never a bare dash). */
+  readonly contextFallback?: string;
   readonly contextTooltip?: string;
   readonly contextPending?: boolean;
   readonly contextStale?: boolean;
@@ -111,6 +113,7 @@ export function UsageStrip({
   composerSettings,
   contextTokens,
   contextPercent,
+  contextFallback,
   contextTooltip,
   contextPending,
   contextStale,
@@ -134,9 +137,13 @@ export function UsageStrip({
   contextTools,
 }: UsageStripProps): ReactElement {
   const contextPercentNumber = percentValue(contextPercent);
+  // Neither face is ever a bare dash: a percentage, else the count, else the stated reason.
+  const fallback = contextFallback ?? (contextNoRequest ? 'no request yet' : 'unavailable');
   const contextLabel = !hasValue(contextTokens) && !hasValue(contextPercent)
-    ? contextNoRequest ? 'ctx no request yet' : 'ctx unavailable'
-    : `ctx ${supplied(contextTokens)}${hasValue(contextPercent) ? ` · ${percentText(contextPercent, contextEstimated)}` : ''}${contextEstimated ? ' · estimated' : ''}${windowSourceSuffix(contextWindowSource)}${contextPending ? ' · previous' : ''}${contextStale ? ' · stale' : ''}`;
+    ? `ctx ${fallback}`
+    : `ctx ${hasValue(contextTokens) ? supplied(contextTokens) : ''}${hasValue(contextPercent) ? `${hasValue(contextTokens) ? ' · ' : ''}${percentText(contextPercent, contextEstimated)}` : ''}${contextEstimated ? ' · estimated' : ''}${windowSourceSuffix(contextWindowSource)}${contextPending ? ' · previous' : ''}${contextStale ? ' · stale' : ''}`;
+  const compactLabel = hasValue(contextPercent) ? percentText(contextPercent, contextEstimated)
+    : hasValue(contextTokens) ? `${contextEstimated ? '~' : ''}${supplied(contextTokens)}` : fallback;
   const inputLowerBound = hasValue(todayInput) && todayInputPartial;
   const outputLowerBound = hasValue(todayOutput) && todayOutputPartial;
   const contextHelp = contextTooltip ?? 'Context usage is unavailable until the host can measure a provider request.';
@@ -176,7 +183,7 @@ export function UsageStrip({
               />
             </span>
             <span className="usage-strip__mono usage-strip__wideContext" aria-hidden="true">{contextLabel}</span>
-            <span className="usage-strip__mono usage-strip__compactContext" aria-hidden="true">{contextNoRequest && !hasValue(contextPercent) ? 'no request yet' : percentText(contextPercent, contextEstimated)}</span>
+            <span className="usage-strip__mono usage-strip__compactContext" aria-hidden="true">{compactLabel}</span>
           </span>
         </Tooltip>
 
