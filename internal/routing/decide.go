@@ -82,9 +82,11 @@ const (
 type DecisionState struct {
 	Text string
 	// Bytes is len(Text); Capped is true when the message or the attachment
-	// note was cut to fit StateLimitBytes.
+	// note was cut to fit StateLimitBytes; Cut is CutWhole or CutHeadTail
+	// (the message text was its start and its end).
 	Bytes  int
 	Capped bool
+	Cut    string
 	// Counts for the receipt (names are in Text, never logged).
 	ImageCount, AttachmentCount int
 	Continuation                bool

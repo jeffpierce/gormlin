@@ -47,7 +47,8 @@ const (
 	TierQuestionID           = "tier"
 	TierQuestionInstructions = "How capable a model does this request need?"
 
-	// StateLimitBytes bounds the state sent to the decision model. Measured
+	// StateLimitBytes bounds the state sent to the decision model (longer
+	// text keeps its start and its end, state.go). Measured
 	// 2026-11-05 on Jeff's machine with tev1:0.8b on a CPU-only Ollama 0.40.4,
 	// unique states, the score question alone: 768 B p95 725 ms, 1 KB 912 ms
 	// (40 runs; one busier 20-run sample read 1096 ms), 1.5 KB 1111 ms, 2 KB
