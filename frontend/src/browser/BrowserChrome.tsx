@@ -107,6 +107,7 @@ export function BrowserChrome({
       return;
     }
     clearSelectedAnswer(); onAction(action, url, options);
+    if (action === 'navigate') releaseToPage();
   };
   const handleFocusBoundaryBlur = (event: FocusEvent<HTMLElement>): void => {
     const next = event.relatedTarget;
@@ -166,10 +167,16 @@ export function BrowserChrome({
     const next = enabled[(position + direction + enabled.length) % enabled.length];
     setHighlightedSuggestionId(suggestions[next].id);
   };
+  // Like a browser, a submitted address leaves the address bar and its Send button: DOM focus is released here and
+  // the host moves keyboard focus to the page view once the navigation is issued. Tab to Send is untouched.
+  const releaseToPage = (): void => {
+    const held = document.activeElement;
+    if (held instanceof HTMLElement && toolbarRef.current?.contains(held)) held.blur();
+  };
   const activate = (suggestion: BrowserOneFieldSuggestion): void => {
     if (suggestion.disabled) { setNotice(suggestion.detail); return; }
     if (navigationDisabled) { setNotice('Browser input is unavailable until human ownership is observed.'); return; }
-    markEditing(false); setHighlightedSuggestionId(null); sendRef.current?.focus();
+    markEditing(false); setHighlightedSuggestionId(null); releaseToPage();
     if (suggestion.kind === 'command') { if (!runCommand(suggestion.value ?? '')) setNotice('That browser command is unavailable.'); return; }
     if (suggestion.kind === 'tab' && suggestion.tabId) { dispatchNavigation('switch_tab', undefined, { tab_id: suggestion.tabId }); return; }
     if (suggestion.kind === 'ask' && onAsk && observedURL) { const target = askTargets.find((candidate) => candidate.conversationId === suggestion.value); if (target) onAsk(promptForTarget(target), observedURL, target.conversationId); return; }

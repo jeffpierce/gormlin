@@ -85,6 +85,14 @@ func (b *browserWiring) issueNavigation(ctx context.Context, action, url string)
 			}
 		}
 	}
+	// A human address-bar submit hands keyboard focus to the page, as a browser does; the page view is
+	// the active tab, and focusNativeTab itself refuses unless the operator owns input.
+	if r.Outcome == "issued" && r.ToolCallID == "" && action == bridge.BrowserActionNavigate {
+		b.mu.Lock()
+		tabID, visible := b.activeTabID, b.stageVisible
+		b.mu.Unlock()
+		_ = b.focusNativeTab(ctx, b.adapter.host, b.adapter.currentHandleNow(), tabID, "address_submit", visible)
+	}
 	if r.Outcome == "issued" && r.ToolCallID != "" && action != bridge.BrowserActionStop {
 		r.ObservationWait = b.waitForBrowserObservation(ctx, r.ExpectedDocumentRevision)
 	}
