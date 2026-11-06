@@ -24,13 +24,17 @@ type CandidateCost struct {
 	Model  string
 	Level  int
 	// Warm is true when this model served this conversation within the cache
-	// lifetime it last wrote with (TTL, "5m" or "1h"). TTL is "" when this
-	// model's cache writes were never observed split by lifetime here.
+	// lifetime it last wrote with (TTL: "5m" or "1h" from the split counts,
+	// "30m" on an OpenAI route, whose requests never ask for another). TTL is
+	// "" when neither tells the lifetime.
 	Warm bool
 	TTL  string
 	// LastServedSeconds is how long ago this model last served this
 	// conversation; -1 when it never has.
 	LastServedSeconds int64
+	// CachedTokens is, for a warm candidate, the prefix as of this model's
+	// own last request here: the part its cache holds (the rest is written).
+	CachedTokens int64
 	// CostUSD is the exact decimal expected cost; "" when unpriced, and then
 	// Unpriced is the typed cause (a missing rate is never guessed).
 	CostUSD  string

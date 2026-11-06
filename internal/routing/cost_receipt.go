@@ -3,12 +3,15 @@ package routing
 import (
 	"context"
 	"log/slog"
+	"strconv"
+	"strings"
 )
 
 // costAttrs is the routing.choice part of a choice by expected cost:
 // min_level (the decided level), chosen_by, the candidates as
-// model:level:warm|cold:cost_usd and the inputs every cost came from. A
-// decision without costs adds nothing.
+// model:level:warm|cold:cost_usd, the inputs every cost came from, and for
+// each warm candidate warm_cached model:cached/prefix (the part its own cache
+// holds). A decision without costs adds nothing.
 func costAttrs(pool Pool, d Decision) []any {
 	if d.Cost == nil {
 		return nil
@@ -18,6 +21,15 @@ func costAttrs(pool Pool, d Decision) []any {
 		"candidates", d.Cost.CandidatesText(), "prefix_tokens", in.PrefixTokens, "prefix_source", in.PrefixSource,
 		"new_input_tokens", in.NewInputTokens, "expected_output", in.ExpectedOutput,
 		"expected_output_source", in.ExpectedOutputSource, "ttl", in.WriteTTL}
+	var warm []string
+	for _, c := range d.Cost.Candidates {
+		if c.Warm {
+			warm = append(warm, c.Model+":"+strconv.FormatInt(c.CachedTokens, 10)+"/"+strconv.FormatInt(in.PrefixTokens, 10))
+		}
+	}
+	if len(warm) > 0 {
+		attrs = append(attrs, "warm_cached", "["+strings.Join(warm, ",")+"]")
+	}
 	if d.Cost.Why != "" {
 		attrs = append(attrs, "cost_why", d.Cost.Why)
 	}
@@ -38,7 +50,7 @@ func logCostDetail(ctx context.Context, log *slog.Logger, decisionPoint string, 
 		}
 		if log.Enabled(ctx, slog.LevelDebug) {
 			log.Debug("routing: cost candidate", "decision_point", decisionPoint, "pool", pool.Name, "vendor_model_id", c.Model,
-				"level", c.Level, "warm", c.Warm, "cache_ttl", c.TTL, "last_served_s", c.LastServedSeconds, "cost_usd", c.CostUSD,
+				"level", c.Level, "warm", c.Warm, "cache_ttl", c.TTL, "last_served_s", c.LastServedSeconds, "cached_tokens", c.CachedTokens, "cost_usd", c.CostUSD,
 				"unpriced", c.Unpriced)
 		}
 	}
