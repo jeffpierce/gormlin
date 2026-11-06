@@ -20,6 +20,8 @@ export interface ComposerModelOption {
     /** Context length (input tokens) the listing reports; undefined is unknown. */
     readonly inputTokenLimit?: number;
     readonly listedPrice?: ModelListedPrice;
+    /** For a route pool or Auto: the effort each member declares (the host's pool state; "" inherits, "auto" follows the level). */
+    readonly poolEffort?: readonly string[];
     /** Set only when the current route inventory does NOT confirm this choice. */
     readonly inventoryStatus?: 'reading' | 'absent' | 'unavailable';
     /** One operator action shown beside the row, for example Auto's "Download tev1:4b-q4_K_M (2.8 GB)". */

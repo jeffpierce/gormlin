@@ -91,7 +91,8 @@ function autoOption(base: AutoBase | null, read: AutoRead | undefined, view: Pro
     return { ...row, unavailableReason: (auto.unavailable || 'Auto has no model to choose from on this account.') + failed,
       rowAction: downloadAction(auto.decider, download) };
   }
-  return { ...row, modelNote: `${auto.decider.model} picks the lowest level per message; the cheapest model at or above it runs, cache counted: ${levelText(auto)}. ${residencyText(auto.decider)}` };
+  const poolEffort = auto.pool.members.map((member) => member.effort ?? '');
+  return { ...row, poolEffort, modelNote: `${auto.decider.model} picks the lowest level per message; the cheapest model at or above it runs, cache counted: ${levelText(auto)}. ${residencyText(auto.decider)}` };
 }
 
 /** The chat menu's Auto rows, one per account route (autoBases). The host builds each (routing.Pools.Auto) from that

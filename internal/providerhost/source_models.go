@@ -43,6 +43,7 @@ type SourceModelsCommand struct {
 	accountCredential AccountCredentialLister
 	runtime           *providerruntime.Registry
 	modelDiscovery    *modeldiscovery.Authority
+	rates             ModelRateQuoter
 	accountListings   sourceModelsAccountListingGuard
 	log               *slog.Logger
 	now               func() time.Time
@@ -117,6 +118,7 @@ func (c *SourceModelsCommand) List(ctx context.Context, request seam.SourceModel
 			models = nil
 		}
 		if reply.CauseType == "" {
+			models = c.withCatalogRates(listCtx, route, models)
 			reply.Models = append(reply.Models, models...)
 		}
 	}

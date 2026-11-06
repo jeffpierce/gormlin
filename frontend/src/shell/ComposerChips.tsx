@@ -100,7 +100,7 @@ export function EffortChipSelect({ level, effective, source, options, disabled, 
         onChange={(event) => onChange?.(event.target.value)}
       >
         {hasLevel ? null : <option value="">Unavailable</option>}
-        {options.map((option) => <option key={option.value} value={option.value}>{option.value === NO_EFFORT_VALUE ? 'No effort' : effortLabel(option)}</option>)}
+        {options.map((option) => <option key={option.value} value={option.value}>{option.value === NO_EFFORT_VALUE && !option.label ? 'No effort' : effortLabel(option)}</option>)}
       </select>
       <ChipChevron />
     </label>

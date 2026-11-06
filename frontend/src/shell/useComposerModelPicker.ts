@@ -15,7 +15,7 @@ export function poolModelOption(pool: RoutePool): ComposerModelOption {
   const members = pool.members.map((member) => `${member.level ?? '?'} ${member.route_model.vendor_model_id}`).join(' · ');
   return { key: poolOptionKey(pool.pool_id), accountId: 'route-pools', shortname: 'Pool', routeId: 'route-pools',
     routeLabel: 'Route pools', modelId: pool.name, label: pool.name, mode: 'ordinary', routeModel: poolRouteChoice(pool.pool_id),
-    modelNote: `Picks a level per message: ${members}` };
+    modelNote: `Picks a level per message: ${members}`, poolEffort: pool.members.map((member) => member.effort ?? '') };
 }
 
 /** The saved pool choice when the pool list does not hold it: still reading, unreadable, or deleted. */
