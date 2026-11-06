@@ -3,6 +3,7 @@ import type { HostClient } from '../bridge/client';
 import type { JobGoalChoice } from '../bridge/generated/jobs.gen';
 
 const goalLabel = (goal: JobGoalChoice): string => goal.objective.length > 72 ? `${goal.objective.slice(0, 72)}…` : goal.objective || goal.goal_id;
+const sentence = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 const messageOf = (error: unknown): string => error instanceof Error ? error.message : typeof error === 'object' && error !== null && 'message' in error && typeof error.message === 'string' ? error.message : 'The goal request failed.';
 
 export interface JobGoalTagProps {
@@ -38,7 +39,7 @@ export function JobGoalTag({ client, jobId, running }: JobGoalTagProps): ReactEl
     const started = jobId; setBusy(true); setOpen(false); setResult({ text: `Adding the job to "${goalLabel(goal)}"…`, failed: false });
     try {
       const receipt = await client.jobsGoalTag({ job_id: jobId, goal_id: goal.goal_id, standing_agent_id: goal.standing_agent_id });
-      if (jobRef.current === started) setResult({ text: `${receipt.outcome === 'tagged' ? 'Added to goal' : 'Already part of goal'} "${goalLabel(goal)}" (goal revision ${receipt.goal_revision}, ${receipt.job_kind}). ${receipt.effect}.`, failed: false });
+      if (jobRef.current === started) setResult({ text: `${receipt.outcome === 'tagged' ? 'Added to goal' : 'Already part of goal'} "${goalLabel(goal)}" (goal revision ${receipt.goal_revision}, ${receipt.job_kind}). ${sentence(receipt.effect)}.`, failed: false });
     } catch (cause: unknown) { if (jobRef.current === started) setResult({ text: messageOf(cause), failed: true }); } finally { setBusy(false); void load(); }
   };
 
