@@ -19,15 +19,30 @@ const CLOSE_DELAY_MS = 300;
 /** Space kept between an open tooltip and the window edge. */
 const EDGE_MARGIN_PX = 8;
 
-/** Shifts an open tooltip sideways so it stays inside the window: a trigger near an edge (the usage
- * strip's context meter at the left) no longer pushes half its centred tooltip off screen. */
+/** The horizontal span an open tooltip can be seen in: the window, narrowed by every ancestor that
+ * clips its overflow (the chat column cuts off anything past its edge). */
+function visibleSpan(node: HTMLElement): { readonly left: number; readonly right: number } {
+  let left = 0;
+  let right = document.documentElement.clientWidth || window.innerWidth;
+  for (let el = node.parentElement; el; el = el.parentElement) {
+    if (getComputedStyle(el).overflowX === 'visible') continue;
+    const box = el.getBoundingClientRect();
+    left = Math.max(left, box.left);
+    right = Math.min(right, box.right);
+  }
+  return { left, right };
+}
+
+/** Shifts an open tooltip sideways so it stays inside the window and its clipping panel: a trigger
+ * near an edge (the usage strip's context meter at the left) no longer pushes half its centred
+ * tooltip out of sight. */
 function keepInsideWindow(node: HTMLElement | null): void {
   if (!node || typeof window === 'undefined') return;
   node.style.setProperty('--tooltip-shift-x', '0px');
   const rect = node.getBoundingClientRect();
-  const width = document.documentElement.clientWidth || window.innerWidth;
-  const shift = rect.left < EDGE_MARGIN_PX ? EDGE_MARGIN_PX - rect.left
-    : rect.right > width - EDGE_MARGIN_PX ? width - EDGE_MARGIN_PX - rect.right : 0;
+  const span = visibleSpan(node);
+  const shift = rect.left < span.left + EDGE_MARGIN_PX ? span.left + EDGE_MARGIN_PX - rect.left
+    : rect.right > span.right - EDGE_MARGIN_PX ? span.right - EDGE_MARGIN_PX - rect.right : 0;
   node.style.setProperty('--tooltip-shift-x', `${Math.round(shift)}px`);
 }
 

@@ -20,7 +20,12 @@ export function todayFallback(ready: boolean, reply: UsageSummaryView | null, er
   return !ready ? 'not ready' : error ? 'unavailable' : 'reading';
 }
 
-const money = (currency: string | undefined, amount: string): string => `${currency === 'USD' ? '$' : ''}${amount}${currency && currency !== 'USD' ? ` ${currency}` : ''}`;
+/** A readable amount: cents from $0.01 up, two significant figures below ("$0.0021"). */
+function money(currency: string | undefined, amount: string): string {
+  const value = Number(amount);
+  const shown = !Number.isFinite(value) ? amount : value >= 0.01 || value === 0 ? value.toFixed(2) : String(Number(value.toPrecision(2)));
+  return `${currency === 'USD' ? '$' : ''}${shown}${currency && currency !== 'USD' ? ` ${currency}` : ''}`;
+}
 
 /** Lane classes used today, from the reply's lane groups and the configured billing lanes. */
 function laneClassesUsed(reply: UsageSummaryView, topology: ProviderTopologyObservation | undefined): Set<string> {
