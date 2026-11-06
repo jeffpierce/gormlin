@@ -25,7 +25,8 @@ func (a *Authority) decisionFailed(cmd *seam.SendCommand, pool routing.Pool, sta
 		"decision_point", "route_choice", "pool_id", pool.ID, "pool", pool.Name, "cause", cause,
 		"decider", routing.DeciderName, "decision_model", routing.DecisionModel, "model_digest", verdict.Digest,
 		"question_version", routing.QuestionVersion, "state_bytes", state.Bytes, "state_capped", state.Capped,
-		"decision_latency_ms", verdict.LatencyMS, "timeout_ms", verdict.TimeoutMS, "model_loaded", verdict.ModelLoaded,
+		"decision_latency_ms", verdict.LatencyMS, "work_latency_ms", verdict.WorkLatencyMS,
+		"tier_latency_ms", verdict.TierLatencyMS, "timeout_ms", verdict.TimeoutMS, "model_loaded", verdict.ModelLoaded,
 		"account_id", cmd.RouteModel.AccountID, "route_instance_id", cmd.RouteModel.RouteInstanceID, "config_revision", revision)
 	typed := poolRefusal(cause, message)
 	typed.UnderlyingCause.Source = "message.route_decision"

@@ -27,31 +27,47 @@ the machine for this decision.
 - **API:** Ollama's decision-model endpoint, `POST /v1/systemone`
   (https://ollama.com/blog/ollama-now-supports-jev-style-decision-models,
   2026-09-29; checked against Ollama 0.40.4 on
-  2026-11-05). One `score` question, sent exactly as declared in
-  `question.go` (`QuestionVersion` `route-level.v1`): "How capable a model does
-  this request need?", with the four-level legend as an ordered array, level 0
-  first. Ollama returns a probability per level (`"0"`..`"3"`), a weighted
-  score and a confidence. Option order changes Tev1's answers, so it is fixed
-  (a capable-first two-option build misrouted a one-line rename).
+  2026-11-05). Two questions on the same state, sent exactly as declared in
+  `question.go` (`QuestionVersion` `route-level.v2`), each in its own request,
+  in parallel (asked together in one request, Tev1's score answers shift):
+  - `work` (`noul`): "Does this message ask the assistant to do some work, such
+    as answer a question, write, explain, analyze or fix something? Greetings,
+    remarks, reactions and small talk do not." Ollama returns p(yes).
+  - `tier` (`score`): "How capable a model does this request need?", with the
+    four-level legend as an ordered array, level 0 first. Ollama returns a
+    probability per level (`"0"`..`"3"`), a weighted score and a confidence.
+    Option order changes Tev1's answers, so it is fixed (a capable-first
+    two-option build misrouted a one-line rename).
 - **Model:** Tev1, `tev1:0.8b` (https://ollama.com/library/tev1; Apache-2.0,
   833 MB, Q8_0, requires Ollama 0.40.4). The tag must have the pinned manifest
   digest `sha256:abc31fdb0bf5…` (`question.go`). Ollama cannot pull or run a
   model by digest, so Gormlin checks `/api/tags` before each decision: a tag
   with another digest is reported and never asked.
-- **Rule:** the decided level is the argmax of the four probabilities (an exact
-  tie goes to the lower level). One rule, no thresholds, no setting.
-- **Measured** 2026-11-05 on tev1:0.8b over 16 synthetic prompts, 4 per level:
-  12/16 exact, 16/16 within one level. Level 3 is the weak one (1/4 exact; the
-  others scored 2), so most frontier work lands on the level-2 model.
+- **Rule:** work below 0.5 is level 0; otherwise the decided level is the
+  argmax of the four probabilities (an exact tie goes to the lower level). The
+  0.5 gate is fixed; there is no setting. Either request failing refuses the
+  send; there is no one-question fallback.
+- **Measured** 2026-11-05 on tev1:0.8b over 16 synthetic prompts, 4 per level,
+  and 8 remarks (greetings, reactions, small talk): 11/16 exact, 16/16 within
+  one level, 8/8 remarks at level 0, on GPU and on CPU alike. The score question
+  alone read 12/16, 16/16 and 1/8: Jeff's remark "This will either blow up
+  spectacularly, or be AMAZING." scored level 2 (p2 0.644) and went to Opus;
+  its work probability is 0.15. Level 3 is the weak one (1/4 exact; the others
+  scored 2), so most frontier work lands on the level-2 model.
 - **State:** the message's text (host notes left out), then one line naming
   attachments by kind, count and file name (`[Attached: 1 image (shot.png)]`);
   attachment content is never sent. The state is at most 1024 bytes, cut on a
   UTF-8 boundary. 1 KB is the largest measured bound whose CPU-only p95 stays at
-  or under 1 s (tev1:0.8b, CPU-only Ollama 0.40.4, this question: 768 B 725 ms,
-  1 KB 912 ms, 1.5 KB 1111 ms, 2 KB 1366 ms, 4 KB 2042 ms, 8 KB 4384 ms p95).
-- **Timeout:** 3 s when Ollama lists the model as loaded (`/api/ps`), about 3x
-  that CPU p95; plus 10 s when it does not (cold loads measured 1.3 s CPU,
-  4.2 s GPU).
+  or under 1 s for one question (tev1:0.8b, CPU-only Ollama 0.40.4, the score
+  question: 768 B 725 ms, 1 KB 912 ms, 1.5 KB 1111 ms, 2 KB 1366 ms, 4 KB
+  2042 ms, 8 KB 4384 ms p95).
+- **Latency of the pair:** GPU p50 46 ms, p95 52 ms. A CPU-only Ollama at its
+  default `OLLAMA_NUM_PARALLEL=1` runs the two requests one after the other: at
+  1 KB p50 1298 ms, p95 1527 ms, max 1697 ms (40 unique states); short
+  messages p95 750 ms.
+- **Timeout:** 3 s for both requests together when Ollama lists the model as
+  loaded (`/api/ps`), about 2x that CPU pair p95; plus 10 s when it does not
+  (cold loads measured 1.3 s CPU, 4.2 s GPU).
 - **Host-driven turns** (child results, job results, wakes) are decided the
   same way, on their own text. **DAG tasks** naming a pool are decided on the
   task prompt.
@@ -191,8 +207,11 @@ re-send a request whose effect may have happened.
 - `routing.choice` INFO receipt: `decision_point` (`route_choice` or
   `dag_task`), pool, `decider=ollama-systemone`, `decision_model`,
   `model_digest`, `question_version`, `level`, `p0`..`p3` (the four level
-  probabilities, numbers only), `score`, `confidence`, `rule=argmax`,
-  `state_bytes`, `state_capped`, `decision_latency_ms`, `timeout_ms`,
+  probabilities, numbers only), `work_p` (the work probability), `gate`
+  (`work_below_half` or `score`), `score`, `confidence`,
+  `rule=work_gate_then_argmax`, `state_bytes`, `state_capped`,
+  `decision_latency_ms` (both requests) with `work_latency_ms` and
+  `tier_latency_ms` (each request), `timeout_ms`,
   `model_loaded`, `member` (model), `selection`, `level_source` (`pool` or
   `auto:catalog:model-tiers.v2`), `member_levels`, effort and source, and attachment
   counts. Message text is never logged.
