@@ -23,6 +23,9 @@ func (e *DispatchError) Error() string {
 	if e == nil {
 		return "<nil>"
 	}
+	if native, ok := e.Cause.(*NativeInputOwnerError); ok && native.Stage != "" {
+		return fmt.Sprintf("cef dispatch: %s (effect_started=%t, native_stage=%s)", e.Code, e.EffectStarted, native.Stage)
+	}
 	return fmt.Sprintf("cef dispatch: %s (effect_started=%t)", e.Code, e.EffectStarted)
 }
 func (e *DispatchError) Unwrap() error {

@@ -5,6 +5,8 @@
 #include <stdio.h>
 
 static const char* owner_stage = "none";
+static char owner_stage_detail[160];
+extern const char* shim_linux_cursor_stage;
 extern int shim_utf16_to_utf8(const unsigned short*, int, char*, int);
 
 static Display* display(void) {
@@ -109,9 +111,11 @@ int shim_linux_owner_set(int handle, const unsigned short* label, int len) {
     return shim_linux_owner_ready(handle) ? 0 : (owner_stage = "native_owner_gate_readback_failed", 6);
   }
   free(old_label);
-  if (!create_input_gate(dpy, parent, state) ||
-      !shim_linux_cursor_create(dpy, parent, state)) {
-    destroy_overlays(dpy, state); owner_stage = "native_owner_overlay_create_failed"; return 4;
+  int gate_ok = create_input_gate(dpy, parent, state);
+  if (!gate_ok || !shim_linux_cursor_create(dpy, parent, state)) {
+    snprintf(owner_stage_detail, sizeof(owner_stage_detail), "native_owner_overlay_create_failed:%s content=%dx%d visible=%d",
+             gate_ok ? shim_linux_cursor_stage : "input_gate_window", state->width, state->height, state->visible);
+    destroy_overlays(dpy, state); owner_stage = owner_stage_detail; return 4;
   }
   state->active = 1;
   if (!shim_linux_apply_region(state)) {
