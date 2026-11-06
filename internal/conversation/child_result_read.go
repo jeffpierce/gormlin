@@ -49,7 +49,7 @@ func (s *Store) ReadChildResult(ctx context.Context, producer *WorkProducer, res
 }
 
 // ReadPendingChildResults lists this producer's captured results that have not
-// been published to their parent yet, in capture order.
+// been published to their parent or recorded without a wake yet, in capture order.
 func (s *Store) ReadPendingChildResults(_ context.Context, producer *WorkProducer, afterSequence int64, limit int) (seam.PendingChildResultPage, error) {
 	var out seam.PendingChildResultPage
 	if producer == nil {
@@ -71,7 +71,9 @@ func (s *Store) ReadPendingChildResults(_ context.Context, producer *WorkProduce
 	st.mu.Lock()
 	var pending []seam.ChildResultObservation
 	for id, r := range st.results {
-		if _, published := st.published[id]; !published && r.Producer == producer.identity && r.ResultSequence > afterSequence {
+		_, published := st.published[id]
+		_, quiet := st.quiet[id]
+		if !published && !quiet && r.Producer == producer.identity && r.ResultSequence > afterSequence {
 			pending = append(pending, r)
 		}
 	}

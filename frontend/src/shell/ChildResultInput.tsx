@@ -20,6 +20,7 @@ interface ChildResultObservation {
   readonly response?: unknown;
   readonly error?: unknown;
   readonly hold?: unknown;
+  readonly quiet_turns?: unknown;
 }
 
 interface ChildResultInputValue {
@@ -103,6 +104,12 @@ function observedDetail(observation: ChildResultObservation): ReactNode {
   return <span>No child response was recorded.</span>;
 }
 
+/** Turns the child ended with no text while its own work ran; the host recorded them without waking this conversation and folds their count into this result. */
+function quietTurns(observation: ChildResultObservation): number {
+  const fold = observation.quiet_turns;
+  return object(fold) && typeof fold.count === 'number' && Number.isInteger(fold.count) && fold.count > 0 ? fold.count : 0;
+}
+
 function observedSummary(observation: ChildResultObservation): string {
   if (observation.response !== undefined) {
     const text = responseText(observation.response);
@@ -134,12 +141,14 @@ function WorkerResultRow({ observation, onOpen, parentConversationId, parentMess
   const hasReply = observation.response !== undefined && responseText(observation.response) !== null;
   const [expanded, setExpanded] = useState(hasReply);
   const summary = observedSummary(observation);
+  const quiet = quietTurns(observation);
   const markdown = observation.response === undefined ? summary : responseText(observation.response) ?? summary;
   return <TranscriptRow kind="worker" stateKind={status.kind} contextMenuMessageId={observation.result_id}
     contextMenuMarkdown={markdown} contextMenuFailed={false} glyph={<StatusIndicator state={status} showWord={false} />}
     name="subagent" summary={expanded ? '' : summary} stateWord={word} stateColor={status.textColorToken}
     ariaLabel={`Worker result, ${word}${expanded ? '' : `: ${summary}`}`} expanded={expanded} onToggle={() => setExpanded((open) => !open)}>
     <div className="gormlinTranscript__workerReply" data-context-menu-message-content="">{observedDetail(observation)}</div>
+    {quiet > 0 ? <p className="toolCallRow__metadata">{quiet === 1 ? '1 earlier turn' : `${quiet} earlier turns`} ended with no text while this child's own work ran; recorded without waking this conversation.</p> : null}
     {onOpen && parentConversationId && parentMessageId ? <button type="button" className="toolCallRow__action" onClick={() => onOpen({ resultId: observation.result_id, parentConversationId, parentMessageId })}>Open child conversation</button> : null}
     <details className="toolCallRow__resultDetails"><summary className="toolCallRow__resultDetailsSummary">Technical details</summary>
       <dl className="toolCallRow__resultDetailsBody">
@@ -149,6 +158,7 @@ function WorkerResultRow({ observation, onOpen, parentConversationId, parentMess
         <dt>Receipt</dt><dd>{observation.receipt_id}</dd>
         <dt>Source operation</dt><dd>{String(observation.source.operation_id)}</dd>
         <dt>Source receipt</dt><dd>{String(observation.source.receipt_id)}</dd>
+        {quiet > 0 ? <><dt>Quiet turns folded</dt><dd>{quiet}</dd></> : null}
       </dl>
     </details>
   </TranscriptRow>;

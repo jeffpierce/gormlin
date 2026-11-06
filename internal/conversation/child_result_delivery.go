@@ -45,13 +45,18 @@ type childTranscriptLocation struct {
 type deliveredChildResult struct {
 	seam.ChildResultObservation
 	Transcript childTranscriptSummary `json:"transcript"`
+	// QuietTurns folds the results this child recorded without a wake since
+	// its last wake into this delivery as a count.
+	QuietTurns *childQuietFold `json:"quiet_turns,omitempty"`
 }
 
 const childFullTranscriptNote = "Full transcript not included; kept unchanged under this result_id and child conversation (operator: 'Open child conversation'; host: query the schema above)."
 
 // logChildDeliveryShape records, at the decision point, what the child produced
-// versus what the parent inbox item will carry, and why the final text is absent.
-func logChildDeliveryShape(s *Store, obs seam.ChildResultObservation, sum childTranscriptSummary, input seam.Content) {
+// versus what the parent inbox item carries, why the final text is absent, and
+// the wake decision. An absent final text is a by-design outcome of the child's
+// turn, so it is an INFO receipt; the parent decides what to do with it.
+func logChildDeliveryShape(s *Store, obs seam.ChildResultObservation, sum childTranscriptSummary, input seam.Content, decision childWakeDecision) {
 	deliveredBytes := 0
 	for _, b := range input.Blocks {
 		deliveredBytes += len(b.Text)
@@ -60,9 +65,13 @@ func logChildDeliveryShape(s *Store, obs seam.ChildResultObservation, sum childT
 		"child_conversation_id", obs.Child.ConversationID, "parent_conversation_id", obs.Parent.ConversationID, "outcome", obs.Outcome,
 		"transcript_blocks", sum.Blocks, "transcript_bytes", sum.TranscriptBytes, "tool_calls", sum.ToolCalls, "tool_results", sum.ToolResults,
 		"reasoning_blocks", sum.ReasoningBlocks, "delivered_blocks", sum.DeliveredBlocks, "delivered_text_bytes", sum.DeliveredBytes,
-		"delivered_input_bytes", deliveredBytes, "final_text", sum.FinalText}
+		"delivered_input_bytes", deliveredBytes, "final_text", sum.FinalText, "wake", decision.Wake, "wake_reason", decision.Reason}
 	if sum.FinalText == "absent" {
-		s.log.Warn("conversation.child.result_final_text_absent", append(attrs, "cause", sum.FinalTextNote, "effect", "the parent wake carries no final text from the child")...)
+		effect := "the parent wake carries no final text from the child"
+		if !decision.Wake {
+			effect = "no parent wake: the child's own work is still outstanding"
+		}
+		s.log.Info("conversation.child.result_final_text_absent", append(attrs, "cause", sum.FinalTextNote, "effect", effect)...)
 		return
 	}
 	s.log.Info("conversation.child.result_delivery_shaped", attrs...)

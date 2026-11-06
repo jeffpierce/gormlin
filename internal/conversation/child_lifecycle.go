@@ -29,6 +29,7 @@ func (s *Store) JobDropped(id string) {
 		if r.ChildWorkOriginID == origin {
 			delete(st.results, rid)
 			delete(st.published, rid)
+			delete(st.quiet, rid)
 		}
 	}
 	kept := st.refusals[:0]

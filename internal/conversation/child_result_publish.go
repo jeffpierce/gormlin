@@ -13,7 +13,8 @@ func (s *Store) PublishChildResult(ctx context.Context, producer *WorkProducer, 
 
 // PublishChildResultWithHook lets an owner join a terminal source fact to the
 // moment the canonical inbox wake is admitted. The hook runs after the wake
-// and frame are in place.
+// and frame are in place, or after the quiet record of a result that the
+// fan-in rule (decideChildWake) keeps from waking the parent.
 func (s *Store) PublishChildResultWithHook(ctx context.Context, producer *WorkProducer, input seam.ChildResultPublishCommand, hook func(context.Context) error) (out seam.ChildResultPublication, err error) {
 	if err = producer.validFor(s); err != nil {
 		return out, err
@@ -32,8 +33,10 @@ func (s *Store) PublishChildResultWithHook(ctx context.Context, producer *WorkPr
 		return out, err
 	}
 	// A result already published stays published: answer with that publication.
+	// A result already recorded without a wake keeps that disposition.
 	st.mu.Lock()
 	prior, published := st.published[cmd.ResultID]
+	quiet, recordedQuiet := st.quiet[cmd.ResultID]
 	st.mu.Unlock()
 	if published {
 		out, err = s.readChildPublication(ctx, producer, cmd.ResultID)
@@ -49,15 +52,37 @@ func (s *Store) PublishChildResultWithHook(ctx context.Context, producer *WorkPr
 	if err != nil {
 		return out, err
 	}
+	if recordedQuiet {
+		if hook != nil {
+			if err = hook(ctx); err != nil {
+				return out, err
+			}
+		}
+		s.log.Info("conversation.child.result_quiet_existing", "module", "conversation", "result_id", quiet.ResultID, "receipt_id", quiet.ReceiptID, "reason", quiet.Reason, "folded_into", quiet.FoldedInto)
+		return quietPublication(obs, quiet), nil
+	}
 	if obs.Source.Kind == childSourceNativeAbandon || obs.Source.Kind == childSourceOrdinaryAbandon {
 		return out, admissionProtocol("local_abandon_capture_only", "Local abandonment is an unknown outcome. It cannot publish a parent wake; explicitly retry the task after acknowledging the unknown remote effects.")
 	}
-	wakeInput, shaped, err := childResultInput(obs)
+	delivered := shapeChildDelivery(obs)
+	decision := s.decideChildWake(obs, delivered.Transcript)
+	var folded []seam.OpaqueID
+	if decision.Wake {
+		delivered.QuietTurns, folded = st.pendingQuietFold(obs.ChildWorkOriginID)
+		if decision.Reason == wakeReasonIdle {
+			delivered.Transcript.FinalTextNote = childIdleNoTextNote
+		}
+	}
+	shaped := delivered.Transcript
+	wakeInput, err := encodeChildDelivery(delivered)
 	if err != nil {
 		refusalLog(s.log, err, "conversation.child.result_delivery_refused", "module", "conversation", "result_id", obs.ResultID, "child_conversation_id", obs.Child.ConversationID, "parent_conversation_id", obs.Parent.ConversationID, "transcript_blocks", shaped.Blocks, "transcript_bytes", shaped.TranscriptBytes, "code", admissionErrorCode(err), "cause_type", admissionErrorCause(err))
 		return out, err
 	}
-	logChildDeliveryShape(s, obs, shaped, wakeInput)
+	logChildDeliveryShape(s, obs, shaped, wakeInput, decision)
+	if !decision.Wake {
+		return s.recordQuietChildResult(ctx, st, obs, decision, hook)
+	}
 	childID := obs.ChildWorkOriginID
 	wakeCmd := seam.WakeCreateCommand{CommandID: seam.NewOpaqueID(), ProducerRevision: cmd.ProducerRevision, ParentWorkOriginID: &childID, Source: cmd.Parent, Destination: cmd.Parent, Binding: cmd.Binding, RouteModel: cmd.RouteModel, ExpectedConfigRevision: cmd.ExpectedConfigRevision, Input: wakeInput, OriginalAttachment: cmd.OriginalAttachment,
 		InboxOrigin: "agent", InboxSourceRef: "child result " + string(obs.ResultID)}
@@ -83,11 +108,15 @@ func (s *Store) PublishChildResultWithHook(ctx context.Context, producer *WorkPr
 		s.log.Error("conversation.child.publication_record_failed", "module", "conversation", "result_id", obs.ResultID, "child_origin_id", obs.ChildWorkOriginID, "cause", err.Error())
 		return out, err
 	}
+	if len(folded) > 0 {
+		s.markQuietFolded(st, obs.ChildWorkOriginID, obs.ResultID, folded)
+	}
 	if hook != nil {
 		if err = hook(ctx); err != nil {
 			return out, err
 		}
 	}
-	s.log.Info("conversation.child.result_published", "module", "conversation", "delivery_kind", "conversation_inbox", "result_id", obs.ResultID, "child_origin_id", obs.ChildWorkOriginID, "source_receipt_id", obs.Source.ReceiptID, "receipt_id", out.ReceiptID, "wake_origin_id", wake.WorkOriginID, "wake_operation_id", wake.OperationID, "conversation_id", wake.Destination.ConversationID, "wake_sequence", wake.WakeSequence, "frame_id", out.ResultFrame.FrameID, "outcome", obs.Outcome)
+	s.log.Info("conversation.child.result_published", "module", "conversation", "delivery_kind", "conversation_inbox", "result_id", obs.ResultID, "child_origin_id", obs.ChildWorkOriginID, "source_receipt_id", obs.Source.ReceiptID, "receipt_id", out.ReceiptID, "wake_origin_id", wake.WorkOriginID, "wake_operation_id", wake.OperationID, "conversation_id", wake.Destination.ConversationID, "wake_sequence", wake.WakeSequence, "frame_id", out.ResultFrame.FrameID, "outcome", obs.Outcome,
+		"wake_reason", decision.Reason, "final_text", shaped.FinalText, "quiet_turns_folded", len(folded))
 	return out, nil
 }
