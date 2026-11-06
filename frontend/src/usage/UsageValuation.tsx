@@ -49,7 +49,7 @@ function sumAmounts(values: readonly string[]): string | null {
 function amountLabel(estimate: PricingEstimate): string {
   if (estimate.amount === null) return `unpriced · ${estimate.coverage}`;
   return estimate.currency
-    ? `${estimate.amount} ${estimate.currency} · ${estimate.coverage}`
+    ? `${formatMoney(estimate.amount, estimate.currency)} · ${estimate.coverage}`
     : `amount ${estimate.amount}, currency unavailable · ${estimate.coverage}`;
 }
 
@@ -139,7 +139,7 @@ export function UsageValuationPanel({
         : <ul className="usageValuation__totals">
           {groups.map((group) => (
             <li key={`${group.kind}:${group.currency}`}>
-              <strong>{kindLabel(group.kind)}</strong>: {group.amount} {group.currency}
+              <strong>{kindLabel(group.kind)}</strong>: {formatMoney(group.amount, group.currency)}
               <span> · {group.priced} attempt(s) with a complete amount</span>
             </li>
           ))}
