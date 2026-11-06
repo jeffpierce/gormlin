@@ -9,7 +9,7 @@ export function stuckRunText(tasks: readonly DAGTaskSnapshot[]): string {
   const blockers = tasks.filter((task) => task.state in BLOCKERS);
   if (blockers.length === 0) {
     const waitingToStart = tasks.find((task) => task.state === 'held' && task.reason && task.reason !== 'operator_wait');
-    return waitingToStart ? `${waitingToStart.spec.key} is waiting to start (${waitingToStart.reason}).` : 'No task is running and the run has not finished.';
+    return waitingToStart ? waitingToStart.review_hold?.summary ?? `${waitingToStart.spec.key} is waiting to start (${waitingToStart.reason}).` : 'No task is running and the run has not finished.';
   }
   const stopped = new Set(blockers.map((task) => task.spec.key));
   const waiting: string[] = [];

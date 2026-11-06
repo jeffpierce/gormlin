@@ -65,6 +65,10 @@ type DAGTaskCommand struct {
 	TaskID                    OpaqueID                  `json:"task_id"`
 	ExpectedAttemptID         OpaqueID                  `json:"expected_attempt_id"`
 	ExpectedRunRevision       int64                     `json:"expected_run_revision,omitempty"`
+	// RetryChoice names one of the task's review_hold.retry_choices (retry_at only).
+	RetryChoice string `json:"retry_choice,omitempty"`
+	// Actor is who ruled: "operator" (the default) or "agent"; set by the host, never decoded.
+	Actor string `json:"-"`
 }
 type DAGQuery struct {
 	HoldsAfterSequence  int64           `json:"holds_after_sequence,omitempty"`

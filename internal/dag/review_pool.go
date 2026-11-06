@@ -34,3 +34,32 @@ func escalatedPick(pool routing.Pool, target int) (routing.Decision, bool) {
 	d, err := routing.Pick(pool, best, 0, nil)
 	return d, err == nil
 }
+
+// pendingPick is the decision a pending order asks for: the pool member a
+// ruling chose (its own level, ladder bound bypassed), else the cheapest
+// member at or above minLevel.
+func pendingPick(pool routing.Pool, p *pendingEscalation, minLevel int) (routing.Decision, bool) {
+	if p.MemberIndex == nil {
+		return escalatedPick(pool, minLevel)
+	}
+	idx := *p.MemberIndex
+	if idx < 0 || idx >= len(pool.Members) {
+		return routing.Decision{}, false
+	}
+	level := pool.Members[idx].LevelOf()
+	if level < 0 {
+		level = 0
+	}
+	d, err := routing.Pick(pool, level, 0, nil)
+	if err != nil {
+		return d, false
+	}
+	d.Chosen, d.Order = idx, []int{idx}
+	for i := range pool.Members {
+		if i != idx {
+			d.Order = append(d.Order, i)
+		}
+	}
+	d.Effort, d.EffortSource = routing.EffortFor(pool.Members[idx], level)
+	return d, true
+}

@@ -9,7 +9,7 @@ import (
 )
 
 func (s *Store) ControlDAG(ctx context.Context, cmd seam.DAGTaskCommand) (out seam.DAGMutation, err error) {
-	if cmd.Action != "cancel" && cmd.Action != "retry" && cmd.Action != "stop_run" {
+	if cmd.Action != "cancel" && cmd.Action != "retry" && cmd.Action != "stop_run" && !isReviewHoldAction(cmd.Action) {
 		return out, invalid("action", "DAG control action is unsupported")
 	}
 	ids := []seam.OpaqueID{cmd.CommandID, cmd.RunID}
@@ -45,6 +45,9 @@ func (s *Store) ControlDAG(ctx context.Context, cmd seam.DAGTaskCommand) (out se
 	}()
 	if cmd.Action == "stop_run" {
 		return s.stopRun(ctx, cmd)
+	}
+	if isReviewHoldAction(cmd.Action) {
+		return s.reviewHoldControl(ctx, cmd)
 	}
 	if err = validateNativeRetryShape(cmd); err != nil {
 		return out, err

@@ -48,7 +48,7 @@ export function DAGJobsTaskTable({ client, active, run, holds, selectedTaskId, o
       </tr>
       {task.task_id === selectedTaskId && <tr className="dagJobs__expandedRow"><td colSpan={5}><div className="dagJobs__expanded">
         {task.reason && task.reason !== task.state && <strong>{task.reason}</strong>}
-        {hold ? <><span>Hold generation {hold.generation} · attempt {hold.attempt_id} · operation {hold.operation_id || 'not observed'}</span><p>{hold.question}</p>{hold.evidence && <pre>{hold.evidence}</pre>}</> : task.state === 'held' ? <p>No active hold evidence is present in this host observation. Settled hold details are available from Worker holds with “Show settled history.”</p> : null}
+        {hold ? <><span>Hold generation {hold.generation} · attempt {hold.attempt_id} · operation {hold.operation_id || 'not observed'}</span><p>{hold.question}</p>{hold.evidence && <pre>{hold.evidence}</pre>}</> : task.review_hold ? <p>{task.review_hold.summary}</p> : task.state === 'held' ? <p>No active hold evidence is present in this host observation. Settled hold details are available from Worker holds with “Show settled history.”</p> : null}
         {hasActions && <div className="dagJobs__actions">
           {hasHoldAction && <button type="button" onClick={() => { onSelectTask(task.task_id); onOpenBoard(); }}>Rule on it</button>}
           {conversationId && <button type="button" disabled={opening !== null} onClick={() => { void openTab(conversationId); }}>{opening === conversationId ? 'Opening tab…' : 'Open tab'}</button>}

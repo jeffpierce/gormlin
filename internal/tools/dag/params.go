@@ -33,6 +33,7 @@ type params struct {
 	Limit               int           `json:"limit"`
 	Text                string        `json:"text"`
 	Decision            string        `json:"decision"`
+	RetryChoice         string        `json:"retry_choice"`
 }
 
 func decode(raw []byte) (params, error) {
@@ -57,8 +58,14 @@ func decode(raw []byte) (params, error) {
 		}
 	case "status":
 		allowed["run_id"], allowed["limit"], allowed["before_sequence"] = true, true, true
-	case "cancel", "retry":
+	case "cancel", "retry", "accept_anyway", "retry_at", "cancel_task":
 		allowed["run_id"], allowed["task_id"], allowed["expected_attempt_id"] = true, true, true
+		if p.Action == "retry_at" {
+			allowed["retry_choice"] = true
+			if p.RetryChoice == "" {
+				return p, errors.New("Jobs system retry_at requires retry_choice from the task's review_hold.retry_choices in status")
+			}
+		}
 		if p.RunID == "" || p.TaskID == "" || p.ExpectedAttemptID == "" {
 			return p, errors.New("Jobs system task control requires run_id, task_id and expected_attempt_id from status")
 		}
@@ -78,7 +85,7 @@ func decode(raw []byte) (params, error) {
 			return p, errors.New("Jobs system log_verdict requires decision accept or reject, and text (the reasons) for a reject")
 		}
 	default:
-		return p, errors.New("Jobs system action must be spec_submit, status, cancel, retry, stop_run, log_completed, log_suggested or log_verdict")
+		return p, errors.New("Jobs system action must be spec_submit, status, cancel, retry, stop_run, accept_anyway, retry_at, cancel_task, log_completed, log_suggested or log_verdict")
 	}
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(raw, &fields) != nil || fields == nil {

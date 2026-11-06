@@ -41,6 +41,8 @@ type DAGAttemptSnapshot struct {
 	Level      *int                  `json:"level,omitempty"`
 	Verdict    *DAGReviewVerdict     `json:"review_verdict,omitempty"`
 	Escalation *DAGEscalationReceipt `json:"escalation,omitempty"`
+	// Operator is the ruling an operator or agent gave on this attempt's review hold.
+	Operator *DAGOperatorReceipt `json:"operator_ruling,omitempty"`
 }
 type DAGTaskSnapshot struct {
 	TaskID            OpaqueID             `json:"task_id"`
@@ -50,6 +52,8 @@ type DAGTaskSnapshot struct {
 	CurrentAttemptID  OpaqueID             `json:"current_attempt_id,omitempty"`
 	EffectiveResultID OpaqueID             `json:"effective_result_id,omitempty"`
 	Attempts          []DAGAttemptSnapshot `json:"attempts"`
+	// ReviewHold is the host's record of a hold a reviewer's verdict caused; absent on every other task.
+	ReviewHold *DAGReviewHold `json:"review_hold,omitempty"`
 }
 type DAGRunSummary struct {
 	StopRequested bool                   `json:"stop_requested"`
