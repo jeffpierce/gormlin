@@ -1,0 +1,151 @@
+# Goals
+
+A goal is a standing objective for a conversation. You say what you want done and how you will know it is finished, and the agent keeps working until it is done, stuck, out of budget, or you stop it. You do not have to send "keep going" yourself.
+
+Goals sit on top of [jobs and runs](work.md): work a goal starts shows up there, and a goal appears on the Board as a row labelled Goal.
+
+## What a goal holds
+
+- **Objective**: what to achieve (up to 12000 characters).
+- **Completion criteria**: how to tell it is done. One item per line.
+- **Constraints**: things the agent must respect. One item per line.
+- **Budgets** (optional): limits on time, tokens or spend.
+- **Steps**: an ordered checklist the agent keeps (at most 50 steps). It is the conversation's to-do list. Each step is `pending`, `in progress` or `done`, shown as "3 of 7 done". Every step being done does not complete the goal; the agent has to declare completion with a summary.
+
+Each goal has a state:
+
+| State | Meaning |
+|---|---|
+| active | The agent is working, or will continue after the current turn. |
+| paused | You paused it. Running work finishes, nothing new starts. |
+| blocked | It cannot continue without you. The reason is shown (see [Blocked](#blocked)). |
+| out of budget | A budget you set was used up (the card says `budget_exhausted`). |
+| completed | The agent declared it done. |
+| stopped | You stopped it. Its running work was cancelled. |
+
+A conversation can have only one goal that is not completed or stopped when an agent creates it: the agent is told to revise or complete the existing goal instead.
+
+## Creating a goal
+
+The **Goals** button is in the toolbar of the Board tab (it shows "Goals · 2" when the current conversation has goals). It is greyed out until Gormlin is ready, and it works on the conversation you are in; with none open it says "Open a conversation to manage its goals."
+
+1. Click **Goals**. A panel titled "Persistent goals" opens. It lists the conversation's goals under "N saved goals", or "No goals are saved for this conversation."
+2. Click **New goal**.
+3. Fill in **Objective** (required), **Completion criteria** and **Constraints**. "Use one item per line."
+4. Optionally add budgets (see [Cost and limits](#cost-and-limits)) with **Add a budget**.
+5. Click **Create goal**. **Cancel** backs out.
+
+Escape or **Close** closes the panel. The agent can also create, revise, report progress on, block and complete a goal for itself, as part of its tools; what you see in the panel is the same saved goal either way. If you ask an agent in chat to take a goal on, it does it that way.
+
+A completed goal has **Reopen as new goal**, which opens the form pre-filled with the old goal's text and its steps reset to pending. The completed goal and its receipts stay in history.
+
+## What a goal card shows
+
+Each goal in the panel is a card:
+
+- the objective, then the state and revision, for example "active · revision 3";
+- **Progress:** the agent's latest report, and **Completion:** its completion summary once done;
+- **Budget:** one line per budget (see below);
+- **Jobs**, the runs and commands this goal started (see [Jobs of a goal](#jobs-of-a-goal));
+- a blocker line, if any, and a note when the goal's conversation chain cannot be followed;
+- **Usage, valuation, and completion snapshots**, the accounting section (see [Usage and accounting](#usage-and-accounting));
+- the buttons below, and **Receipts and cancellation observations**, a folded log of every pause, stop, resume and continuation decision the host made, with times.
+
+Buttons: **Edit** (while the goal is not completed; **Save changes**), **Pause** (while active), **Resume** (while paused, stopped, blocked or out of budget), **Stop goal**, and for a completed goal **Reopen as new goal** and **Efficiency comparison**.
+
+On the Board a goal that is not completed or stopped has its own row: state `running` when active, otherwise `holding` with a note ("paused", "blocked: <kind> (<cause>)" or "out of budget"). The row shows steps done over total, the current step ("now: ...") and has **Pause** or **Resume** and **Stop**. A folded "Steps and Jobs for <goal>" lists the checklist and the goal's jobs.
+
+## The goal loop
+
+A conversation turn is one provider request and whatever tools it runs. When a turn ends on an active goal, the host decides what happens next. In order:
+
+1. If the goal is not active (paused, stopped, completed), nothing continues.
+2. If a blocker was reported, or the conversation's follow-up chain cannot be observed, the goal becomes **blocked**.
+3. If a budget you set cannot be measured, the goal becomes **blocked** ("budget_measurement_unavailable").
+4. If a budget is used up, the goal becomes **out of budget**.
+5. If the goal has running jobs, runs or helper agents, the host **waits for them**. When they end, the goal continues.
+6. If you have sent new messages waiting, the next turn **takes them in** instead.
+7. Otherwise the host automatically starts the next turn (a continuation) and tells the agent where the goal stands.
+
+Every decision is saved with the goal and appears under **Receipts and cancellation observations** as "Continuation <outcome>".
+
+When you create, resume or revise a goal, the agent is told you did it, so its next turn starts from your change.
+
+### Blocked
+
+A blocked goal waits for you. It stays blocked until you **Resume** or **Stop goal**. Common blockers:
+
+- **no_progress**: three continuation turns in a row changed nothing (no step status, plan, or job changed; a report that only says something does not count). The card reads "3 continuation turns in a row changed nothing (no step, child or plan change); the goal waits for you to resume or stop it." This limit keeps a stuck agent from spending money forever.
+- **budget_measurement_unavailable**: the card names the missing coverage.
+- **target_chain_unavailable**: Gormlin cannot follow the conversation across compactions.
+- A blocker the agent itself reported, with its own kind and cause.
+
+Blocked and out-of-budget goals raise an alert and count toward the Board's waiting count. A paused goal does not: pausing is your own choice.
+
+## Stopping
+
+- **Pause** stops the loop but lets running work finish. Use it to take a breath. **Resume** continues.
+- **Stop goal** ends the goal. Its hover text says "Stops the goal and cancels its running work". The host cancels the agent's in-flight turn, the goal's command jobs, its runs and its helper agents. Cancellation is requested and then observed, so the card's receipts say how each one ended. Stopped is not final: **Resume** works on a stopped goal.
+- Completing a goal also cancels any work it still has running.
+- Pause, resume and stop are also on the Board row, so you do not need to open the panel.
+
+## Cost and limits
+
+Add as many budgets as you like. Each is a **Measure**, a **Limit** and a unit:
+
+| Measure | Unit |
+|---|---|
+| Elapsed time | seconds |
+| Observed tokens | tokens |
+| Spend | a three-letter currency such as USD, plus **Cost basis**: **Estimated API cost** or **Actual billed cost** (see the note below) |
+
+**Remove this budget** drops one. With none, the card reads "No budget selected".
+
+The host checks budgets at each turn boundary, not continuously, so a goal can pass its limit by whatever one turn costs before it is noticed. A budget line on the card looks like "12.5 USD of 20 · complete · 7.5 USD headroom", where the word after the amount says how complete the measurement is, and a parenthetical gives the reason when it is not. A spend budget on local models notes that the figure is priced at a stated rate, because local models have no bill. If a budget cannot be measured the goal blocks instead of running unmetered.
+
+Choose **Estimated API cost** for a spend budget. Gormlin has no provider billing data to measure **Actual billed cost** against yet, so a budget on that basis cannot be measured and the goal blocks with "matching actual provider billing evidence is not composed."
+
+If the budget is why a goal stopped, **Edit** the limit before you **Resume**, or it will be out of budget again at the next boundary.
+
+### Usage and accounting
+
+Open **Usage, valuation, and completion snapshots** on a card for:
+
+- elapsed time and token counters (**Total tokens**, **Input**, **Output**, **Cache read**, **Cache write**, **Reasoning**);
+- **Primary and delegated work**, split by role;
+- **Exact route breakdown**, which account, route and model each part used;
+- **Valuation coverage**, with spend shown as **API-equivalent estimate (counterfactual)**, **Estimated API cost** or **Actual billed cost**;
+- **Attempt evidence**, one entry per provider attempt;
+- **Immutable completion accounting**, a snapshot taken when the goal completed ("Provisional" and later "Settled").
+
+Usage that cannot be attributed to the goal is listed as "Unallocated usage is outside this goal."
+
+### Efficiency comparison
+
+**Efficiency comparison** (on a completed goal) lets you record how this goal compared with an agreed baseline. It has three parts: **Versioned comparison rules** (a rubric with a scope and a baseline, saved with **Save new version**), **Human acceptance** (**Accept this completion**, with a summary and evidence references) and **Assess accepted completion** (**Append assessment**). The result shows tokens and money as observed against baseline, with a ratio only when the comparison is eligible. Until a baseline and comparable complete usage exist, the card says efficiency is unavailable. **Record later rework** and **Revoke acceptance** correct an acceptance afterwards.
+
+## Jobs of a goal
+
+The card, and the Board row's "Steps and Jobs" section, lists the goal's **Jobs**, newest first: its Jobs runs (click to open one in the Board) and its command jobs ("Command: ..."), each with its state. The host lists at most 20; if there are more it says "Showing the newest 20 jobs; older ones are in Jobs."
+
+A goal waits for these jobs at the end of a turn and continues when they finish.
+
+### Add to goal
+
+<!-- recheck: goals-add-to-goal -->
+Work that was started outside the goal can be added to it. The agent does this with the goal tool's `tag` action, giving the goal and one running command job or one running Jobs run. After that the job is the goal's: the goal waits for it, continues on its result, and **Stop goal** cancels it. In the goal's Jobs list it shows the prefix "added ·" before its state, so you can tell it from work the goal started itself.
+
+Rules the host applies:
+
+- Only a running job can be added. A run that already finished is refused ("only a running job can be added to a goal").
+- A job belongs to one goal. One that belongs to another goal is refused with that goal named.
+- The goal must be active.
+- Adding the same job twice does nothing.
+
+There is no button for this in the panel today. Ask the agent ("add that build to the goal").
+
+## See also
+
+- [The Board, Jobs and runs](work.md)
+- [Admin](admin.md) for usage totals and alerts
+- [Troubleshooting](troubleshooting.md)

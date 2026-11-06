@@ -1,0 +1,83 @@
+# Admin: Tools and Security
+
+**Admin > Tools & Sandbox** shows the tools agents can use and the boundaries around them. From top to bottom: Registered tools, Workspace, Editor, Security (permission rules, conversation grants, container runtime, site permissions, agent sandboxes, agent egress), Command runtimes, and Review commit attribution.
+
+## Registered tools
+
+A list of every tool the host advertises, each with its name and the first sentence of its description. **More** opens the rest of the description. The list comes from the running host, so it is what agents are actually offered. If it is empty the page says `No registered tools were advertised by the host.`
+
+Which of these tools an agent may use freely, must ask about, or may not use is set in Security below.
+
+## Workspace
+
+Two read-only lines: **Resolved root** (the folder agents work in) and **Source** (how it was chosen).
+
+## Editor
+
+The editor Gormlin uses when it opens files for review (see [Work](work.md#reviewing-a-runs-changes)).
+
+- **Executable**: an absolute path to the editor.
+- **Arguments, one per line**: kept as separate arguments. Gormlin never parses a shell command line.
+- **Save editor settings** applies it and says `Editor settings saved.`
+
+## Security
+
+One place to see and set the security positions, and one save button for the draft parts: **Save security settings** applies the permission rules, sandboxes and egress rows together as one configuration revision (`Security settings applied as revision N (command ...)`). **Discard changes** appears once you have edited something. Conversation grants, the container runtime check and site permissions act on their own, as described below.
+
+### Permission rules
+
+Tools are allowed by default. A rule can make a tool ask first, deny it, or record an "Always allow". With no rules, every tool call is allowed.
+
+A rule has four parts:
+
+| Part | Meaning |
+| --- | --- |
+| Subject | What the rule covers: a tool (`fs`), an action (`fs.delete`) or a remote MCP tool (`mcp.remote.server.tool`). |
+| Agent | A standing agent id, or `*` for any. The box suggests your agents. |
+| Scope | `*` for anything, or one of `path:C:\folder`, `origin:https://host`, `mcp_server:name`, `palace_db:name`. |
+| Level | `Ask first`, `Always allow` or `Deny`. |
+
+The most specific matching rule wins. If two match equally, deny beats ask, and ask beats allow.
+
+Under **Add a rule**, fill in **Subject**, **Agent**, **Scope** and **Level** and press **Add rule**. Subject, agent and scope are all required (use `*` for any), and a rule with the same subject, agent and scope cannot be added twice (remove it first to change its level). In the table you can change a rule's **Level** in place or **Remove** it. Nothing takes effect until **Save security settings**.
+
+
+### Conversation grants
+
+Grants from an Ask card's **Allow for this conversation** button. They are never saved and end when Gormlin stops. The list shows what was granted, on which agent and conversation, with **Revoke** on each. **Refresh** rereads. With none, it says `No live grants.` Revoking applies at once.
+
+### Container runtime
+
+Containers need docker or podman. The card reports what Gormlin detected (`Detected docker 27.x at C:\...`) or why there is none. **Refresh** reruns detection; use it after installing or starting one.
+
+### Site permissions
+
+Decisions you saved from browser prompts ("Always allow" or "Block"), per site and permission. Each row shows **Site**, **Permission** and **Decision**. **Forget** removes it, and that site asks again next time. It applies at once and reports the revision. With none: `No saved site permissions.` See [Browser](browser.md).
+
+### Agent sandboxes
+
+Commands an agent runs, and the MCP servers it starts, write only to the workspace and temp folders (the full tier lifts the write limit) and never read the data root or OS credential stores. Every agent uses the OS sandbox unless it has a row here.
+
+**Add a sandbox row**: **Agent**, **Mode** (`OS sandbox` or `Container`) and, for a container, **Image** (for example `registry/name:tag`; required). **Add sandbox row** adds it to the draft; **Remove** drops one. An agent can have only one row.
+
+### Agent egress
+
+Egress controls where an agent's own network requests can go. It filters only destinations an agent chooses. Servers and providers you configured yourself are never filtered. Commands and background jobs cannot be filtered at all, so an agent with a non-default egress row cannot run them.
+
+**Mode** choices:
+
+- `Default: block only link-local, cloud-metadata and Gormlin's own ports`
+- `Also block loopback and private (LAN) addresses`
+- `Allow only the hosts listed`, which shows **Allowed hosts, one per line** (bare `host` or `host:port`; at least one is required, or remove the row to stop filtering). For an existing allowlist row, edit the hosts and press **Save hosts**.
+
+**Add egress row** adds it to the draft. A row that cannot be enforced shows `Launch refused: ...` beside it: a container cannot enforce a non-default egress mode, and the OS sandbox cannot enforce one either, so that agent's commands and jobs are refused. Change the egress or sandbox row to fix it.
+
+## Command runtimes
+
+Which shell programs agents' commands run under. Four named runtimes are listed: `PowerShell (pwsh)`, `Command Prompt (cmd)`, `Bash (bash)` and `Windows Subsystem for Linux (wsl)`. For each there is an executable override box (placeholder `Host discovery`). Leave it blank to let Gormlin find the program itself. Changes apply to newly accepted work, not to work already running.
+
+Under each box Gormlin shows what it holds and what it sees: **Saved desired value**, **Observed state**, **Observed executable**, **Discovery source**, and an **Unresolved cause** if the runtime could not be found. **Refresh runtime state** rereads; **Save runtime settings** saves and reads the result back (`Saved and read back configuration revision N.`).
+
+## Review commit attribution
+
+When Gormlin lands a reviewed change as a git commit, you can have it add co-author trailer lines. Enter complete trailer lines, one per line, in the full form `Co-Authored-By: Name <email@example.com>`. Leave the list empty to add no co-author trailer to review commits. You own the identity that appears in every landed commit. **Save attribution** applies it (`Review attribution saved at configuration revision N.`); **Discard** reverts. See [Work](work.md#reviewing-a-runs-changes).

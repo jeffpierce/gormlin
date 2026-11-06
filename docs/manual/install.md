@@ -1,0 +1,210 @@
+# Install and first run
+
+Gormlin is built from source on your own machine. This page covers building it on Windows, macOS and Linux, where Gormlin keeps your data, what happens the first time it opens, and every command-line flag.
+
+## Which version you have
+
+Run `gormlin --version`. It prints one line and exits without opening a window:
+
+```
+gormlin version 0.9.677+30750bc7
+```
+
+The version has the form `MAJOR.MINOR.PATCH+<commit>`. MAJOR.MINOR come from the most recent `v*` tag in the source, PATCH is the number of commits since that tag, and the 8-digit commit is build metadata. A `.dirty` suffix after the commit means the source had uncommitted changes when it was built. The same string appears in the window title and in every build's About information.
+
+## Build prerequisites
+
+Every platform needs Go 1.26.x, Node.js with npm, and a C toolchain. The build scripts download the pinned browser runtime (CEF) and the frontend packages, so the first build needs network access.
+
+| Platform | You need |
+| --- | --- |
+| Windows | PowerShell 5.1 or later, Go 1.26.x, Node.js/npm, a GCC toolchain on `PATH` (or set `GORMLIN_CC` to it) |
+| macOS | An Apple Silicon (arm64) Mac, macOS 13.0 or newer, Go, Node.js/npm, and the Apple command-line tools. The script checks for `go npm node curl tar shasum ditto plutil rsync sips iconutil codesign` and stops at the first one missing. |
+| Linux | x86-64 only. Go 1.26.x, Node.js/npm, `gcc`, `g++`, `pkg-config`, and the X11, Xext and GLib development packages |
+
+The Go module asks for Go 1.26.10. With the default `GOTOOLCHAIN=auto`, an older 1.26 `go` downloads and switches to it.
+
+## Windows
+
+From the repository root, in PowerShell:
+
+```powershell
+powershell -NoProfile -File .\tools\build.ps1
+```
+
+The script runs `npm ci`, builds the frontend, fetches CEF and builds the host. The result is `dist\gormlin.exe`, with the browser runtime beside it in `dist\cef`. Keep the two together.
+
+To build somewhere else, pass `-OutputPath`; its parent folder must already exist:
+
+```powershell
+powershell -NoProfile -File .\tools\build.ps1 -OutputPath C:\build\gormlin.exe
+```
+
+To start Gormlin, run `dist\gormlin.exe`, or run `run-gormlin.cmd` from the repository root. The script starts `dist\gormlin.exe` against the standard data root (`%LOCALAPPDATA%\Gormlin`) and passes along anything you add on its command line. If the folder `.tmp\cef-shell-ui-r99` exists in the repository, `run-gormlin.cmd` also copies that older run-script profile into the standard data root on first launch (see [Moving an existing profile](#moving-an-existing-profile)). If `dist\gormlin.exe` is missing it prints `Gormlin build is missing` and stops.
+
+## macOS
+
+Gormlin on the Mac is built on the Mac. There is no prebuilt download.
+
+If you are working from the source zip (named like `Gormlin-Mac-Source-<branch>-<commit>-<timestamp>.zip`):
+
+1. Extract it on an Apple Silicon Mac running macOS 13.0 or newer.
+2. Open Terminal and change into the extracted `Gormlin-Mac-Source` folder.
+3. Run `sh tools/build-macos.sh`.
+
+From a normal checkout, run `./tools/build-macos.sh` in the repository root. Either way the script builds the frontend and host and writes `dist/Gormlin.app`. It ends by printing `Launch with: open <path>`:
+
+```sh
+open dist/Gormlin.app
+```
+
+If `dist/Gormlin.app` already exists, the script keeps the old one as `dist/Gormlin.previous.<timestamp>.<pid>.app`. When you copy the app into Applications and Finder asks, choose Replace; keeping both leaves the old build at the path that launches.
+
+### Gatekeeper's first launch
+
+The app is ad-hoc signed for local use. It is not signed with a Developer ID and is not notarized. An app you built on the same Mac usually opens normally. An app that arrived by download, AirDrop or a copied zip carries a quarantine mark, and macOS will refuse it. On macOS 15 and later, Control-click then Open no longer offers a way around that. Use one of these:
+
+- Try to open the app once. Then open System Settings, go to Privacy & Security, find the message about Gormlin and choose **Open Anyway** (it asks for an administrator password). Open the app again.
+- Or remove the quarantine mark once in Terminal:
+
+  ```sh
+  xattr -dr com.apple.quarantine /Applications/Gormlin.app
+  ```
+
+### Keychain and the browser profile
+
+Gormlin's built-in browser protects its cookies and saved logins with a key in your login Keychain. Gormlin keeps its own copy of that key and recreates the Keychain item itself each time it starts, so rebuilding the app should not make macOS ask for your login password again. Each data root has its own key.
+
+If Keychain prompts appear anyway, or you want the browser profile not to touch the Keychain, launch with `--browser-mock-keychain`:
+
+```sh
+open dist/Gormlin.app --args --browser-mock-keychain
+```
+
+With that flag the browser profile uses Chromium's mock Keychain: a fixed key, which means the cookies and logins in that profile are effectively stored in plain text. Use it knowingly. The flag is refused on Windows and Linux. The startup log line `cef.host.start` records which store is in use.
+
+## Linux
+
+Run the script from the repository root on Linux x86-64 (WSL2 on Windows also works):
+
+```sh
+./tools/build-linux.sh
+```
+
+The script builds inside a disposable copy of the source under `~/.cache/gormlin-linux-build-<timestamp>-<suffix>`. When it finishes it prints `Built portable directory: <path> ...`. That directory holds the `gormlin` executable, its `cef` runtime and the licenses. Run `gormlin` from the directory it printed. It looks for a Go toolchain at `$GORMLIN_LINUX_GO`, then in `~/.cache/gormlin-linux-prep/toolchains/go1.26.0/bin/go`, then on your `PATH`; any `go1.26.x` is accepted.
+
+The browser profile's password store on Linux is the desktop Secret Service (GNOME libsecret). If no Secret Service is running, Gormlin falls back to Chromium's basic store and records why in the `cef.host.start` log line.
+
+A source tree that came from `git archive`, rather than a real git checkout, needs a `MAC-SOURCE-MANIFEST.txt` file at its root carrying the version; `build-linux.sh` refuses a missing or malformed one. `docs/BUILDING.md` in the source has the two commands that produce it.
+
+## Where your data lives
+
+Everything Gormlin keeps lives under one folder, the data root:
+
+| System | Default data root |
+| --- | --- |
+| Windows | `%LOCALAPPDATA%\Gormlin` (falls back to `<your home>\AppData\Local\Gormlin`) |
+| macOS and Linux | `~/.gormlin` |
+
+Gormlin creates it on first run. It is plain files you can read, copy and back up with Gormlin closed. These are the parts you will meet:
+
+| Path under the data root | What it holds |
+| --- | --- |
+| `settings.json` | Your settings, written by Gormlin |
+| `gormlin.json` | Your own overrides, written by you and never by Gormlin. A key inside a section of `gormlin.json` replaces the same key of `settings.json`. |
+| `jobs/<id>.json` and `jobs/<id>.log` | One record and one output log per [job](work.md) |
+| `usage/<YYYY-MM>.jsonl` | The usage log, one file per month |
+| `transcripts/` | Conversation history, appended as JSON Lines, one file per conversation |
+| `logs/` | `gormlin.log.jsonl` (the diagnostic log), `cef.log` (the browser), `jobguard.log.jsonl` (job processes), and goroutine dumps when you ask for them. See [Troubleshooting](troubleshooting.md). |
+
+
+
+### Choosing another data root
+
+Start Gormlin with `--data-root <folder>` to use a different folder, for example a throwaway one for a trial:
+
+```
+gormlin --data-root D:\gormlin-trial
+```
+
+Gormlin decides the data root in this order: `--data-root`, then the profile selector file (below), then the default for your system.
+
+### The profile selector
+
+If you launch without `--data-root`, Gormlin looks for a file named `.gormlin-default-profile` in your home folder. If it exists, it must be a small regular file (4096 bytes or less) whose only content is the absolute path of an existing Gormlin data root folder. Gormlin then uses that folder as if you had passed `--data-root`. Nothing in that profile is changed or moved. If the file is empty, names a relative path, or names a folder that is missing, Gormlin does not start; it reports the problem with the stage name `profile-selector` and exits with code 1.
+
+### Moving an existing profile
+
+`--adopt-profile-from <folder>` copies an existing Gormlin data root into the launch data root, once:
+
+```
+gormlin --data-root D:\gormlin --adopt-profile-from C:\old\profile
+```
+
+The source is only read, never changed, so close the application that owns it first. If the destination already holds an initialized profile, Gormlin leaves it exactly as it is and starts with it. The source and destination folders may not overlap. If the source is not a folder, or the copy fails, Gormlin does not start. Nothing is searched for: a profile is copied only when you name it.
+
+## First run
+
+On a fresh data root Gormlin opens a setup conversation. The left side explains that setup is **SKIPPABLE** and that it can be opened again from Admin; chat needs a provider connection and a model choice before it can send a message. Setup has these steps, with **Skip setup** at the bottom of every one:
+
+1. **Connect a provider.** Under "Who is your provider?" pick a provider from the list: Claude subscription, Claude API, OpenAI Codex, OpenAI API, Gemini API, Ollama Cloud, Ollama Cloud (signed in), Ollama (local), or one of the OpenAI-compatible hosts. A chip beside the list says how it is billed, for example "Uses your Claude plan", "Billed per token" or "Free, runs on this computer". Subscription and API routes are separate choices with different billing, so pick the account you mean. If Gormlin finds an existing account for the route it offers to continue with it, or **Set up a different account**. For key-based routes, paste the key into the key field. For routes that need another program (Claude Code, Codex, Ollama), setup tells you what is missing, and for Claude Code and Codex shows exactly what an install would run before you approve it. **Connect provider**, **Sign in** and **Check again** appear as needed. [Accounts](accounts.md) covers the routes in detail.
+2. **Choose a starting model.** Under "Which model do you want to start with?" pick from the models the account offers (**Refresh models** re-reads the list), then press **Save starting model and continue**. Routes with more than one execution mode also show an **Execution mode** choice (Chat or Native agent).
+3. **Prepare local embeddings.** Gormlin's [memory](memory.md) uses a local embedding model, `qwen3-embedding:0.6b`, served by Ollama. It is separate from your chat model. This step checks Ollama and the model and says plainly what is missing. Depending on what it finds, one button offers to install Ollama and pull the model, pull the model, or start Ollama and prepare the model; each asks first and shows progress. **Check again** re-reads the state. If you would rather not, press **Decline and continue**: local memory embeddings will not be ready until Ollama and the model are available, and the same setup is in Admin later.
+4. **Page accessibility.** "Use automatic page accessibility?" saves a default for automatic page accessibility transforms and generated image alt text. Choose **Accept** or **Decline**.
+5. **Open Gormlin.** Press **Open Gormlin** to go to Chat. If a preference save fails, a message with a **Retry** button appears at the top of the workspace; nothing retries by itself.
+
+**Change provider or model** takes you back to the first step.
+
+## Command-line flags
+
+Flags go after the program name, for example `gormlin --data-root D:\trial`. `--version`, `--debug-list` and `--help` print and exit. Exit codes are 0 for success, 1 for a boot or shutdown failure (the cause is printed on stderr), and 2 for a command-line mistake.
+
+### General
+
+| Flag | Meaning |
+| --- | --- |
+| `--version` | Print `gormlin version <version>` and exit. Needs no window or browser. |
+| `--data-root <folder>` | Use this data root instead of the default or the profile selector. |
+| `--adopt-profile-from <folder>` | Copy an existing Gormlin profile into the launch data root; the source is preserved and an initialized destination is left alone. See [Moving an existing profile](#moving-an-existing-profile). |
+| `--debug <modules>` | A comma-separated list of debug module names, or `all`. Written bare, with no value, it prints usage instead of turning anything on. Unknown names are rejected. Details in [Troubleshooting](troubleshooting.md). |
+| `--debug-list` | Print the valid debug module names and exit. See [Troubleshooting](troubleshooting.md). |
+| `--net-log <file>` | Have the browser write Chromium's network log (no response bytes) for this session to the absolute file path you give. The folder must already exist; the path must be ASCII and at most 1023 bytes. A relative path is refused, and so is combining it with `--no-window` or `--dump-transcript`. Use it to check what the browser sends over the network. |
+| `--browser-mock-keychain` | macOS only. Protect the browser profile with Chromium's mock Keychain instead of the real one (see [Keychain and the browser profile](#keychain-and-the-browser-profile)). Refused elsewhere. |
+| `--codex-executable <path>` | An absolute path to the Codex program, offered as a hint when importing a legacy provider profile. It must be literal: no `{`, `}`, `%` or `$`, and no line breaks. |
+
+### Headless and diagnostic
+
+| Flag | Meaning |
+| --- | --- |
+| `--no-window` | Boot headless: run the start-up stages without opening the window. |
+| `--dump-transcript` | Print the standing main transcript as JSON and exit. It makes no configuration writes, so it cannot be combined with `--debug`, `--tool-face` or `--net-log`. |
+| `--autorun-stage <name>` | Diagnostics only. Open the named Stage tab at boot. The only valid name is `browser`. |
+| `--exit-after-seconds <n>` | Diagnostics only. Shut down `n` seconds after boot; `0` means immediately. Left unset, Gormlin runs until you quit. |
+| `--dump-goroutines-after-seconds <n>` | Diagnostics only. Write every goroutine's stack to `<data-root>/logs/goroutines-<unix time>.txt` after `n` seconds; `0` means never. |
+| `--test-decision-model-digest <sha256:...>` | Test and witness use only. Pin the CPU decision model (`tev1:4b-q4_K_M`) to this manifest digest, written as `sha256:` followed by 64 lowercase hex digits, instead of the built-in one. |
+
+<!-- recheck: cpu-decision -->
+The decision model named in the last flag is the small local model used by [Auto routing](auto-routing.md).
+
+### Palace tool face
+
+The tool face lets another program call Gormlin's memory ("Palace") tools over a local network address. It is off unless you ask for it with `--tool-face`. Every other flag in this table needs `--tool-face` and is refused without it.
+
+| Flag | Meaning |
+| --- | --- |
+| `--tool-face <host:port>` | Turn the tool face on at this address, for example `127.0.0.1:0` for any free port on this machine. The address it bound is reported at start-up. Needs `--tool-face-role`. Cannot be combined with `--dump-transcript`. |
+| `--tool-face-role <agent id>` | The standing agent whose tools the face serves, for example `agent:prime:main`. The face lists and runs only that role's tools. It has no default, so it is required. |
+| `--tool-face-families <list>` | A comma-separated list of tool families to expose. A family you do not name is neither listed nor callable. An unknown name is rejected with the valid names. |
+| `--tool-face-label <text>` | A label that identifies this face in every dispatch and refusal. It defaults to the listen address. One short line, at most 128 bytes. |
+| `--tool-face-hook` | Also serve the `UserPromptSubmit` hook endpoint (`POST /hook`). This exposes no tool family. |
+| `--tool-face-allow-remote` | Allow the face to bind an address that is not on this machine. Without it only a loopback address such as `127.0.0.1` is accepted. |
+
+A face started this way reads every database and is described by the flags alone. A face saved in Admin or in the settings files is used only when no `--tool-face` was given.
+
+### Notification links
+
+A command-line argument beginning `gormlin:` is a notification activation, passed by the operating system when you click a Gormlin notification. If Gormlin is already running on that data root, the link is handed to it and the second process exits; otherwise this process opens it. You do not type these yourself.
+
+### Flag syntax
+
+Flags use Go's standard style: `--flag value` and `--flag=value` both work, and one or two leading dashes are accepted. `--help` prints the usage text and the list of flags with their defaults.
