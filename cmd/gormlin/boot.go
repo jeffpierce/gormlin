@@ -7,7 +7,6 @@ import (
 	"io"
 	"log/slog"
 	"os"
-	"os/signal"
 	"path/filepath"
 	"time"
 
@@ -35,7 +34,7 @@ const (
 // swallowed.
 func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) int {
 	bootStarted := time.Now().UTC()
-	ctx, stop := signal.NotifyContext(platformBootContext(), os.Interrupt)
+	ctx, stop, quitReceipt := notifyBootQuit(platformBootContext())
 	defer stop()
 
 	// The stderr sink exists before anything that can fail, so an induced
@@ -50,6 +49,7 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 	sessionID := string(seam.NewOpaqueID())
 	ringHandler := diag.NewRingHandler(ring)
 	early := slog.New(diag.New(stderrSink, ringHandler)).With("session_id", sessionID)
+	quitReceipt(early)
 
 	// Stage: diag sinks. The rotating file lives under the LAUNCH root (flag
 	// or default). config.Seed resolves gormlin.json from the same root; a
