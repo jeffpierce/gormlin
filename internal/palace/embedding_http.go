@@ -76,6 +76,7 @@ func (s *Store) generateEmbeddings(ctx context.Context, inputs []string) (vector
 		outcome := "observed"
 		level := slog.LevelInfo
 		cause := ""
+		providerError := ""
 		if err != nil {
 			outcome = "failed"
 			level = slog.LevelWarn
@@ -83,6 +84,9 @@ func (s *Store) generateEmbeddings(ctx context.Context, inputs []string) (vector
 		var typed seam.TypedError
 		if errors.As(err, &typed) {
 			cause = typed.UnderlyingCause.Type
+			if typed.UnderlyingCause.Message != cause {
+				providerError = typed.UnderlyingCause.Message
+			}
 		}
 		timeoutScope := "none"
 		if cause == "embedding_timeout" || cause == "embedding_cancelled" {
@@ -103,7 +107,7 @@ func (s *Store) generateEmbeddings(ctx context.Context, inputs []string) (vector
 			"stability_recheck_ms", phases.modelAfter.Milliseconds(), "ollama_total_ms", ollama.total.Milliseconds(),
 			"ollama_load_ms", ollama.load.Milliseconds(), "ollama_prompt_eval_tokens", ollama.promptEvalTokens,
 			"ollama_prompt_eval_ms", ollama.promptEval.Milliseconds(),
-			"elapsed_ms", time.Since(start).Milliseconds(), "outcome", outcome, "cause", cause}
+			"elapsed_ms", time.Since(start).Milliseconds(), "outcome", outcome, "cause", cause, "provider_error", providerError}
 		args = append(args, embeddingTraceArgs(ctx)...)
 		if writer, ok := seam.WriterFrom(ctx); ok {
 			args = append(args, "operation_id", writer.OperationID, "usage_attempt_id", writer.UsageAttemptID,

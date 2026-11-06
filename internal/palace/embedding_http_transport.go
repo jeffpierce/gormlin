@@ -93,7 +93,10 @@ func embeddingHTTPWithLimit(ctx context.Context, client *http.Client, method, ta
 		if strings.Contains(lower, "context length") || strings.Contains(lower, "input length") || strings.Contains(lower, "too long") {
 			message = "The saved text exceeds this embedding model's context. No truncated vector was saved."
 		}
-		return embeddingFailure(message, fmt.Sprintf("embedding_http_%d", resp.StatusCode))
+		cause := fmt.Sprintf("embedding_http_%d", resp.StatusCode)
+		err := embeddingFailure(message, cause).(seam.TypedError)
+		err.UnderlyingCause.Message = cause + ": " + boundedProviderError(failure.Error)
+		return err
 	}
 	if err := json.Unmarshal(raw, out); err != nil {
 		return embeddingFailure("Ollama returned a malformed embedding response.", "embedding_invalid_json")
