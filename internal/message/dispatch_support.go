@@ -83,12 +83,26 @@ func stamp(t *seam.Timing) {
 }
 
 // offsetSink shifts adapter-local sequence numbers onto the operation stream.
+// When it feeds the operation stream directly (track), the shift is fixed at
+// the attempt's first event rather than at construction: host status events
+// emitted while the request is still being prepared (a compaction's live card)
+// take stream sequences before the adapter's first event.
 type offsetSink struct {
 	down   seam.StreamSink
 	offset int64
+	track  *sequencedSink
+	synced bool
+}
+
+func (s *offsetSink) sync(local int64) {
+	if s.track != nil && !s.synced {
+		s.offset = nextSequence(s.track) - local
+	}
+	s.synced = true
 }
 
 func (s *offsetSink) Emit(ev seam.StreamEvent) error {
+	s.sync(ev.Sequence)
 	ev.Sequence += s.offset
 	return s.down.Emit(ev)
 }
@@ -96,6 +110,7 @@ func (s *offsetSink) Emit(ev seam.StreamEvent) error {
 // insertAt places a host status event between two provider-local events and
 // shifts later events from this attempt by one stream sequence.
 func (s *offsetSink) insertAt(localSequence int64, ev seam.StreamEvent) error {
+	s.sync(localSequence)
 	ev.Sequence = localSequence + s.offset
 	if err := s.down.Emit(ev); err != nil {
 		return err

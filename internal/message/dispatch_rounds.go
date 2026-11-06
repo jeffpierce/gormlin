@@ -20,6 +20,8 @@ func (a *Authority) dispatchProviderRounds(dispatchCtx context.Context, job *dis
 		req.WorkingTurns = working
 	}
 	job.policyStream = wrapped
+	a.openControlledCompactionCard(job, wrapped)
+	defer a.closeControlledCompactionCard(op)
 	responseParts := append([]seam.ContentBlock(nil), job.policyResponseParts...)
 	outcome, dispatchErr := a.dispatchWithOverflowRecovery(dispatchCtx, job, adapter, req, wrapped)
 	if job.policySuspended {

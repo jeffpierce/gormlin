@@ -84,6 +84,7 @@ type opState struct {
 	journalAdmitted          bool
 	contextRolloverID        seam.OpaqueID
 	contextCompactionTrigger string
+	compaction               *compactionCard // live chat card of a /compact (controlled) turn
 	forceContextSummary      bool
 	goalExecution            *seam.GoalExecutionSnapshot
 	goalControlEvents        []seam.GoalControlEvent

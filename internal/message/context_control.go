@@ -33,6 +33,7 @@ func (a *Authority) RequestControlledCompaction(ctx context.Context, start seam.
 		op.contextRolloverID = result.CommandID
 	}
 	a.mu.Unlock()
+	a.noteControlledCompactionRecorded(op, result.CommandID)
 	return result, nil
 }
 
@@ -62,7 +63,9 @@ func (a *Authority) finishControlledContext(op *opState) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
+	finishStarted := time.Now()
 	results, err := a.finishContextRollover(ctx, op.operationID)
+	a.logControlledCompactionFinished(op, finishStarted, results, err)
 	if err != nil {
 		a.log.Warn("message: controlled compaction retained for recovery", "effect", "the compaction result is kept and recovery finishes it later", "module", "message", "operation_id", op.operationID,
 			"conversation_id", op.conversationID, "command_id", op.contextRolloverID, "cause", err)
