@@ -61,7 +61,7 @@ func (a *Authority) prepareBudgetedContext(ctx context.Context, job *dispatchJob
 	}
 	job.preserveSentHarnessKeyframe(&projected)
 	if checkpoint != nil {
-		a.log.Debug("message: retained context checkpoint projected", "module", "message",
+		a.log.Debug("message: context checkpoint projected", "module", "message",
 			"operation_id", job.op.operationID, "conversation_id", target.ConversationID,
 			"checkpoint_id", checkpoint.ID, "covered_generation", checkpoint.CoveredGeneration,
 			"covered_working_sequence", checkpoint.CoveredWorkingSequence,
@@ -178,12 +178,8 @@ func (a *Authority) prepareBudgetedContext(ctx context.Context, job *dispatchJob
 	if summary == "" {
 		return req, errContextSummaryUnusable
 	}
-	summary, err = a.sealContextSummary(job, plan, summary)
-	if err != nil {
-		return req, prepStep(prepStepSealRetainedSrc, fmt.Errorf("retain exact context source: %w", err))
-	}
-	created :=seam.ContextCheckpoint{ID: seam.NewOpaqueID(), ConversationID: target.ConversationID,
-		Method: seam.ContextRetainedSummaryMethod, Trigger: "auto-threshold",
+	created := seam.ContextCheckpoint{ID: seam.NewOpaqueID(), ConversationID: target.ConversationID,
+		Method: seam.ContextSummaryMethod, Trigger: "auto-threshold",
 		CoveredHeadID: target.HeadID, CoveredGeneration: plan.CoveredGeneration,
 		SourceDigest: plan.SourceDigest, Summary: summary, CreatedByOperationID: target.OperationID,
 		SummaryUsageAttemptIDs: attempts, CreatedAt: time.Now().UTC(), ModelWindow: observed,
@@ -232,7 +228,8 @@ func (a *Authority) prepareBudgetedContext(ctx context.Context, job *dispatchJob
 		job.replaceUnsentHarnessKeyframe(&prepared, prepared.Keyframe)
 	}
 	a.log.Info("message: conversation context compacted", "module", "message", "operation_id", job.op.operationID,
-		"conversation_id", target.ConversationID, "checkpoint_id", created.ID,
+		"conversation_id", target.ConversationID, "checkpoint_id", created.ID, "summary_bytes", len(summary),
+		"summary_source_view", plan.SourceView, "source_bytes", len(plan.Source),
 		"estimated_tokens_before", before, "estimated_tokens_after", created.EstimatedTokensAfter)
 	a.logPreparedContext(job, req, prepared, &created, "dispatch")
 	return prepared, nil

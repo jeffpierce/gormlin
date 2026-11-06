@@ -200,12 +200,8 @@ func (a *Authority) saveResumedContextSummary(ctx context.Context, job *dispatch
 	if strings.TrimSpace(summary) == "" {
 		return outer, errors.New("message: resumed context summary is empty")
 	}
-	summary, err := a.sealContextSummary(job, plan, summary)
-	if err != nil {
-		return outer, fmt.Errorf("retain resumed exact context source: %w", err)
-	}
 	created := seam.ContextCheckpoint{ID: seam.NewOpaqueID(), ConversationID: target.ConversationID,
-		Method: seam.ContextRetainedSummaryMethod, Trigger: "auto-threshold", CoveredHeadID: target.HeadID,
+		Method: seam.ContextSummaryMethod, Trigger: "auto-threshold", CoveredHeadID: target.HeadID,
 		CoveredGeneration: plan.CoveredGeneration, SourceDigest: plan.SourceDigest,
 		Summary: summary, CreatedByOperationID: target.OperationID,
 		SummaryUsageAttemptIDs: append([]seam.OpaqueID(nil), attempts...),

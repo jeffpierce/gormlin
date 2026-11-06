@@ -15,7 +15,6 @@ const (
 	prepStepPlanSource        = "plan_source"
 	prepStepOutputReserve     = "output_reserve"
 	prepStepSummarizeSource   = "summarize_source"
-	prepStepSealRetainedSrc   = "seal_retained_source"
 	prepStepCoverageMismatch  = "coverage_mismatch"
 	prepStepProjectCheckpoint = "project_checkpoint"
 	prepStepSaveCheckpoint    = "save_checkpoint"

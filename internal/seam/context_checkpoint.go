@@ -5,9 +5,9 @@ import (
 	"time"
 )
 
-// ContextRetainedSummaryMethod identifies a host-sealed narrative plus exact
-// historical excerpts. Model-authored legacy text cannot assert this method.
-const ContextRetainedSummaryMethod = "summarize-retained-source-v1"
+// ContextSummaryMethod is a checkpoint whose summary is the summarizer's lossy
+// narrative and nothing else; the durable transcript keeps the exact history.
+const ContextSummaryMethod = "summarize-narrative-v1"
 
 // ContextCheckpoint is a lossy prompt projection over retained immutable source.
 // It never replaces transcript messages, working turns, or inbox delivery state.
