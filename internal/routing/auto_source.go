@@ -89,7 +89,7 @@ func (s *AutoSource) Read(ctx context.Context, choice seam.RouteModelIntent) Aut
 	}
 	s.log.Debug("routing: auto view", "account_id", choice.AccountID, "route_instance_id", choice.RouteInstanceID,
 		"execution_mode", choice.ExecutionMode, "observation_id", route.ObservationID, "pricing_vendor", route.PricingVendor,
-		"members", memberRoles(view.Pool), "prices", priceText(view.Prices), "excluded", len(view.Excluded),
+		"members", memberLevels(view.Pool), "price_groups", groupText(view.Groups), "excluded", len(view.Excluded),
 		"cause", view.Cause, "price_basis", PriceBasis)
 	return view
 }
@@ -117,24 +117,28 @@ func (s *AutoSource) reportExclusions(choice seam.RouteModelIntent, excluded []A
 		s.reported[key] = struct{}{}
 		s.log.Info("routing: auto leaves out model", "receipt", true, "decision_point", "auto_members",
 			"vendor_model_id", item.ModelID, "reason", item.Reason, "account_id", choice.AccountID,
-			"route_instance_id", choice.RouteInstanceID, "role_source", RoleSourceAutoPrice)
+			"route_instance_id", choice.RouteInstanceID, "level_source", LevelSourceAutoPrice)
 	}
 }
 
-// memberRoles is "role=model(role source)" per member, for logs and receipts.
-func memberRoles(pool Pool) string {
+// memberLevels is "level=model(level source)" per member, for logs and receipts.
+func memberLevels(pool Pool) string {
 	parts := make([]string, 0, len(pool.Members))
 	for i, member := range pool.Members {
-		parts = append(parts, fmt.Sprintf("%s=%s(%s)", member.EffectiveRole(), member.Route.VendorModelID, MemberRoleSource(pool, i)))
+		parts = append(parts, fmt.Sprintf("%d=%s(%s)", member.LevelOf(), member.Route.VendorModelID, MemberLevelSource(pool, i)))
 	}
 	return strings.Join(parts, ",")
 }
 
-// priceText is "model=in+out" per Auto member, for logs.
-func priceText(prices []AutoMemberPrice) string {
-	parts := make([]string, 0, len(prices))
-	for _, price := range prices {
-		parts = append(parts, fmt.Sprintf("%s=%s+%s", price.ModelID, price.InputPerMillion, price.OutputPerMillion))
+// groupText is "price:chosen[levels]{n}" per Auto price group, cheapest first, for logs.
+func groupText(groups []AutoPriceGroup) string {
+	parts := make([]string, 0, len(groups))
+	for _, g := range groups {
+		chosen := g.Chosen
+		if g.Ambiguous != "" {
+			chosen = "ambiguous"
+		}
+		parts = append(parts, fmt.Sprintf("%s:%s%v{%d}", g.PricePerMillion, chosen, g.Levels, len(g.Models)))
 	}
 	return strings.Join(parts, ",")
 }

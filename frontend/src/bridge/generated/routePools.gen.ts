@@ -12,20 +12,20 @@ export interface AutoExclusion {
   readonly reason: string;
 }
 
-export interface AutoMemberPrice {
-  readonly model_id: string;
-  readonly role: PoolRole;
-  readonly input_per_million: string;
-  readonly output_per_million: string;
-  readonly snapshot_id?: string;
+export interface AutoPriceGroup {
+  readonly price_per_million: string;
+  readonly models: readonly string[];
+  readonly chosen?: string;
+  readonly levels?: readonly number[];
+  readonly ambiguous?: string;
 }
 
 export interface AutoView {
   readonly pool: Pool;
-  readonly role_source: string;
+  readonly level_source: string;
   readonly price_basis: string;
   readonly pricing_vendor?: string;
-  readonly prices?: readonly AutoMemberPrice[];
+  readonly groups?: readonly AutoPriceGroup[];
   readonly cause?: string;
   readonly unavailable?: string;
   readonly excluded?: readonly AutoExclusion[];
@@ -61,7 +61,7 @@ export type FailureMode = 'fail' | 'next';
 export interface Member {
   readonly route_model: RouteModelIntent;
   readonly effort?: string;
-  readonly role?: PoolRole;
+  readonly level: number | null;
 }
 
 export interface Pool {
@@ -70,8 +70,6 @@ export interface Pool {
   readonly on_failure?: FailureMode;
   readonly members: readonly Member[];
 }
-
-export type PoolRole = 'efficient' | 'capable';
 
 export type PoolsAction = 'list' | 'save' | 'delete' | 'auto' | 'pull_decision_model';
 

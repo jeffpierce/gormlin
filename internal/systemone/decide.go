@@ -8,37 +8,33 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/routing"
 )
 
-type choiceQuestion struct {
-	Type         string       `json:"type"`
-	Instructions string       `json:"instructions"`
-	Criteria     roleCriteria `json:"criteria"`
-}
-
-// roleCriteria is a struct, not a map, so the options go out in the declared
-// order, efficient first. Order changes Tev1's answer: with Go's sorted map
-// keys (capable first) "Rename the variable foo..." scored p(capable) 0.760
-// instead of 0.207, and the 11-prompt synthetic set fell from 11/11 to 9/11
-// (2026-11-05; the witness misrouted a rename to the capable member).
-type roleCriteria struct {
-	Efficient string `json:"efficient"`
-	Capable   string `json:"capable"`
+// scoreQuestion is one "score" question: Criteria is the ordered legend,
+// level 0 first, and that array order is the level order Tev1 answers in
+// (option order changes its answers; a map would reorder them).
+type scoreQuestion struct {
+	Type         string   `json:"type"`
+	Instructions string   `json:"instructions"`
+	Criteria     []string `json:"criteria"`
 }
 
 type decideRequest struct {
-	Model     string                    `json:"model"`
-	State     string                    `json:"state"`
-	Questions map[string]choiceQuestion `json:"questions"`
+	Model     string                   `json:"model"`
+	State     string                   `json:"state"`
+	Questions map[string]scoreQuestion `json:"questions"`
 }
 
+// decideReply is a score answer: probabilities keyed "0".."3", the weighted
+// score and the model's confidence (shape read from Ollama 0.40.4).
 type decideReply struct {
 	Answers map[string]struct {
 		Type          string             `json:"type"`
-		Choice        string             `json:"choice"`
+		Score         float64            `json:"score"`
 		Probabilities map[string]float64 `json:"probabilities"`
 		Confidence    float64            `json:"confidence"`
 	} `json:"answers"`
@@ -49,7 +45,7 @@ type decideReply struct {
 // Ollama documents 64 KiB as its request limit).
 const maxReplyBytes = 64 << 10
 
-// Decide asks the pinned decision model which role answers this message.
+// Decide asks the pinned decision model which level this message needs.
 // It first confirms the decider is ready (so a missing or replaced model is
 // never asked), then bounds the call: DecisionTimeout, plus the load
 // allowance when Ollama does not list the model as loaded.
@@ -63,9 +59,8 @@ func (c *Client) Decide(ctx context.Context, state routing.DecisionState) (routi
 	if !loaded {
 		timeout += routing.DecisionLoadAllowance
 	}
-	body, err := json.Marshal(decideRequest{Model: routing.DecisionModel, State: state.Text, Questions: map[string]choiceQuestion{
-		routing.QuestionID: {Type: "choice", Instructions: routing.QuestionInstructions,
-			Criteria: roleCriteria{Efficient: routing.CriterionEfficient, Capable: routing.CriterionCapable}}}})
+	body, err := json.Marshal(decideRequest{Model: routing.DecisionModel, State: state.Text, Questions: map[string]scoreQuestion{
+		routing.QuestionID: {Type: "score", Instructions: routing.QuestionInstructions, Criteria: routing.LevelLegend[:]}}})
 	if err != nil {
 		return routing.Verdict{}, &routing.DecideError{Cause: routing.DeciderRequestFailed, Message: "The decision request could not be built."}
 	}
@@ -96,13 +91,17 @@ func (c *Client) Decide(ctx context.Context, state routing.DecisionState) (routi
 			"Ollama answered the decision request with HTTP %d (%s), so this message was not sent.", httpStatus, bounded(reply.Error))}
 	}
 	answer, ok := reply.Answers[routing.QuestionID]
-	pCapable, hasCapable := answer.Probabilities[string(routing.RoleCapable)]
-	if !ok || !hasCapable || pCapable < 0 || pCapable > 1 {
-		return verdict, &routing.DecideError{Cause: routing.DeciderBadReply, Message: fmt.Sprintf(
-			"Ollama's decision reply had no p(%s) for question %q, so this message was not sent.", routing.RoleCapable, routing.QuestionID)}
+	for level := 0; ok && level < routing.Levels; level++ {
+		p, has := answer.Probabilities[strconv.Itoa(level)]
+		ok = has && p >= 0 && p <= 1
+		verdict.P[level] = p
 	}
-	verdict.Role, verdict.PCapable, verdict.Confidence = routing.RoleFor(pCapable), pCapable, answer.Confidence
-	verdict.Probabilities = answer.Probabilities
+	if !ok {
+		return verdict, &routing.DecideError{Cause: routing.DeciderBadReply, Message: fmt.Sprintf(
+			"Ollama's decision reply did not give a probability for each of levels 0-%d of question %q, so this message was not sent.",
+			routing.MaxLevel, routing.QuestionID)}
+	}
+	verdict.Level, verdict.Score, verdict.Confidence = routing.LevelFor(verdict.P), answer.Score, answer.Confidence
 	return verdict, nil
 }
 

@@ -31,7 +31,7 @@ function rereadMs(view: RouteAutoView | undefined, autoSelected: boolean): numbe
 }
 
 function memberText(view: RouteAutoView): string {
-  return view.pool.members.map((member) => `${member.role ?? 'efficient'} ${member.route_model.vendor_model_id}`).join(' · ');
+  return view.pool.members.map((member) => `${member.level ?? '?'} ${member.route_model.vendor_model_id}`).join(' · ');
 }
 
 const megabytes = (bytes: number) => `${Math.floor(bytes / 1_000_000)} MB`;
@@ -68,7 +68,7 @@ function autoOption(base: RouteModelChoice | null, read: AutoRead | null, view: 
     return { ...row, unavailableReason: (auto.unavailable || 'Auto has no model to choose from on this account.') + failed,
       rowAction: downloadAction(auto.decider, download) };
   }
-  return { ...row, modelNote: `${auto.decider.model} decides each message: ${memberText(auto)} (by published price)` };
+  return { ...row, modelNote: `${auto.decider.model} picks a level per message: ${memberText(auto)} (by published price)` };
 }
 
 /** The chat menu's Auto row for the selected account route. The host builds Auto (routing.Pools.Auto) from that

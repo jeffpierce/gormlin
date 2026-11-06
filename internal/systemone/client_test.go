@@ -19,7 +19,6 @@ type fakeOllama struct {
 	version, digest, reply string
 	status                 int
 	body                   map[string]any
-	raw                    string
 }
 
 func (f *fakeOllama) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -34,7 +33,6 @@ func (f *fakeOllama) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, `{"models":[{"name":"kev:0.8b-q8_0","model":"kev:0.8b-q8_0","digest":"a2f4"}`+tev1+`]}`)
 	case "/v1/systemone":
 		raw, _ := io.ReadAll(r.Body)
-		f.raw = string(raw)
 		_ = json.Unmarshal(raw, &f.body)
 		w.WriteHeader(f.status)
 		_, _ = io.WriteString(w, f.reply)
@@ -52,24 +50,31 @@ func clientFor(t *testing.T, f *fakeOllama) *Client {
 	return New(Config{BaseURL: server.URL})
 }
 
-func TestDecideSendsTheDeclaredQuestionAndAppliesTheThreshold(t *testing.T) {
+func TestDecideSendsTheDeclaredScoreQuestionAndTakesTheArgmax(t *testing.T) {
 	f := &fakeOllama{version: "0.40.4", digest: pinnedHex, status: 200,
-		reply: `{"model":"tev1:0.8b","answers":{"role":{"type":"choice","choice":"capable","probabilities":{"efficient":0.5,"capable":0.5},"confidence":0}}}`}
+		reply: `{"model":"tev1:0.8b","answers":{"tier":{"type":"score","score":1.96,"legend":{},"probabilities":{"0":0.004,"1":0.084,"2":0.864,"3":0.048},"confidence":0.86}}}`}
 	verdict, err := clientFor(t, f).Decide(context.Background(), routing.StateFromText("synthetic request"))
-	if err != nil || verdict.Role != routing.RoleCapable || verdict.PCapable != 0.5 || !verdict.ModelLoaded ||
-		verdict.TimeoutMS != routing.DecisionTimeout.Milliseconds() || verdict.Digest != routing.DecisionModelDigest {
-		t.Fatalf("verdict = %+v, err = %v (p(capable) 0.5 is capable)", verdict, err)
+	if err != nil || verdict.Level != 2 || verdict.P != [routing.Levels]float64{0.004, 0.084, 0.864, 0.048} || verdict.Score != 1.96 ||
+		!verdict.ModelLoaded || verdict.TimeoutMS != routing.DecisionTimeout.Milliseconds() || verdict.Digest != routing.DecisionModelDigest {
+		t.Fatalf("verdict = %+v, err = %v (the argmax is level 2)", verdict, err)
 	}
 	question := f.body["questions"].(map[string]any)[routing.QuestionID].(map[string]any)
-	criteria := question["criteria"].(map[string]any)
-	if f.body["model"] != routing.DecisionModel || f.body["state"] != "synthetic request" || question["type"] != "choice" ||
-		question["instructions"] != routing.QuestionInstructions || criteria["efficient"] != routing.CriterionEfficient ||
-		criteria["capable"] != routing.CriterionCapable {
+	criteria, _ := question["criteria"].([]any)
+	if f.body["model"] != routing.DecisionModel || f.body["state"] != "synthetic request" || question["type"] != "score" ||
+		question["instructions"] != routing.QuestionInstructions || len(criteria) != routing.Levels {
 		t.Fatalf("request body = %v", f.body)
 	}
-	// Option order changes Tev1's answer; the measured order is efficient first.
-	if strings.Index(f.raw, `"efficient":`) > strings.Index(f.raw, `"capable":`) {
-		t.Fatalf("criteria must be sent efficient first: %s", f.raw)
+	// The legend's array order is the level order Tev1 scores against.
+	for level, text := range routing.LevelLegend {
+		if criteria[level] != text {
+			t.Fatalf("criteria[%d] = %v, want %q", level, criteria[level], text)
+		}
+	}
+	// A reply missing a level is unreadable, never a guess.
+	f.reply = `{"answers":{"tier":{"type":"score","probabilities":{"0":0.5,"1":0.5}}}}`
+	if _, err := clientFor(t, f).Decide(context.Background(), routing.StateFromText("synthetic")); err == nil ||
+		err.(*routing.DecideError).Cause != routing.DeciderBadReply {
+		t.Fatalf("partial reply: err = %v", err)
 	}
 }
 

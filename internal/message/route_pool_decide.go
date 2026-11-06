@@ -8,7 +8,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// decisionFailed refuses a pooled send whose role the decision model could
+// decisionFailed refuses a pooled send whose level the decision model could
 // not decide: Ollama unreachable or too old, the pinned model missing, or the
 // request timed out or came back unreadable. There is no fallback rule. This
 // is the one WARN for the failure: the operator chose Auto or a pool and can
@@ -16,7 +16,7 @@ import (
 // model). Message text is never logged.
 func (a *Authority) decisionFailed(cmd *seam.SendCommand, pool routing.Pool, state routing.DecisionState, verdict routing.Verdict,
 	err error, revision seam.ConfigRevision, settings seam.GeneralSettings, log *slog.Logger) (currentRouteSelection, *poolPick) {
-	cause, message := routing.DeciderRequestFailed, "The decision model could not decide this message's role."
+	cause, message := routing.DeciderRequestFailed, "The decision model could not decide this message's level."
 	var failed *routing.DecideError
 	if errors.As(err, &failed) {
 		cause, message = failed.Cause, failed.Message

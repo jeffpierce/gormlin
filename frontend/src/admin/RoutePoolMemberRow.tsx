@@ -1,9 +1,11 @@
 import type { ComposerModelOption } from '../shell/composerModelOptionTypes';
-import type { RoutePoolMember, PoolRole } from '../bridge/routePoolsClient';
+import type { RoutePoolMember } from '../bridge/routePoolsClient';
 import { sameRouteModelSelection } from '../bridge/routeModelChoiceClient';
 
 const efforts = ['', 'auto', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
-const effortText = (value: string) => value === '' ? 'Usual effort (chat, agent, Admin)' : value === 'auto' ? 'Auto (low when efficient, high when capable)' : value;
+const effortText = (value: string) => value === '' ? 'Usual effort (chat, agent, Admin)' : value === 'auto' ? 'Auto (low for levels 0-1, medium for 2, high for 3)' : value;
+/** The decision model's levels (internal/routing question.go). */
+const levels = ['0 · trivial', '1 · routine', '2 · hard', '3 · frontier'] as const;
 
 export function RoutePoolMemberRow({ index, member, options, disabled, onChange, onMove, onRemove }: {
   readonly index: number; readonly member: RoutePoolMember; readonly options: readonly ComposerModelOption[];
@@ -27,9 +29,10 @@ export function RoutePoolMemberRow({ index, member, options, disabled, onChange,
         {!knownEffort && <option value={member.effort}>{member.effort}</option>}
         {efforts.map((value) => <option key={value} value={value}>{effortText(value)}</option>)}
       </select></label>
-    <label>Role
-      <select disabled={disabled} value={member.role ?? ''} onChange={(event) => onChange({ ...member, role: (event.target.value || undefined) as PoolRole | undefined })}>
-        <option value="">Efficient (untagged)</option><option value="efficient">Efficient</option><option value="capable">Capable</option>
+    <label>Level
+      <select disabled={disabled} value={member.level ?? ''} onChange={(event) => onChange({ ...member, level: event.target.value === '' ? null : Number(event.target.value) })}>
+        {member.level === null && <option value="">Choose a level</option>}
+        {levels.map((text, level) => <option key={level} value={level}>{text}</option>)}
       </select></label>
     <div className="routePools__actions">
       <button type="button" disabled={disabled || index === 0} onClick={() => onMove(-1)}>Move up</button>

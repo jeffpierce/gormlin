@@ -2,8 +2,8 @@
 
 A pool is a named, ordered list of exact members. Each member is one account,
 route and model (the same fields a model chip choice carries), an effort, and a
-role: **efficient** (the default for an untagged member) or **capable**. A pool
-is a choice value: it can be selected anywhere a model is selected (composer
+**level** the operator sets explicitly: 0 trivial, 1 routine, 2 hard, 3 frontier.
+A pool is a choice value: it can be selected anywhere a model is selected (composer
 model chip, a standing agent's `model: pool:<name>`, the global default). The
 precedence of those places is unchanged.
 
@@ -13,31 +13,36 @@ Admin (Route pools). Saving checks the pool and refuses it with the exact cause.
 ## The decision model
 
 For each accepted message on a pool or on Auto, Gormlin asks a local decision
-model which role answers it. It calls **only the operator's local Ollama**
+model which of four ordered levels it needs. It calls **only the operator's local Ollama**
 (`http://127.0.0.1:11434`); nothing is embedded in Gormlin and nothing leaves
 the machine for this decision.
 
 - **API:** Ollama's decision-model endpoint, `POST /v1/systemone`
   (https://ollama.com/blog/ollama-now-supports-jev-style-decision-models,
   2026-09-29; checked against Ollama 0.40.4 on
-  2026-11-05). One `choice` question, sent exactly as declared in
-  `question.go` (`QuestionVersion` `route-role.v2`): "Which model should answer
-  this request?", with the criteria for `efficient` then `capable`. Option
-  order changes Tev1's answer, so it is fixed: capable-first misrouted a
-  one-line rename to the capable member (p 0.904 vs 0.362 efficient-first).
+  2026-11-05). One `score` question, sent exactly as declared in
+  `question.go` (`QuestionVersion` `route-level.v1`): "How capable a model does
+  this request need?", with the four-level legend as an ordered array, level 0
+  first. Ollama returns a probability per level (`"0"`..`"3"`), a weighted
+  score and a confidence. Option order changes Tev1's answers, so it is fixed
+  (a capable-first two-option build misrouted a one-line rename).
 - **Model:** Tev1, `tev1:0.8b` (https://ollama.com/library/tev1; Apache-2.0,
   833 MB, Q8_0, requires Ollama 0.40.4). The tag must have the pinned manifest
   digest `sha256:abc31fdb0bf5…` (`question.go`). Ollama cannot pull or run a
   model by digest, so Gormlin checks `/api/tags` before each decision: a tag
   with another digest is reported and never asked.
-- **Threshold:** capable when `p(capable) >= 0.5`. Fixed; no setting.
+- **Rule:** the decided level is the argmax of the four probabilities (an exact
+  tie goes to the lower level). One rule, no thresholds, no setting.
+- **Measured** 2026-11-05 on tev1:0.8b over 16 synthetic prompts, 4 per level:
+  12/16 exact, 16/16 within one level. Level 3 is the weak one (1/4 exact; the
+  others scored 2), so most frontier work lands on the level-2 model.
 - **State:** the message's text (host notes left out), then one line naming
   attachments by kind, count and file name (`[Attached: 1 image (shot.png)]`);
   attachment content is never sent. The state is at most 1024 bytes, cut on a
   UTF-8 boundary. 1 KB is the largest measured bound whose CPU-only p95 stays at
-  or under 1 s (tev1:0.8b, CPU-only Ollama 0.40.4: 1 KB 714 ms, 2 KB 1328 ms,
-  4 KB 1850 ms, 8 KB 3591 ms p95).
-- **Timeout:** 3 s when Ollama lists the model as loaded (`/api/ps`), about 4x
+  or under 1 s (tev1:0.8b, CPU-only Ollama 0.40.4, this question: 768 B 725 ms,
+  1 KB 912 ms, 1.5 KB 1111 ms, 2 KB 1366 ms, 4 KB 2042 ms, 8 KB 4384 ms p95).
+- **Timeout:** 3 s when Ollama lists the model as loaded (`/api/ps`), about 3x
   that CPU p95; plus 10 s when it does not (cold loads measured 1.3 s CPU,
   4.2 s GPU).
 - **Host-driven turns** (child results, job results, wakes) are decided the
@@ -63,9 +68,9 @@ witnesses only.
 
 ## Auto (no pool needed)
 
-The Chat model menu always offers **Auto**: a two-member pool the host builds
-per message from published prices, fed to the same decision, admission and
-receipts.
+The Chat model menu always offers **Auto**: a pool of up to four members the
+host builds per message from published prices, fed to the same decision,
+admission and receipts.
 
 - **One account route.** The choice is `pool_id: "auto"` plus the account,
   route, route type, credential reference, payer and mode of the model that was
@@ -73,13 +78,22 @@ receipts.
   the model, so Auto never switches account, payer or mode.
 - **Members.** From the route's current model list (the one the picker shows),
   the candidates are the chat models that are not marked unavailable, not
-  reported unable to call tools, and have a published price. **Efficient** is
-  the lowest-priced candidate and **capable** the highest-priced; ties keep the
-  listing order. Effort is `auto`.
+  reported unable to call tools, and have a published price. They are grouped
+  by distinct price (below), groups ordered cheapest first. Each group's member
+  is its newest model by the listing's release date (`released_at`, else
+  `created_at`, the date the menu shows). With k groups, level i is
+  answered by group `round(i*(k-1)/3)`; with four groups that is one to one.
+  Each member carries the lowest level mapped to it, members in level order
+  (the context meter's tie order). Effort is `auto`.
+- **No invented tiebreak.** A group of several models where no single one has
+  the latest release date (a date missing, or two equal) is ambiguous; if a
+  level maps to it, Auto is off with `auto_price_group_ambiguous` naming the
+  models.
 - **Price.** From `internal/pricing` (`Store.ListPrice`), the vendor's latest
   published snapshot: the standard service tier in the shortest context band,
-  `input per million tokens + output per million tokens` in USD. The same rate
-  selection an estimate uses; no other formula and no hand table.
+  `input per million tokens + output per million tokens` in USD. A distinct
+  value of that sum is a price point. The same rate selection an estimate uses;
+  no other formula and no hand table.
 - **Left out.** A model marked unavailable, reported without tool calling, or
   without a published price is not a candidate: one INFO receipt per model and
   route (`routing: auto leaves out model`, `reason`).
@@ -90,8 +104,8 @@ receipts.
 - **Persistence.** Auto is saved like any model chip choice and survives
   restart. A DAG task cannot name Auto (`task_pool_auto_chat_only`).
 - The menu reads Auto with the `auto` query of `gormlin.routing.pools.v1`; the
-  reply's `auto` carries the members, their prices, the reason, and the
-  decider's status (`decider`, with the latest download). The Download action
+  reply's `auto` carries the members, the price groups (price, models, chosen
+  model, levels), the reason, and the decider's status (`decider`, with the latest download). The Download action
   is the `pull_decision_model` command.
 
 ## When the decision runs
@@ -102,18 +116,19 @@ credential and route exactness are unchanged. The member is frozen for the
 whole turn, including tool-loop redispatch; a pool never switches models
 mid-turn.
 
-Member selection for the decided role: among the members whose role matches
-(untagged is efficient), the first in pool order. If the message has images,
-members whose route is observed not to accept images are skipped first
-(`+image_filter`); if every member reports no image input the order stands
-(`+no_image_member`). If no member has the role, the first member is used
-(`+no_role_member`).
+Member selection for the decided level: the first member in pool order at
+that level. With none, the member at the nearest level, the lower one on a tie
+(`+nearest_level`); for Auto this is exactly the price mapping above. If the
+message has images, members whose route is observed not to accept images are
+skipped first (`+image_filter`); if every member reports no image input the
+order stands (`+no_image_member`). A saved pool member with no level is refused
+at send (`route_pool_member_level_missing`).
 
 ## Effort
 
 A member's effort is empty (the usual sources: chat, agent, Admin), a fixed
-level, or `auto`. Fixed levels use source `pool`; `auto` maps efficient to
-`low` and capable to `high` with source `auto`. Either sits below an explicit
+level, or `auto`. Fixed levels use source `pool`; `auto` maps decided levels
+0 and 1 to `low`, 2 to `medium` and 3 to `high` with source `auto`. Either sits below an explicit
 chat effort and above the agent and Admin efforts, and is clamped to the levels
 the chosen model advertises (`ResolveConcreteEffort`).
 
@@ -137,15 +152,15 @@ re-send a request whose effect may have happened.
 
 - `routing.choice` INFO receipt: `decision_point` (`route_choice` or
   `dag_task`), pool, `decider=ollama-systemone`, `decision_model`,
-  `model_digest`, `question_version`, `p_capable`, `confidence`,
-  `threshold=0.5`, `state_bytes`, `state_capped`, `decision_latency_ms`,
-  `timeout_ms`, `model_loaded`, `role`, `member` (model), `selection`,
-  `role_source` (`pool`, `pool_untagged_efficient` or `auto:published_price`),
-  `member_roles`, effort and source, and attachment counts. Message text is
-  never logged.
-- `--debug=routing` adds the full probabilities, each decision request and
-  reply (sizes, timeout, latency), each Auto build (members, prices, excluded
-  count), member modality reads and download progress.
+  `model_digest`, `question_version`, `level`, `p0`..`p3` (the four level
+  probabilities, numbers only), `score`, `confidence`, `rule=argmax`,
+  `state_bytes`, `state_capped`, `decision_latency_ms`, `timeout_ms`,
+  `model_loaded`, `member` (model), `selection`, `level_source` (`pool` or
+  `auto:published_price`), `member_levels`, effort and source, and attachment
+  counts. Message text is never logged.
+- `--debug=routing` adds the unrounded probabilities, each decision request and
+  reply (sizes, timeout, latency), each Auto build (members, price groups,
+  excluded count), member modality reads and download progress.
 - `routing: decision model status` INFO receipt once per change of the
   decider's status (ready, or the cause).
 - `routing: decision failed` WARN receipt, once per refused send, with the cause.

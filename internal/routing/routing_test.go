@@ -10,36 +10,43 @@ import (
 	"github.com/jeffpierce/gormlin/internal/settingsfile"
 )
 
-func member(model string, role PoolRole, effort string) Member {
-	return Member{Role: role, Effort: effort, Route: seam.RouteModelIntent{AccountID: "acct-" + seam.OpaqueID(model),
+func member(model string, level int, effort string) Member {
+	return Member{Level: LevelPtr(level), Effort: effort, Route: seam.RouteModelIntent{AccountID: "acct-" + seam.OpaqueID(model),
 		RouteInstanceID: "route-" + seam.OpaqueID(model), RouteTypeID: "RT-X", CredentialReference: "cred",
 		BillingLaneID: "payer", VendorModelID: model, ExecutionMode: seam.ExecutionModeOrdinary}}
 }
 
 func samplePool() Pool {
-	return Pool{Name: "work", Members: []Member{member("quick", RoleEfficient, EffortAuto),
-		member("std", "", EffortAuto), member("deep", RoleCapable, "xhigh")}}
+	return Pool{Name: "work", Members: []Member{member("quick", 0, EffortAuto),
+		member("std", 1, EffortAuto), member("deep", 3, "xhigh")}}
 }
 
 func TestPickPrefersImageCapableMembers(t *testing.T) {
-	pool := Pool{Name: "p", Members: []Member{member("text-only", RoleCapable, ""), member("vision", RoleCapable, "")}}
+	pool := Pool{Name: "p", Members: []Member{member("text-only", 2, ""), member("vision", 2, "")}}
 	noImage := func(i int) bool { return i == 0 }
-	d, _ := Pick(pool, RoleCapable, 1, noImage)
+	d, _ := Pick(pool, 2, 1, noImage)
 	if d.Chosen != 1 || !strings.HasSuffix(d.Selection, suffixImageFilter) {
 		t.Fatalf("image turn must skip the member that reports no image input: %+v", d)
 	}
-	d, _ = Pick(pool, RoleCapable, 1, func(int) bool { return true })
+	d, _ = Pick(pool, 2, 1, func(int) bool { return true })
 	if d.Chosen != 0 || !strings.HasSuffix(d.Selection, suffixNoImage) {
 		t.Fatalf("all-no-image pool must still choose by order and say so: %+v", d)
 	}
-	d, _ = Pick(pool, RoleCapable, 0, func(int) bool { t.Fatal("modalities read without images"); return true })
+	d, _ = Pick(pool, 2, 0, func(int) bool { t.Fatal("modalities read without images"); return true })
 	if d.Chosen != 0 {
 		t.Fatalf("no images, no filter: %+v", d)
 	}
-	// No efficient member: an efficient turn falls to the first member and says so.
-	d, _ = Pick(pool, RoleEfficient, 0, nil)
-	if d.Chosen != 0 || d.Selection != SelectRoleMember+suffixNoRole {
-		t.Fatalf("unmatched role must fall to member 1 and say so: %+v", d)
+	// No member at the decided level: the nearest level answers (the lower on a tie) and says so.
+	pool = Pool{Name: "p", Members: []Member{member("low", 0, EffortAuto), member("high", 3, EffortAuto)}}
+	for level, want := range []int{0, 0, 1, 1} {
+		d, _ = Pick(pool, level, 0, nil)
+		exact := d.Selection == SelectLevelMember
+		if d.Chosen != want || exact != (level == 0 || level == 3) {
+			t.Fatalf("level %d: %+v, want member %d", level, d, want)
+		}
+	}
+	if d.Effort != "high" {
+		t.Fatalf("level 3 auto effort = %q", d.Effort)
 	}
 }
 
@@ -95,11 +102,12 @@ func TestSaveRefusesBadPoolsWithTheCause(t *testing.T) {
 	bad := map[string]Pool{
 		"another pool is already named": dup,
 		"needs 1-16 members":            {Name: "empty"},
-		"on_failure must be":            {Name: "f", OnFailure: "retry", Members: []Member{member("m", "", "")}},
-		"role":                          {Name: "t", Members: []Member{member("m", "huge", "")}},
+		"on_failure must be":            {Name: "f", OnFailure: "retry", Members: []Member{member("m", 0, "")}},
+		"choose a level":                {Name: "t", Members: []Member{member("m", 4, "")}},
+		"choose a level from":           {Name: "u", Members: []Member{{Route: member("m", 0, "").Route}}},
 		"exact account":                 {Name: "i", Members: []Member{{}}},
-		"pool name must be":             {Name: " ", Members: []Member{member("m", "", "")}},
-		"effort":                        {Name: "e", Members: []Member{member("m", "", "bad level\n")}},
+		"pool name must be":             {Name: " ", Members: []Member{member("m", 0, "")}},
+		"effort":                        {Name: "e", Members: []Member{member("m", 0, "bad level\n")}},
 	}
 	for want, pool := range bad {
 		if _, err := store.Save(ctx, pool); err == nil || !strings.Contains(err.Error(), want) {

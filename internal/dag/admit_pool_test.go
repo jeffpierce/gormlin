@@ -20,13 +20,13 @@ func (o onePool) Get(_ context.Context, id string) (routing.Pool, bool, error) {
 }
 
 // Decide stands in for the local decision model: a synthetic prompt that asks
-// to think is capable, anything else efficient.
+// to think is level 3, anything else level 0.
 func (o onePool) Decide(_ context.Context, state routing.DecisionState) (routing.Verdict, error) {
-	p := 0.1
+	p := [routing.Levels]float64{0.7, 0.2, 0.05, 0.05}
 	if strings.Contains(state.Text, "think") {
-		p = 0.9
+		p = [routing.Levels]float64{0.01, 0.04, 0.15, 0.8}
 	}
-	return routing.Verdict{Role: routing.RoleFor(p), PCapable: p}, nil
+	return routing.Verdict{Level: routing.LevelFor(p), P: p}, nil
 }
 
 func poolIntent(account, model string) seam.RouteModelIntent {
@@ -48,8 +48,8 @@ func poolSnapshot(accounts ...string) config.Snapshot {
 func taskStore(onFailure routing.FailureMode, live ...string) (*Store, *runDoc, *taskDoc, *strings.Builder) {
 	logs := &strings.Builder{}
 	pool := routing.Pool{ID: "pool-1", Name: "swarm", OnFailure: onFailure, Members: []routing.Member{
-		{Route: poolIntent("a", "m-quick"), Role: routing.RoleEfficient, Effort: routing.EffortAuto},
-		{Route: poolIntent("b", "m-deep"), Role: routing.RoleCapable, Effort: "high"}}}
+		{Route: poolIntent("a", "m-quick"), Level: routing.LevelPtr(0), Effort: routing.EffortAuto},
+		{Route: poolIntent("b", "m-deep"), Level: routing.LevelPtr(3), Effort: "high"}}}
 	s := &Store{pools: onePool{pool}, log: slog.New(slog.NewTextHandler(io.MultiWriter(logs), &slog.HandlerOptions{Level: slog.LevelDebug})),
 		checkMember: func(_ context.Context, snap config.Snapshot, c seam.RouteModelCoordinate) (seam.RouteModelCoordinate, error) {
 			for _, a := range live {
@@ -72,7 +72,7 @@ func TestPoolTaskReachesChildAdmissionAsChosenMember(t *testing.T) {
 	if err != nil || len(notes) != 0 {
 		t.Fatalf("resolve: %v %v", err, notes)
 	}
-	// An efficient prompt gets the efficient member: its concrete account, route, model and generation go to child admission.
+	// A level-0 prompt gets the level-0 member: its concrete account, route, model and generation go to child admission.
 	if member.AccountID != "a" || member.RouteInstanceID != "route-a" || member.VendorModelID != "m-quick" || member.RouteGeneration != 3 || member.ConfigurationRevision != 7 {
 		t.Fatalf("child admission would not get member a: %+v", member)
 	}
@@ -80,7 +80,7 @@ func TestPoolTaskReachesChildAdmissionAsChosenMember(t *testing.T) {
 	if plan.taskEffort("") != "low" || plan.taskEffort("max") != "max" {
 		t.Fatalf("effort: pool %q, task-owned must win", plan.taskEffort(""))
 	}
-	if !strings.Contains(logs.String(), "routing.choice") || !strings.Contains(logs.String(), "decision_point=dag_task") || !strings.Contains(logs.String(), "role=efficient") {
+	if !strings.Contains(logs.String(), "routing.choice") || !strings.Contains(logs.String(), "decision_point=dag_task") || !strings.Contains(logs.String(), "level=0") {
 		t.Fatalf("missing dag_task receipt:\n%s", logs)
 	}
 	task.Spec.Instructions = "think hard about this"

@@ -16,7 +16,7 @@ import (
 const autoTaskRefusal = "Auto without a named pool routes chat messages only. Name a model or a route pool for this task."
 
 // PoolSource resolves a pool reference named by a DAG task, and asks the
-// local decision model (routing.Pools) which role answers the task's prompt.
+// local decision model (routing.Pools) which level the task's prompt needs.
 type PoolSource interface {
 	Get(ctx context.Context, id string) (routing.Pool, bool, error)
 	Decide(ctx context.Context, state routing.DecisionState) (routing.Verdict, error)
@@ -53,7 +53,7 @@ func (s *Store) validateTaskRoute(ctx context.Context, revision uint64, choice s
 
 // resolveTaskPool picks the member for one task attempt: the decision model
 // that decides chat messages reads the task's own prompt (bounded the same
-// way) and picks the role. A decision failure holds the task naming the
+// way) and picks the level. A decision failure holds the task naming the
 // cause; there is no fallback rule. Each member is checked against the
 // saved provider configuration; a member that cannot run fails the task
 // admission by default (held, naming the member), or, with the pool's opt-in,
@@ -85,9 +85,9 @@ func (s *Store) resolveTaskPool(ctx context.Context, run *runDoc, task *taskDoc,
 		if errors.As(err, &failed) {
 			return fail(failed.Cause, failed.Message)
 		}
-		return fail(routing.DeciderRequestFailed, "The decision model could not decide this task's role.")
+		return fail(routing.DeciderRequestFailed, "The decision model could not decide this task's level.")
 	}
-	decision, err := routing.Pick(pool, verdict.Role, 0, nil)
+	decision, err := routing.Pick(pool, verdict.Level, 0, nil)
 	if err != nil {
 		return fail("task_pool_empty", "The task's route pool has no members.")
 	}
@@ -98,7 +98,7 @@ func (s *Store) resolveTaskPool(ctx context.Context, run *runDoc, task *taskDoc,
 		coordinate := seam.RouteModelCoordinate{RouteModelIntent: member.Route, ObservationProvenance: seam.RouteModelObservationUnavailable}
 		current, err := s.checkPoolMember(ctx, snapshot, coordinate)
 		if err == nil {
-			effort := routing.EffortAsResolved(member, decision.Role).Value
+			effort := routing.EffortAsResolved(member, decision.Level).Value
 			return current, effort, notes, nil
 		}
 		reason := poolCause(err)

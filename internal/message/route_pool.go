@@ -14,7 +14,7 @@ import (
 // RoutePoolSource resolves a pool reference at send time (routing.Pools): a
 // saved pool by ID, or Auto built from its account route. An unusable
 // reference is a *routing.RefError naming the cause. Decide asks the local
-// decision model for the message's role; a failure is a *routing.DecideError.
+// decision model for the message's level; a failure is a *routing.DecideError.
 type RoutePoolSource interface {
 	Resolve(ctx context.Context, choice seam.RouteModelIntent) (routing.Pool, error)
 	Decide(ctx context.Context, state routing.DecisionState) (routing.Verdict, error)
@@ -77,7 +77,7 @@ func (a *Authority) selectRouteForSend(ctx context.Context, cmd *seam.SendComman
 	if err != nil {
 		return a.decisionFailed(cmd, pool, state, verdict, err, revision, settings, log)
 	}
-	decision, err := routing.Pick(pool, verdict.Role, state.ImageCount, func(i int) bool { return a.memberReportsNoImage(ctx, revision, pool, i, log) })
+	decision, err := routing.Pick(pool, verdict.Level, state.ImageCount, func(i int) bool { return a.memberReportsNoImage(ctx, revision, pool, i, log) })
 	if err != nil {
 		return fail("route_pool_empty", "The selected route pool has no members.")
 	}
@@ -89,7 +89,7 @@ func (a *Authority) selectRouteForSend(ctx context.Context, cmd *seam.SendComman
 	for n, idx := range decision.Order {
 		member := pool.Members[idx]
 		pick.member = idx
-		pick.effort = routing.EffortAsResolved(member, decision.Role)
+		pick.effort = routing.EffortAsResolved(member, decision.Level)
 		route := member.Route
 		cmd.RouteModel, cmd.ExecutionMode = &route, route.ExecutionMode
 		last = a.selectCurrentRouteModel(ctx, *cmd, revision, settings)

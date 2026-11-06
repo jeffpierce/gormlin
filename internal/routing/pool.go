@@ -1,7 +1,7 @@
 // Package routing is route pools and Auto: a pool is a named, ordered list of
-// exact members (account, route, model, effort, role), and for each accepted
-// message a local decision model (Tev1 on the operator's Ollama) decides
-// whether the efficient or the capable role answers it. See README.md.
+// exact members (account, route, model, effort, level), and for each accepted
+// message a local decision model (Tev1 on the operator's Ollama) scores it on
+// four ordered levels; the member for that level answers. See README.md.
 package routing
 
 import (
@@ -12,23 +12,19 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// PoolRole is the role a member serves; empty means efficient.
-type PoolRole string
-
 // FailureMode is what a pool does when the chosen member cannot run; empty
 // means fail.
 type FailureMode string
 
 const (
-	// EffortAuto lets the decided role pick the member's effort: low for
-	// efficient, high for capable.
+	// EffortAuto lets the decided level pick the member's effort: low for
+	// levels 0 and 1, medium for 2, high for 3.
 	EffortAuto = "auto"
 
-	// RoleEfficient answers what a fast low-cost model fully handles;
-	// RoleCapable answers what needs the strongest model. The decision model
-	// chooses one per message (decide.go).
-	RoleEfficient PoolRole = "efficient"
-	RoleCapable   PoolRole = "capable"
+	// Levels is the number of ordered levels the decision model scores a
+	// message on (question.go): 0 trivial, 1 routine, 2 hard, 3 frontier.
+	Levels   = 4
+	MaxLevel = Levels - 1
 
 	// OnFailureFail is the default: a member that cannot run fails the turn.
 	OnFailureFail FailureMode = "fail"
@@ -47,17 +43,21 @@ type Member struct {
 	Route seam.RouteModelIntent `json:"route_model"`
 	// Effort is "" (inherit the usual effort sources), "auto", or a level.
 	Effort string `json:"effort,omitempty"`
-	// Role is "efficient" or "capable"; empty means efficient.
-	Role PoolRole `json:"role,omitempty"`
+	// Level is the decided level (0-3) this member answers. The operator sets
+	// it explicitly on a saved pool; Auto sets it from the price order.
+	Level *int `json:"level"`
 }
 
-// EffectiveRole is the member's role with the empty default applied.
-func (m Member) EffectiveRole() PoolRole {
-	if m.Role == "" {
-		return RoleEfficient
+// LevelOf is the member's level, or -1 when it has none.
+func (m Member) LevelOf() int {
+	if m.Level == nil {
+		return -1
 	}
-	return m.Role
+	return *m.Level
 }
+
+// LevelPtr is a level as the Member field carries it.
+func LevelPtr(level int) *int { return &level }
 
 // Pool is a named list of members in tie-break order.
 type Pool struct {
@@ -87,10 +87,8 @@ func (p Pool) Validate() error {
 		if m.Route.IsPool() || !m.Route.SelectionComplete() {
 			return fmt.Errorf("pool %q member %d: must name one exact account, route and model", p.Name, i+1)
 		}
-		switch m.Role {
-		case "", RoleEfficient, RoleCapable:
-		default:
-			return fmt.Errorf("pool %q member %d: role %q is not efficient or capable", p.Name, i+1, m.Role)
+		if level := m.LevelOf(); level < 0 || level > MaxLevel {
+			return fmt.Errorf("pool %q member %d: choose a level from 0 to %d", p.Name, i+1, MaxLevel)
 		}
 		if m.Effort != "" && m.Effort != EffortAuto && (!seam.ValidReasoningEffort(m.Effort)) {
 			return fmt.Errorf("pool %q member %d: effort %q is not a valid level", p.Name, i+1, m.Effort)

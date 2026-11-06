@@ -19,16 +19,16 @@ type fixedPools struct {
 }
 
 // Decide stands in for the local decision model: a synthetic message that
-// asks to think is capable, anything else efficient.
+// asks to think is level 3, anything else level 0.
 func (f fixedPools) Decide(_ context.Context, state routing.DecisionState) (routing.Verdict, error) {
 	if f.fail != nil {
 		return routing.Verdict{}, f.fail
 	}
-	p := 0.1
+	p := [routing.Levels]float64{0.7, 0.2, 0.05, 0.05}
 	if strings.Contains(state.Text, "think") {
-		p = 0.9
+		p = [routing.Levels]float64{0.01, 0.04, 0.15, 0.8}
 	}
-	return routing.Verdict{Role: routing.RoleFor(p), PCapable: p, Model: routing.DecisionModel, Digest: routing.DecisionModelDigest}, nil
+	return routing.Verdict{Level: routing.LevelFor(p), P: p, Model: routing.DecisionModel, Digest: routing.DecisionModelDigest}, nil
 }
 
 func (f fixedPools) Resolve(_ context.Context, choice seam.RouteModelIntent) (routing.Pool, error) {
@@ -101,8 +101,8 @@ type poolRig struct {
 	pool       routing.Pool
 }
 
-func poolMember(account, model string, role routing.PoolRole, effort string) routing.Member {
-	return routing.Member{Role: role, Effort: effort, Route: seam.RouteModelIntent{AccountID: seam.OpaqueID(account),
+func poolMember(account, model string, level int, effort string) routing.Member {
+	return routing.Member{Level: routing.LevelPtr(level), Effort: effort, Route: seam.RouteModelIntent{AccountID: seam.OpaqueID(account),
 		RouteInstanceID: seam.OpaqueID("route-" + account), RouteTypeID: "RT-ANTHROPIC-API-MESSAGES",
 		CredentialReference: seam.CredentialReferenceID("cred-" + account), BillingLaneID: seam.OpaqueID("payer-" + account),
 		VendorModelID: model, ExecutionMode: seam.ExecutionModeOrdinary}}
@@ -127,8 +127,8 @@ func newPoolRigDeciding(t *testing.T, onFailure routing.FailureMode, fail *routi
 	rig := &poolRig{conv: seam.NewOpaqueID(), head: seam.NewOpaqueID(), logs: &logLines{},
 		done: make(chan seam.OpaqueID, 8), dispatch: make(chan seam.DispatchRequest, 8)}
 	rig.pool = routing.Pool{ID: "pool-1", Name: "fast-deep", OnFailure: onFailure, Members: []routing.Member{
-		poolMember("a", "m-quick", routing.RoleEfficient, routing.EffortAuto),
-		poolMember("b", "m-deep", routing.RoleCapable, routing.EffortAuto)}}
+		poolMember("a", "m-quick", 0, routing.EffortAuto),
+		poolMember("b", "m-deep", 3, routing.EffortAuto)}}
 	fake := newFakeStore()
 	fake.seed(seam.Conversation{ConversationID: rig.conv, HeadID: rig.head, Generation: 1, StandingAgentID: seam.StandingAgentID})
 	rig.store = &noticeStore{fakeStore: fake}
@@ -219,8 +219,8 @@ func TestPoolDispatchCarriesChosenMemberAccountAndEffort(t *testing.T) {
 	if req.Binding.AccountID != "b" || req.Binding.VendorModelID != "m-deep" || req.ReasoningEffort != "high" {
 		t.Fatalf("deep member did not reach the provider request: binding=%+v effort=%q", req.Binding, req.ReasoningEffort)
 	}
-	if !rig.logs.has("routing.choice", "decision_point=route_choice", "decider=ollama-systemone", "role=capable", "p_capable=0.9",
-		"threshold=0.5", "question_version="+routing.QuestionVersion, "pool=fast-deep", "member=m-deep") || rig.logs.has("think about") {
+	if !rig.logs.has("routing.choice", "decision_point=route_choice", "decider=ollama-systemone", "level=3", "p3=0.8",
+		"rule=argmax", "question_version="+routing.QuestionVersion, "pool=fast-deep", "member=m-deep") || rig.logs.has("think about") {
 		t.Fatalf("missing routing.choice receipt: %v", rig.logs.lines)
 	}
 	if !rig.logs.has("route label", "label=fast-deep -> m-deep, high") {

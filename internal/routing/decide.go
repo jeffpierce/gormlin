@@ -7,7 +7,7 @@ import (
 
 // Decider is the local decision model. Status says whether it can decide now
 // (Ollama reachable and new enough, the pinned model present) and how the
-// operator's download is going; Decide asks it for one message's role.
+// operator's download is going; Decide asks it for one message's level.
 // StartPull is the operator's Download action: Gormlin never pulls on its own.
 type Decider interface {
 	Status(ctx context.Context) DeciderStatus
@@ -89,25 +89,33 @@ type DecisionState struct {
 	Continuation                bool
 }
 
-// Verdict is one decision.
+// Verdict is one decision: the level probabilities the model returned, the
+// level they decide, and the call's facts.
 type Verdict struct {
-	Role          PoolRole
-	PCapable      float64
-	Confidence    float64
-	Probabilities map[string]float64
-	LatencyMS     int64
-	TimeoutMS     int64
-	ModelLoaded   bool
-	Model         string
-	Digest        string
+	Level int
+	// P is p(level 0) .. p(level 3); Score is the model's probability-weighted
+	// level and Confidence its own confidence figure.
+	P           [Levels]float64
+	Score       float64
+	Confidence  float64
+	LatencyMS   int64
+	TimeoutMS   int64
+	ModelLoaded bool
+	Model       string
+	Digest      string
 }
 
-// RoleFor applies the fixed threshold to p(capable).
-func RoleFor(pCapable float64) PoolRole {
-	if pCapable >= CapableThreshold {
-		return RoleCapable
+// LevelFor is the one decision rule: the level with the highest probability
+// (an exact tie, which the model's float output makes vanishingly rare, goes
+// to the lower level).
+func LevelFor(p [Levels]float64) int {
+	best := 0
+	for level := 1; level < Levels; level++ {
+		if p[level] > p[best] {
+			best = level
+		}
 	}
-	return RoleEfficient
+	return best
 }
 
 // decideFailure turns any decider error into the typed refusal a send shows.

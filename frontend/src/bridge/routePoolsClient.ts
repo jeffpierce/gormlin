@@ -1,12 +1,11 @@
 import { SchemaPools } from './generated/routePools.gen';
 import type { AutoView, DeciderStatus, Member, Pool, PoolsReply, PoolsRequest, RouteModelIntent } from './generated/routePools.gen';
 
-export type { PoolRole } from './generated/routePools.gen';
-/** One exact account, route and model (the same fields a model chip choice carries), its effort and its role. */
+/** One exact account, route and model (the same fields a model chip choice carries), its effort and its level (0-3). */
 export type RoutePoolMember = Member;
 export type RoutePool = Pool;
-/** Auto for one account route: its efficient and capable members by published price, the decision model's status,
- * or the exact reason it cannot route. */
+/** Auto for one account route: its members by published price group (one per decided level), the decision model's
+ * status, or the exact reason it cannot route. */
 export type RouteAutoView = AutoView;
 /** The local decision model (tev1 on the operator's Ollama): ready, or why not, and the latest Download. */
 export type RouteDeciderStatus = DeciderStatus;

@@ -10,7 +10,7 @@ import { routePoolRules } from './routePoolRules';
 import './RoutePoolsSettings.css';
 
 const blankPool = (): RoutePool => ({ pool_id: '', name: '', members: [] });
-const blankMember = (): RoutePoolMember => ({ route_model: poolRouteChoice(''), effort: 'auto' });
+const blankMember = (): RoutePoolMember => ({ route_model: poolRouteChoice(''), effort: 'auto', level: null });
 
 export function RoutePoolsSettings({ client, topology }: { readonly client: HostClient; readonly topology: ProviderTopologyObservation }) {
   const picker = useComposerModelOptions(client, topology, topology.refresh, null, async () => null, null, null, false);

@@ -2,6 +2,7 @@ package routing
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -14,7 +15,7 @@ func (e *RefError) Error() string { return e.Cause + ": " + e.Message }
 
 // Pools is the one route-pool authority: the saved pools (Store), Auto, which
 // the host builds from the chosen account route's models and prices, and the
-// decision model that picks the role for each message on either.
+// decision model that picks the level for each message on either.
 type Pools struct {
 	*Store
 	auto    *AutoSource
@@ -54,7 +55,7 @@ func (p *Pools) PullDecisionModel(ctx context.Context) DeciderStatus {
 	return p.decider.StartPull(ctx)
 }
 
-// Decide asks the decision model for one message's role. A failure is a
+// Decide asks the decision model for one message's level. A failure is a
 // *DecideError naming the cause; there is no fallback rule.
 func (p *Pools) Decide(ctx context.Context, state DecisionState) (Verdict, error) {
 	if p.decider == nil {
@@ -85,6 +86,12 @@ func (p *Pools) Resolve(ctx context.Context, choice seam.RouteModelIntent) (Pool
 		return Pool{}, &RefError{Cause: "route_pool_unreadable", Message: "The route pool could not be read."}
 	case !found:
 		return Pool{}, &RefError{Cause: "route_pool_missing", Message: "The selected route pool no longer exists. Pick a model or another pool."}
+	}
+	for i, member := range pool.Members {
+		if level := member.LevelOf(); level < 0 || level > MaxLevel {
+			return Pool{}, &RefError{Cause: "route_pool_member_level_missing", Message: fmt.Sprintf(
+				"Pool %q member %d (model %s) has no level 0-%d. Set its level in Admin > Route pools.", pool.Name, i+1, member.Route.VendorModelID, MaxLevel)}
+		}
 	}
 	return pool, nil
 }
