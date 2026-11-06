@@ -178,3 +178,24 @@ func truncateCause(cause string, limit int) string {
 	}
 	return cause[:limit] + "..."
 }
+
+// stopped is closed when the card finishes (or has been told to tick no more).
+func (c *compactionCard) stopped() <-chan struct{} {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.stop == nil {
+		c.stop = make(chan struct{})
+	}
+	return c.stop
+}
+
+// noteCompactionStopped keeps the stopped card's text for the turn's retained row.
+func (a *Authority) noteCompactionStopped(op *opState, card *compactionCard) {
+	if card == nil {
+		return
+	}
+	a.mu.Lock()
+	op.compactionStoppedNote = fmt.Sprintf("Compacting context: stopped; the conversation is unchanged · took %s",
+		compactionElapsed(time.Since(card.started)))
+	a.mu.Unlock()
+}

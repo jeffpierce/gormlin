@@ -190,6 +190,8 @@ func (a *Authority) prepareBudgetedContext(ctx context.Context, job *dispatchJob
 			card.finish(fmt.Sprintf("done, the history is replaced by a %s summary", approxBytes(summaryBytes)))
 		case "cancelled":
 			card.finish("stopped; the conversation is unchanged")
+			a.noteCompactionStopped(job.op, card)
+			job.possibleProviderEffect = true // the summary requests were paid: the stopped turn commits like any turn that reached the provider
 		default:
 			card.finish("failed, the conversation is unchanged: " + truncateCause(cause, 300))
 		}
