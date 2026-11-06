@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+label: tab.title || 'New tab',import type { ReactNode } from 'react';
 import type { BrowserControlAction, BrowserControlOptions } from './browserSchemas';
 import type { BrowserViewState } from './browserControl';
 import type { BrowserAnswerState } from './useBrowserAnswer';
@@ -19,7 +19,7 @@ export function buildTabItems(
   openTabMenu: (anchor: { readonly x: number; readonly y: number }, tabId: string) => void,
 ): BrowserTabItem[] {
   return [...state.tabs.map((tab) => ({
-    id: `page:${tab.id}`, label: tab.secure ? <><span className="browser-chrome__secure-pill">Secure</span>{tab.title || 'New tab'}</> : tab.title || 'New tab',
+    id: `page:${tab.id}`, label: tab.title || 'New tab',
     ariaLabel: `${tab.secure ? 'Secure tab: ' : ''}${tab.title || 'New tab'}${tab.loading ? ', loading' : ''}`,
     icon: tab.secure ? <SecureTabIcon /> : <TabIcon loading={tab.loading} faviconURL={tab.favicon_url} />,
     tone: tab.secure ? 'secure' as const : undefined,
