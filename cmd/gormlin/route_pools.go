@@ -61,6 +61,7 @@ func (r autoRouteInventory) AutoRoute(ctx context.Context, choice seam.RouteMode
 	if observed, err := r.models.ReadRoute(ctx, snapshot.Revision, coordinate); err == nil && observed.LastSuccess != nil {
 		out.Listed, out.Cause = true, ""
 		out.ObservationID, out.Models = observed.LastSuccess.ID, observed.LastSuccess.Models
+		out.Route.CredentialGeneration = observed.LastSuccess.CredentialGeneration
 		return out, nil
 	}
 	// No list retained yet (just after start, or a listing still in flight):
@@ -74,6 +75,7 @@ func (r autoRouteInventory) AutoRoute(ctx context.Context, choice seam.RouteMode
 	default:
 		out.Listed, out.Cause = true, ""
 		out.ObservationID, out.Models = fresh.ID, fresh.Models
+		out.Route.CredentialGeneration = fresh.CredentialGeneration
 	}
 	return out, nil
 }

@@ -1,4 +1,5 @@
 import type { ContextWindowMeasurement } from '../bridge/generated/usage.gen';
+import { windowScopeText, windowUnknownText } from './contextWindowScopeText';
 
 const unmeasuredReasons: Readonly<Record<string, string>> = {
   conversation_not_selected: 'No conversation is selected.',
@@ -25,6 +26,9 @@ const unmeasuredReasons: Readonly<Record<string, string>> = {
   usage_read_failed: 'The saved request usage could not be read.',
   usage_reader_unavailable: 'Request usage is unavailable from this host.',
   query_failed: 'The usage query failed.',
+  window_unknown: 'No window applies to this selection.',
+  pool_member_not_listed: 'The pool member with the smallest window has no current model listing.',
+  pool_choice_not_resolved_to_member: 'A pool or Auto choice must be measured against one of its members.',
 };
 
 function budgetText(measurement: ContextWindowMeasurement): string {
@@ -168,7 +172,10 @@ function usableText(measurement: ContextWindowMeasurement): string {
 }
 
 export function contextMeasurementText(measurement: ContextWindowMeasurement, options: { readonly nativeAgent?: boolean } = {}): string {
-  const source = windowSourceText(measurement);
+  const scope = windowScopeText(measurement);
+  const unknown = windowUnknownText(measurement);
+  if (unknown && (measurement.status === 'observed' || measurement.status === 'estimated')) return [scope, unknown].filter(Boolean).join(' ');
+  const source = [scope, windowSourceText(measurement)].filter(Boolean).join(' ');
   const text = measurementText(measurement);
   if (measurement.status !== 'observed' && measurement.status !== 'estimated') {
     // Ordinary routes compact on Gormlin's own estimate of the prepared request
@@ -183,7 +190,9 @@ export function contextMeasurementText(measurement: ContextWindowMeasurement, op
 function measurementText(measurement: ContextWindowMeasurement): string {
   const budget = budgetText(measurement);
   if (measurement.status === 'estimated' && measurement.input_tokens !== null && measurement.window_tokens !== null) {
-    const how = measurement.reason === 'cross_model_estimate'
+    const how = measurement.measurement_source === 'next_request_estimate'
+      ? 'No provider has counted this conversation yet; this is Gormlin’s estimate of the next request (instructions, tools and the conversation so far).'
+      : measurement.reason === 'cross_model_estimate'
       ? 'Estimated from the last observed request, which used a different model or account; the selected model has not been measured yet.'
       : measurement.reason === 'in_progress_estimate'
         ? 'Estimated from an earlier observed request while the latest request is still running; the selected model has not been measured yet.'

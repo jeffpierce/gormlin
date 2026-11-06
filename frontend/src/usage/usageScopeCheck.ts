@@ -1,5 +1,6 @@
 import type { UsageSummaryReply } from '../bridge/generated/usage.gen';
 import type { UsageSummaryQuery, UsageSummaryView, ValidatedContextScope } from './usageClient';
+import { measuredModelFor } from './contextScope';
 
 const sameInstant = (a: string, b: string) => Number.isFinite(Date.parse(a)) && Date.parse(a) === Date.parse(b);
 
@@ -20,8 +21,12 @@ export function checkUsageScope(reply: UsageSummaryReply, payload: UsageSummaryQ
   }
   if (payload.selected_binding_id !== undefined && reply.live.selected_binding?.model_binding_id !== payload.selected_binding_id) throw new Error('Usage reply selected binding does not match the requested binding.');
   if (payload.context_conversation_id !== undefined && context.conversation_id !== payload.context_conversation_id) throw new Error('Usage reply context conversation does not match the request.');
-  if (context.status === 'estimated' && (!payload.selected_route_model || context.model_id !== payload.selected_route_model.vendor_model_id)) throw new Error('Usage reply estimated context model does not match the selection.');
-  if (context.status === 'observed' && payload.selected_route_model && context.model_id !== payload.selected_route_model.vendor_model_id) throw new Error('Usage reply context model does not match the selection.');
+  // A pool or Auto reading is measured against the member the host's window rule picked (window_scope);
+  // a binding selection's estimate is Gormlin's next-request estimate and names no route model.
+  const expectedModel = measuredModelFor(context, payload.selected_route_model);
+  const bindingEstimate = !payload.selected_route_model && context.measurement_source === 'next_request_estimate';
+  if (context.status === 'estimated' && !bindingEstimate && (expectedModel === undefined || (context.model_id ?? '') !== expectedModel)) throw new Error('Usage reply estimated context model does not match the selection.');
+  if (context.status === 'observed' && payload.selected_route_model && (expectedModel === undefined || (context.model_id ?? '') !== expectedModel)) throw new Error('Usage reply context model does not match the selection.');
   if (context.status === 'observed' && payload.selected_route_model) {
     if (context.measurement_source === 'native_provider') {
       if (!context.provider_observation_id || !context.provider_session_id || !context.provider_turn_id
@@ -30,7 +35,9 @@ export function checkUsageScope(reply: UsageSummaryReply, payload: UsageSummaryQ
       // The host qualifies logical selection; receipt IDs locate retained or refreshed window evidence.
       // Only an inventory window has an inventory receipt: documented, configured and default
       // windows name their source instead.
-      const inventoryWindow = context.window_source === undefined || context.window_source === 'route_inventory';
+      // A reading with no window at all (no admissible pool member) has no window receipt to name.
+      const inventoryWindow = context.window_tokens !== null && context.window_tokens !== undefined
+        && (context.window_source === undefined || context.window_source === 'route_inventory');
       if (inventoryWindow && !context.observation_id) throw new Error('Usage reply context measurement is missing inventory provenance.');
       if (context.reason === 'last_provider_request_retained_window' && !context.window_attempt_id) throw new Error('Usage reply retained context window is missing its source attempt.');
     }

@@ -245,6 +245,8 @@ type ContextWindowMeasurement struct {
 	// still shown while a same-selection request has no usable usage yet.
 	NewerAttemptID  OpaqueID   `json:"newer_attempt_id,omitempty"`
 	NewerAdmittedAt *time.Time `json:"newer_admitted_at,omitempty"`
+	// WindowScope is set for a pool or Auto choice (ContextWindowScope).
+	WindowScope *ContextWindowScope `json:"window_scope,omitempty"`
 }
 
 type UsageContextReader interface {
