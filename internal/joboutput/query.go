@@ -137,6 +137,9 @@ func (s *Store) Read(ctx context.Context, query seam.JobOutputQuery) (seam.JobOu
 	}
 	coverage, err := s.inspect(ctx, query.JobTarget)
 	if err != nil {
+		coverage, err = s.pendingCoverage(ctx, query.JobTarget, err)
+	}
+	if err != nil {
 		return seam.JobOutputPage{}, err
 	}
 	row := rowFromCoverage(coverage)
@@ -206,4 +209,20 @@ func gapReason(row captureRow) string {
 		return row.lossReasons[0]
 	}
 	return "not_retained"
+}
+
+// pendingCoverage answers a read in the gap between admission and the launch
+// goroutine opening the capture: the job exists and has produced nothing, which
+// is an empty open capture, not a missing one. Recovery still treats a job with
+// no capture as never launched through Inspect, which stays strict.
+func (s *Store) pendingCoverage(ctx context.Context, target seam.JobTarget, cause error) (seam.JobOutputCoverage, error) {
+	var typed *Error
+	if !errors.As(cause, &typed) || typed.Code != seam.CodeJobMissing {
+		return seam.JobOutputCoverage{}, cause
+	}
+	record, err := s.jobs.Get(ctx, target)
+	if err != nil || (record.State != seam.JobAccepted && record.State != seam.JobStarting) {
+		return seam.JobOutputCoverage{}, cause
+	}
+	return seam.JobOutputCoverage{JobTarget: target, LossReasons: []string{}}, nil
 }
