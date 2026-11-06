@@ -1,0 +1,141 @@
+package routing
+
+import (
+	"math/big"
+	"sort"
+	"strconv"
+	"strings"
+)
+
+// How Auto picked its member among those at or above the decided level
+// (Decision.ChosenBy).
+const (
+	// ChosenByCacheCost: the candidate with the lowest expected cost for this
+	// request, cache state included.
+	ChosenByCacheCost = "cache_cost"
+	// ChosenByLevelMember: no candidate could be priced (CostReport.Why), so
+	// the decided level's own member, as a pool without costs picks it.
+	ChosenByLevelMember = "level_member"
+)
+
+// CandidateCost is one candidate's expected cost for this request.
+type CandidateCost struct {
+	Member int
+	Model  string
+	Level  int
+	// Warm is true when this model served this conversation within the cache
+	// lifetime it last wrote with (TTL, "5m" or "1h"). TTL is "" when this
+	// model's cache writes were never observed split by lifetime here.
+	Warm bool
+	TTL  string
+	// LastServedSeconds is how long ago this model last served this
+	// conversation; -1 when it never has.
+	LastServedSeconds int64
+	// CostUSD is the exact decimal expected cost; "" when unpriced, and then
+	// Unpriced is the typed cause (a missing rate is never guessed).
+	CostUSD  string
+	Unpriced string
+}
+
+// CostInputs are the facts every candidate's cost is computed from, each
+// from one authority (internal/routecost).
+type CostInputs struct {
+	// PrefixTokens is the conversation's last request's whole input (cache
+	// reads and writes included); NewInputTokens what joins it uncached (that
+	// request's reply); ExpectedOutput the output expected for this request.
+	PrefixTokens, NewInputTokens, ExpectedOutput int64
+	// PrefixSource, ExpectedOutputSource and WriteTTL say where each came
+	// from (WriteTTL is the lifetime a cold candidate's cache write is priced
+	// at: the conversation's last observed split, "" when none).
+	PrefixSource, ExpectedOutputSource, WriteTTL string
+}
+
+// CostReport is what the cost choice compared. Why is set when no candidate
+// could be priced or there was none.
+type CostReport struct {
+	Inputs     CostInputs
+	Candidates []CandidateCost
+	Why        string
+}
+
+// CostCandidates are the members a cost choice may pick for minLevel: those
+// at that level or above, image-capable ones only when the message has
+// images and some are (Pick's preference), in pool order.
+func CostCandidates(pool Pool, minLevel, images int, noImage func(i int) bool) []int {
+	var at, capable []int
+	for i, m := range pool.Members {
+		if m.LevelOf() < minLevel {
+			continue
+		}
+		at = append(at, i)
+		if images > 0 && noImage != nil && !noImage(i) {
+			capable = append(capable, i)
+		}
+	}
+	if images > 0 && noImage != nil && len(capable) > 0 {
+		return capable
+	}
+	return at
+}
+
+// ChooseByCost replaces level's member with the cheapest priced candidate:
+// the lowest CostUSD, then the lower member level, then pool order. With no
+// priced candidate the level's own decision stands and ChosenBy says so. The
+// decided level still sets the effort (the request's need, not the model's).
+func ChooseByCost(pool Pool, level Decision, report CostReport) Decision {
+	out := level
+	out.Cost = &report
+	out.ChosenBy = ChosenByLevelMember
+	priced := make([]CandidateCost, 0, len(report.Candidates))
+	for _, c := range report.Candidates {
+		if c.CostUSD != "" {
+			if _, ok := new(big.Rat).SetString(c.CostUSD); ok {
+				priced = append(priced, c)
+			}
+		}
+	}
+	if len(priced) == 0 {
+		if out.Cost.Why == "" {
+			out.Cost.Why = "no_candidate_priced"
+		}
+		return out
+	}
+	sort.SliceStable(priced, func(i, j int) bool {
+		a, _ := new(big.Rat).SetString(priced[i].CostUSD)
+		b, _ := new(big.Rat).SetString(priced[j].CostUSD)
+		if c := a.Cmp(b); c != 0 {
+			return c < 0
+		}
+		if priced[i].Level != priced[j].Level {
+			return priced[i].Level < priced[j].Level
+		}
+		return priced[i].Member < priced[j].Member
+	})
+	chosen := priced[0].Member
+	out.Chosen, out.ChosenBy, out.Selection = chosen, ChosenByCacheCost, SelectCacheCost
+	out.Order = []int{chosen}
+	for i := range pool.Members {
+		if i != chosen {
+			out.Order = append(out.Order, i)
+		}
+	}
+	out.Effort, out.EffortSource = EffortFor(pool.Members[chosen], level.Level)
+	return out
+}
+
+// CandidatesText is the receipt form: model:level:warm|cold:cost_usd, with
+// "unpriced" in place of a cost that could not be computed.
+func (r CostReport) CandidatesText() string {
+	parts := make([]string, 0, len(r.Candidates))
+	for _, c := range r.Candidates {
+		state, cost := "cold", c.CostUSD
+		if c.Warm {
+			state = "warm"
+		}
+		if cost == "" {
+			cost = "unpriced"
+		}
+		parts = append(parts, c.Model+":"+strconv.Itoa(c.Level)+":"+state+":"+cost)
+	}
+	return "[" + strings.Join(parts, ",") + "]"
+}

@@ -10,6 +10,8 @@ import (
 // appears in the routing.choice receipt.
 const (
 	SelectLevelMember  = "level_member"
+	// SelectCacheCost: Auto's cheapest member at or above the level (cost.go).
+	SelectCacheCost    = "cache_cost"
 	suffixNearestLevel = "+nearest_level"
 	suffixImageFilter  = "+image_filter"
 	suffixNoImage      = "+no_image_member"
@@ -26,6 +28,10 @@ type Decision struct {
 	// member's own fixed level). Admission clamps it to what the model accepts.
 	Effort       string
 	EffortSource string
+	// ChosenBy and Cost are set when Auto chose by expected cost
+	// (ChooseByCost): Level is then the minimum level and Chosen may sit above it.
+	ChosenBy string
+	Cost     *CostReport
 }
 
 // Pick finds the member for level: the first member in pool order whose

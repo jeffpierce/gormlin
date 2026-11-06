@@ -8,6 +8,7 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/modeldiscovery"
+	"github.com/jeffpierce/gormlin/internal/routecost"
 	"github.com/jeffpierce/gormlin/internal/routing"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/systemone"
@@ -49,6 +50,19 @@ func composeRoutingPools(d windowDeps, w *windowStartup) *routing.Pools {
 		return routing.EffectiveVendorOrder(saved, directVendors(ctx, d.configAuthority))
 	}
 	return routing.NewPools(store, routing.NewAutoSource(inventory, vendorOrder, w.log), systemone.New(decider))
+}
+
+// routeCostPools is the message authority's pool source with Auto's cost
+// source: Auto then takes the cheapest model at or above the decided level
+// for each message, by the usage log's prefix and cache state and the
+// pricing catalog's rates (internal/routecost).
+type routeCostPools struct {
+	*routing.Pools
+	*routecost.Estimator
+}
+
+func withRouteCosts(pools *routing.Pools, usage routecost.UsageReader, quote routecost.Quoter) *routeCostPools {
+	return &routeCostPools{Pools: pools, Estimator: routecost.New(usage, quote)}
 }
 
 // directVendors is the maker of each configured direct provider account, in

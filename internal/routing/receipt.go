@@ -8,10 +8,11 @@ import (
 // LogChoice is the routing.choice receipt: the decision's numbers and the
 // chosen member, never message text. decisionPoint is route_choice for a chat
 // message and dag_task for a DAG task. work_p is the work probability, p0..p3
-// the level probabilities, gate which part of the rule decided the level.
+// the level probabilities, gate which part of the rule decided the level;
+// an Auto choice by expected cost adds its candidates and inputs (costAttrs).
 func LogChoice(ctx context.Context, log *slog.Logger, decisionPoint string, pool Pool, d Decision, v Verdict, state DecisionState, revision string) {
 	m := pool.Members[d.Chosen].Route
-	log.Info("routing.choice", "receipt", true, "decision_point", decisionPoint, "pool_id", pool.ID, "pool", pool.Name,
+	attrs := []any{"receipt", true, "decision_point", decisionPoint, "pool_id", pool.ID, "pool", pool.Name,
 		"decider", DeciderName, "decision_model", v.Model, "model_digest", v.Digest, "question_version", QuestionVersion,
 		"level", d.Level, "gate", v.Gate, "work_p", round3(v.WorkP),
 		"p0", round3(v.P[0]), "p1", round3(v.P[1]), "p2", round3(v.P[2]), "p3", round3(v.P[3]),
@@ -22,7 +23,9 @@ func LogChoice(ctx context.Context, log *slog.Logger, decisionPoint string, pool
 		"level_source", MemberLevelSource(pool, d.Chosen), "member_levels", memberLevels(pool), "account_id", m.AccountID,
 		"route_instance_id", m.RouteInstanceID, "vendor_model_id", m.VendorModelID, "effort", d.Effort,
 		"effort_source", d.EffortSource, "image_count", state.ImageCount, "attachment_count", state.AttachmentCount,
-		"continuation", state.Continuation, "fallback_enabled", pool.FallbackEnabled(), "config_revision", revision)
+		"continuation", state.Continuation, "fallback_enabled", pool.FallbackEnabled(), "config_revision", revision}
+	log.Info("routing.choice", append(attrs, costAttrs(pool, d)...)...)
+	logCostDetail(ctx, log, decisionPoint, pool, d)
 	if log.Enabled(ctx, slog.LevelDebug) {
 		log.Debug("routing: decision detail", "decision_point", decisionPoint, "pool", pool.Name, "level", d.Level,
 			"gate", v.Gate, "work_p", v.WorkP, "p0", v.P[0], "p1", v.P[1], "p2", v.P[2], "p3", v.P[3], "score", v.Score)

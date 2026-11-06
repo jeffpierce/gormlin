@@ -133,7 +133,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 		WorkspaceRoot:             d.workspaceRoot,
 		ForegroundJobs:            w.jobs, Jobs: w.jobs,
 		ImageObjects: w.objects, MediaObjects: w.objects,
-		StandingAgents: d.configAuthority, RoutePools: pools,
+		StandingAgents: d.configAuthority, RoutePools: withRouteCosts(pools, usageStore, valuator),
 		GoalExecutions: goalHost, GoalContinuations: goalHost, GoalUsage: goalHost, Goals: goalHost,
 		OnGoalTerminal:     goalTerminalObserver(w.ctx, w.store, goalHost, d.configAuthority.Read),
 		ReadSkillCatalog:   skillCatalogReader(d.configAuthority),
