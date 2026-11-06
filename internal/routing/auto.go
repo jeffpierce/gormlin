@@ -2,10 +2,8 @@ package routing
 
 import (
 	"fmt"
-	"math"
-	"math/big"
-	"strings"
 
+	"github.com/jeffpierce/gormlin/contracts/catalog"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -16,64 +14,52 @@ const (
 	AutoPoolName = "Auto"
 
 	// Where a member's level came from, for receipts: set by the operator on a
-	// saved pool, or Auto's price order.
+	// saved pool, or Jeff's declared tier map for Auto.
 	LevelSourcePool      = "pool"
-	LevelSourceAutoPrice = "auto:published_price"
-
-	// PriceBasis is the one formula Auto groups and orders by: the vendor's
-	// published standard-tier price in the shortest context band, input per
-	// million tokens plus output per million tokens, in USD (internal/pricing).
-	PriceBasis = "standard service tier, shortest context band: input + output USD per million tokens"
+	LevelSourceAutoTiers = "auto:" + catalog.ModelTierSource
 
 	// Auto's causes when it has no member to offer.
 	AutoCauseRouteUnavailable = "auto_route_unavailable"
 	AutoCauseNotListed        = "auto_models_not_listed"
 	AutoCauseNoChatModels     = "auto_no_chat_models"
-	AutoCauseNoPricedModels   = "auto_no_priced_models"
-	AutoCauseGroupAmbiguous   = "auto_price_group_ambiguous"
+	AutoCauseNoTieredModels   = "auto_no_tiered_models"
+	AutoCauseMapInvalid       = "auto_tier_map_invalid"
 
-	// Why a listed chat model is not an Auto candidate.
+	// Why a listed chat model is not an Auto member.
 	ExcludedUnavailable   = "marked_unavailable"
 	ExcludedNoToolCalling = "tool_calling_unsupported"
-	ExcludedNoPrice       = "no_published_price"
+	ExcludedNotInMap      = "not_in_tier_map"
+	ExcludedSuperseded    = "superseded_by"
+	ExcludedSameVersion   = "same_version_as"
+	ExcludedVendorOrder   = "vendor_preference"
 )
 
-// ModelPrice is one model's published price per PriceBasis; Reason says why
-// there is none. SnapshotID is the pricing snapshot it was read from.
-type ModelPrice struct {
-	InputPerMillion  string
-	OutputPerMillion string
-	SnapshotID       string
-	Reason           string
-}
-
-// AutoView is Auto for one account route: one member per price group the
-// four levels map to, cheapest first, all on that exact account, route,
-// credential reference, payer and mode. When Auto cannot route, Cause and
-// Unavailable say exactly why (Pool may still list the members it would
-// use, for example while the decision model is missing).
+// AutoView is Auto for one account route: at most one current model per
+// level from Jeff's tier map, all on that exact account, route, credential
+// reference, payer and mode. When Auto cannot route, Cause and Unavailable
+// say exactly why.
 type AutoView struct {
-	Pool          Pool             `json:"pool"`
-	LevelSource   string           `json:"level_source"`
-	PriceBasis    string           `json:"price_basis"`
-	PricingVendor string           `json:"pricing_vendor,omitempty"`
-	Groups        []AutoPriceGroup `json:"groups,omitempty"`
-	Cause         string           `json:"cause,omitempty"`
-	Unavailable   string           `json:"unavailable,omitempty"`
-	Excluded      []AutoExclusion  `json:"excluded,omitempty"`
-	Decider       DeciderStatus    `json:"decider"`
+	Pool              Pool            `json:"pool"`
+	LevelSource       string          `json:"level_source"`
+	Levels            []AutoLevel     `json:"levels"`
+	VendorOrder       []string        `json:"vendor_order,omitempty"`
+	VendorOrderSource string          `json:"vendor_order_source,omitempty"`
+	Cause             string          `json:"cause,omitempty"`
+	Unavailable       string          `json:"unavailable,omitempty"`
+	Excluded          []AutoExclusion `json:"excluded,omitempty"`
+	Decider           DeciderStatus   `json:"decider"`
 }
 
-// AutoPriceGroup is one distinct price point on the route (PriceBasis),
-// cheapest first: every candidate at that price in listing order, the newest
-// of them by the listing's release date, and the decided levels it answers.
-type AutoPriceGroup struct {
-	PricePerMillion string   `json:"price_per_million"`
-	Models          []string `json:"models"`
-	Chosen          string   `json:"chosen,omitempty"`
-	Levels          []int    `json:"levels,omitempty"`
-	// Ambiguous says why no single newest model could be named.
-	Ambiguous string `json:"ambiguous,omitempty"`
+// AutoLevel is one level on the route: the member that answers it, the
+// current models that competed for it (more than one means the vendor
+// preference picked), or, when the route has none, the nearest level's model
+// that answers instead (the lower one on a tie).
+type AutoLevel struct {
+	Level      int      `json:"level"`
+	Model      string   `json:"model,omitempty"`
+	Vendor     string   `json:"vendor,omitempty"`
+	Candidates []string `json:"candidates,omitempty"`
+	AnsweredBy string   `json:"answered_by,omitempty"`
 }
 
 // AutoExclusion is a listed chat model Auto leaves out, and why.
@@ -84,79 +70,60 @@ type AutoExclusion struct {
 
 func emptyAuto(cause, message string) AutoView {
 	return AutoView{Pool: Pool{ID: AutoPoolID, Name: AutoPoolName, OnFailure: OnFailureFail, Members: []Member{}},
-		LevelSource: LevelSourceAutoPrice, PriceBasis: PriceBasis, Cause: cause, Unavailable: message}
+		LevelSource: LevelSourceAutoTiers, Levels: []AutoLevel{}, Cause: cause, Unavailable: message}
 }
 
 // BuildAuto makes Auto's pool from the models one account route lists. route
 // is the qualified account route (no model); every member copies it and sets
-// only the model, so Auto can never change account or payer. Candidates are
-// the listed chat models that are not marked unavailable, not reported unable
-// to call tools, and have a published price. They are grouped by distinct
-// price, groups ordered cheapest first; with k groups, level i answers with
-// group round(i*(k-1)/3), whose newest model is the member.
-func BuildAuto(route seam.RouteModelIntent, observationID seam.OpaqueID, models []seam.ProviderModel, priceOf func(modelID string) ModelPrice) AutoView {
+// only the model, so Auto can never change account or payer. routeVendor is
+// the maker a direct route serves ("" for an aggregator); vendorOrder is the
+// operator's vendor preference, most preferred first.
+func BuildAuto(route seam.RouteModelIntent, observationID seam.OpaqueID, routeVendor string, models []seam.ProviderModel, vendorOrder []string) AutoView {
 	view := emptyAuto("", "")
-	groups, chat, firstReason := priceGroups(models, priceOf, &view.Excluded)
-	switch {
-	case chat == 0:
+	if _, err := catalog.ModelTierRows(); err != nil {
+		return emptyAuto(AutoCauseMapInvalid, "Auto's tier map could not be read: "+err.Error())
+	}
+	current, chat := currentModels(models, routeVendor, &view.Excluded)
+	if chat == 0 {
 		view.Cause, view.Unavailable = AutoCauseNoChatModels, "This account route lists no chat models, so Auto has nothing to choose from."
 		return view
-	case len(groups) == 0:
-		view.Cause, view.Unavailable = AutoCauseNoPricedModels, fmt.Sprintf(
-			"None of the %d chat models this account route lists has a published price Gormlin has read (%s), so Auto cannot rank them. Auto is off; it never falls back to a fixed table.",
-			chat, firstReason)
+	}
+	for level := 0; level < Levels; level++ {
+		row := AutoLevel{Level: level}
+		chosen, ok := pickByVendor(current[level], vendorOrder, &view.Excluded)
+		if ok {
+			row.Model, row.Vendor = chosen.id, chosen.vendor
+			if len(current[level]) > 1 {
+				for _, c := range current[level] {
+					row.Candidates = append(row.Candidates, c.id)
+				}
+			}
+			member := route
+			member.PoolID, member.VendorModelID, member.ObservationID, member.ExplicitUnverified = "", chosen.id, observationID, false
+			view.Pool.Members = append(view.Pool.Members, Member{Route: member, Effort: EffortAuto, Level: LevelPtr(level)})
+		}
+		view.Levels = append(view.Levels, row)
+	}
+	if len(view.Pool.Members) == 0 {
+		view.Cause, view.Unavailable = AutoCauseNoTieredModels, fmt.Sprintf(
+			"None of the %d chat models this account route lists is a current model of a family in Gormlin's tier map (%s), so Auto has nothing to choose from.",
+			chat, catalog.ModelTierSource)
 		return view
 	}
-	k := len(groups)
-	memberOf := map[int]int{} // group index -> member index
-	for level := 0; level < Levels; level++ {
-		g := int(math.Round(float64(level*(k-1)) / 3))
-		group := &groups[g]
-		group.view.Levels = append(group.view.Levels, level)
-		if _, done := memberOf[g]; done {
-			continue
+	for i := range view.Levels {
+		if view.Levels[i].Model == "" {
+			if d, err := Pick(view.Pool, i, 0, nil); err == nil {
+				view.Levels[i].AnsweredBy = view.Pool.Members[d.Chosen].Route.VendorModelID
+			}
 		}
-		if group.view.Ambiguous != "" && view.Cause == "" {
-			view.Cause, view.Unavailable = AutoCauseGroupAmbiguous, fmt.Sprintf(
-				"Auto cannot pick the level-%d model: %s. Auto is off; it never falls back to a fixed table.", level, group.view.Ambiguous)
-		}
-		member := route
-		member.PoolID, member.VendorModelID, member.ObservationID, member.ExplicitUnverified = "", group.view.Chosen, observationID, false
-		memberOf[g] = len(view.Pool.Members)
-		view.Pool.Members = append(view.Pool.Members, Member{Route: member, Effort: EffortAuto, Level: LevelPtr(level)})
-	}
-	for _, group := range groups {
-		view.Groups = append(view.Groups, group.view)
-	}
-	if view.Cause != "" {
-		view.Pool.Members = []Member{}
 	}
 	return view
-}
-
-// priceTotal is input + output per million; false when either is missing.
-func priceTotal(price ModelPrice) (*big.Rat, bool) {
-	if price.Reason != "" || price.InputPerMillion == "" || price.OutputPerMillion == "" {
-		return nil, false
-	}
-	in, okIn := new(big.Rat).SetString(price.InputPerMillion)
-	out, okOut := new(big.Rat).SetString(price.OutputPerMillion)
-	if !okIn || !okOut || in.Sign() < 0 || out.Sign() < 0 {
-		return nil, false
-	}
-	return in.Add(in, out), true
-}
-
-// ratText is a price as a short decimal ("0.6", "60").
-func ratText(r *big.Rat) string {
-	text := strings.TrimRight(r.FloatString(6), "0")
-	return strings.TrimSuffix(text, ".")
 }
 
 // MemberLevelSource names where member i's level came from, for the receipt.
 func MemberLevelSource(pool Pool, i int) string {
 	if pool.ID == AutoPoolID {
-		return LevelSourceAutoPrice
+		return LevelSourceAutoTiers
 	}
 	return LevelSourcePool
 }

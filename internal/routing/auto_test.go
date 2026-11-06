@@ -1,119 +1,122 @@
 package routing
 
 import (
-	"fmt"
-	"math"
 	"strings"
 	"testing"
-	"time"
-	"unicode/utf8"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func released(day int) *time.Time {
-	at := time.Date(2026, 1, day, 0, 0, 0, 0, time.UTC)
-	return &at
+func listed(ids ...string) []seam.ProviderModel {
+	out := make([]seam.ProviderModel, 0, len(ids))
+	for _, id := range ids {
+		out = append(out, seam.ProviderModel{ID: id})
+	}
+	return out
 }
 
-// Auto must never change account, route, credential reference, payer or mode;
-// its members are the newest model of each price group, cheapest first.
-func TestBuildAutoGroupsByPublishedPriceOnTheChosenRoute(t *testing.T) {
-	route := seam.RouteModelIntent{AccountID: "acct-synthetic", RouteInstanceID: "route-synthetic", RouteTypeID: "RT-SYNTHETIC",
-		RouteGeneration: 2, CredentialReference: "cred-synthetic", CredentialGeneration: 3, ConfigurationRevision: 9,
-		BillingLaneID: "lane-synthetic", ExecutionMode: seam.ExecutionModeOrdinary, PoolID: seam.AutoPoolID}
-	no := false
-	models := []seam.ProviderModel{{ID: "mid-old", ReleasedAt: released(1)}, {ID: "mid-new", ReleasedAt: released(9)},
-		{ID: "cheap"}, {ID: "dear"}, {ID: "dearest"}, {ID: "unpriced"},
-		{ID: "marked", UnavailableReason: "gormlin: synthetic_mark"},
-		{ID: "no-tools", Capabilities: &seam.ModelCapabilities{ToolCalling: &no}}}
-	prices := map[string]ModelPrice{"cheap": {InputPerMillion: "1", OutputPerMillion: "5"},
-		"mid-old": {InputPerMillion: "3", OutputPerMillion: "15"}, "mid-new": {InputPerMillion: "3", OutputPerMillion: "15"},
-		"dear": {InputPerMillion: "5", OutputPerMillion: "25"}, "dearest": {InputPerMillion: "10", OutputPerMillion: "50"},
-		"marked": {InputPerMillion: "90", OutputPerMillion: "90"}, "no-tools": {InputPerMillion: "90", OutputPerMillion: "90"}}
-	priceOf := func(id string) ModelPrice {
-		if price, ok := prices[id]; ok {
-			return price
-		}
-		return ModelPrice{Reason: "applicable_published_rate_unavailable"}
+func autoModels(view AutoView) []string {
+	out := make([]string, 0, len(view.Pool.Members))
+	for _, m := range view.Pool.Members {
+		out = append(out, m.Route.VendorModelID)
 	}
-	view := BuildAuto(route, "obs-synthetic", models, priceOf)
-	want := []string{"cheap", "mid-new", "dear", "dearest"}
-	if view.Cause != "" || len(view.Pool.Members) != 4 || view.Pool.FallbackEnabled() || len(view.Groups) != 4 {
-		t.Fatalf("view = %+v, want four members, no fallback", view)
+	return out
+}
+
+// The model IDs Jeff's Claude subscription and Codex account listed on
+// 2026-11-05: Auto takes the newest model of each tier-map family, one per
+// level, on the chosen account route only.
+func TestBuildAutoTakesTheCurrentModelOfEachDeclaredFamily(t *testing.T) {
+	route := seam.RouteModelIntent{AccountID: "acct-synthetic", RouteInstanceID: "route-synthetic", RouteTypeID: "RT-SYNTHETIC",
+		RouteGeneration: 2, CredentialReference: "cred-synthetic", BillingLaneID: "lane-synthetic", ExecutionMode: seam.ExecutionModeOrdinary,
+		PoolID: seam.AutoPoolID}
+	claude := listed("claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5", "claude-fable-5-1", "claude-opus-5", "claude-sonnet-5",
+		"claude-fable-5", "claude-opus-4-8", "claude-opus-4-7", "claude-sonnet-4-6", "claude-opus-4-6", "claude-opus-4-5-20251101",
+		"claude-haiku-4-5-20251001", "claude-sonnet-4-5-20250929")
+	view := BuildAuto(route, "obs", "anthropic", claude, nil)
+	if got := strings.Join(autoModels(view), " "); view.Cause != "" || got != "claude-haiku-5-5 claude-sonnet-5-5 claude-opus-5-5 claude-fable-5-1" {
+		t.Fatalf("claude members = %q (%s)", got, view.Unavailable)
 	}
 	for level, m := range view.Pool.Members {
-		expected := route
-		expected.PoolID, expected.VendorModelID, expected.ObservationID = "", want[level], "obs-synthetic"
-		if m.Route != expected || m.LevelOf() != level || m.Effort != EffortAuto {
-			t.Fatalf("member %d = %+v, want %s on the chosen account route", level, m, want[level])
+		want := route
+		want.PoolID, want.VendorModelID, want.ObservationID = "", m.Route.VendorModelID, "obs"
+		if m.Route != want || m.LevelOf() != level || m.Effort != EffortAuto {
+			t.Fatalf("member %d = %+v", level, m)
 		}
 	}
-	reasons := map[string]string{}
-	for _, item := range view.Excluded {
-		reasons[item.ModelID] = item.Reason
-	}
-	if !strings.HasPrefix(reasons["unpriced"], ExcludedNoPrice) || !strings.HasPrefix(reasons["marked"], ExcludedUnavailable) ||
-		reasons["no-tools"] != ExcludedNoToolCalling {
+	reasons := exclusionReasons(view)
+	if reasons["claude-opus-4-8"] != "superseded_by: claude-opus-5-5 (claude-opus 5.5 over 4.8)" ||
+		!strings.HasPrefix(reasons["claude-haiku-4-5-20251001"], "superseded_by: claude-haiku-5-5") || len(reasons) != 10 {
 		t.Fatalf("excluded = %v", reasons)
 	}
-	// Two models at one price with no single newest release date: Auto holds, it invents no tiebreak.
-	prices["mid-new"] = prices["mid-old"]
-	models[1].ReleasedAt = nil
-	view = BuildAuto(route, "", models, priceOf)
-	if len(view.Pool.Members) != 0 || view.Cause != AutoCauseGroupAmbiguous || !strings.Contains(view.Unavailable, "mid-new") {
-		t.Fatalf("view = %+v, want the ambiguous group named", view)
-	}
-	// No published price at all: Auto is off with the exact reason, never a table.
-	view = BuildAuto(route, "", []seam.ProviderModel{{ID: "a"}}, func(string) ModelPrice { return ModelPrice{Reason: "no_successful_pricing_snapshot"} })
-	if len(view.Pool.Members) != 0 || view.Cause != AutoCauseNoPricedModels || !strings.Contains(view.Unavailable, "no_successful_pricing_snapshot") {
-		t.Fatalf("view = %+v, want no members and the exact reason", view)
+	codex := listed("gpt-6.1-sol", "gpt-6-astra", "gpt-6.1-terra", "gpt-6-sol", "gpt-6-luna", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna")
+	view = BuildAuto(route, "", "openai", codex, nil)
+	if got := strings.Join(autoModels(view), " "); got != "gpt-6-luna gpt-6.1-terra gpt-6.1-sol gpt-6-astra" {
+		t.Fatalf("codex members = %q", got)
 	}
 }
 
-// With k price groups, level i must answer with group round(i*(k-1)/3).
-func TestAutoLevelsMapToPriceGroups(t *testing.T) {
-	for k := 1; k <= 7; k++ {
-		var models []seam.ProviderModel
-		for g := 0; g < k; g++ {
-			models = append(models, seam.ProviderModel{ID: fmt.Sprintf("g%d", g)})
-		}
-		view := BuildAuto(seam.RouteModelIntent{PoolID: seam.AutoPoolID}, "", models, func(id string) ModelPrice {
-			var g int
-			fmt.Sscanf(id, "g%d", &g)
-			return ModelPrice{InputPerMillion: fmt.Sprint(g + 1), OutputPerMillion: "0"}
-		})
-		for level := 0; level < Levels; level++ {
-			d, err := Pick(view.Pool, level, 0, nil)
-			want := fmt.Sprintf("g%d", int(math.Round(float64(level*(k-1))/3)))
-			if err != nil || view.Pool.Members[d.Chosen].Route.VendorModelID != want {
-				t.Fatalf("k=%d level %d: got %+v, want %s", k, level, d, want)
-			}
+func exclusionReasons(view AutoView) map[string]string {
+	out := map[string]string{}
+	for _, item := range view.Excluded {
+		out[item.ModelID] = item.Reason
+	}
+	return out
+}
+
+// An aggregator lists several current models at one level: the operator's
+// vendor preference picks; a family the map does not know is left out and
+// named; a level the route lacks is answered by the nearest level.
+func TestBuildAutoPicksByVendorPreferenceAndNamesWhatItLeavesOut(t *testing.T) {
+	models := listed("anthropic/claude-haiku-5.5", "openai/gpt-6-luna", "google/gemini-3.5-flash", "meta-llama/llama-5-405b",
+		"anthropic/claude-fable-5.1")
+	view := BuildAuto(seam.RouteModelIntent{PoolID: seam.AutoPoolID}, "", "", models, []string{"openai", "anthropic", "google"})
+	if got := strings.Join(autoModels(view), " "); got != "openai/gpt-6-luna anthropic/claude-fable-5.1" {
+		t.Fatalf("members = %q", got)
+	}
+	level0 := view.Levels[0]
+	if level0.Vendor != "openai" || len(level0.Candidates) != 3 || view.Levels[1].AnsweredBy != "openai/gpt-6-luna" ||
+		view.Levels[2].AnsweredBy != "anthropic/claude-fable-5.1" {
+		t.Fatalf("levels = %+v", view.Levels)
+	}
+	reasons := exclusionReasons(view)
+	if !strings.Contains(reasons["google/gemini-3.5-flash"], "openai preferred over google") ||
+		reasons["meta-llama/llama-5-405b"] != `not_in_tier_map: family "llama-*-405b"` {
+		t.Fatalf("excluded = %v", reasons)
+	}
+	// Nothing the map knows: Auto is off with the reason, never a guess.
+	view = BuildAuto(seam.RouteModelIntent{PoolID: seam.AutoPoolID}, "", "", listed("mystery-model-1"), nil)
+	if len(view.Pool.Members) != 0 || view.Cause != AutoCauseNoTieredModels {
+		t.Fatalf("view = %+v", view)
+	}
+}
+
+func TestParseModelStripsHostFormsAndReadsTheVersion(t *testing.T) {
+	cases := map[string]ModelName{
+		"claude-haiku-4-5-20251001":                {Family: "claude-haiku", Version: []int{4, 5}},
+		"gpt-6.1-sol":                              {Family: "gpt-*-sol", Version: []int{6, 1}},
+		"anthropic/claude-opus-4.8":                {Family: "claude-opus", Version: []int{4, 8}, HostVendor: "anthropic"},
+		"accounts/fireworks/models/gemma-4-12b-it": {Family: "gemma-*-12b-it", Version: []int{4}},
+		"qwen3.5:35b-a3b":                          {Family: "qwen3.5"},
+		"google/gemini-3.5-flash":                  {Family: "gemini-*-flash", Version: []int{3, 5}, HostVendor: "google"},
+	}
+	for id, want := range cases {
+		got := ParseModel(id)
+		if got.Family != want.Family || got.HostVendor != want.HostVendor || versionText(got.Version) != versionText(want.Version) {
+			t.Errorf("ParseModel(%q) = %+v, want %+v", id, got, want)
 		}
 	}
 }
 
-// The state is a wire contract with the decision model: bounded, cut on a
-// rune boundary, attachment names and counts only, host notes left out.
-func TestStateIsBoundedAndCarriesOnlyNamesOfAttachments(t *testing.T) {
-	long := strings.Repeat("é", StateLimitBytes) // 2 bytes per rune
-	cmd := seam.SendCommand{Input: seam.Content{Blocks: []seam.ContentBlock{
-		{Type: seam.ContentBlockText, Text: "host note", HostPromptMetadata: true},
-		{Type: seam.ContentBlockText, Text: long},
-		{Type: seam.ContentBlockImage, Filename: "shot.png", Data: []byte(`"BYTES"`)},
-		{Type: seam.ContentBlockDocument, Filename: "spec.pdf"}, {Type: seam.ContentBlockDocument}}}}
-	state := StateFrom(cmd)
-	if state.Bytes > StateLimitBytes || state.Bytes != len(state.Text) || !state.Capped || !utf8.ValidString(state.Text) {
-		t.Fatalf("state bytes=%d capped=%v valid=%v", state.Bytes, state.Capped, utf8.ValidString(state.Text))
+// The default vendor order is the direct accounts' vendors as added, then the
+// map's other vendors alphabetically; a saved order leads, the rest follow.
+func TestVendorOrderDefaultAndSaved(t *testing.T) {
+	got := EffectiveVendorOrder(nil, []string{"openai", "", "anthropic", "openai"})
+	if strings.Join(got.Vendors, ",") != "openai,anthropic" || got.Source != VendorOrderDefault {
+		t.Fatalf("default = %+v", got)
 	}
-	if strings.Contains(state.Text, "host note") || strings.Contains(state.Text, "BYTES") ||
-		!strings.HasSuffix(state.Text, "[Attached: 1 image (shot.png); 2 documents (spec.pdf)]") {
-		t.Fatalf("state tail = %q", state.Text[len(state.Text)-80:])
-	}
-	if state.ImageCount != 1 || state.AttachmentCount != 3 {
-		t.Fatalf("counts = %d images, %d attachments", state.ImageCount, state.AttachmentCount)
-	}
-	if short := StateFromText("hi"); short.Text != "hi" || short.Capped || short.Bytes != 2 {
-		t.Fatalf("short state = %+v", short)
+	if got = EffectiveVendorOrder([]string{"google"}, []string{"anthropic"}); strings.Join(got.Vendors, ",") != "google,anthropic,openai" ||
+		got.Source != VendorOrderSaved {
+		t.Fatalf("saved = %+v", got)
 	}
 }

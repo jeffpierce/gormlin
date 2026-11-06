@@ -14,7 +14,8 @@ type RefError struct{ Cause, Message string }
 func (e *RefError) Error() string { return e.Cause + ": " + e.Message }
 
 // Pools is the one route-pool authority: the saved pools (Store), Auto, which
-// the host builds from the chosen account route's models and prices, and the
+// the host builds from the chosen account route's models with Jeff's tier map
+// and the operator's vendor preference, and the
 // decision model that picks the level for each message on either.
 type Pools struct {
 	*Store
@@ -37,6 +38,9 @@ func (p *Pools) Auto(ctx context.Context, choice seam.RouteModelIntent) (AutoVie
 	}
 	return view, nil
 }
+
+// VendorOrder is the effective vendor preference Auto picks by.
+func (p *Pools) VendorOrder(ctx context.Context) VendorOrder { return p.auto.vendorOrder(ctx) }
 
 // DeciderStatus is the decision model's current status.
 func (p *Pools) DeciderStatus(ctx context.Context) DeciderStatus {

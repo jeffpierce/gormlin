@@ -3,12 +3,13 @@ package routing
 import "github.com/jeffpierce/gormlin/internal/seam"
 
 // SchemaPools is the route-pool surface: one schema for the list and auto
-// queries, the save, delete and decision-model download commands, and their
-// replies.
+// queries, the save, delete, vendor-preference and decision-model download
+// commands, and their replies.
 const SchemaPools = "gormlin.routing.pools.v1"
 
 // PoolsAction names what a route-pool request does. The page sends "list" and
-// "auto" as queries and "save", "delete" or "pull_decision_model" as commands.
+// "auto" as queries and "save", "delete", "save_vendor_order" or
+// "pull_decision_model" as commands.
 type PoolsAction string
 
 const (
@@ -21,6 +22,9 @@ const (
 	// pulling the pinned decision model through the local Ollama and replies
 	// at once with the decider status; Auto reads report the progress.
 	PoolsPullDecisionModel PoolsAction = "pull_decision_model"
+	// PoolsSaveVendorOrder saves the operator's vendor preference for Auto
+	// (VendorOrder; empty goes back to the default).
+	PoolsSaveVendorOrder PoolsAction = "save_vendor_order"
 )
 
 // PoolsRequest is the request the page sends. Pool is used by save (an empty
@@ -31,6 +35,8 @@ type PoolsRequest struct {
 	PoolID     string                 `json:"pool_id,omitempty"`
 	Pool       *Pool                  `json:"pool,omitempty"`
 	RouteModel *seam.RouteModelIntent `json:"route_model,omitempty"`
+	// VendorOrder is used by save_vendor_order, most preferred first.
+	VendorOrder []string `json:"vendor_order,omitempty"`
 }
 
 // PoolsReply carries the full pool list after list, save and delete, Auto
@@ -41,4 +47,7 @@ type PoolsReply struct {
 	Pools         []Pool         `json:"pools"`
 	Auto          *AutoView      `json:"auto,omitempty"`
 	Decider       *DeciderStatus `json:"decider,omitempty"`
+	// VendorOrder is the effective vendor preference, after list and
+	// save_vendor_order.
+	VendorOrder *VendorOrder `json:"vendor_order,omitempty"`
 }

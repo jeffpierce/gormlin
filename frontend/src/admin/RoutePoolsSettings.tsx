@@ -7,6 +7,7 @@ import { poolRouteChoice } from '../bridge/routeModelChoiceClient';
 import { adminErrorText } from './adminErrorText';
 import { RoutePoolMemberRow } from './RoutePoolMemberRow';
 import { routePoolRules } from './routePoolRules';
+import { RoutePoolsVendorOrder } from './RoutePoolsVendorOrder';
 import './RoutePoolsSettings.css';
 
 const blankPool = (): RoutePool => ({ pool_id: '', name: '', members: [] });
@@ -50,12 +51,13 @@ export function RoutePoolsSettings({ client, topology }: { readonly client: Host
     setMembers(next);
   };
   return <section className="routePools" aria-labelledby="route-pools-heading">
-    <header><h2 id="route-pools-heading">Route pools</h2><p>A pool is a named list of exact models. Pick it like a model in the chat model menu or as the global default, or name it as an agent&apos;s model with <code>pool:NAME</code>. For each message a local decision model picks the role, as below.</p></header>
+    <header><h2 id="route-pools-heading">Route pools</h2><p>A pool is a named list of exact models. Pick it like a model in the chat model menu or as the global default, or name it as an agent&apos;s model with <code>pool:NAME</code>. For each message a local decision model picks the level, as below.</p></header>
     <ul className="routePools__rules" aria-label="How a member is picked">{routePoolRules.map((rule) => <li key={rule}>{rule}</li>)}</ul>
+    <RoutePoolsVendorOrder client={client} />
     {pools.length === 0 && !draft && <p className="routePools__help">No pools yet.</p>}
     <div className="routePools__list">{pools.filter((pool) => pool.pool_id !== draft?.pool_id).map((pool) => <article key={pool.pool_id} className="routePools__pool">
       <header><h3>{pool.name}</h3><button type="button" disabled={busy} onClick={() => setDraft(structuredClone(pool))}>Edit</button><button type="button" disabled={busy} onClick={() => void remove(pool)}>Delete</button></header>
-      <p className="routePools__help">{pool.members.length} member{pool.members.length === 1 ? '' : 's'}: {pool.members.map((m) => m.route_model.vendor_model_id).join(' → ')}. {pool.on_failure === 'next' ? 'On failure, tries the next member.' : 'On failure, the turn fails.'}</p>
+      <p className="routePools__help">{pool.members.length} member{pool.members.length === 1 ? '' : 's'}: {pool.members.map((m) => `${m.level ?? '?'} ${m.route_model.vendor_model_id}`).join(' · ')}. {pool.on_failure === 'next' ? 'On failure, tries the next member.' : 'On failure, the turn fails.'}</p>
     </article>)}</div>
     {draft && <article className="routePools__pool" aria-label="Pool editor">
       <header><h3>{draft.pool_id ? 'Edit pool' : 'New pool'}</h3></header>

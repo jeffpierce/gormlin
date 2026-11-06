@@ -43,7 +43,7 @@ import { useConversationWorkspaceDialog } from './useConversationWorkspaceDialog
 import { ConfigFileNotice } from './ConfigFileNotice';
 import { ShellClipboardEffect } from './ShellClipboardEffect';
 import { useComposerModelPicker } from './useComposerModelPicker';
-import { AUTO_LABEL } from './useAutoRouteOption';
+import { AUTO_LABEL } from './useAutoRouteOptions';
 import { AUTO_POOL_ID } from '../bridge/routeModelChoiceClient';
 import { useShellZoom } from './useShellZoom';
 import { useTextSizing } from './textPreferences';

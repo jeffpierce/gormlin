@@ -1,0 +1,19 @@
+{
+  "schema_version": "model-tiers.v2",
+  "catalog_id": "model-tiers",
+  "description": "Jeff's four tiers for Auto (2026-11-05 19:27-19:39): level 0 flash (third-party flash models, Haiku, Luna), level 1 Sonnet/Terra, level 2 Opus/Sol and open-weight models that claim that class, level 3 Fable/Astra. A row names a model family: the model ID with its host prefix or suffix stripped and each version number replaced by *, a trailing * dropped (claude-opus-5-5 is claude-opus, gpt-6.1-sol is gpt-*-sol). family is a pattern where * matches anything; rows are tried in order and the first match wins, so specific rows come before catch-alls. vendor is the model's maker (* takes it from the host prefix or the route). The newest version of a family on a route is the only current one. A model no row matches is left out of Auto, never guessed.",
+  "sources": {
+    "jeff": "Jeff Pierce, 2026-11-05 19:27-19:39: \"THERE SHOULD BE FOUR TIERS. Flash tier, which is various third party flash models, Haiku, Luna. Sonnet/Terra tier. Opus/Sol/open weight big boy tier, Fable/Astra tier.\" \"OpenAI API would have the same tiers as codex, it's the same damn service.\""
+  },
+  "rows": [
+    { "family": "claude-haiku", "vendor": "anthropic", "level": 0, "basis": "jeff: flash tier, Haiku" },
+    { "family": "gpt-*-luna", "vendor": "openai", "level": 0, "basis": "jeff: flash tier, Luna" },
+    { "family": "claude-sonnet", "vendor": "anthropic", "level": 1, "basis": "jeff: Sonnet/Terra tier" },
+    { "family": "gpt-*-terra", "vendor": "openai", "level": 1, "basis": "jeff: Sonnet/Terra tier" },
+    { "family": "claude-opus", "vendor": "anthropic", "level": 2, "basis": "jeff: Opus/Sol/open-weight big tier" },
+    { "family": "gpt-*-sol", "vendor": "openai", "level": 2, "basis": "jeff: Opus/Sol/open-weight big tier" },
+    { "family": "claude-fable", "vendor": "anthropic", "level": 3, "basis": "jeff: Fable/Astra tier" },
+    { "family": "gpt-*-astra", "vendor": "openai", "level": 3, "basis": "jeff: Fable/Astra tier" },
+    { "family": "*flash*", "vendor": "*", "level": 0, "basis": "jeff: flash tier, various third-party flash models" }
+  ]
+}

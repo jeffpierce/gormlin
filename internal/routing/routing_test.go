@@ -118,3 +118,52 @@ func TestSaveRefusesBadPoolsWithTheCause(t *testing.T) {
 		t.Fatalf("refused saves must change nothing: %+v", pools)
 	}
 }
+
+// A pool saved with the old tiers keeps its meaning: quick, standard (or
+// untagged) and deep read as levels 0, 1 and 2, reported once per pool.
+func TestLegacyTiersReadAsLevels(t *testing.T) {
+	store := newTestStore(t)
+	route := member("m", 0, "").Route
+	legacy := map[string]any{"pools": []map[string]any{{"pool_id": "pool-old", "name": "old", "members": []map[string]any{
+		{"route_model": route, "tier": "quick"}, {"route_model": route}, {"route_model": route, "tier": "deep"}}}}}
+	if err := store.sec.Write(sectionName, legacy); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		pools, err := store.List(context.Background())
+		if err != nil || len(pools) != 1 || len(pools[0].Members) != 3 {
+			t.Fatalf("pools = %+v, err = %v", pools, err)
+		}
+		for i, want := range []int{0, 1, 2} {
+			if got := pools[0].Members[i].LevelOf(); got != want {
+				t.Fatalf("member %d level = %d, want %d", i, got, want)
+			}
+		}
+	}
+	if len(store.legacyReported) != 1 || !store.legacyReported["pool-old"] {
+		t.Fatalf("reported = %v, want the pool once", store.legacyReported)
+	}
+}
+
+// The vendor preference lives beside the pools in one section: saving either
+// keeps the other, and a bad vendor name is refused with the cause.
+func TestVendorOrderSurvivesPoolEdits(t *testing.T) {
+	ctx := context.Background()
+	store := newTestStore(t)
+	if err := store.SaveVendorOrder(ctx, []string{"openai", "anthropic"}); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := store.Save(ctx, samplePool())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = store.Delete(ctx, saved.ID); err != nil {
+		t.Fatal(err)
+	}
+	if order, _ := store.SavedVendorOrder(ctx); strings.Join(order, ",") != "openai,anthropic" {
+		t.Fatalf("vendor order after pool edits = %v", order)
+	}
+	if err = store.SaveVendorOrder(ctx, []string{"OpenAI"}); err == nil || !strings.Contains(err.Error(), "lowercase") {
+		t.Fatalf("bad vendor: %v", err)
+	}
+}

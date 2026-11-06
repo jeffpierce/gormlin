@@ -12,20 +12,20 @@ export interface AutoExclusion {
   readonly reason: string;
 }
 
-export interface AutoPriceGroup {
-  readonly price_per_million: string;
-  readonly models: readonly string[];
-  readonly chosen?: string;
-  readonly levels?: readonly number[];
-  readonly ambiguous?: string;
+export interface AutoLevel {
+  readonly level: number;
+  readonly model?: string;
+  readonly vendor?: string;
+  readonly candidates?: readonly string[];
+  readonly answered_by?: string;
 }
 
 export interface AutoView {
   readonly pool: Pool;
   readonly level_source: string;
-  readonly price_basis: string;
-  readonly pricing_vendor?: string;
-  readonly groups?: readonly AutoPriceGroup[];
+  readonly levels: readonly AutoLevel[];
+  readonly vendor_order?: readonly string[];
+  readonly vendor_order_source?: string;
   readonly cause?: string;
   readonly unavailable?: string;
   readonly excluded?: readonly AutoExclusion[];
@@ -71,7 +71,7 @@ export interface Pool {
   readonly members: readonly Member[];
 }
 
-export type PoolsAction = 'list' | 'save' | 'delete' | 'auto' | 'pull_decision_model';
+export type PoolsAction = 'list' | 'save' | 'delete' | 'auto' | 'pull_decision_model' | 'save_vendor_order';
 
 export interface PoolsReply {
   readonly schema_version: string;
@@ -79,6 +79,7 @@ export interface PoolsReply {
   readonly pools: readonly Pool[];
   readonly auto?: AutoView;
   readonly decider?: DeciderStatus;
+  readonly vendor_order?: VendorOrder;
 }
 
 export interface PoolsRequest {
@@ -87,4 +88,11 @@ export interface PoolsRequest {
   readonly pool_id?: string;
   readonly pool?: Pool;
   readonly route_model?: RouteModelIntent;
+  readonly vendor_order?: readonly string[];
+}
+
+export interface VendorOrder {
+  readonly vendors: readonly string[];
+  readonly source: string;
+  readonly default: readonly string[];
 }

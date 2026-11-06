@@ -5,17 +5,17 @@ import { AUTO_POOL_ID, poolRouteChoice } from '../bridge/routeModelChoiceClient'
 import { ROUTE_POOLS_CHANGED, type RoutePool } from '../bridge/routePoolsClient';
 import type { RouteModelChoice } from './routeModelChoice';
 import type { ComposerModelOption } from './composerModelOptionTypes';
-import { useAutoRouteOption } from './useAutoRouteOption';
+import { autoBases, useAutoRouteOptions, type AutoBase } from './useAutoRouteOptions';
 import { useComposerModelOptions, type SelectRouteModel } from './useComposerModelOptions';
 
 export const poolOptionKey = (poolId: string) => `pool:${poolId}`;
 
 /** A pool as a model-menu row. Selecting it stores a pool reference where a model would go. */
 export function poolModelOption(pool: RoutePool): ComposerModelOption {
-  const members = pool.members.map((member) => member.route_model.vendor_model_id).join(' → ');
+  const members = pool.members.map((member) => `${member.level ?? '?'} ${member.route_model.vendor_model_id}`).join(' · ');
   return { key: poolOptionKey(pool.pool_id), accountId: 'route-pools', shortname: 'Pool', routeId: 'route-pools',
     routeLabel: 'Route pools', modelId: pool.name, label: pool.name, mode: 'ordinary', routeModel: poolRouteChoice(pool.pool_id),
-    modelNote: `Picks one member per message: ${members}` };
+    modelNote: `Picks a level per message: ${members}` };
 }
 
 /** The saved pool choice when the pool list does not hold it: still reading, unreadable, or deleted. */
@@ -41,19 +41,25 @@ export function useComposerModelPicker(client: HostClient, topology: ProviderTop
     window.addEventListener(ROUTE_POOLS_CHANGED, load);
     return () => { live = false; window.removeEventListener(ROUTE_POOLS_CHANGED, load); };
   }, [client]);
-  // The observation of the model list this menu shows for the selected route: when it changes, Auto is read again,
-  // so an Auto read that raced the first listing after start does not stay "not read yet".
+  // The account routes the menu lists models on (from the last option list) and the observations of those lists:
+  // when either changes, the Auto rows are rebuilt and read again, so an Auto read that raced the first listing after
+  // start does not stay "not read yet".
+  const [bases, setBases] = useState<readonly AutoBase[]>([]);
   const [routeObservation, setRouteObservation] = useState('');
-  const auto = useAutoRouteOption(client, topology.view, selectedChoice, routeObservation);
+  const auto = useAutoRouteOptions(client, topology.view, bases, selectedChoice, routeObservation);
   const savedPoolId = selectedChoice?.pool_id === AUTO_POOL_ID ? undefined : selectedChoice?.pool_id;
   // Auto and the pool rows join the route rows inside the one option list, so the menu, the chip and choose() all see the same rows.
   const poolRows = useMemo(() => {
-    const rows = [auto, ...(read?.pools ?? []).map(poolModelOption)];
+    const rows = [...auto, ...(read?.pools ?? []).map(poolModelOption)];
     return savedPoolId && !rows.some((row) => row.routeModel?.pool_id === savedPoolId) ? [...rows, savedPoolOption(savedPoolId, read)] : rows;
   }, [auto, read, savedPoolId]);
   const picker = useComposerModelOptions(client, topology, refreshTopology, selectedChoice, selectRouteModel, activeConversationId, activeAgentId, allowPreference, poolRows);
-  const observed = picker.options.find((option) => option.routeModel && !option.routeModel.pool_id && !option.unavailableReason
-    && option.routeModel.route_instance_id === selectedChoice?.route_instance_id)?.routeModel?.observation_id ?? '';
+  const listed = picker.options.filter((option) => option.routeModel && !option.routeModel.pool_id && !option.unavailableReason);
+  const observed = [...new Set(listed.map((option) => option.routeModel?.observation_id ?? ''))].sort().join(',');
+  const nextBases = autoBases(listed, selectedChoice, topology.view);
+  const basesKey = JSON.stringify(nextBases);
   useEffect(() => { setRouteObservation(observed); }, [observed]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { setBases(nextBases); }, [basesKey]);
   return picker;
 }

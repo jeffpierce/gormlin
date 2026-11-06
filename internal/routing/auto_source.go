@@ -17,9 +17,9 @@ type AutoRoute struct {
 	Route         seam.RouteModelIntent
 	ObservationID seam.OpaqueID
 	Models        []seam.ProviderModel
-	// PricingVendor is the pricing source for this route's vendor ("" when
-	// Gormlin reads no published prices for it).
-	PricingVendor string
+	// Vendor is the maker a direct route serves (DirectVendor), "" for an
+	// aggregator whose model IDs name the maker.
+	Vendor string
 	// Listed is false when the route has no model list yet; Cause says why.
 	Listed bool
 	Cause  string
@@ -31,29 +31,30 @@ type AutoInventory interface {
 	AutoRoute(ctx context.Context, choice seam.RouteModelIntent) (AutoRoute, error)
 }
 
-// PriceReader reads one model's published price per PriceBasis from
-// internal/pricing, the one authoritative copy.
-type PriceReader interface {
-	ModelPrice(ctx context.Context, pricingVendor, modelID string) ModelPrice
-}
-
 const maxReportedExclusions = 4096
 
 // AutoSource builds Auto for the Chat menu and for each send from the same
-// inventory and price reads, and reports each left-out model once.
+// inventory read and the operator's vendor preference, and reports each
+// left-out model and each vendor pick once.
 type AutoSource struct {
-	inventory AutoInventory
-	prices    PriceReader
-	log       *slog.Logger
-	mu        sync.Mutex
-	reported  map[string]struct{}
+	inventory   AutoInventory
+	vendorOrder func(context.Context) VendorOrder
+	log         *slog.Logger
+	mu          sync.Mutex
+	reported    map[string]struct{}
 }
 
-func NewAutoSource(inventory AutoInventory, prices PriceReader, log *slog.Logger) *AutoSource {
+// NewAutoSource reads routes from inventory; vendorOrder is the effective
+// vendor preference (nil means the default with no direct accounts).
+func NewAutoSource(inventory AutoInventory, vendorOrder func(context.Context) VendorOrder, log *slog.Logger) *AutoSource {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &AutoSource{inventory: inventory, prices: prices, log: log.With(seam.LogKeyModule, string(seam.ModuleRouting)), reported: map[string]struct{}{}}
+	if vendorOrder == nil {
+		vendorOrder = func(context.Context) VendorOrder { return EffectiveVendorOrder(nil, nil) }
+	}
+	return &AutoSource{inventory: inventory, vendorOrder: vendorOrder, log: log.With(seam.LogKeyModule, string(seam.ModuleRouting)),
+		reported: map[string]struct{}{}}
 }
 
 // Read returns Auto's members for the choice's account route, or an empty
@@ -63,61 +64,61 @@ func (s *AutoSource) Read(ctx context.Context, choice seam.RouteModelIntent) Aut
 		return emptyAuto(AutoCauseRouteUnavailable, "Auto is unavailable: this session has no provider model inventory.")
 	}
 	if !choice.IsAutoPool() || !choice.SelectionComplete() {
-		return emptyAuto(AutoCauseRouteUnavailable, "Auto stays on one account: choose a model on the account Auto should use, then choose Auto.")
+		return emptyAuto(AutoCauseRouteUnavailable, "Auto stays on one account: choose Auto on the account it should use.")
 	}
 	route, err := s.inventory.AutoRoute(ctx, choice)
 	var view AutoView
 	switch {
 	case err != nil:
 		view = emptyAuto(AutoCauseRouteUnavailable, fmt.Sprintf(
-			"Auto's account route is no longer usable (%v). Choose a model on an available account, then choose Auto.", err))
+			"Auto's account route is no longer usable (%v). Choose Auto on an available account.", err))
 	case !route.Listed:
 		view = emptyAuto(AutoCauseNotListed, fmt.Sprintf(
 			"Auto needs this account route's model list, which has not been read yet (%s).", route.Cause))
 	default:
-		view = BuildAuto(route.Route, route.ObservationID, route.Models, func(modelID string) ModelPrice {
-			switch {
-			case route.PricingVendor == "":
-				return ModelPrice{Reason: "no_published_pricing_source_for_vendor"}
-			case s.prices == nil:
-				return ModelPrice{Reason: "pricing_unavailable"}
-			}
-			return s.prices.ModelPrice(ctx, route.PricingVendor, modelID)
-		})
-		view.PricingVendor = route.PricingVendor
-		s.reportExclusions(choice, view.Excluded)
+		order := s.vendorOrder(ctx)
+		view = BuildAuto(route.Route, route.ObservationID, route.Vendor, route.Models, order.Vendors)
+		view.VendorOrder, view.VendorOrderSource = order.Vendors, order.Source
+		s.report(choice, view)
 	}
 	s.log.Debug("routing: auto view", "account_id", choice.AccountID, "route_instance_id", choice.RouteInstanceID,
-		"execution_mode", choice.ExecutionMode, "observation_id", route.ObservationID, "pricing_vendor", route.PricingVendor,
-		"members", memberLevels(view.Pool), "price_groups", groupText(view.Groups), "excluded", len(view.Excluded),
-		"cause", view.Cause, "price_basis", PriceBasis)
+		"execution_mode", choice.ExecutionMode, "observation_id", route.ObservationID, "route_vendor", route.Vendor,
+		"members", memberLevels(view.Pool), "levels", levelText(view.Levels), "excluded", len(view.Excluded),
+		"vendor_order", strings.Join(view.VendorOrder, ","), "vendor_order_source", view.VendorOrderSource,
+		"cause", view.Cause, "level_source", LevelSourceAutoTiers)
 	return view
 }
 
-// noSnapshot is the exclusion every model gets before Gormlin has read the
-// vendor's prices at all (just after start); the view's reason says it once.
-const noSnapshot = ExcludedNoPrice + ": no_successful_pricing_snapshot"
-
-// reportExclusions writes one INFO receipt per left-out model and route, once
-// per process (the set is bounded; a full set starts over).
-func (s *AutoSource) reportExclusions(choice seam.RouteModelIntent, excluded []AutoExclusion) {
+// report writes one INFO receipt per left-out model and route, and one per
+// vendor pick, once per process (the set is bounded; a full set starts over).
+func (s *AutoSource) report(choice seam.RouteModelIntent, view AutoView) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, item := range excluded {
-		if item.Reason == noSnapshot {
-			continue
-		}
-		key := string(choice.RouteInstanceID) + "\x00" + item.ModelID + "\x00" + item.Reason
+	once := func(key string) bool {
+		key = string(choice.RouteInstanceID) + "\x00" + key
 		if _, done := s.reported[key]; done {
-			continue
+			return false
 		}
 		if len(s.reported) >= maxReportedExclusions {
 			s.reported = map[string]struct{}{}
 		}
 		s.reported[key] = struct{}{}
-		s.log.Info("routing: auto leaves out model", "receipt", true, "decision_point", "auto_members",
-			"vendor_model_id", item.ModelID, "reason", item.Reason, "account_id", choice.AccountID,
-			"route_instance_id", choice.RouteInstanceID, "level_source", LevelSourceAutoPrice)
+		return true
+	}
+	for _, item := range view.Excluded {
+		if once(item.ModelID + "\x00" + item.Reason) {
+			s.log.Info("routing: auto leaves out model", "receipt", true, "decision_point", "auto_members",
+				"vendor_model_id", item.ModelID, "reason", item.Reason, "account_id", choice.AccountID,
+				"route_instance_id", choice.RouteInstanceID, "level_source", LevelSourceAutoTiers)
+		}
+	}
+	for _, level := range view.Levels {
+		if len(level.Candidates) > 1 && once(fmt.Sprintf("pick\x00%d\x00%s\x00%s", level.Level, level.Model, strings.Join(view.VendorOrder, ","))) {
+			s.log.Info("routing: auto level pick", "receipt", true, "decision_point", "auto_members", "level", level.Level,
+				"vendor_model_id", level.Model, "vendor", level.Vendor, "candidates", strings.Join(level.Candidates, ","),
+				"vendor_order", strings.Join(view.VendorOrder, ","), "vendor_order_source", view.VendorOrderSource,
+				"account_id", choice.AccountID, "route_instance_id", choice.RouteInstanceID)
+		}
 	}
 }
 
@@ -130,15 +131,15 @@ func memberLevels(pool Pool) string {
 	return strings.Join(parts, ",")
 }
 
-// groupText is "price:chosen[levels]{n}" per Auto price group, cheapest first, for logs.
-func groupText(groups []AutoPriceGroup) string {
-	parts := make([]string, 0, len(groups))
-	for _, g := range groups {
-		chosen := g.Chosen
-		if g.Ambiguous != "" {
-			chosen = "ambiguous"
+// levelText is "0=model,1=->nearest" per level, for logs.
+func levelText(levels []AutoLevel) string {
+	parts := make([]string, 0, len(levels))
+	for _, l := range levels {
+		model := l.Model
+		if model == "" {
+			model = "->" + l.AnsweredBy
 		}
-		parts = append(parts, fmt.Sprintf("%s:%s%v{%d}", g.PricePerMillion, chosen, g.Levels, len(g.Models)))
+		parts = append(parts, fmt.Sprintf("%d=%s", l.Level, model))
 	}
 	return strings.Join(parts, ",")
 }
