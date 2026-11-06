@@ -85,7 +85,7 @@ function autoOption(base: AutoBase | null, read: AutoRead | undefined, view: Pro
     return { ...row, unavailableReason: (auto.unavailable || 'Auto has no model to choose from on this account.') + failed,
       rowAction: downloadAction(auto.decider, download) };
   }
-  return { ...row, modelNote: `${auto.decider.model} picks a level per message: ${levelText(auto)}` };
+  return { ...row, modelNote: `${auto.decider.model} picks the lowest level per message; the cheapest model at or above it runs, cache counted: ${levelText(auto)}` };
 }
 
 /** The chat menu's Auto rows, one per account route (autoBases). The host builds each (routing.Pools.Auto) from that

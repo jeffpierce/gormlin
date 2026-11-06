@@ -118,27 +118,8 @@ func (s *Store) saveEstimate(ctx context.Context, request seam.PricingEstimateRe
 			}
 		}
 	}
-	now := time.Now().UTC()
-	calc := calculate(request, snapshot)
-	coverage := "unpriced"
-	if calc.complete {
-		coverage = "complete"
-	} else if calc.subtotal != nil {
-		coverage = "partial"
-	}
-	amount := (*string)(nil)
-	if calc.complete && calc.subtotal != nil {
-		amount = calc.subtotal
-	}
-	result := seam.PricingEstimate{EstimateID: seam.NewOpaqueID(), AttemptID: request.AttemptID, MeasurementFingerprint: request.MeasurementFingerprint, AccountID: request.AccountID,
-		RouteInstanceID: request.RouteInstanceID, RouteTypeID: request.RouteTypeID, RouteGeneration: request.RouteGeneration, ExecutionMode: request.ExecutionMode, BillingLaneID: request.BillingLaneID, VendorID: request.VendorID, VendorModelID: request.VendorModelID, UsageModelObservationID: request.UsageModelObservationID, ModelDisplayName: request.ModelDisplayName, ModelObservationID: request.ModelObservationID, ServiceTier: request.ServiceTier, ServiceTierBasis: request.ServiceTierBasis,
-		OriginalEstimateID: original, Kind: request.Kind, Amount: amount,
-		ValuedSubtotal: calc.subtotal, Currency: calc.currency, Coverage: coverage, MissingCategories: calc.missing,
-		CalculationVersion: seam.PricingCalculationV1, CalculatedAt: now, Components: calc.components}
-	if snapshot != nil {
-		result.SnapshotID = snapshot.SnapshotID
-	}
-	applyBandReceipt(&result, calc)
+	result := estimateResult(request, snapshot, original)
+	result.EstimateID = seam.NewOpaqueID()
 	rec := &estimateRecord{request: request, result: result, key: request.MeasurementFingerprint, original: original}
 	if explicitRecalculation {
 		rec.key = refreshKey
@@ -177,4 +158,30 @@ func (s *Store) latestEstimateFor(attempt seam.OpaqueID, kind string) (seam.Pric
 		return seam.PricingEstimate{}, false
 	}
 	return best.result, true
+}
+
+// estimateResult is the priced result of request against snapshot, without an
+// estimate ID: saveEstimate keeps it, Quote does not.
+func estimateResult(request seam.PricingEstimateRequest, snapshot *seam.PricingSnapshot, original seam.OpaqueID) seam.PricingEstimate {
+	calc := calculate(request, snapshot)
+	coverage := "unpriced"
+	if calc.complete {
+		coverage = "complete"
+	} else if calc.subtotal != nil {
+		coverage = "partial"
+	}
+	amount := (*string)(nil)
+	if calc.complete && calc.subtotal != nil {
+		amount = calc.subtotal
+	}
+	result := seam.PricingEstimate{AttemptID: request.AttemptID, MeasurementFingerprint: request.MeasurementFingerprint, AccountID: request.AccountID,
+		RouteInstanceID: request.RouteInstanceID, RouteTypeID: request.RouteTypeID, RouteGeneration: request.RouteGeneration, ExecutionMode: request.ExecutionMode, BillingLaneID: request.BillingLaneID, VendorID: request.VendorID, VendorModelID: request.VendorModelID, UsageModelObservationID: request.UsageModelObservationID, ModelDisplayName: request.ModelDisplayName, ModelObservationID: request.ModelObservationID, ServiceTier: request.ServiceTier, ServiceTierBasis: request.ServiceTierBasis,
+		OriginalEstimateID: original, Kind: request.Kind, Amount: amount,
+		ValuedSubtotal: calc.subtotal, Currency: calc.currency, Coverage: coverage, MissingCategories: calc.missing,
+		CalculationVersion: seam.PricingCalculationV1, CalculatedAt: time.Now().UTC(), Components: calc.components}
+	if snapshot != nil {
+		result.SnapshotID = snapshot.SnapshotID
+	}
+	applyBandReceipt(&result, calc)
+	return result
 }

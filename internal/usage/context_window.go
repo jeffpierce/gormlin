@@ -36,3 +36,26 @@ func (s *Store) RecentConversationAttempts(ctx context.Context, conversationID s
 	}
 	return views(states), nil
 }
+
+// RecentAccountAttempts returns up to limit newest admitted requests on one
+// account (any conversation), newest first, compaction requests left out.
+func (s *Store) RecentAccountAttempts(ctx context.Context, accountID seam.OpaqueID, limit int) ([]seam.UsageAttemptView, error) {
+	if accountID == "" {
+		return nil, errors.New("account is required")
+	}
+	if limit < 1 {
+		return nil, nil
+	}
+	states := s.attempts.matching(func(st *attemptState) bool {
+		a := st.view.Attribution
+		account := a.SelectedBinding.AccountID
+		if a.SelectedRouteModel != nil {
+			account = a.SelectedRouteModel.AccountID
+		}
+		return account == accountID && a.Purpose != "context_compaction"
+	})
+	if len(states) > limit {
+		states = states[:limit]
+	}
+	return views(states), nil
+}

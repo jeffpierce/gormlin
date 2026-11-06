@@ -20,6 +20,13 @@ type RoutePoolSource interface {
 	Decide(ctx context.Context, state routing.DecisionState) (routing.Verdict, error)
 }
 
+// RouteCostSource prices one message on Auto's candidate members
+// (internal/routecost). A RoutePoolSource that also implements it makes Auto
+// pick the cheapest model at or above the decided level.
+type RouteCostSource interface {
+	Costs(ctx context.Context, conversationID seam.OpaqueID, pool routing.Pool, candidates []int) routing.CostReport
+}
+
 // poolStep is one fallback activation: member from could not run, so to took over.
 type poolStep struct {
 	from, to int
@@ -77,9 +84,14 @@ func (a *Authority) selectRouteForSend(ctx context.Context, cmd *seam.SendComman
 	if err != nil {
 		return a.decisionFailed(cmd, pool, state, verdict, err, revision, settings, log)
 	}
-	decision, err := routing.Pick(pool, verdict.Level, state.ImageCount, func(i int) bool { return a.memberReportsNoImage(ctx, revision, pool, i, log) })
+	noImage := func(i int) bool { return a.memberReportsNoImage(ctx, revision, pool, i, log) }
+	decision, err := routing.Pick(pool, verdict.Level, state.ImageCount, noImage)
 	if err != nil {
 		return fail("route_pool_empty", "The selected route pool has no members.")
+	}
+	if costs, ok := a.routePools.(RouteCostSource); ok && pool.ID == routing.AutoPoolID {
+		candidates := routing.CostCandidates(pool, verdict.Level, state.ImageCount, noImage)
+		decision = routing.ChooseByCost(pool, decision, costs.Costs(ctx, cmd.ConversationID, pool, candidates))
 	}
 	routing.LogChoice(ctx, log, "route_choice", pool, decision, verdict, state, revision.String())
 	pick := &poolPick{pool: pool, decision: decision}
