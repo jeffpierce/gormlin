@@ -95,8 +95,8 @@ export function HelpView({ onOpenLink }: HelpViewProps) {
             <>
               <p className="help__count" role="status">{hits.length === 0 ? `No matches for "${quoted}".` : `${hits.length} ${hits.length === 1 ? 'match' : 'matches'} for "${quoted}".`}</p>
               <ol className="help__hits">
-                {hits.map((hit) => (
-                  <li key={`${hit.page.id}#${hit.slug ?? ''}`}>
+                {hits.map((hit, index) => (
+                  <li key={`${index}:${hit.page.id}#${hit.slug ?? ''}`}>
                     <a href={`#${hit.page.id}`} onClick={(event) => { event.preventDefault(); go(hit.page.id, hit.slug); }}>
                       <span className="help__hit-title">{hit.heading}</span>
                       <span className="help__hit-page">{hit.page.title}</span>

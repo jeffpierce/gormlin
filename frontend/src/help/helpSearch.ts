@@ -27,6 +27,8 @@ export function searchHelp(query: string, pages: readonly HelpPage[] = HELP_PAGE
   const hits: HelpHit[] = [];
   for (const page of pages) {
     for (const section of page.sections) {
+      // Text above a page's first heading is empty in every page; it would only echo the title.
+      if (section.heading === null && section.body.trim() === '') continue;
       const title = section.heading?.text ?? page.title;
       const body = plainInline(section.body.replace(/\s+/g, ' '));
       const haystackTitle = `${page.title} ${title}`.toLowerCase();
