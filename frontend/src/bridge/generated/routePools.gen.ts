@@ -34,6 +34,7 @@ export interface AutoView {
 
 export interface DeciderPull {
   readonly pull_id: string;
+  readonly model: string;
   readonly state: string;
   readonly status?: string;
   readonly completed_bytes?: number;
@@ -55,6 +56,8 @@ export interface DeciderStatus {
   readonly can_download: boolean;
   readonly keep_alive: number;
   readonly resident_bytes?: number;
+  readonly processor: string;
+  readonly selection_why: string;
   readonly pull?: DeciderPull;
 }
 

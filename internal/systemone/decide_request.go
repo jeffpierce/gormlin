@@ -59,9 +59,9 @@ type asked struct {
 }
 
 // ask sends one question on the state, alone in its own request.
-func (c *Client) ask(ctx context.Context, state, id string, q question) asked {
+func (c *Client) ask(ctx context.Context, spec routing.DecisionSpec, state, id string, q question) asked {
 	call := asked{id: id}
-	body, err := json.Marshal(decideRequest{Model: routing.DecisionModel, State: state, Questions: map[string]question{id: q}, KeepAlive: routing.DecisionKeepAlive})
+	body, err := json.Marshal(decideRequest{Model: spec.Model, State: state, Questions: map[string]question{id: q}, KeepAlive: routing.DecisionKeepAlive})
 	if err != nil {
 		call.err = fmt.Errorf("the request could not be built: %w", err)
 		return call

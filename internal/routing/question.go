@@ -1,7 +1,5 @@
 package routing
 
-import "time"
-
 // The decision model and the three questions it answers. This block is the only
 // definition: the Ollama client sends it, receipts carry QuestionVersion, and
 // README.md describes it. Change QuestionVersion whenever any text here
@@ -9,13 +7,12 @@ import "time"
 const (
 	// DeciderName is the decider in routing.choice receipts.
 	DeciderName = "ollama-systemone"
-	// DecisionModel is the Ollama tag Gormlin asks (the explicit -q8_0 tag: the bare
-	// tev1:0.8b resolves to a different platform variant on Apple Silicon, so only the
-	// explicit tag names the same GGUF blob everywhere), DecisionModelDigest the
-	// manifest digest that tag must have (Ollama /api/tags), and
-	// DecisionModelBytes its download size, shown on the Download action.
-	// Ollama cannot pull or run a model by digest, so the pin is checked: a
-	// tag with any other digest is "not the pinned model" and is never asked.
+	// DecisionModel, DecisionModelDigest and DecisionModelBytes name the 4B (the
+	// GPU build; see decision_model.go for both pinned builds). The explicit
+	// tag is used because the bare tev1:0.8b resolves to a different platform
+	// variant on Apple Silicon. Ollama cannot pull or run a model by digest, so
+	// each pin is checked: a tag with any other digest is "not the pinned
+	// model" and is never asked.
 	DecisionModel       = "tev1:4b-q4_K_M"
 	DecisionModelDigest = "sha256:608e3a13eec386ad34b657b1dcefe89e98c489f0cd6a3287ac2bb613db2f93da"
 	DecisionModelBytes  = 2783461248
@@ -97,24 +94,6 @@ var LevelLegend = [Levels]string{
 }
 
 const (
-	// DecisionTimeout bounds one decision (all its requests) when the model is
-	// already loaded. Measured 2026-11-06 on tev1:4b-q4_K_M, Ollama 0.40.4
-	// (OLLAMA_NUM_PARALLEL=1: the three requests run one after another),
-	// 120 mixed messages plus 60 states at the 1 KB bound, total decision time:
-	// GPU (RTX 5070 Ti) p50 140 ms, p95 339 ms, p99 401 ms, max 413 ms;
-	// CPU-only (Ryzen 7 9800X3D, 8 threads; CUDA and Vulkan hidden) mixed
-	// p50 2.9 s, p95 5.0 s, p99 6.9 s, 1 KB states p50 7.8 s, p95 12.1 s,
-	// p99 12.7 s, max 12.7 s. 15 s is the CPU p99 plus about 18%: a CPU-only
-	// machine can run Auto but every message waits seconds for the decision
-	// (a message near the 1 KB bound about 8 s); a GPU machine decides in
-	// well under a second. The earlier 3 s fitted the 0.8b and is not enough
-	// for the 4B on a CPU.
-	DecisionTimeout = 15 * time.Second
-	// DecisionLoadAllowance is added when Ollama does not list the model as
-	// loaded (/api/ps): measured cold decisions (unload, then one decision,
-	// disk cache warm) were 3.9 and 4.1 s on the GPU and 5.3 s on the CPU,
-	// load included; 10 s is about twice the larger.
-	DecisionLoadAllowance = 10 * time.Second
 	// DecisionKeepAlive is the keep_alive sent on every decision request:
 	// -1 keeps the model loaded in Ollama until Ollama quits or the operator
 	// unloads it, so Auto never pays the cold start after the first decision

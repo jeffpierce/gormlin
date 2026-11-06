@@ -18,18 +18,25 @@ import (
 // plus the load allowance when Ollama does not list the model as loaded.
 // Any request failing fails the decision; there is no fewer-question rule.
 func (c *Client) Decide(ctx context.Context, state routing.DecisionState) (routing.Verdict, error) {
-	status := c.Status(ctx)
+	sel := c.selectSpec(ctx)
+	spec := sel.spec
+	status := c.statusFor(ctx, sel)
 	if !status.Ready {
-		return routing.Verdict{Model: routing.DecisionModel, Digest: c.digest}, &routing.DecideError{Cause: status.Cause, Message: status.Message}
+		return routing.Verdict{Model: spec.Model, Digest: c.digestOf(spec), Processor: sel.kind, SelectionWhy: sel.why},
+			&routing.DecideError{Cause: status.Cause, Message: status.Message}
 	}
-	loaded := c.loaded(ctx)
-	timeout := routing.DecisionTimeout
+	loaded := c.loaded(ctx, spec)
+	timeout := spec.Timeout
+	if sel.kind == routing.ProcessorUnknown {
+		timeout = routing.DecisionProbeTimeout // the 4B may be loading onto a CPU: not known yet
+	}
 	if !loaded {
-		timeout += routing.DecisionLoadAllowance
+		timeout += spec.LoadAllowance
 	}
-	verdict := routing.Verdict{Model: routing.DecisionModel, Digest: c.digest, TimeoutMS: timeout.Milliseconds(), ModelLoaded: loaded}
-	c.log.Debug("routing: decision request", "decision_model", routing.DecisionModel, "model_digest", c.digest,
-		"question_version", routing.QuestionVersion, "questions", routing.WorkQuestionID+","+routing.TierQuestionID+","+routing.EffortQuestionID,
+	verdict := routing.Verdict{Model: spec.Model, Digest: c.digestOf(spec), TimeoutMS: timeout.Milliseconds(), ModelLoaded: loaded,
+		Processor: sel.kind, SelectionWhy: sel.why}
+	c.log.Debug("routing: decision request", "decision_model", spec.Model, "model_digest", c.digestOf(spec),
+		"processor", sel.kind, "question_version", routing.QuestionVersion, "questions", routing.WorkQuestionID+","+routing.TierQuestionID+","+routing.EffortQuestionID,
 		"requests", 3, "state_bytes", state.Bytes, "state_capped", state.Capped, "state_cut", state.Cut, "timeout_ms", verdict.TimeoutMS, "model_loaded", loaded)
 	callCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -39,16 +46,16 @@ func (c *Client) Decide(ctx context.Context, state routing.DecisionState) (routi
 	wg.Add(3)
 	go func() {
 		defer wg.Done()
-		work = c.ask(callCtx, state.Text, routing.WorkQuestionID, question{Type: "noul", Instructions: routing.WorkQuestionInstructions})
+		work = c.ask(callCtx, spec, state.Text, routing.WorkQuestionID, question{Type: "noul", Instructions: routing.WorkQuestionInstructions})
 	}()
 	go func() {
 		defer wg.Done()
-		tier = c.ask(callCtx, state.Text, routing.TierQuestionID, question{Type: "score",
+		tier = c.ask(callCtx, spec, state.Text, routing.TierQuestionID, question{Type: "score",
 			Instructions: routing.TierQuestionInstructions, Criteria: routing.LevelLegend[:]})
 	}()
 	go func() {
 		defer wg.Done()
-		effort = c.ask(callCtx, state.Text, routing.EffortQuestionID, question{Type: "score",
+		effort = c.ask(callCtx, spec, state.Text, routing.EffortQuestionID, question{Type: "score",
 			Instructions: routing.EffortQuestionInstructions, Criteria: routing.EffortLegend[:]})
 	}()
 	wg.Wait()
@@ -94,13 +101,18 @@ func (c *Client) Decide(ctx context.Context, state routing.DecisionState) (routi
 	}
 	if !loaded {
 		// The decision just loaded the model: say what Ollama now holds and that it stays.
-		res := c.residency(ctx)
-		c.log.Info("routing: decision model loaded", "receipt", true, "decision_model", routing.DecisionModel, "model_digest", c.digest,
+		res := c.residency(ctx, spec)
+		c.log.Info("routing: decision model loaded", "receipt", true, "decision_model", spec.Model, "model_digest", c.digestOf(spec),
 			"keep_alive", routing.DecisionKeepAlive, "resident_bytes", res.Bytes, "resident_vram_bytes", res.VRAMBytes,
 			"expires_at", res.ExpiresAt, "loaded_now", res.Loaded, "load_and_decide_ms", verdict.LatencyMS)
 	}
 	verdict.Effort = routing.EffortOf(verdict.EffortP)
 	verdict.Level, verdict.Gate = routing.LevelFor(verdict.WorkP, verdict.P)
 	verdict.Score, verdict.Confidence = tierAnswer.Score, tierAnswer.Confidence
+	// The processor Ollama declares now that the model has answered: a model this
+	// decision just loaded shows where Ollama runs it, and a CPU-only answer
+	// switches the next decision to the smaller build.
+	after := c.selectSpec(ctx)
+	verdict.Processor, verdict.SelectionWhy = after.kind, after.why
 	return verdict, nil
 }

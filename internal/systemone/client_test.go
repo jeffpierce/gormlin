@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -20,22 +22,48 @@ import (
 // bodies[id] records what was sent.
 type fakeOllama struct {
 	version, digest, reply string
-	replies                map[string]string
-	status                 int
-	mu                     sync.Mutex
-	bodies                 map[string]map[string]any
+	// smallDigest, when set, puts the 0.8B in /api/tags; vram is the 4B's
+	// size_vram in /api/ps (-1: fully in GPU memory); smallVRAM likewise for the
+	// 0.8B when smallLoaded.
+	smallDigest string
+	vram        int64
+	smallLoaded bool
+	smallVRAM   int64
+	unloaded    []string
+	replies     map[string]string
+	status      int
+	mu          sync.Mutex
+	bodies      map[string]map[string]any
 }
+
+const fakeBigSize, fakeSmallSize = 3756680806, 1251580313
 
 func (f *fakeOllama) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case "/api/version":
 		_, _ = io.WriteString(w, `{"version":"`+f.version+`"}`)
 	case "/api/tags", "/api/ps":
-		tev1 := `,{"name":"tev1:4b-q4_K_M","model":"tev1:4b-q4_K_M","digest":"` + f.digest + `"}`
-		if f.digest == "" {
-			tev1 = ""
+		models := `{"name":"kev:0.8b-q8_0","model":"kev:0.8b-q8_0","digest":"a2f4"}`
+		ps := r.URL.Path == "/api/ps"
+		vram := f.vram
+		if vram < 0 {
+			vram = fakeBigSize
 		}
-		_, _ = io.WriteString(w, `{"models":[{"name":"kev:0.8b-q8_0","model":"kev:0.8b-q8_0","digest":"a2f4"}`+tev1+`]}`)
+		if f.digest != "" {
+			models += `,{"name":"tev1:4b-q4_K_M","model":"tev1:4b-q4_K_M","digest":"` + f.digest + `","size":` + strconv.Itoa(fakeBigSize) + `,"size_vram":` + strconv.FormatInt(vram, 10) + `}`
+		}
+		if f.smallDigest != "" && (!ps || f.smallLoaded) {
+			models += `,{"name":"tev1:0.8b-q8_0","model":"tev1:0.8b-q8_0","digest":"` + f.smallDigest + `","size":` + strconv.Itoa(fakeSmallSize) + `,"size_vram":` + strconv.FormatInt(f.smallVRAM, 10) + `}`
+		}
+		_, _ = io.WriteString(w, `{"models":[`+models+`]}`)
+	case "/api/generate":
+		raw, _ := io.ReadAll(r.Body)
+		var body map[string]any
+		_ = json.Unmarshal(raw, &body)
+		f.mu.Lock()
+		f.unloaded = append(f.unloaded, fmt.Sprint(body["model"]))
+		f.mu.Unlock()
+		_, _ = io.WriteString(w, `{}`)
 	case "/v1/systemone":
 		raw, _ := io.ReadAll(r.Body)
 		var body map[string]any
@@ -83,13 +111,13 @@ func workReply(p string) string {
 }
 
 func TestDecideAsksTheWorkGateTheScoreAndTheEffortInThreeRequests(t *testing.T) {
-	f := &fakeOllama{version: "0.40.4", digest: pinnedHex, status: 200,
+	f := &fakeOllama{version: "0.40.4", digest: pinnedHex, vram: -1, status: 200,
 		replies: map[string]string{routing.WorkQuestionID: workReply("0.152"), routing.TierQuestionID: remarkTier, routing.EffortQuestionID: effortReply}}
 	verdict, err := clientFor(t, f).Decide(context.Background(), routing.StateFromText("synthetic request"))
 	if err != nil || verdict.Level != 0 || verdict.Gate != routing.GateWorkBelowHalf || verdict.WorkP != 0.152 ||
 		verdict.P != [routing.Levels]float64{0.018, 0.05, 0.644, 0.288} || verdict.Score != 2.2 ||
 		verdict.Effort != "high" || verdict.EffortP != [4]float64{0.07, 0.37, 0.4, 0.16} ||
-		!verdict.ModelLoaded || verdict.TimeoutMS != routing.DecisionTimeout.Milliseconds() || verdict.Digest != routing.DecisionModelDigest {
+		!verdict.ModelLoaded || verdict.TimeoutMS != routing.DecisionGPU.Timeout.Milliseconds() || verdict.Digest != routing.DecisionModelDigest || verdict.Processor != routing.ProcessorGPU {
 		t.Fatalf("verdict = %+v, err = %v (work 0.152 is below the gate: level 0)", verdict, err)
 	}
 	if len(f.bodies) != 3 {
@@ -142,11 +170,11 @@ func TestDecideAsksTheWorkGateTheScoreAndTheEffortInThreeRequests(t *testing.T) 
 
 func TestDecideFailuresAreTypedAndNeverAskAnUnpinnedModel(t *testing.T) {
 	cases := map[string]*fakeOllama{
-		routing.DeciderTooOld:      {version: "0.40.3", digest: pinnedHex},
+		routing.DeciderTooOld:      {version: "0.40.3", digest: pinnedHex, vram: -1},
 		routing.DeciderDigestOther: {version: "0.41.0", digest: strings.Repeat("0", 64)},
 		routing.DeciderModelAbsent: {version: "0.41.0", digest: ""},
-		routing.DeciderHTTPStatus:  {version: "0.40.4", digest: pinnedHex, status: 500, reply: `{"error":"runner crashed"}`},
-		routing.DeciderBadReply:    {version: "0.40.4", digest: pinnedHex, status: 200, reply: `not json`},
+		routing.DeciderHTTPStatus:  {version: "0.40.4", digest: pinnedHex, vram: -1, status: 500, reply: `{"error":"runner crashed"}`},
+		routing.DeciderBadReply:    {version: "0.40.4", digest: pinnedHex, vram: -1, status: 200, reply: `not json`},
 	}
 	for want, f := range cases {
 		server := httptest.NewServer(f)
@@ -179,4 +207,49 @@ func TestConfiguredURLMustBeThisMachine(t *testing.T) {
 	if status.Ready || status.Cause != routing.DeciderNotLocal || status.OllamaURL != "http://gpu-box.lan:11434" {
 		t.Fatalf("status = %+v", status)
 	}
+}
+
+const smallHex = "abc31fdb0bf52506cc47091145ac19c4cfb509b73a6841789324f9e32200c099"
+
+// Which build decides follows what Ollama declares about the processor.
+func TestSelectionFollowsTheProcessorOllamaDeclares(t *testing.T) {
+	replies := map[string]string{routing.WorkQuestionID: workReply("0.152"), routing.TierQuestionID: remarkTier, routing.EffortQuestionID: effortReply}
+	t.Run("4B fully in GPU memory is the decision model", func(t *testing.T) {
+		f := &fakeOllama{version: "0.40.4", digest: pinnedHex, vram: -1, smallDigest: smallHex, status: 200, replies: replies}
+		status := clientFor(t, f).Status(context.Background())
+		if !status.Ready || status.Model != routing.DecisionGPU.Model || status.Processor != routing.ProcessorGPU || status.SelectionWhy == "" {
+			t.Fatalf("status = %+v", status)
+		}
+	})
+	t.Run("4B on the CPU switches to the 0.8B, asks it with its own bound and unloads the 4B", func(t *testing.T) {
+		f := &fakeOllama{version: "0.40.4", digest: pinnedHex, vram: 0, smallDigest: smallHex, smallLoaded: true, smallVRAM: 0, status: 200, replies: replies}
+		verdict, err := clientFor(t, f).Decide(context.Background(), routing.StateFromText("synthetic request"))
+		if err != nil || verdict.Model != routing.DecisionCPU.Model || verdict.Digest != "sha256:"+smallHex ||
+			verdict.Processor != routing.ProcessorCPU || verdict.TimeoutMS != routing.DecisionCPU.Timeout.Milliseconds() {
+			t.Fatalf("verdict = %+v, err = %v", verdict, err)
+		}
+		for _, body := range f.bodies {
+			if body["model"] != routing.DecisionCPU.Model {
+				t.Fatalf("asked %v, want the 0.8B", body["model"])
+			}
+		}
+		if len(f.unloaded) == 0 || f.unloaded[0] != routing.DecisionGPU.Model {
+			t.Fatalf("unloaded = %v, want the 4B unloaded", f.unloaded)
+		}
+	})
+	t.Run("CPU evidence with the 0.8B absent offers its Download", func(t *testing.T) {
+		f := &fakeOllama{version: "0.40.4", digest: pinnedHex, vram: 0, status: 200, replies: replies}
+		status := clientFor(t, f).Status(context.Background())
+		if status.Ready || status.Cause != routing.DeciderModelAbsent || !status.CanDownload || status.Model != routing.DecisionCPU.Model ||
+			status.DownloadBytes != routing.DecisionCPU.Bytes {
+			t.Fatalf("status = %+v", status)
+		}
+	})
+	t.Run("nothing loaded: the 4B first, with the probe bound", func(t *testing.T) {
+		f := &fakeOllama{version: "0.40.4", digest: "", status: 200, replies: replies}
+		status := clientFor(t, f).Status(context.Background())
+		if status.Model != routing.DecisionGPU.Model || status.Processor != routing.ProcessorUnknown || !status.CanDownload {
+			t.Fatalf("status = %+v", status)
+		}
+	})
 }

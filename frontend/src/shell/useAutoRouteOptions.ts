@@ -88,10 +88,10 @@ function autoOption(base: AutoBase | null, read: AutoRead | undefined, view: Pro
   if (auto.unavailable || auto.pool.members.length === 0) {
     const failed = downloadError ? ` The Download request failed: ${downloadError}.`
       : auto.decider.pull?.state === 'failed' ? ` The last download failed: ${auto.decider.pull.cause ?? 'no cause given'}.` : '';
-    return { ...row, unavailableReason: (auto.unavailable || 'Auto has no model to choose from on this account.') + failed,
+    return { ...row, unavailableReason: (auto.unavailable || 'Auto has no model to choose from on this account.') + failed + (auto.decider.selection_why ? ` ${auto.decider.selection_why}` : ''),
       rowAction: downloadAction(auto.decider, download) };
   }
-  return { ...row, modelNote: `${auto.decider.model} picks the lowest level per message; the cheapest model at or above it runs, cache counted: ${levelText(auto)}. ${residencyText(auto.decider)}` };
+  return { ...row, modelNote: `${auto.decider.model} picks the lowest level per message; the cheapest model at or above it runs, cache counted: ${levelText(auto)}. ${auto.decider.selection_why} ${residencyText(auto.decider)}` };
 }
 
 /** The chat menu's Auto rows, one per account route (autoBases). The host builds each (routing.Pools.Auto) from that

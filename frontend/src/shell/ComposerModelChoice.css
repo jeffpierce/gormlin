@@ -12,12 +12,14 @@
 .gormlinComposer__modelFilter { border: 1px solid currentColor; border-radius: 999px; padding: 2px 10px; background: transparent; color: inherit; cursor: pointer; }
 .gormlinComposer__modelFilter[aria-pressed="true"] { background: Highlight; color: HighlightText; }
 .gormlinComposer__modelEntryRow { display: flex; align-items: stretch; }
-.gormlinComposer__modelEntryRow > .gormlinComposer__modelChoice { flex: 1 1 auto; min-width: 0; }
+.gormlinComposer__modelEntryRow > .gormlinComposer__modelChoice { flex: 1 1 auto; min-width: min(12em, 60%); }
 .gormlinComposer__modelChoice[aria-disabled="true"] { opacity: 0.6; }
 /* The star's target-size hit layer (::after) is absolute against the star, so the star stays positioned:
  * position: static (2d85fdf7) anchored every star's layer to the whole menu and a row click pinned the
  * last-listed model. A 44px-wide star makes that layer exactly the star's own box, clear of the row. */
 /* A row's one operator action (Auto's Download), beside the row it fixes. */
-.gormlinComposer__modelAction { flex: 0 0 auto; align-self: center; margin: 0 6px; padding: 4px 10px; border: 1px solid currentColor; border-radius: 4px; background: transparent; color: inherit; cursor: pointer; white-space: nowrap; }
+/* A running download's label (the model, Ollama's layer line and a percentage) is long: the button wraps and shares the row
+ * instead of squeezing the row's text into a narrow column (seen during the 2.8 GB pull). */
+.gormlinComposer__modelAction { flex: 0 1 auto; max-width: 45%; align-self: center; margin: 0 6px; padding: 4px 10px; border: 1px solid currentColor; border-radius: 4px; background: transparent; color: inherit; cursor: pointer; white-space: normal; overflow-wrap: anywhere; text-align: center; }
 .gormlinComposer__modelAction[aria-disabled="true"] { opacity: 0.6; cursor: default; }
 .gormlinComposer__modelPin { position: relative; flex: 0 0 var(--target-min); width: var(--target-min); padding: 0; background: transparent; border: 0; color: inherit; cursor: pointer; }

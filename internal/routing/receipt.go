@@ -24,7 +24,7 @@ func LogChoice(ctx context.Context, log *slog.Logger, decisionPoint string, pool
 		"state_bytes", state.Bytes, "state_capped", state.Capped, "state_cut", state.Cut,
 		"decision_latency_ms", v.LatencyMS, "work_latency_ms", v.WorkLatencyMS, "tier_latency_ms", v.TierLatencyMS,
 		"effort_latency_ms", v.EffortLatencyMS, "timeout_ms", v.TimeoutMS,
-		"model_loaded", v.ModelLoaded, "member", m.VendorModelID, "member_index", d.Chosen, "members", len(pool.Members), "selection", d.Selection,
+		"model_loaded", v.ModelLoaded, "decision_processor", v.Processor, "decision_model_why", v.SelectionWhy, "member", m.VendorModelID, "member_index", d.Chosen, "members", len(pool.Members), "selection", d.Selection,
 		"level_source", MemberLevelSource(pool, d.Chosen), "member_levels", memberLevels(pool), "account_id", m.AccountID,
 		"route_instance_id", m.RouteInstanceID, "vendor_model_id", m.VendorModelID, "effort", d.Effort,
 		"effort_source", d.EffortSource, "effort_judged", v.Effort, "effort_p", effortText(v.EffortP), "effort_rule", EffortRule, "image_count", state.ImageCount, "attachment_count", state.AttachmentCount,

@@ -48,11 +48,22 @@ the machine for this decision.
     efforts, low first (see Effort below). It sets the effort, never the level.
     Option order changes Tev1's answers, so it is fixed (a capable-first
     two-option build misrouted a one-line rename).
-- **Model:** Tev1, `tev1:4b-q4_K_M` (https://ollama.com/library/tev1; Apache-2.0,
-  2.8 GB, Q4_K_M, requires Ollama 0.40.4). The tag must have the pinned manifest
-  digest `sha256:608e3a13eec3…` (`question.go`). Ollama cannot pull or run a
-  model by digest, so Gormlin checks `/api/tags` before each decision: a tag
-  with another digest is reported and never asked.
+- **Model:** Tev1, two pinned builds (https://ollama.com/library/tev1;
+  Apache-2.0, requires Ollama 0.40.4), both checked by manifest digest
+  (`decision_model.go`): `tev1:4b-q4_K_M` (2.8 GB, `sha256:608e3a13eec3…`) where
+  Ollama runs it on a GPU or Metal, and `tev1:0.8b-q8_0` (834 MB,
+  `sha256:abc31fdb0bf5…`) where Ollama runs on the CPU only. Which one is
+  active comes from what Ollama itself declares: once a decision model is loaded,
+  `/api/ps` gives its `size` and `size_vram`; fully in GPU memory is the 4B,
+  anything less is the CPU and the 0.8B (the 4B is then unloaded). Before any
+  decision model has loaded nothing is declared, so the first decision runs the
+  4B (probe bound 15 s) and reads the evidence after it. Gormlin does no
+  hardware detection of its own. The Auto row and `routing.choice`
+  (`decision_processor`, `decision_model_why`) say which model is active and
+  why; a `routing: decision model selected` receipt names the evidence. Ollama
+  cannot pull or run a model by digest, so Gormlin checks `/api/tags` before each
+  decision: a tag with another digest is reported and never asked. The bounds per
+  build, with their measurements, are in `decision_model.go`.
 - **Rule:** work below 0.5 is level 0; otherwise the decided level is the
   argmax of the four probabilities (an exact tie goes to the lower level). The
   0.5 gate is fixed; there is no setting. Either request failing refuses the
@@ -104,7 +115,7 @@ with the cause (`decider_ollama_not_local`, `decider_unreachable`, `decider_olla
 `decider_request_failed`) refuses the send the same way.
 
 **Getting the model.** When the model is absent or not the pinned digest, the
-disabled Auto row offers one action, "Download tev1:4b-q4_K_M (2.8 GB)". It pulls the
+disabled Auto row offers one action, "Download <active decision model> (size)". It pulls the
 tag through Ollama's `/api/pull`, shows Ollama's progress on the row, then
 checks the pulled tag has the pinned digest (if the library tag has moved on,
 the pulled model is refused and the reason says so). Gormlin never pulls on its
