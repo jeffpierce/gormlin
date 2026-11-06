@@ -59,11 +59,11 @@ CALayer* shim_mac_layer_host_create(uint32_t context, const char** cause) {
   return host;
 }
 
-static NSView* render_widget_view(NSView* v, int depth) {
+static NSView* view_named(NSView* v, const char* name, int depth) {
   if (!v || depth > 12 || [v isHidden]) return nil;
-  if (strstr(class_getName([v class]), "RenderWidgetHostViewCocoa")) return v;
+  if (strstr(class_getName([v class]), name)) return v;
   for (NSView* s in [v subviews]) {
-    NSView* found = render_widget_view(s, depth + 1);
+    NSView* found = view_named(s, name, depth + 1);
     if (found) return found;
   }
   return nil;
@@ -79,15 +79,53 @@ static CALayer* find_host(CALayer* layer, int depth) {
   return nil;
 }
 
-/* The page's web contents draw through the render widget view's host; the
- * Views compositor's own host (window chrome, empty for a page) is skipped. */
+/* Views-hosted web contents are composited into their window's compositor
+ * (BrowserCompositorMac UseParentLayerCompositor), whose output is the host
+ * under the window's ViewsCompositorSuperview (native_widget_ns_window_
+ * bridge.mm). A page window holds only its BrowserView, so that host is the
+ * page. A render widget with its own compositor (own host) is the fallback.
+ * Witnessed 2026-11-06 12:53: the render widget's own layer had no host. */
 uint32_t shim_mac_layer_host_page_context(NSWindow* page_window, const char** cause) {
   if (!host_class()) { *cause = "layer_host_class_missing"; return 0; }
-  NSView* rwhv = render_widget_view([page_window contentView], 0);
-  if (!rwhv) { *cause = "render_widget_view_missing"; return 0; }
-  CALayer* host = find_host([rwhv layer], 0);
-  if (!host) { *cause = "render_widget_has_no_layer_host"; return 0; } /* software frames */
+  NSView* content = [page_window contentView];
+  NSView* compositor = view_named(content, "ViewsCompositorSuperview", 0);
+  CALayer* host = compositor ? find_host([compositor layer], 0) : nil;
+  const char* source = "window_compositor";
+  if (!host) {
+    NSView* rwhv = view_named(content, "RenderWidgetHostViewCocoa", 0);
+    host = rwhv ? find_host([rwhv layer], 0) : nil;
+    source = "render_widget";
+    if (!host) {
+      *cause = !compositor ? "window_compositor_view_missing"
+             : "no_layer_host_in_window_compositor_or_render_widget"; /* software frames */
+      return 0;
+    }
+  }
   uint32_t context = shim_mac_layer_host_context(host);
-  if (!context) *cause = "render_widget_layer_host_has_no_context";
+  *cause = context ? source : "layer_host_has_no_context"; /* the source on success */
   return context;
+}
+
+/* One line naming the page window's views and their layers (class, depth 3),
+ * so a missing host can be diagnosed from the log. */
+static void describe_layer(CALayer* l, int depth, char* buf, size_t n, size_t* used) {
+  if (!l || depth > 3 || *used >= n - 48) return;
+  int w = snprintf(buf + *used, n - *used, "%s%s%s", depth ? "<" : "", class_getName([l class]),
+                   [l contents] ? "(contents)" : "");
+  if (w > 0) *used += (size_t)w;
+  for (CALayer* s in [l sublayers]) describe_layer(s, depth + 1, buf, n, used);
+  if (depth && *used < n - 2) buf[(*used)++] = '>', buf[*used] = 0;
+}
+
+void shim_mac_layer_host_describe(NSWindow* page_window, char* buf, size_t n) {
+  size_t used = 0;
+  buf[0] = 0;
+  for (NSView* v in [[page_window contentView] subviews]) {
+    if (used >= n - 64) break;
+    int w = snprintf(buf + used, n - used, " [%s%s layer=", class_getName([v class]),
+                     [v isHidden] ? " hidden" : "");
+    if (w > 0) used += (size_t)w;
+    describe_layer([v layer], 0, buf, n, &used);
+    if (used < n - 2) buf[used++] = ']', buf[used] = 0;
+  }
 }

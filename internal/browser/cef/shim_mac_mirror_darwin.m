@@ -104,9 +104,11 @@ static void unavailable(shim_mac_content_t* r, const char* cause) {
   set_page_sharing((NSWindow*)r->window, NSWindowSharingReadOnly);
   if (g_mirror.unavailable && strcmp(g_mirror.unavailable, cause) == 0) return;
   g_mirror.unavailable = cause;
-  char d[200];
-  snprintf(d, sizeof(d), "warn: cause=%s effect=page_window_stays_shareable shareable_windows=%d",
-           cause, shareable_windows());
+  char tree[700];
+  shim_mac_layer_host_describe((NSWindow*)r->window, tree, sizeof(tree));
+  char d[900];
+  snprintf(d, sizeof(d), "warn: cause=%s effect=page_window_stays_shareable shareable_windows=%d"
+           " page_window_views:%s", cause, shareable_windows(), tree);
   shim_mac_page_receipt_record("mirror_unavailable", r, d);
 }
 
@@ -196,6 +198,7 @@ void shim_mac_mirror_update(shim_mac_content_t* r) {
   const char* cause = "none";
   uint32_t context = shim_mac_layer_host_page_context((NSWindow*)r->window, &cause);
   if (!context) { unavailable(r, cause); start_recheck(); return; }
+  const char* source = cause;
   int attaching = g_mirror.view == nil;
   if (attaching && !build_view(context, &cause)) { unavailable(r, cause); return; }
   uint32_t was = g_mirror.context;
@@ -210,9 +213,9 @@ void shim_mac_mirror_update(shim_mac_content_t* r) {
   g_mirror.unavailable = NULL;
   char d[260];
   if (attaching) {
-    snprintf(d, sizeof(d), "context_id=%u page_window=%ld page_sharing=%lu shareable_windows=%d"
-             " mirror_frame=%.0f,%.0f,%.0fx%.0f holes=%d",
-             context, (long)[(NSWindow*)r->window windowNumber],
+    snprintf(d, sizeof(d), "context_id=%u source=%s page_window=%ld page_sharing=%lu"
+             " shareable_windows=%d mirror_frame=%.0f,%.0f,%.0fx%.0f holes=%d",
+             context, source, (long)[(NSWindow*)r->window windowNumber],
              (unsigned long)[(NSWindow*)r->window sharingType], shareable_windows(),
              NSMinX([g_mirror.view frame]), NSMinY([g_mirror.view frame]),
              NSWidth([g_mirror.view frame]), NSHeight([g_mirror.view frame]), r->hole_count);

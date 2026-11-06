@@ -23,6 +23,7 @@ void shim_mac_mirror_shell_destroyed(void);
  * *cause naming why. create returns a retained host layer showing context, or
  * nil. context reads a host's id; set_context changes it. */
 uint32_t shim_mac_layer_host_page_context(NSWindow* page_window, const char** cause);
+void shim_mac_layer_host_describe(NSWindow* page_window, char* buf, size_t n);
 CALayer* shim_mac_layer_host_create(uint32_t context, const char** cause);
 uint32_t shim_mac_layer_host_context(CALayer* host);
 void shim_mac_layer_host_set_context(CALayer* host, uint32_t context);
