@@ -15,6 +15,7 @@ import { DAGHolds } from '../dag/DAGHolds';
 import { DAGStopDiagnostics } from '../control-plane/DAGStopDiagnostics';
 import '../control-plane/DAGStopDiagnostics.css';
 import './adminSections.css';
+import './adminControls.css';
 import { sectionMatches } from './adminSearchIndex';
 import { useAdminSearchFocus } from './useAdminSearchFocus';
 import type { ProviderTopologyObservation } from './providerTopologyObservation';

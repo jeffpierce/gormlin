@@ -62,7 +62,7 @@ export function StandingAgentsPanel({ client, topology, onNewAgentConversation, 
       const def = await client.palaceMemoryGet({ database: AGENTS_DATABASE, memory_id: agent.agent_def_entry });
       const [soul, role, agentInstructions] = await Promise.all(AGENT_LAYERS.map((layer) => readEntry(entryOf(agent, layer.key))));
       setAgentDef(def); setRuntime(readAgentRuntime(def.content)); setEntries({ soul: soul!, role: role!, agent_instructions: agentInstructions! });
-      setStatus(`${agent.standing_agent_id}: agent_def #${agent.agent_def_entry}.`);
+      setStatus(`Editing ${agent.display_name} (${agent.standing_agent_id}), stored in agents entry #${agent.agent_def_entry}.`);
     } catch (reason) { setError(`Could not read this agent's entries: ${message(reason)}`); }
     finally { setBusy(false); }
   }, [client, readEntry]);

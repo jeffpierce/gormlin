@@ -1,0 +1,29 @@
+/* One baseline for the native controls inside Admin that no panel styled. Panels style their controls only under
+ * their own wrapper class (.adminRuntime__field, .adminRuntime__card, .standingAgents__form, ...), so a control
+ * rendered outside one of those wrappers fell back to the browser's grey default. The baseline covers only controls
+ * with no class of their own, and :where() keeps it at zero specificity, so a panel that styles its controls is never
+ * changed by it. */
+:where(.adminView) :where(button, input:not([type='checkbox'], [type='radio']), select, textarea):not([class]) { box-sizing: border-box; max-width: 100%; border: 1px solid var(--color-border-default); border-radius: var(--radius-control); font: inherit; font-size: var(--font-size-13); }
+:where(.adminView) :where(input:not([type='checkbox'], [type='radio']), select, textarea):not([class]) { min-height: 38px; padding: 6px 10px; color: var(--color-text-primary); background: var(--color-surface-sunken); }
+:where(.adminView) :where(button):not([class]) { min-height: 36px; padding: 0 14px; color: var(--color-action-primary-text); background: var(--color-action-primary-background); font-weight: var(--font-weight-semibold); cursor: pointer; }
+:where(.adminView) :where(textarea):not([class]) { resize: vertical; }
+:where(.adminView) :where(input[type='radio']) { appearance: none; flex: 0 0 auto; width: 1.1rem; height: 1.1rem; margin: 0; border: 1px solid var(--color-text-secondary); border-radius: 50%; background: var(--color-surface-sunken); cursor: pointer; }
+:where(.adminView) :where(input[type='radio']):checked { border-color: var(--color-border-selected); background: radial-gradient(circle, var(--color-action-primary-text) 0 28%, var(--color-action-primary-background) 32%); }
+:where(.adminView) :where(input[type='radio']):disabled { cursor: not-allowed; opacity: .55; }
+/* One checkbox for all of Admin: a drawn box and tick, so the unchecked state is not the browser's grey square. */
+:where(.adminView) :where(input[type='checkbox']) { appearance: none; display: inline-grid; flex: 0 0 auto; place-content: center; width: 1.1rem; height: 1.1rem; margin: 0; border: 1px solid var(--color-text-secondary); border-radius: 4px; background: var(--color-surface-sunken); cursor: pointer; }
+:where(.adminView) :where(input[type='checkbox'])::before { content: ''; width: .6rem; height: .3rem; margin-top: -.1rem; border-left: 2px solid var(--color-action-primary-text); border-bottom: 2px solid var(--color-action-primary-text); opacity: 0; transform: rotate(-45deg); }
+:where(.adminView) :where(input[type='checkbox']):checked { border-color: var(--color-border-selected); background: var(--color-action-primary-background); }
+:where(.adminView) :where(input[type='checkbox']):checked::before { opacity: 1; }
+:where(.adminView) :where(input[type='checkbox']):disabled { cursor: not-allowed; opacity: .55; }
+:where(.adminView) :where(button, input, select, textarea):not([class]):disabled { cursor: not-allowed; opacity: .55; }
+:where(.adminView) :where(input, textarea):not([class])::placeholder { color: var(--color-text-secondary); opacity: 1; }
+:where(.adminView) :where(fieldset) { min-width: 0; margin: 0; padding: 12px 14px; border: 1px solid var(--color-border-subtle); border-radius: var(--radius-control); }
+:where(.adminView) :where(legend) { padding: 0 6px; color: var(--color-text-primary); font-weight: var(--font-weight-semibold); }
+/* Every plain disclosure carries the same visible chevron; a summary that sets display:flex loses the native marker. */
+:where(.adminView) :where(summary):not([class]) { display: flex; align-items: center; gap: 8px; list-style: none; cursor: pointer; }
+:where(.adminView) :where(summary):not([class])::-webkit-details-marker { display: none; }
+:where(.adminView) :where(summary):not([class])::before { content: ''; width: .45rem; height: .45rem; flex: 0 0 auto; border-right: 2px solid var(--color-text-secondary); border-bottom: 2px solid var(--color-text-secondary); transform: rotate(-45deg); transition: transform .12s; }
+:where(.adminView) :where(details[open] > summary):not([class])::before { transform: rotate(45deg); }
+@media (prefers-reduced-motion: reduce) { :where(.adminView) :where(summary):not([class])::before { transition: none; } }
+@media (forced-colors: active) { :where(.adminView) :where(button):not([class]) { color: ButtonText; background: ButtonFace; border-color: ButtonText; } :where(.adminView) :where(input, select, textarea):not([class]) { color: FieldText; background: Field; border-color: ButtonText; } }

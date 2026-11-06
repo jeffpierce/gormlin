@@ -71,7 +71,7 @@ export function ProviderAccountActions({ client, row, source, onChanged }: {
         <button key={value} type="button" disabled={busy} aria-pressed={choice === value}
           className={`providerAccounts__choice${value === 'remove' ? ' providerAccounts__choice--danger' : ''}`}
           onClick={() => { setChoice(choice === value ? '' : value as Choice); setError(null); setLines([]); }}>{label}</button>)}
-      <button type="button" className="providerAccounts__primary" disabled={!canSave} onClick={() => void save()}>{busy ? 'Saving…' : 'Save'}</button>
+      <button type="button" className="providerAccounts__primary" disabled={!canSave} title={canSave ? undefined : choice === '' ? 'Choose a change first.' : choice === 'replace_key' ? 'Enter the new key first.' : undefined} onClick={() => void save()}>{busy ? 'Saving…' : 'Save'}</button>
     </div>
     {choice === 'replace_key' && guidance && <div className="providerAccounts__field">
       <label htmlFor={`${id}-key`}>New key for {row.account.label}</label>

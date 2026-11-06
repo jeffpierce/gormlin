@@ -37,7 +37,7 @@ export function WebSearchKeyCard({ client }: { readonly client: HostClient }) {
     <form className="adminRuntime__inlineForm" onSubmit={(event) => { event.preventDefault(); if (key !== '') void apply(key, 'Brave key saved. The next web search uses it.'); }}>
       <label htmlFor={`${id}-key`}>{configured ? 'Replace Brave API key' : 'Brave API key'}</label>
       <input id={`${id}-key`} type="password" autoComplete="off" spellCheck={false} value={key} onChange={(event) => setKey(event.target.value)} disabled={busy || configured === null} />
-      <button type="submit" disabled={busy || key === '' || configured === null}>{busy ? 'Saving…' : 'Save key'}</button>
+      <button type="submit" disabled={busy || key === '' || configured === null} title={key === '' ? 'Type a key first.' : undefined}>{busy ? 'Saving…' : 'Save key'}</button>
       {configured && <button type="button" disabled={busy} onClick={() => { if (window.confirm('Remove the saved Brave key? web_search stops working unless BRAVE_API_KEY is set.')) void apply('', 'Brave key removed.'); }}>Remove key</button>}
     </form>
     {status && !error && <p role="status">{status}</p>}

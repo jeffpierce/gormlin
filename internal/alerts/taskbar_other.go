@@ -14,7 +14,7 @@ const badgeSinkName = "none"
 
 type unsupportedTaskbarBadgeSender struct{}
 
-const unsupportedBadgeReason = "This host has no native application badge sink; the in-app badge still shows the waiting count."
+const unsupportedBadgeReason = "This computer cannot show a count on the taskbar or dock icon, so the count only appears inside Gormlin."
 
 func NewTaskbarBadgeSender(uintptr, <-chan struct{}, func() error, *slog.Logger) TaskbarBadgeSender {
 	return unsupportedTaskbarBadgeSender{}

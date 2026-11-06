@@ -4,7 +4,7 @@
 .adminView__search label { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .adminView__searchBox { height: 32px; display: flex; align-items: center; gap: 9px; padding: 0 10px; border: 1px solid var(--color-border-default); border-radius: var(--radius-control); background: var(--color-surface-raised); }
 .adminView__searchBox svg { width: 13px; height: 13px; flex: 0 0 auto; fill: none; stroke: var(--color-text-secondary); stroke-width: 1.7; }
-.adminView__searchBox input { box-sizing: border-box; width: 100%; min-width: 0; height: 30px; padding: 0; border: 0; outline: 0; color: var(--color-text-secondary); background: transparent; font: inherit; font-size: var(--font-size-12-5); }
+.adminView__searchBox input { min-height: 0; box-sizing: border-box; width: 100%; min-width: 0; height: 30px; padding: 0; border: 0; outline: 0; color: var(--color-text-secondary); background: transparent; font: inherit; font-size: var(--font-size-12-5); }
 .adminView__search input::placeholder { color: var(--color-text-secondary); opacity: 1; }
 .adminView__nav { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-bottom: 10px; }
 .adminView__navButton { box-sizing: border-box; width: 100%; min-height: 38px; display: flex; align-items: center; gap: 10px; padding: 0 12px 0 9px; border: 0; border-left: 3px solid transparent; color: var(--color-text-secondary); background: transparent; font: inherit; font-size: var(--font-size-13); font-weight: var(--font-weight-medium); text-align: start; cursor: pointer; }
@@ -53,7 +53,7 @@
 .adminRuntime__list li > * { min-width: 0; overflow-wrap: anywhere; }
 .adminRuntime__list strong { min-width: 0; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: var(--font-size-12); }
 @container stage-panel (max-width: 760px) { .adminRuntime__list li { grid-template-columns: 1fr 1fr; } }
-.adminRuntime__list--credentials li { grid-template-columns: auto minmax(90px, 0.6fr) minmax(140px, 1fr) repeat(2, minmax(120px, auto)); }
+.adminRuntime__list--credentials li { grid-template-columns: auto auto minmax(8rem, 1fr) minmax(0, 2fr) auto; }
 @container stage-panel (max-width: 760px) { .adminRuntime__list--credentials li { grid-template-columns: auto 1fr 1fr; } }
 .adminRuntime__credentialStatus { display: flex; align-items: center; gap: var(--space-sm); flex-wrap: wrap; margin: 0; color: var(--color-text-primary); font-size: var(--font-size-12-5); }
 .adminRuntime__rowActions { display: inline-flex; gap: var(--space-xs); margin-inline-start: auto; }
@@ -63,7 +63,7 @@
 .adminView__footerFill { flex: 1 1 auto; }
 .adminView__footer button { min-height: 36px; padding: 0 16px; border: 1px solid var(--color-border-default); border-radius: var(--radius-control); color: var(--color-text-secondary); background: transparent; font: inherit; font-size: var(--font-size-13); font-weight: var(--font-weight-semibold); }
 .adminView__footer button:last-child { color: var(--color-action-primary-text); background: var(--color-action-primary-background); }
-.adminView :is(button, input, select, summary):focus-visible { outline: var(--focus-outline-width) solid var(--color-border-focus); outline-offset: var(--focus-outline-offset); box-shadow: 0 0 0 var(--focus-shadow-spread) var(--color-text-primary); }
+.adminView :is(button, input, select, textarea, summary):focus-visible { outline: var(--focus-outline-width) solid var(--color-border-focus); outline-offset: var(--focus-outline-offset); box-shadow: 0 0 0 var(--focus-shadow-spread) var(--color-text-primary); }
 /* The stage panel is the whole Admin view, so these match the old viewport
  * widths in the compact shell and also apply to a narrow split stage. */
 @container stage-panel (max-width: 900px) { .adminView__body { padding-inline: 18px; --admin-body-inline: 18px; } .adminView__footer { padding-inline: 18px; } }
@@ -108,3 +108,20 @@
 /* A matched heading can have its description directly under it with no margin (Route pools): the ring stays
  * within 3px of the heading's box, which is the line's leading, never on the next line's text. */
 .adminView__match { outline: 2px solid var(--color-border-focus); outline-offset: 1px; border-radius: var(--radius-control); scroll-margin-top: 16px; }
+
+/* Conversation catalog: fixed columns so every row's id, state, tokens and action line up; titles stay on one line. */
+.adminRuntime__list--catalog li { grid-template-columns: minmax(8rem, 1fr) 16.5rem minmax(0, 1.2fr) minmax(0, 11rem) 6rem; }
+.adminRuntime__list--catalog strong { overflow: hidden; font-family: var(--font-sans); font-size: var(--font-size-13); text-overflow: ellipsis; white-space: nowrap; }
+.adminRuntime__list--catalog li > span > code { display: block; font-family: var(--font-mono); font-size: var(--font-size-12); overflow-wrap: anywhere; }
+.adminRuntime__list--catalog small { display: block; color: var(--color-text-secondary); font-size: var(--font-size-12); }
+.adminRuntime__list--catalog li > :last-child { justify-self: end; }
+.adminRuntime__selected { color: var(--color-text-secondary); font-size: var(--font-size-12-5); font-weight: var(--font-weight-semibold); }
+@container stage-panel (max-width: 900px) { .adminRuntime__list--catalog li { grid-template-columns: minmax(0, 1fr) auto; } .adminRuntime__list--catalog strong { grid-column: 1; } .adminRuntime__list--catalog li > :last-child { grid-column: 2; grid-row: 1; } }
+/* Credential rows: the vendor name stays on one line and reads as text, not as an identifier. */
+.adminRuntime__list--credentials strong { font-family: var(--font-sans); font-size: var(--font-size-13); white-space: nowrap; }
+.adminRuntime__cardHeader:has(> button:only-child) { justify-content: flex-start; margin-bottom: 8px; }
+.adminView__section > .adminRuntime__cardHeader:has(> button:only-child) { margin-top: 12px; }
+.adminRuntime__card > p { margin: 0; }
+/* The Ollama setup question is shared with the setup wizard, where it is the page's lead heading; inside Admin it is one more section heading. */
+.adminView .setup__question h2 { margin: 0 0 6px; font-size: var(--font-size-15); font-weight: var(--font-weight-semibold); line-height: var(--line-height-heading-tight); }
+.adminView .setup__question > p { margin: 0 0 8px; font-size: var(--font-size-13); }

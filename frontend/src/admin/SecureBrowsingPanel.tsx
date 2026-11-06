@@ -20,6 +20,9 @@ const stateText: Record<SessionView['state'], string> = {
   signed_in: 'Signed in.',
 };
 
+const signInBlock = (state: SessionView['state'], dirty: boolean): string | undefined =>
+  state === 'not_configured' ? 'Save an issuer and client ID first.' : state === 'config_invalid' ? 'Fix the saved settings first.' : dirty ? 'Save your changes first.' : undefined;
+
 const localTime = (iso?: string) => iso ? new Date(iso).toLocaleString() : 'Unavailable';
 
 function Copyable({ label, value }: { readonly label: string; readonly value: string }) {
@@ -82,8 +85,8 @@ export function SecureBrowsingPanel({ client, onOpenBrowser }: { readonly client
         <div className="secureBrowsing__actions">
           {session!.state === 'signing_in'
             ? <button type="button" disabled={busy} onClick={() => void run(() => client.secureBrowsingCancelSignIn(), 'Sign-in cancelled.')}>Cancel sign-in</button>
-            : <button type="button" className="secureBrowsing__primary" disabled={busy || dirty || session!.state === 'not_configured' || session!.state === 'config_invalid'} onClick={() => void signIn()}>{session!.state === 'signed_in' ? 'Sign in again' : 'Sign in'}</button>}
-          <button type="button" disabled={busy || session!.state === 'not_configured'} onClick={() => void run(() => client.secureBrowsingSignOut(), 'Signed out. The sealed sign-in was removed.')}>Sign out</button>
+            : <button type="button" className="secureBrowsing__primary" disabled={busy || dirty || session!.state === 'not_configured' || session!.state === 'config_invalid'} title={signInBlock(session!.state, dirty)} onClick={() => void signIn()}>{session!.state === 'signed_in' ? 'Sign in again' : 'Sign in'}</button>}
+          <button type="button" disabled={busy || (session!.state !== 'signed_in' && session!.state !== 'restoring')} title={session!.state === 'signed_in' || session!.state === 'restoring' ? undefined : 'Not signed in, so there is nothing to sign out of.'} onClick={() => void run(() => client.secureBrowsingSignOut(), 'Signed out. The sealed sign-in was removed.')}>Sign out</button>
           {dirty && <span className="secureBrowsing__help">Save your changes before signing in.</span>}
         </div>
       </div>
