@@ -270,31 +270,4 @@ void shim_mac_app_activate(void) {
     [NSApp activateIgnoringOtherApps:YES];
   }
 }
-
-void shim_mac_pump_events(void) {
-  @autoreleasepool {
-    /* CEF's external pump invokes CefDoMessageLoopWork separately. Keep Cocoa
-     * responsive, including window input and tracking-mode callbacks. */
-    CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.001, true);
-    for (int i = 0; i < 32; ++i) {
-      NSEvent* event = [NSApp nextEventMatchingMask:NSEventMaskAny
-                                        untilDate:[NSDate dateWithTimeIntervalSinceNow:0]
-                                           inMode:NSDefaultRunLoopMode
-                                          dequeue:YES];
-      if (event == nil) break;
-      /* Command key-downs have been seen to vanish before sendEvent: while
-       * CEF content has focus. Report every key-down this pump dequeues and
-       * act on Command-Q here, at the source, before dispatch. */
-      if ([event type] == NSEventTypeKeyDown) {
-        BOOL quit = shim_mac_key_is_quit(event);
-        shim_mac_key_route_report(event, SHIM_MAC_KEY_STAGE_PUMP_DEQUEUE, quit ? 1 : 0);
-        if (quit) {
-          shim_mac_request_application_quit();
-          continue;
-        }
-      }
-      [NSApp sendEvent:event];
-    }
-    [NSApp updateWindows];
-  }
-}
+/* shim_mac_pump_events lives in shim_mac_event_pump_darwin.m. */

@@ -74,6 +74,24 @@ func (p *pump) observeLiveResize(kind int, gestureID uint64, inLiveResize bool,
 	}
 }
 
+// windowLiveResize reports whether the shell window is inside a live-resize
+// gesture. CEF UI thread == AppKit main thread, the owner of liveResize.
+func (h *Host) windowLiveResize() bool {
+	return h != nil && h.pump != nil && h.pump.liveResize.active
+}
+
+// publishResizeEndBounds publishes the gesture's final rectangle as a final
+// (LiveResize false) observation, so the layout is saved once per resize.
+func (h *Host) publishResizeEndBounds() {
+	var x, y, width, height C.int
+	if C.shim_views_window_bounds(&x, &y, &width, &height) == 0 {
+		return
+	}
+	state := int(C.shim_views_window_state())
+	h.publishWindowBounds(WindowBounds{X: int32(x), Y: int32(y), W: int32(width), H: int32(height),
+		Maximized: state&8 != 0, Minimized: state&4 != 0})
+}
+
 func moduleDebugEnabled(log *slog.Logger, module string) bool {
 	if filter, ok := log.Handler().(interface {
 		ModuleEnabled(string, slog.Level) bool
@@ -92,4 +110,7 @@ func goCefLiveResizeEvent(kind C.int, gestureID C.ulonglong, inLiveResize C.int,
 	}
 	h.pump.observeLiveResize(int(kind), uint64(gestureID), inLiveResize != 0,
 		float64(width), float64(height), uint64(boundsCount), uint64(threadID), len(h.cmdCh))
+	if int(kind) == liveResizeEnd {
+		h.publishResizeEndBounds()
+	}
 }

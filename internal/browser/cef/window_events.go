@@ -8,10 +8,13 @@ package cef
 import "C"
 
 // WindowBounds is the CEF Views top-level rectangle in DIP coordinates.
+// LiveResize marks an observation taken while the operator is still dragging
+// a window edge (macOS); the gesture's final rectangle follows with it false.
 type WindowBounds struct {
 	X, Y, W, H int32
 	Maximized  bool
 	Minimized  bool
+	LiveResize bool
 }
 
 // WindowClosed is a broadcast receipt from CefWindowDelegate's native
@@ -76,6 +79,6 @@ func goCefWindowBoundsChanged(x, y, w, h, maximized, minimized C.int) {
 		return
 	}
 	value := WindowBounds{X: int32(x), Y: int32(y), W: int32(w), H: int32(h),
-		Maximized: maximized != 0, Minimized: minimized != 0}
+		Maximized: maximized != 0, Minimized: minimized != 0, LiveResize: host.windowLiveResize()}
 	host.publishWindowBounds(value)
 }
