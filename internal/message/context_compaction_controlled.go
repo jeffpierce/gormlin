@@ -66,6 +66,7 @@ func (a *Authority) closeControlledCompactionCard(op *opState, stopped bool) {
 		card.finish("handoff recorded; opening the fresh conversation")
 	} else if stopped {
 		card.finish("stopped; the conversation is unchanged")
+		a.noteCompactionStopped(op, card)
 		a.log.Info("message: controlled compaction stopped", "module", "message", "receipt", true,
 			"operation_id", op.operationID, seam.LogKeyTraceID, op.traceID, "conversation_id", op.conversationID,
 			"waited_ms", waitedMS(card))

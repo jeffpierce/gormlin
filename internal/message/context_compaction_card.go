@@ -188,3 +188,14 @@ func (c *compactionCard) stopped() <-chan struct{} {
 	}
 	return c.stop
 }
+
+// noteCompactionStopped keeps the stopped card's text for the turn's retained row.
+func (a *Authority) noteCompactionStopped(op *opState, card *compactionCard) {
+	if card == nil {
+		return
+	}
+	a.mu.Lock()
+	op.compactionStoppedNote = fmt.Sprintf("Compacting context: stopped; the conversation is unchanged · took %s",
+		compactionElapsed(time.Since(card.started)))
+	a.mu.Unlock()
+}
