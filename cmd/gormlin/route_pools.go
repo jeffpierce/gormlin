@@ -22,13 +22,20 @@ func composeRoutePools(d windowDeps, log *slog.Logger) *routing.Store {
 
 // composeRoutingPools is the saved pools, Auto (which reads the chosen account
 // route's model list from the same inventory the picker shows, and its prices
-// from pricing), and the decision model on the operator's local Ollama.
+// from pricing), and the decision model on the operator's local Ollama at the
+// one configured Ollama URL (MemoryEmbeddingOllamaURL, read at each call).
 func composeRoutingPools(d windowDeps, w *windowStartup, prices *pricingHost) *routing.Pools {
 	inventory := autoRouteInventory{config: d.configAuthority}
 	if w.providers != nil {
 		inventory.models = w.providers.ModelDiscovery
 	}
-	decider := systemone.Config{BaseURL: systemone.DefaultURL, Lifetime: w.ctx, Log: w.log}
+	decider := systemone.Config{BaseURL: systemone.DefaultURL, Lifetime: w.ctx, Log: w.log, URL: func(ctx context.Context) string {
+		snapshot, err := d.configAuthority.Read(ctx)
+		if err != nil {
+			return ""
+		}
+		return snapshot.Config.MemoryEmbeddingOllamaURL
+	}}
 	if d.flags.testDecisionDigest != "" {
 		decider.Digest, decider.DigestSource = d.flags.testDecisionDigest, "launch_flag_test_only"
 	}

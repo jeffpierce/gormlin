@@ -108,7 +108,7 @@ func (c *Client) Decide(ctx context.Context, state routing.DecisionState) (routi
 // post sends one decision request; the reply is decoded for 200 and for an
 // error status (Ollama puts its cause in "error").
 func (c *Client) post(ctx context.Context, body []byte) (decideReply, int, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+"/v1/systemone", bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL(ctx)+"/v1/systemone", bytes.NewReader(body))
 	if err != nil {
 		return decideReply{}, 0, err
 	}
