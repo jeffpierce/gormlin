@@ -18,7 +18,7 @@
 .gormlinComposer__modelFooter { position: sticky; bottom: calc(-1 * var(--space-xs)); margin: var(--space-xs) calc(-1 * var(--space-xs)) calc(-1 * var(--space-xs)); padding: 6px; background: var(--color-surface-overlay); border-top: 1px solid var(--color-border-default); }
 .gormlinComposer__modelDefault { display: block; width: 100%; padding: 0 var(--space-sm); border: 1px solid var(--color-border-default); border-radius: var(--radius-control); background: var(--color-shell-chip); color: var(--color-text-primary); font: inherit; font-size: var(--font-size-12-5); text-align: center; cursor: pointer; }
 .gormlinComposer__modelDefault:hover { background: var(--color-surface-selected); }
- (forced-colors: active) { .gormlinComposer__modelFilter[aria-pressed="true"] { background: Highlight; color: HighlightText; } }
+@media (forced-colors: active) { .gormlinComposer__modelFilter[aria-pressed="true"] { background: Highlight; color: HighlightText; } }
 .gormlinComposer__modelEntryRow { display: flex; align-items: stretch; }
 .gormlinComposer__modelEntryRow > .gormlinComposer__modelChoice { flex: 1 1 auto; min-width: min(12em, 60%); }
 .gormlinComposer__modelChoice[aria-disabled="true"] { opacity: 0.6; }
