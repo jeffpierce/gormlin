@@ -12,6 +12,7 @@ import './dag.css';
 import WorkerControlsDisclosure from '../worker-control/WorkerControlsDisclosure';
 import { ReviewEvidence } from './ReviewEvidence';
 import { reasonText } from '../control-plane/reasonText';
+import { adminErrorText } from '../admin/adminErrorText';
 
 type FocusRef = { current: HTMLElement | null };
 type DraftTask = { key: string; title: string; instructions: string; standing_agent_id: string; route_model: HeartbeatChoice | null; depends_on: string[]; reviews: string };
@@ -23,11 +24,7 @@ type Busy = 'create' | 'control' | null;
 const emptyTask = (): DraftTask => ({ key: '', title: '', instructions: '', standing_agent_id: '', route_model: null, depends_on: [], reviews: '' });
 const emptyDraft = (): Draft => ({ title: '', parent_route_model: null, tasks: [] });
 const choiceKey = (choice: HeartbeatChoice) => JSON.stringify([choice.account_id, choice.route_instance_id, choice.vendor_model_id, choice.execution_mode, choice.observation_id]);
-const errorText = (error: unknown): string => {
-  if (error instanceof Error && error.message) return error.message;
-  if (typeof error === 'object' && error !== null) { const x = error as Record<string, unknown>; if (typeof x.code === 'string' && typeof x.message === 'string') return `${x.code}: ${x.message}`; if (typeof x.message === 'string') return x.message; }
-  return 'The Jobs system host reply was unavailable.';
-};
+const errorText = (error: unknown): string => adminErrorText(error, 'The Jobs system host reply was unavailable.');
 const definitiveCodes = new Set(['ERR-DAG-CONFLICT', 'ERR-DAG-INVALID', 'ERR-DAG-HELD', 'ERR-GENERATION-STALE', 'ERR-ATTACHMENT-STALE', 'ERR-CONVERSATION-MISSING', 'ERR-CONVERSATION-ACTION-CONFLICT', 'ERR-CONVERSATION-BUSY', 'ERR-BINDING-MISSING', 'ERR-BINDING-AMBIGUOUS', 'ERR-MODEL-SELECTION-HOLD', 'ERR-ADMISSION-QUEUE-FULL', 'ERR-COMMIT-CONFLICT', 'ERR-CONFIG-STALE', 'ERR-CONFIG-INVALID', 'ERR-AGENT-DISABLED', 'ERR-AGENT-UNAVAILABLE']);
 const unanswered = (error: unknown): boolean => {
   if (typeof error !== 'object' || error === null || Array.isArray(error)) return true;

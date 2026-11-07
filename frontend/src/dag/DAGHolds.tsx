@@ -9,14 +9,11 @@ import { Badge } from '../primitives/badge';
 import { stateFor } from '../state-vocab';
 import { isCompleteGlobalRulingEmpty, type GlobalRulingObservation } from './rulingInboxObservation';
 import './dag.css';
+import { adminErrorText } from '../admin/adminErrorText';
 
 type Retained = { readonly command: DAGHoldRulingCommand; readonly hold: DAGHoldSnapshot };
 const definitiveCodes = new Set(['ERR-DAG-CONFLICT', 'ERR-DAG-INVALID', 'ERR-DAG-HELD', 'ERR-GENERATION-STALE', 'ERR-CATALOG-STALE', 'ERR-CONFIG-STALE', 'ERR-CONFIG-INVALID']);
-const errorText = (error: unknown): string => {
-  if (error instanceof Error && error.message) return error.message;
-  if (typeof error === 'object' && error !== null) { const x = error as Record<string, unknown>; if (typeof x.code === 'string' && typeof x.message === 'string') return `${x.code}: ${x.message}`; if (typeof x.message === 'string') return x.message; }
-  return 'The job hold host reply was unavailable.';
-};
+const errorText = (error: unknown): string => adminErrorText(error, 'The job hold host reply was unavailable.');
 const isUnanswered = (error: unknown): boolean => {
   if (typeof error !== 'object' || error === null || Array.isArray(error)) return true;
   const code = (error as Record<string, unknown>).code;
