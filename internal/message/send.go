@@ -157,18 +157,7 @@ func (a *Authority) send(ctx context.Context, cmd seam.SendCommand, sink Sink, a
 			"cause_type", typedErr.UnderlyingCause.Type, "cause", typedErr.UnderlyingCause.Message,
 			"conversation_id", cmd.ConversationID, "caller_head", cmd.ConversationHeadID,
 			"caller_generation", cmd.ExpectedConversationGeneration)
-		accepted := rejectedAccepted(env, cmd, *typedErr)
-		if decide != nil {
-			return a.recordWorkRefusal(ctx, cmd, accepted, *typedErr, sink, decide, log)
-		}
-		logSendAcceptance(log, cmd, accepted, string(typedErr.Code))
-		if err := sink.Accepted(accepted); err != nil {
-			return accepted, fmt.Errorf("message: emit rejected accepted: %w", err)
-		}
-		if err := sink.Error(errorEventFor(env, cmd, *typedErr)); err != nil {
-			return accepted, fmt.Errorf("message: emit rejection error event: %w", err)
-		}
-		return accepted, nil
+		return a.emitRejection(ctx, cmd, env, *typedErr, sink, decide, log, "validation")
 	}
 
 	// Admission: append to the unbounded FIFO; this never waits on dispatch.
@@ -189,18 +178,7 @@ func (a *Authority) send(ctx context.Context, cmd seam.SendCommand, sink Sink, a
 
 	if !a.admitAgainstRecovery(op) {
 		typed := conversationBusyError("conversation already has an active operation or recovery mutation")
-		accepted := rejectedAccepted(env, cmd, typed)
-		if decide != nil {
-			return a.recordWorkRefusal(ctx, cmd, accepted, typed, sink, decide, log)
-		}
-		logSendAcceptance(log, cmd, accepted, string(typed.Code))
-		if err := sink.Accepted(accepted); err != nil {
-			return accepted, err
-		}
-		if err := sink.Error(errorEventFor(env, cmd, typed)); err != nil {
-			return accepted, err
-		}
-		return accepted, nil
+		return a.emitRejection(ctx, cmd, env, typed, sink, decide, log, "recovery")
 	}
 	env.Causal.RouteInstanceID = ptr(binding.RouteInstanceID)
 	env.Causal.RouteGeneration = intPtr(binding.RouteGeneration)
@@ -231,18 +209,7 @@ func (a *Authority) send(ctx context.Context, cmd seam.SendCommand, sink Sink, a
 	if admissionErr != nil {
 		a.releaseUndispatched(op)
 		typed := typedErrorFromJournal(admissionErr)
-		rejected := rejectedAccepted(env, cmd, typed)
-		if decide != nil {
-			return a.recordWorkRefusal(ctx, cmd, rejected, typed, sink, decide, log)
-		}
-		logSendAcceptance(log, cmd, rejected, string(typed.Code))
-		if emitErr := sink.Accepted(rejected); emitErr != nil {
-			return rejected, fmt.Errorf("message: emit journal rejection accepted: %w", emitErr)
-		}
-		if emitErr := sink.Error(errorEventFor(env, cmd, typed)); emitErr != nil {
-			return rejected, fmt.Errorf("message: emit journal rejection error: %w", emitErr)
-		}
-		return rejected, nil
+		return a.emitRejection(ctx, cmd, env, typed, sink, decide, log, "journal")
 	}
 	if existing != nil {
 		a.releaseUndispatched(op)

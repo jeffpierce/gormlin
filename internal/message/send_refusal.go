@@ -43,6 +43,24 @@ func (a *Authority) recordWorkRefusal(ctx context.Context, cmd seam.SendCommand,
 	return accepted, nil
 }
 
+// emitRejection is send's one rejection path. A work caller records the refusal through decide; a direct
+// caller gets the rejected acceptance and its error event, and each emit failure names the stage that
+// rejected (validation, recovery or journal) so a sink failure is traceable to its cause.
+func (a *Authority) emitRejection(ctx context.Context, cmd seam.SendCommand, env seam.Envelope, typed seam.TypedError, sink Sink, decide workDecisionFunc, log *slog.Logger, stage string) (seam.Accepted, error) {
+	rejected := rejectedAccepted(env, cmd, typed)
+	if decide != nil {
+		return a.recordWorkRefusal(ctx, cmd, rejected, typed, sink, decide, log)
+	}
+	logSendAcceptance(log, cmd, rejected, string(typed.Code))
+	if err := sink.Accepted(rejected); err != nil {
+		return rejected, fmt.Errorf("message: emit %s rejection accepted: %w", stage, err)
+	}
+	if err := sink.Error(errorEventFor(env, cmd, typed)); err != nil {
+		return rejected, fmt.Errorf("message: emit %s rejection error event: %w", stage, err)
+	}
+	return rejected, nil
+}
+
 func rejectedAccepted(env seam.Envelope, cmd seam.SendCommand, typedErr seam.TypedError) seam.Accepted {
 	env.SchemaVersion = seam.SchemaAccepted
 	return seam.Accepted{
