@@ -116,7 +116,7 @@ func Read(ctx context.Context) State {
 	http, httpErr := getString(fmt.Sprintf(userChoice, "http"), "ProgId")
 	state.Handler = https
 	if errors.Is(httpsErr, registry.ErrNotExist) && errors.Is(httpErr, registry.ErrNotExist) {
-		state.Cause = "no_user_choice_recorded" // Windows has never been told a browser preference
+		state.Cause = "no_user_choice_recorded: Windows has not recorded a default browser choice yet"
 	} else if httpsErr != nil && !errors.Is(httpsErr, registry.ErrNotExist) {
 		state.Cause = "user_choice_unreadable: " + httpsErr.Error()
 	}

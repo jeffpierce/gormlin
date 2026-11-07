@@ -36,6 +36,7 @@ export interface DefaultBrowserState {
   readonly is_default: boolean;
   readonly handler: string;
   readonly cause: string;
+  readonly registration_cause: string;
   readonly offer_pending: boolean;
   readonly outcome: string;
 }

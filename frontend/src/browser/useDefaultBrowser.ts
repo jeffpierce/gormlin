@@ -38,7 +38,7 @@ export function useDefaultBrowser(client: HostClient, enabled = true): DefaultBr
 export function defaultBrowserSummary(state: DefaultBrowserState): string {
   if (!state.supported) return `Gormlin cannot be set as the default browser on this system${state.cause ? ` (${state.cause})` : ''}.`;
   if (state.is_default) return 'Gormlin is your default browser. Links you open in other apps open here, in a new tab.';
-  if (!state.registered) return `Gormlin is not registered as a browser yet${state.cause ? ` (${state.cause})` : ''}. Restart Gormlin from its installed location to register it.`;
+  if (!state.registered) return `Gormlin is not registered as a browser: ${state.registration_cause || state.cause || 'the system does not list it'}`;
   const current = state.handler ? ` Your default is currently ${state.handler}.` : '';
   return `Gormlin is available as a browser but is not your default.${current}${state.cause ? ` Note: ${state.cause}` : ''}`;
 }
