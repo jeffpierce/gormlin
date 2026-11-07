@@ -22,6 +22,7 @@ import { TranscriptMessageActions, type TranscriptBranchRequest } from './Transc
 import { TranscriptWaitingRow } from './TranscriptWaitingRow';
 import type { WaitingReply } from './conversationWaitingReply';
 import { markdownText, transcriptSendAgainSource } from './transcriptSendAgainSource';
+import { TranscriptHandoffCard, isRolloverHandoff } from './TranscriptHandoffCard';
 
 /*
  * Design anchors:
@@ -281,7 +282,7 @@ export function Transcript<TToolCall = unknown>({ messages, renderToolCall, pare
               <TranscriptMessageActions message={message} onBranch={onBranch} />
             </div>
             <div className="gormlinTranscript__segments" data-context-menu-message-content="">
-              {message.segments.map((segment) => (
+              {message.role === 'user' && isRolloverHandoff(message.chronology?.provenance) ? <TranscriptHandoffCard text={markdownText(message.segments)} createdAt={message.chronology?.createdAt} onOpenLink={onOpenLink} /> : message.segments.map((segment) => (
                 <TranscriptSegmentView key={segment.id} segment={segment} renderToolCall={renderToolCall} thinkingDefaultOpen={thinkingDefaultOpen} failed={message.failed} plain={isOperatorTyped(message)} parentConversationId={parentConversationId} parentMessageId={message.chronology?.hostMessageId} onOpenChildResult={onOpenChildResult} onOpenLink={onOpenLink} toolCallContext={transcriptSendAgainSource(presentation.messages, message.chronology?.operationId, parentConversationId)} />
               ))}
             </div>

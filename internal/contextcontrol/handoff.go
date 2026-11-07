@@ -2,9 +2,6 @@ package contextcontrol
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -41,18 +38,9 @@ func (a *Authority) retainPalaceHandoff(ctx context.Context, item seam.ContextRo
 	if !orientation.Complete {
 		return commit, errors.New("controlled-compaction bootstrap could not read every selected Palace role")
 	}
-	digest := sha256.Sum256([]byte(exact.Content))
-	orientation.Handoff = &seam.PalaceBootstrapHandoff{ID: exact.ID, Subject: exact.Subject, CreatedAt: exact.CreatedAt,
-		Content: exact.Content, WrittenBy: exact.WrittenBy, Range: seam.PalaceBootstrapContentRange{
-			MaxBytes: len(exact.Content), TotalBytes: len(exact.Content), ReturnedBytes: len(exact.Content),
-			Complete: true, EOF: true, SHA256: hex.EncodeToString(digest[:])}}
-	data, err := json.Marshal(orientation)
-	if err != nil {
-		return commit, err
-	}
 	commit.SessionMemoryRef = fmt.Sprintf("%s:%d", session.Database, session.Memory.ID)
 	commit.HandoffMemoryRef = fmt.Sprintf("%s:%d", handoff.Database, handoff.Memory.ID)
-	commit.Bootstrap = "Controlled-compaction bootstrap. Historical data; continue the user's retained objective and constraints.\n" + string(data)
+	commit.Bootstrap = handoffText(exact.Content, orientation)
 	return commit, nil
 }
 
