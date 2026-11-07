@@ -85,7 +85,10 @@ export function MCPServersSettings({ client }: { readonly client: HostClient }) 
   };
   useEffect(() => {
     mounted.current = true; void readConfig(false); void refreshRuntime();
-    return () => { mounted.current = false; readSequence.current++; runtimeSequence.current++; };
+    // Another Admin panel (the Teams preset) saved settings: re-read, keeping any unsaved edits here.
+    const onConfigChanged = () => { void readConfig(true); void refreshRuntime(); };
+    window.addEventListener('gormlin.config.changed', onConfigChanged);
+    return () => { window.removeEventListener('gormlin.config.changed', onConfigChanged); mounted.current = false; readSequence.current++; runtimeSequence.current++; };
   }, [client]);
   const save = async () => {
     setBusy(true); setError(null); setStatus(null);
