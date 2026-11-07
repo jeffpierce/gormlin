@@ -39,10 +39,14 @@ func (s *Store) observeCommandJobs(_ context.Context, activity seam.CommandJobAc
 		if count > maxGlobalWorkCandidates {
 			return 0, 0, 0, fmt.Errorf("global work command-job read exceeded bound %d", maxGlobalWorkCandidates)
 		}
-		var record seam.JobRecord
-		if err := json.Unmarshal(job.Body, &record); err != nil {
+		// A command job file's body is {"record": JobRecord, ...} (internal/jobs body), not the record itself.
+		var wrapped struct {
+			Record seam.JobRecord `json:"record"`
+		}
+		if err := json.Unmarshal(job.Body, &wrapped); err != nil {
 			return 0, 0, 0, fmt.Errorf("global work command-job %s record is invalid: %w", job.ID, err)
 		}
+		record := wrapped.Record
 		var live *seam.CommandJobActivity
 		for i := range activity.Jobs {
 			item := &activity.Jobs[i]
