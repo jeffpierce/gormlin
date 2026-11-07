@@ -34,7 +34,7 @@ function StuckRunCard({ client, run, onOpenRun, onStopRun, stopping, error }: { 
   return <article className="dagHolds__card" aria-label={`Stuck run: ${run.title || run.run_id}`}>
     <div className="dagRuns__taskHeading"><strong>{run.title || run.run_id}</strong><span>Waiting on you</span></div>
     {tasks?.filter((task) => task.review_hold).map((task) => <ReviewHoldPanel key={task.task_id} client={client} runId={run.run_id} task={task} className="dagRuns__ids" />)}
-    <p>{why}</p>
+    {!tasks?.some((task) => task.review_hold) && <p>{why}</p>}
     {error && <p className="dagRuns__error" role="alert">{error}</p>}
     <div className="dagRuns__actions">
       <button type="button" onClick={() => onOpenRun(run.run_id)}>Open run</button>
