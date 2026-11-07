@@ -26,7 +26,7 @@ export function TopBar({ conversationCount, liveCluster, conversationPicker, onS
         </button>
       )}
       {liveCluster !== undefined ? <div className="gormlinTopBar__liveCluster">{liveCluster}</div> : null}
-      <button type="button" className="gormlinTopBar__search target-size" onClick={onSearch} disabled={onSearch === undefined} aria-label="Search conversation titles" aria-keyshortcuts="Control+K">
+      <button type="button" className="gormlinTopBar__search target-size" onClick={onSearch} disabled={onSearch === undefined} aria-label="Search conversation titles" aria-keyshortcuts="Control+K" title="Search conversation titles (Ctrl K)">
         <svg className="gormlinTopBar__icon" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true" focusable="false"><circle cx="7" cy="7" r="4.4" /><path d="M10.4 10.4L14 14" /></svg>
         <span className="gormlinTopBar__searchLabel">Search conversation titles</span>
         <span className="gormlinTopBar__searchKey">Ctrl K</span>
@@ -34,7 +34,7 @@ export function TopBar({ conversationCount, liveCluster, conversationPicker, onS
       {onHelp !== undefined ? (
         <button type="button" className="gormlinTopBar__help target-size" onClick={onHelp} aria-label="Help" aria-keyshortcuts="F1" title="Help (F1)">
           <svg className="gormlinTopBar__icon" width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true" focusable="false"><circle cx="10" cy="10" r="7.7" /><path d="M7.7 7.9c0-1.4 1-2.3 2.4-2.3s2.3.9 2.3 2.1c0 1.7-2.3 1.8-2.3 3.4M10.1 14.1v.2" /></svg>
-          <span>Help</span>
+          <span className="gormlinTopBar__helpLabel">Help</span>
         </button>
       ) : null}
     </header>

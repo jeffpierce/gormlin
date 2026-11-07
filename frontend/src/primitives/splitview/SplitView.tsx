@@ -271,6 +271,7 @@ export function SplitView({
         aria-disabled={chatCollapsed || undefined}
         tabIndex={chatCollapsed ? -1 : 0}
         onKeyDown={chatCollapsed ? undefined : controls.handleKeyDown}
+        onMouseDown={chatCollapsed ? undefined : (event) => { event.preventDefault(); event.currentTarget.focus(); window.getSelection()?.removeAllRanges(); }}
         onPointerDown={chatCollapsed ? undefined : controls.handlePointerDown}
         onPointerMove={chatCollapsed ? undefined : controls.handlePointerMove}
         onPointerUp={chatCollapsed ? undefined : controls.handlePointerUp}

@@ -34,6 +34,20 @@ static cef_rect_t CEF_CALLBACK initial_bounds(cef_window_delegate_t* self,
   return r;
 }
 
+/* The smallest window the UI is laid out for: at 480 DIP wide every control
+ * still fits (frontend narrow-window collapse rules), and the height keeps the
+ * header, a screen's content and the composer usable. Views enforces it on all
+ * three platforms (WM_GETMINMAXINFO, NSWindow contentMinSize, X11 size hints). */
+#define SHIM_VIEWS_MIN_WIDTH 480
+#define SHIM_VIEWS_MIN_HEIGHT 480
+
+static cef_size_t CEF_CALLBACK minimum_size(cef_view_delegate_t* self,
+                                             cef_view_t* view) {
+  cef_size_t s = {SHIM_VIEWS_MIN_WIDTH, SHIM_VIEWS_MIN_HEIGHT};
+  (void)self; (void)view;
+  return s;
+}
+
 static cef_runtime_style_t CEF_CALLBACK window_runtime_style(
     cef_window_delegate_t* self) {
   (void)self;
@@ -241,6 +255,7 @@ int shim_create_shell_window(int x, int y, int width, int height,
   delegate->get_initial_bounds = initial_bounds;
   delegate->get_window_runtime_style = window_runtime_style;
   delegate->is_frameless = frameless;
+  delegate->base.base.get_minimum_size = minimum_size;
 #if defined(__APPLE__)
   shim_mac_views_install_window_callbacks(delegate);
 #endif

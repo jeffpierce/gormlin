@@ -217,6 +217,7 @@ export function StageTabBar({
                 type="button"
                 ref={itemProps.ref}
                 id={stageTabDomId(tab)}
+                title={TAB_LABEL[tab]}
                 role="tab"
                 className="stage-tab target-size"
                 aria-selected={selected}

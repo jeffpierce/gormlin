@@ -26,13 +26,13 @@ export interface LiveClusterProps {
 interface ChipProps { readonly count?: number; readonly state: PresentationState; readonly className: string; readonly word?: string; /** What the number counts, in words, for the accessible name and the tooltip. */ readonly counts: string; readonly onOpen?: () => void; }
 
 function ClusterChip({ count, state, className, word = state.word, counts, onOpen }: ChipProps) {
-  const label = count === undefined ? `: count unavailable` : ` `;
+  const label = count === undefined ? `${counts}: count unavailable` : `${count} ${counts}`;
   const body = <>
     <StatusIndicator state={state} inheritColor showWord={false} />
     <span className="gormlinLiveCluster__count">{count ?? 'unread'}</span>
     <span className="gormlinLiveCluster__word">{word}</span>
   </>;
-  if (!onOpen) return <div className={`gormlinLiveCluster__chip ${className}`} role="group" aria-label={label}>{body}</div>;
+  if (!onOpen) return <div className={`gormlinLiveCluster__chip ${className}`} role="group" aria-label={label} title={label}>{body}</div>;
   return <button type="button" className={`gormlinLiveCluster__chip gormlinLiveCluster__chip--action ${className}`} aria-label={`${label}. Opens the Board.`} title={`${label}. Opens the Board.`} onClick={onOpen}>{body}</button>;
 }
 
@@ -61,7 +61,7 @@ function ProblemChip({ problems, error, onOpen }: { readonly problems?: HostProb
     <span className="gormlinLiveCluster__word">{word}</span>
     {errors > 0 && warnings > 0 ? <span className="gormlinLiveCluster__extra">+{warnings} warn</span> : null}
   </>;
-  if (!onOpen) return <div className={`gormlinLiveCluster__chip ${className}`} role="group" aria-label={label}>{body}</div>;
+  if (!onOpen) return <div className={`gormlinLiveCluster__chip ${className}`} role="group" aria-label={label} title={label}>{body}</div>;
   return <button type="button" className={`gormlinLiveCluster__chip gormlinLiveCluster__chip--action ${className}`} aria-label={label} title={label} onClick={onOpen}>{body}</button>;
 }
 

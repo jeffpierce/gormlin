@@ -197,7 +197,7 @@ export function UsageStrip({
         <span className="usage-strip__divider" aria-hidden="true" />
 
         <Tooltip className="usage-strip__todayTooltip" content={todayHelp}>
-          <span className="usage-strip__today gormlin-focus-ring" role="group" aria-label="Today's usage totals">
+          <span className="usage-strip__today gormlin-focus-ring" role="group" aria-label={`Today's usage totals: ${todayCounts}, ${compactCostText(todayCost)}`}>
             <span aria-hidden="true">Today</span>
             <span className="usage-strip__mono" aria-hidden="true">{todayCounts}</span>
             <span className="usage-strip__cost" aria-hidden="true">{compactCostText(todayCost)}</span>
