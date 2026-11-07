@@ -4,7 +4,6 @@ package defaultbrowser
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"os"
 	"strings"
@@ -75,5 +74,5 @@ func logTool(ctx context.Context, op, desktop, tool string, err error, result st
 		level, cause = slog.LevelWarn, err.Error()
 	}
 	slog.Default().Log(ctx, level, "default browser "+op, "module", "browser", "receipt", true,
-		"desktop", fmt.Sprintf("%q", desktop), "via", tool, "result", result, "error", cause)
+		"desktop", desktop, "via", tool, "result", result, "error", cause)
 }
