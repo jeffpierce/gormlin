@@ -2,11 +2,13 @@ package ms365mcp
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
+	"io/fs"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"sort"
+	"strconv"
 	"sync"
 	"time"
 
@@ -129,12 +131,16 @@ func (m *Manager) signOutLocked(ctx context.Context, op string) (seam.MS365Statu
 	}
 	res := m.runServer(ctx, verifyTimeout, "--logout")
 	if res.err != nil || res.exit != 0 {
-		m.state, m.cause = "error", "sign_out_failed: exit "+itoa(res.exit)+": "+redactLine(lastLine(res.stderr))
+		m.state, m.cause = "error", "sign_out_failed: exit "+strconv.Itoa(res.exit)+": "+redactLine(lastLine(res.stderr))
 		m.log.Warn("ms365 sign-out failed", "module", "mcp.ms365", "operation_id", op, "cause", m.cause)
 		return m.snapshotLocked(), errors.New(m.cause)
 	}
 	for _, name := range []string{m.layout.TokenCache(), m.layout.SelectedAccount()} {
-		_ = os.Remove(name)
+		if err := os.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			m.state, m.cause = "error", "sign_out_incomplete: the server signed out but "+filepath.Base(name)+" could not be removed: "+err.Error()
+			m.log.Warn("ms365 sign-out left a credential file", "module", "mcp.ms365", "operation_id", op, "file", filepath.Base(name), "cause", err.Error())
+			return m.snapshotLocked(), errors.New(m.cause)
+		}
 	}
 	m.state, m.account, m.cause = "signed_out", "", ""
 	m.log.Info("ms365 signed out", "module", "mcp.ms365", "receipt", true, "operation_id", op, "effect", "server cache cleared by the server's --logout")
@@ -164,5 +170,3 @@ func (m *Manager) snapshotLocked() seam.MS365Status {
 	}
 	return status
 }
-
-func itoa(n int) string { b, _ := json.Marshal(n); return string(b) }

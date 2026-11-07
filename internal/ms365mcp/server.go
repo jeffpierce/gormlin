@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -74,7 +75,7 @@ func (m *Manager) refreshLocked(ctx context.Context, op string) {
 	case ok:
 		m.state, m.account, m.cause = "signed_out", "", "session_unusable: "+redactLine(report.Message)
 	default:
-		m.state, m.cause = "error", "verify_failed: exit "+itoa(res.exit)+": "+redactLine(lastLine(res.stderr))
+		m.state, m.cause = "error", "verify_failed: exit "+strconv.Itoa(res.exit)+": "+redactLine(lastLine(res.stderr))
 	}
 	m.log.Info("ms365 verify observed", "module", "mcp.ms365", "receipt", true, "operation_id", op, "state", m.state,
 		"cause", m.cause, "duration_ms", res.duration.Milliseconds(), "account_present", m.account != "")
