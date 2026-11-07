@@ -40,7 +40,7 @@ export function defaultBrowserSummary(state: DefaultBrowserState): string {
   if (state.is_default) return 'Gormlin is your default browser. Links you open in other apps open here, in a new tab.';
   if (!state.registered) return `Gormlin is not registered as a browser yet${state.cause ? ` (${state.cause})` : ''}. Restart Gormlin from its installed location to register it.`;
   const current = state.handler ? ` Your default is currently ${state.handler}.` : '';
-  return `Gormlin is available as a browser but is not your default.${current}`;
+  return `Gormlin is available as a browser but is not your default.${current}${state.cause ? ` Note: ${state.cause}` : ''}`;
 }
 
 /** What the last action did, in plain words; empty for a plain read. */

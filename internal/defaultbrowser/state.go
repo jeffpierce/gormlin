@@ -35,6 +35,9 @@ type Registration struct {
 	Where string
 	// Changed is false when the OS already held exactly this registration.
 	Changed bool
+	// Detail is extra platform evidence for the receipt, e.g. which Exec quoting form
+	// was written on Linux.
+	Detail string
 }
 
 // Outcome words for MakeDefault, shown to the operator and logged.

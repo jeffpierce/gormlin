@@ -68,7 +68,7 @@ func runDefaultBrowserMode(flags cliFlags, stdout, stderr io.Writer) (code int, 
 			fmt.Fprintf(stderr, "gormlin (%T): %v\n", err, err)
 			return exitFailure, true
 		}
-		report = map[string]any{"registered_at": registration.Where, "changed": registration.Changed, "state": defaultbrowser.Read(ctx)}
+		report = map[string]any{"registered_at": registration.Where, "changed": registration.Changed, "detail": registration.Detail, "state": defaultbrowser.Read(ctx)}
 	case "unregister":
 		if err := defaultbrowser.Unregister(); err != nil {
 			fmt.Fprintf(stderr, "gormlin (%T): %v\n", err, err)
@@ -115,5 +115,5 @@ func registerDefaultBrowser(flags cliFlags, launchRoot string, log *slog.Logger)
 	}
 	state := defaultbrowser.Read(context.Background())
 	log.Info("default browser registered", "module", string(seam.ModuleBrowser), "receipt", true,
-		"where", registration.Where, "changed", registration.Changed, "is_default", state.IsDefault, "handler", state.Handler)
+		"where", registration.Where, "detail", registration.Detail, "changed", registration.Changed, "is_default", state.IsDefault, "handler", state.Handler)
 }

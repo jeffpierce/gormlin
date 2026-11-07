@@ -96,7 +96,11 @@ func Register(executable, dataRoot string) (Registration, error) {
 		return Registration{}, fmt.Errorf("defaultbrowser: resolve applications dir: %w", err)
 	}
 	path := filepath.Join(dir, desktopID())
-	out := Registration{Where: path}
+	form := "bare"
+	if strings.HasPrefix(execQuote(executable), "\"") {
+		form = "quoted"
+	}
+	out := Registration{Where: path, Detail: "exec_program_path=" + form}
 	want := []byte(desktopEntry(executable, dataRoot))
 	if have, readErr := os.ReadFile(path); readErr == nil && bytes.Equal(have, want) {
 		return out, nil
@@ -142,10 +146,13 @@ func Read(ctx context.Context) State {
 	if dir, err := applicationsDir(); err == nil {
 		_, statErr := os.Stat(filepath.Join(dir, desktopID()))
 		state.Registered = statErr == nil
+		if state.Registered && quotedExecWithoutDesktop(filepath.Join(dir, desktopID())) {
+			state.Cause = quotedExecNote
+		}
 	}
 	handler, err := currentHandler(ctx)
 	if err != nil {
-		state.Cause = err.Error()
+		state.Cause = strings.TrimSpace(state.Cause + " " + err.Error())
 		return state
 	}
 	state.Handler = handler
@@ -201,4 +208,18 @@ func run(ctx context.Context, tool string, args ...string) (string, error) {
 		return "", fmt.Errorf("%s: %w: %s", tool, err, strings.TrimSpace(stderr.String()))
 	}
 	return strings.TrimSpace(stdout.String()), nil
+}
+
+// quotedExecNote is the Admin cause when the written entry has a quoted program
+// path (an install path with a space) and no desktop environment is detected:
+// xdg-open's generic fallback cannot launch that form. Desktop environments
+// that follow the Desktop Entry spec can.
+const quotedExecNote = "exec_path_quoted: the install path contains a space; xdg-open without a desktop environment cannot launch it, so links may not reach Gormlin"
+
+func quotedExecWithoutDesktop(path string) bool {
+	if os.Getenv("XDG_CURRENT_DESKTOP") != "" {
+		return false
+	}
+	have, err := os.ReadFile(path)
+	return err == nil && bytes.Contains(have, []byte("\nExec=\""))
 }
