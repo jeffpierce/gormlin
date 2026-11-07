@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import type { ChildResultLabel } from '../bridge/generated/childResult.gen';
+import { adminErrorText } from '../admin/adminErrorText';
 import { reportActiveUIEvent } from '../diagnostic/uiEvent';
 
 /** Reads a child result's label from the host (ChildResultLabelSchema). */
@@ -38,7 +39,7 @@ export function useChildResultLabel(resultId: string | undefined): { readonly la
     if (source === null || resultId === undefined || labels.has(resultId)) return;
     let live = true;
     read(source, resultId).then((label) => { if (live) setState({ label }); }, (cause: unknown) => {
-      const error = cause instanceof Error ? cause.message : String(cause);
+      const error = adminErrorText(cause, 'The child result label could not be read.');
       if (live) setState({ error });
       reportActiveUIEvent({ level: 'warn', event: 'transcript.child_result_label_unavailable', surface: 'chat', cause: error.slice(0, 200),
         fields: { module: 'shell.transcript', result_id: resultId, effect: 'card_names_agent_by_id' } });

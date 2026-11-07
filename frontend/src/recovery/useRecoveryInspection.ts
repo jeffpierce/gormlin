@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { adminErrorText } from '../admin/adminErrorText';
 import type { HostReady } from '../bridge/client';
 import type { ComposerOperation } from '../shell/composerTypes';
 import type { RecoveryClient } from './recoveryClient';
@@ -117,7 +118,7 @@ export function useRecoveryInspection({ ready, operations, recovery, pauseAuto }
         try {
           await issue(target, undefined, lifetime);
         } catch (cause: unknown) {
-          const message = cause instanceof Error ? cause.message : 'Recovery inspection failed.';
+          const message = adminErrorText(cause, 'Recovery inspection failed.');
           if (mountedRef.current && snapshotRef.current?.key === target.key
             && lifetimeRef.current === lifetime) setError(message);
         }

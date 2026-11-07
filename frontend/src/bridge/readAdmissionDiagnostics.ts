@@ -12,7 +12,7 @@ interface Window {
   maxAge: number;
   reportedFailures: Set<string>;
 }
-const counts = (): Counts => ({ queued: 0, started: 0, completed: 0, queue_full: 0, expired: 0, unavailable: 0 });
+const counts = (): Counts => ({ queued: 0, parked: 0, started: 0, completed: 0, queue_full: 0, expired: 0, unavailable: 0 });
 const failed = (event: ReadAdmissionEvent): boolean => ['queue_full', 'expired', 'unavailable'].includes(event.reason);
 // A background poll that waited too long is back-pressure: the panel keeps its last observed state and the next
 // poll replaces it. A lost foreground read, or a host that cannot be reached, is a failure an operator acts on.
@@ -33,7 +33,7 @@ export function createReadAdmissionDiagnostics(report: (event: UIEventInput) => 
       const refused = window.counts.queue_full + window.counts.expired + window.counts.unavailable;
       // A clean window posts nothing: the host's poll debug module already records each read, and a summary event
       // every 5 s per lane was itself a steady bridge write on an idle window.
-      if (refused === 0) continue;
+      if (refused === 0 && window.counts.parked === 0) continue;
       // Only an actionable refusal is a warning; background back-pressure is info.
       report({ level: errors > 0 ? 'warn' : 'info', event: 'bridge.read_admission.summary', surface: 'shell', fields: {
         lane, ...window.counts, high_inflight: window.highInflight, high_waiting: window.highWaiting,

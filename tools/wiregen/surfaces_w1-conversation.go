@@ -26,8 +26,8 @@ func init() {
 		Surface{
 			Name:    "childResult",
 			Pkg:     seamPkg,
-			Roots:   []string{"ChildResultReadRequest", "ChildResultObservation", "ChildResultNavigation", "ChildResultCaptureRefusalPage", "ChildResultInput", "ChildResultLabel"},
-			Schemas: []string{"ChildResultObservationSchema", "ChildResultNavigationSchema", "ChildResultCaptureRefusalSchema", "ChildResultLabelSchema", "ChildResultInputSchema", "ChildResultDeliveryShape"},
+			Roots:   []string{"ChildResultReadRequest", "ChildResultObservation", "ChildResultNavigation", "ChildResultCaptureRefusalPage", "ChildResultInput", "ChildResultLabel", "ChildResultLabelsRequest", "ChildResultLabelsReply"},
+			Schemas: []string{"ChildResultObservationSchema", "ChildResultNavigationSchema", "ChildResultCaptureRefusalSchema", "ChildResultLabelSchema", "ChildResultLabelsSchema", "ChildResultInputSchema", "ChildResultDeliveryShape"},
 			Open:    []string{"OpaqueID"},
 		},
 		Surface{

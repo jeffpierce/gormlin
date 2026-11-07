@@ -1,5 +1,7 @@
-import { ChildResultCaptureRefusalSchema, ChildResultLabelSchema, ChildResultNavigationSchema, ChildResultObservationSchema } from './generated/childResult.gen';
+import { ChildResultCaptureRefusalSchema, ChildResultNavigationSchema, ChildResultObservationSchema } from './generated/childResult.gen';
 import type { ChildResultCaptureRefusalPage, ChildResultLabel, ChildResultNavigation, ChildResultObservation } from './generated/childResult.gen';
+
+import { createChildResultLabelBatcher } from './childResultLabelBatch';
 
 type Request = (kind: string, schema: string, payload: Record<string, unknown>, schemas: readonly string[], deadlineMs?: number) => Promise<unknown>;
 
@@ -19,6 +21,7 @@ export interface ChildResultClient {
 // Replies come from Gormlin's own host and are typed by the generated wire
 // layer; the host validates every request field (see route_child_result.go).
 export function childResultRequests(request: Request): ChildResultClient {
+  const readLabel = createChildResultLabelBatcher(request);
   return {
     readChildResultObservation: async (resultId) =>
       await request('query', ChildResultObservationSchema, { result_id: resultId }, [ChildResultObservationSchema]) as ChildResultObservation,
@@ -26,7 +29,6 @@ export function childResultRequests(request: Request): ChildResultClient {
       await request('query', ChildResultNavigationSchema, { result_id: payload.result_id, parent_conversation_id: payload.parent_conversation_id, parent_message_id: payload.parent_message_id }, [ChildResultNavigationSchema]) as ChildResultNavigation,
     readChildResultCaptureRefusals: async (parentConversationId, afterSequence = 0, limit = 100) =>
       await request('query', ChildResultCaptureRefusalSchema, { parent_conversation_id: parentConversationId, after_sequence: afterSequence, limit }, [ChildResultCaptureRefusalSchema]) as ChildResultCaptureRefusalPage,
-    readChildResultLabel: async (resultId) =>
-      await request('query', ChildResultLabelSchema, { result_id: resultId }, [ChildResultLabelSchema]) as ChildResultLabel,
+    readChildResultLabel: readLabel,
   };
 }
