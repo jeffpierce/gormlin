@@ -25,6 +25,11 @@ func (s *Store) changed(kind string) {
 		return
 	}
 	box.sink.Changed(seam.StateTopicJobs, seam.StateScopeGlobal, 0)
+	if kind == "command" || kind == "dag" || kind == "" {
+		// The host-wide work count reads running command-job files and DAG holds. A job settling writes no
+		// conversation line, so without this the header chip kept its last count until some conversation wrote.
+		box.sink.Changed(seam.StateTopicGlobalWork, seam.StateScopeGlobal, 0)
+	}
 	if kind == "dag" || kind == "" {
 		// DAG runs and holds are job files of this kind (internal/dag persists every run through here).
 		box.sink.Changed(seam.StateTopicDAG, seam.StateScopeGlobal, 0)
