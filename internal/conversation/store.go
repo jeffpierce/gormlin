@@ -43,6 +43,7 @@ type Store struct {
 	inboxSourcePolicy          InboxSourcePolicy
 	currentEndpoint            *seam.SurfaceEndpoint
 	globalWorkMu               sync.Mutex
+	globalWorkJobReasons       string
 	globalWorkDiagnostic       string
 	transcriptFiles            *TranscriptFiles
 	browserLibrary             *browserlibrary.Store
