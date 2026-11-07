@@ -18,11 +18,11 @@ type GoalJobTag struct {
 	PrincipalID     OpaqueID
 	StandingAgentID OpaqueID
 	// OperationID and ToolCallID are the accepted tool call that asked.
-	OperationID      OpaqueID
-	ToolCallID       OpaqueID
+	OperationID OpaqueID
+	ToolCallID  OpaqueID
 	// Actor is GoalActorOperator when the operator tagged from the Jobs surface;
 	// empty is the agent tool. The operator has no tool call, so ToolCallID is empty.
-	Actor GoalActor
+	Actor            GoalActor
 	ObservedRevision uint64
 }
 
