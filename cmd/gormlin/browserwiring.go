@@ -158,6 +158,9 @@ func (b *browserWiring) fanout(ctx context.Context, host *cef.Host) {
 				return
 			}
 			if shellHandle, hasShell := b.sh.CEFShellHandle(); hasShell && ev.Handle == shellHandle {
+				if ev.Kind == cef.EventKeyboard {
+					b.logShellKeyboard(ev)
+				}
 				continue
 			}
 			if ev.Kind == cef.EventRenderGone {

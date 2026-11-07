@@ -1,6 +1,13 @@
-/** True while keyboard focus is inside the browser surface (the chrome or its panels), not the page. */
+/**
+ * True while keyboard focus is inside the browser surface (the chrome or its panels), not the page.
+ * A click on blank chrome (the empty tab-bar area) leaves focus on the document body; with the Browser
+ * panel mounted that is still the browser's, so its chords must not be lost there.
+ */
 export function browserHasFocus(): boolean {
   const active = document.activeElement;
+  if (active === null || active === document.body || active === document.documentElement) {
+    return document.querySelector('.browser-surface, .stage__panel--browser') !== null;
+  }
   return active instanceof Element && active.closest('.browser-surface, .stage__panel--browser') !== null;
 }
 

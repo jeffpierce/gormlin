@@ -111,6 +111,8 @@ func (b *browserWiring) routeKeyboardShortcut(ev cef.Event) {
 		return
 	}
 	if action == "stop_loading" && !b.activeTabLoading() {
+		b.log.Debug("browser keyboard chord not acted on", "module", "browser", "handle", ev.Handle,
+			"key", key, "action", action, "cause", "page_not_loading")
 		return // Esc on an idle page is the page's key, not a browser event
 	}
 	receipt := bridge.BrowserKeyboardShortcut{ReceiptID: string(seam.NewOpaqueID()), Key: key, Action: action, Outcome: "rejected"}
