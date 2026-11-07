@@ -96,8 +96,10 @@ function autoOption(base: AutoBase | null, read: AutoRead | undefined, view: Pro
   }
   const poolEffort = auto.pool.members.map((member) => member.effort ?? '');
   // The host's sentence names the decision model and why it is the active one; without it, name the model here.
+  // Loaded, the host's sentence already gives the memory it holds, so only say that it stays loaded.
   const decision = auto.decider.selection_why ? `${auto.decider.selection_why} ` : `Decision model: ${auto.decider.model}. `;
-  return { ...row, poolEffort, modelNote: `Chooses a model for each message: a level (0 to 3) is decided, then the cheapest model at or above it runs, cache counted. Levels: ${levelText(auto)}. ${decision}${residencyText(auto.decider)}` };
+  const residency = auto.decider.selection_why && auto.decider.resident_bytes ? 'It stays loaded in Ollama.' : residencyText(auto.decider);
+  return { ...row, poolEffort, modelNote: `Chooses a model for each message: a level (0 to 3) is decided, then the cheapest model at or above it runs, cache counted. Levels: ${levelText(auto)}. ${decision}${residency}` };
 }
 
 /** The chat menu's Auto rows, one per account route (autoBases). The host builds each (routing.Pools.Auto) from that
