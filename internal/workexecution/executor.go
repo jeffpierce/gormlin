@@ -237,11 +237,17 @@ func (e *Executor) reconcile(ctx context.Context) (err error) {
 // folder (archived, or deleted) instead of holding it with a WARN every retry. The work waits quietly
 // (one receipt per origin, a one-minute recheck) and resumes by itself if the conversation comes back.
 func (e *Executor) parkMissingParent(ctx context.Context, enrollment seam.WorkExecutionEnrollment, err error) bool {
-	if !conversationMissing(err) || errorStage(err) != "read_parent_coordinate" {
+	if stage := errorStage(err); !conversationMissing(err) || (stage != "read_parent_coordinate" && stage != "open_producer") {
 		return false
 	}
 	origin := enrollment.Command.WorkOriginID
 	e.hold(origin, err)
+	waiting := e.store.ChildOriginWaiting(origin)
+	if waiting == 0 {
+		// Everything this child had to deliver reached its parent before the conversation left the active
+		// folder: nothing is owed, so nothing is logged.
+		return true
+	}
 	e.mu.Lock()
 	_, seen := e.parked[string(origin)]
 	if !seen {
@@ -257,7 +263,7 @@ func (e *Executor) parkMissingParent(ctx context.Context, enrollment seam.WorkEx
 			state = "archived"
 		}
 		e.log.Info("enrolled work parked: its parent conversation is not active", "receipt", true, "work_origin_id", safeID(origin),
-			"parent_conversation_id", safeID(enrollment.Producer.ConversationID), "parent_state", state,
+			"parent_conversation_id", safeID(enrollment.Producer.ConversationID), "parent_state", state, "waiting", waiting,
 			"cause", boundedError(err),
 			"effect", "nothing is delivered to it; rechecked about once a minute (a few in-memory reads and one file lookup) and resumes if the conversation is active again")
 	}

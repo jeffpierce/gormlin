@@ -110,6 +110,35 @@ func (s *Store) ChildResultSettled(id seam.OpaqueID) bool {
 	return quiet
 }
 
+// ChildOriginWaiting counts what a child origin still has to deliver to its parent: captured results that are
+// not published or quiet, plus one while its job is still running or held. Zero means nothing is waiting, so a
+// parent that cannot be read costs the origin nothing.
+func (s *Store) ChildOriginWaiting(origin seam.OpaqueID) int {
+	st, err := s.children()
+	if err != nil {
+		return 1
+	}
+	waiting := 0
+	st.mu.Lock()
+	for _, obs := range st.results {
+		if obs.ChildWorkOriginID != origin || obs.Source.Kind == childSourceNativeAbandon || obs.Source.Kind == childSourceOrdinaryAbandon {
+			continue
+		}
+		if _, ok := st.published[obs.ResultID]; ok {
+			continue
+		}
+		if _, ok := st.quiet[obs.ResultID]; ok {
+			continue
+		}
+		waiting++
+	}
+	st.mu.Unlock()
+	if job, readErr := s.homes.Jobs.Read(string(origin)); readErr != nil || job.State == jobfiles.StateRunning || job.State == jobfiles.StateHeld {
+		waiting++
+	}
+	return waiting
+}
+
 // parentHoldsChildResult reads the parent's transcript for the committed inbox
 // item the result's publication would have carried.
 func (s *Store) parentHoldsChildResult(ctx context.Context, adm seam.ChildAdmission, result seam.OpaqueID) (string, error) {
