@@ -106,3 +106,32 @@ func (h *Host) RespondJSDialog(dialogID uint64, accept bool, text string) error 
 // ErrJSDialogGone is returned when the dialog was already resolved; kept as a
 // sentinel for errors.Is at the wiring layer.
 var ErrJSDialogGone = errors.New("cef: page JavaScript dialog is no longer pending")
+
+// PageFocusOwner reports who holds native keyboard focus for a page tab and, when
+// release is set, moves it from the page view to the shell (Linux X focus; other
+// platforms report "unavailable"). The names are receipt vocabulary.
+func (h *Host) PageFocusOwner(handle Handle, release bool) (before, after string, err error) {
+	err = h.Do(func() error {
+		rel := C.int(0)
+		if release {
+			rel = 1
+		}
+		r := int(C.shim_linux_page_focus(C.int(handle), rel))
+		switch {
+		case r < 0:
+			before, after = "unavailable", "unavailable"
+		default:
+			before, after = "shell_or_other", "shell_or_other"
+			if r&1 != 0 {
+				before = "page_view"
+			}
+			if !release {
+				after = before
+			} else if r&2 != 0 {
+				after = "page_view"
+			}
+		}
+		return nil
+	})
+	return before, after, err
+}

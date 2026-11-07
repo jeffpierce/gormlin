@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
 import type { BrowserControlAction, BrowserControlOptions } from './browserSchemas';
 import type { BrowserJSDialog as JSDialog, BrowserTab } from './browserClient';
+import { watchDialogKeys } from './browserJSDialogReceipt';
 import './BrowserJSDialog.css';
 
 export interface BrowserJSDialogProps {
@@ -57,8 +58,9 @@ function DialogBox({ dialog, disabled, onAction }: { readonly dialog: JSDialog; 
   useEffect(() => {
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     if (dialog.kind === 'prompt' && inputRef.current !== null) { inputRef.current.focus(); inputRef.current.select(); } else okRef.current?.focus();
-    return () => { if (previous !== null && previous.isConnected) previous.focus(); };
-  }, [dialog.kind]);
+    const stop = watchDialogKeys(dialog.id, dialog.kind, (node) => node !== null && ref.current?.contains(node) === true);
+    return () => { stop(); if (previous !== null && previous.isConnected) previous.focus(); };
+  }, [dialog.id, dialog.kind]);
   const answer = (accept: boolean): void => {
     if (locked) return;
     setSent(true);

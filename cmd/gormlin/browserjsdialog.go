@@ -98,7 +98,7 @@ func (b *browserWiring) observeJSDialog(ev cef.Event) {
 	}
 	b.postState()
 	if active {
-		go b.focusShellForDialog(req.DialogID)
+		go b.focusShellForDialog(req.DialogID, ev.Handle)
 	}
 }
 
@@ -106,8 +106,8 @@ func (b *browserWiring) observeJSDialog(ev cef.Event) {
 // shell so Esc, Enter and Tab reach the dialog. A link click that raised a
 // beforeunload dialog moves native focus back to the page just after, so the
 // handoff repeats once while the dialog is still waiting.
-func (b *browserWiring) focusShellForDialog(id uint64) {
-	if b.focusAddress == nil {
+func (b *browserWiring) focusShellForDialog(id uint64, handle cef.Handle) {
+	if b.focusAddress == nil || b.adapter == nil {
 		return
 	}
 	for attempt := 0; attempt < 2; attempt++ {
@@ -123,9 +123,14 @@ func (b *browserWiring) focusShellForDialog(id uint64) {
 		if !waiting {
 			return
 		}
+		// A click in the page leaves CEF focus (and sometimes X focus) on the page view, so
+		// blur it first, then give the shell focus; name who held X focus before and after.
+		before, after, ferr := b.adapter.host.PageFocusOwner(handle, true)
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		err := b.focusAddress(ctx)
 		cancel()
+		b.log.Info("browser js dialog focus owner", "module", string(seam.ModuleBrowser), "receipt", true, "dialog_id", id,
+			"attempt", attempt+1, "focus_owner_before", before, "focus_owner_after", after, "shell_focus_error", err, "error", ferr)
 		if err != nil {
 			b.log.Warn("browser js dialog focus handoff failed", "effect", "dialog_keys_may_reach_the_page_view", "module", string(seam.ModuleBrowser),
 				"dialog_id", id, "attempt", attempt+1, "error", err)

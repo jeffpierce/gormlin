@@ -30,6 +30,14 @@ int shim_page_permission_respond(unsigned long long request_id, int decision, in
  * is unknown or already gone. CEF UI thread only. */
 int shim_jsdialog_respond(unsigned long long dialog_id, int accept, const unsigned short* text, int text_len);
 
+/* Linux X keyboard focus of a page tab (shim_linux_focus.c): -1 unavailable, else
+ * bit 0 = the page view held focus, bit 1 = it still does after release. */
+#if defined(__linux__)
+int shim_linux_page_focus(int handle, int release);
+#else
+static inline int shim_linux_page_focus(int handle, int release) { (void)handle; (void)release; return -1; }
+#endif
+
 /* Closes every popup whose opener tab is handle (the tab itself stays).
  * Returns the number of popup closes issued. CEF UI thread only. */
 int shim_popup_close_for_opener(int handle);
