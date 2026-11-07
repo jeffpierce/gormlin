@@ -131,6 +131,9 @@ func (s *Store) RefreshRunEvidence(ctx context.Context, runID seam.OpaqueID) err
 	}
 	if err := s.CaptureRunTranscripts(ctx, runID); dag.TranscriptTargetMoved(err) {
 		s.deferOnMove("transcript:"+string(runID), "run transcript evidence refresh deferred", append([]any{"run_id", runID}, errorAttrs(err)...)...)
+	} else if err != nil && missingConversation(err) {
+		// The run's conversation is gone from the data root (deleted): nothing can be exported, now or later.
+		s.settleOnGone("transcript:"+string(runID), "run transcript evidence not exported: its conversation no longer exists", append([]any{"run_id", runID}, errorAttrs(err)...)...)
 	} else if err != nil {
 		s.warnOnTransition("transcript:"+string(runID), "run transcript evidence refresh incomplete", append([]any{"run_id", runID}, errorAttrs(err)...)...)
 	} else {

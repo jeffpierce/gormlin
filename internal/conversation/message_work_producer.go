@@ -49,8 +49,13 @@ func readMessageWorkResource(ctx context.Context, operationID seam.OpaqueID) (id
 		return identity, accepted, err
 	}
 	var root ConversationRoot
-	if _, err = files.ReadFact(ctx, in.ConversationID, factRoot, &root); err != nil {
+	found, err := files.ReadFact(ctx, in.ConversationID, factRoot, &root)
+	if err != nil {
 		return identity, accepted, err
+	}
+	if !found {
+		// Archived or deleted since the turn: say so, not "invalid capability" from an empty owner.
+		return identity, accepted, catalogError(seam.CodeConversationMissing, "message_producer_conversation_missing", "The parent conversation has no saved owner.")
 	}
 	standing := seam.OpaqueID(root.StandingAgentID)
 	identity = seam.WorkProducerIdentity{Kind: MessageWorkProducerKind, ResourceID: operationID, PrincipalID: principal, StandingAgentID: standing, ConversationID: conversationID}

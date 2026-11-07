@@ -1,8 +1,11 @@
 package runartifacts
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // warnOnTransition logs a degraded-evidence condition that re-observes on every
@@ -20,4 +23,16 @@ func (s *Store) warnOnTransition(key, message string, attrs ...any) {
 func (s *Store) deferOnMove(key, message string, attrs ...any) {
 	attrs = append(attrs, "receipt", true, "effect", "exported by the next evidence refresh, which re-reads the moved coordinate")
 	s.noted.Fail(s.log, slog.LevelInfo, key, fmt.Sprint(attrs...), message, attrs...)
+}
+
+// settleOnGone records, once per episode, evidence that cannot be exported because its conversation no longer
+// exists. It is a receipt, not a degradation: no later refresh can change it.
+func (s *Store) settleOnGone(key, message string, attrs ...any) {
+	attrs = append(attrs, "receipt", true, "effect", "no transcript evidence for this run's deleted conversation")
+	s.noted.Fail(s.log, slog.LevelInfo, key, fmt.Sprint(attrs...), message, attrs...)
+}
+
+func missingConversation(err error) bool {
+	var typed seam.TypedError
+	return errors.As(err, &typed) && typed.Code == seam.CodeConversationMissing
 }
