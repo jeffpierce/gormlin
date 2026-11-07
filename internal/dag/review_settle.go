@@ -112,7 +112,7 @@ func (s *Store) advanceReviews(ctx context.Context, producer *conversation.WorkP
 		reviews bool
 	}
 	var steps []step
-	_ = s.read(runID, func(r *runDoc) error {
+	if err := s.read(runID, func(r *runDoc) error {
 		if r.StopRequested {
 			return nil
 		}
@@ -131,7 +131,11 @@ func (s *Store) advanceReviews(ctx context.Context, producer *conversation.WorkP
 			}
 		}
 		return nil
-	})
+	}); err != nil {
+		s.log.Warn("DAG review steps not read", "module", "dag", "run_id", runID, "cause", diagnosticCause(err),
+			"effect", "escalations ordered by reviewers wait for the next reconcile")
+		return
+	}
 	for _, st := range steps {
 		if _, err := s.admitTask(ctx, producer, runID, st.task, true); err != nil {
 			s.log.Info("DAG review step refused", "module", "dag", "run_id", runID, "task_id", st.task, "reviewer_rerun", st.reviews, "cause", diagnosticCause(err))
@@ -145,7 +149,7 @@ func (s *Store) advanceReviews(ctx context.Context, producer *conversation.WorkP
 
 // holdAfterRefusal holds a task whose ordered escalation can never be admitted.
 func (s *Store) holdAfterRefusal(runID, taskID seam.OpaqueID) {
-	_ = s.mutate(runID, func(r *runDoc) error {
+	if err := s.mutate(runID, func(r *runDoc) error {
 		x := r.task(taskID)
 		if x == nil || x.Pending == nil {
 			return errNoChange
@@ -159,5 +163,8 @@ func (s *Store) holdAfterRefusal(runID, taskID seam.OpaqueID) {
 		refreshRunState(r)
 		r.touch()
 		return nil
-	})
+	}); err != nil {
+		s.log.Warn("DAG review hold not written", "module", "dag", "run_id", runID, "task_id", taskID, "receipt", true,
+			"cause", diagnosticCause(err), "effect", "the task's escalation can never be admitted but it is not held yet; the next reconcile retries the hold")
+	}
 }
