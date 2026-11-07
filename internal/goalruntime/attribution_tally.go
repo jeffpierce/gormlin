@@ -12,6 +12,8 @@ type AttributionRecoveryCounts struct {
 	NoUsageAttempts   int `json:"no_usage_attempts"`
 	Incomplete        int `json:"incomplete"`
 	Conflict          int `json:"conflict"`
+	// NotAttributable counts the children recovery could not attribute, by cause.
+	NotAttributable map[string]int `json:"not_attributable,omitempty"`
 }
 
 type attributionTally struct {
@@ -38,6 +40,15 @@ func (t *attributionTally) add(f func(*AttributionRecoveryCounts)) {
 	t.mu.Unlock()
 }
 
+func (t *attributionTally) notAttributable(reason string) {
+	t.mu.Lock()
+	if t.pass.NotAttributable == nil {
+		t.pass.NotAttributable = map[string]int{}
+	}
+	t.pass.NotAttributable[reason]++
+	t.mu.Unlock()
+}
+
 func (t *attributionTally) attributed(changed bool) {
 	t.mu.Lock()
 	if changed {
@@ -53,6 +64,12 @@ func (t *attributionTally) counts() AttributionRecoveryCounts {
 	defer t.mu.Unlock()
 	c := t.pass
 	c.NewlyAttributed = t.newly
+	if t.pass.NotAttributable != nil {
+		c.NotAttributable = make(map[string]int, len(t.pass.NotAttributable))
+		for k, v := range t.pass.NotAttributable {
+			c.NotAttributable[k] = v
+		}
+	}
 	return c
 }
 

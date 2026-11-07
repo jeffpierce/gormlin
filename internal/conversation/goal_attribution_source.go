@@ -15,6 +15,11 @@ func (s *Store) ReadGoalChildAttributionSource(ctx context.Context, parentOperat
 	if parentOperation == "" || childOrigin == "" {
 		return out, fmt.Errorf("conversation: exact parent operation and child origin required")
 	}
+	// A Jobs worker child is proven from its run (see proveChildProducer) whether or not
+	// its parent operation is still live; only a message child needs the live parent.
+	if rec, found, recErr := s.childOrigin(childOrigin); recErr == nil && found && rec.Admission.Producer.Kind == seam.DAGRunWorkProducerKind {
+		return s.readGoalChildAttributionDurable(ctx, parentOperation, childOrigin)
+	}
 	if _, live := dispatchIntentFor(string(parentOperation)); !live {
 		return s.readGoalChildAttributionDurable(ctx, parentOperation, childOrigin)
 	}

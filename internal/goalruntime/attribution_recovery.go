@@ -70,6 +70,7 @@ func (r *Runtime) reconcileChildAttribution(ctx context.Context, candidate seam.
 	r.tally.add(func(c *AttributionRecoveryCounts) { c.Candidates++ })
 	if !candidate.ParentSnapshotValid {
 		r.tally.add(func(c *AttributionRecoveryCounts) { c.Incomplete++ })
+		r.tally.notAttributable("parent_goal_snapshot_unavailable")
 		return r.store.RecordGoalUsageAttributionRepair(ctx, seam.GoalUsageAttributionRepair{Candidate: candidate,
 			Disposition: "incomplete", Cause: "exact parent goal snapshot is unavailable or inconsistent", ObservedAt: time.Now().UTC()})
 	}
@@ -81,14 +82,18 @@ func (r *Runtime) reconcileChildAttribution(ctx context.Context, candidate seam.
 		r.tally.add(func(c *AttributionRecoveryCounts) { c.Incomplete++ })
 		_, recordErr := r.store.RecordGoalUsageAttributionRepair(ctx, seam.GoalUsageAttributionRepair{Candidate: candidate,
 			Disposition: "incomplete", Cause: "canonical child execution evidence is unavailable", ObservedAt: time.Now().UTC()})
+		reason := "child_execution_evidence_unavailable"
 		var typed seam.TypedError
 		if errors.As(err, &typed) && typed.UnderlyingCause.Type != "" {
+			reason = typed.UnderlyingCause.Type
 			err = fmt.Errorf("child %s of parent operation %s: %w (reason %s)", candidate.WorkOriginID, candidate.ParentOperationID, err, typed.UnderlyingCause.Type)
 		}
+		r.tally.notAttributable(reason)
 		return false, errors.Join(err, recordErr)
 	}
 	if candidate.ParentWorkOriginID != "" && source.ParentWorkOriginID != candidate.ParentWorkOriginID {
 		r.tally.add(func(c *AttributionRecoveryCounts) { c.Conflict++ })
+		r.tally.notAttributable("parent_lineage_conflict")
 		return r.store.RecordGoalUsageAttributionRepair(ctx, seam.GoalUsageAttributionRepair{Candidate: candidate, Source: source,
 			Disposition: "conflict", Cause: "parent work-origin lineage differs from the goal snapshot", ObservedAt: time.Now().UTC()})
 	}
@@ -98,6 +103,7 @@ func (r *Runtime) reconcileChildAttribution(ctx context.Context, candidate seam.
 	}
 	if len(attempts) == 0 {
 		r.tally.add(func(c *AttributionRecoveryCounts) { c.NoUsageAttempts++ })
+		r.tally.notAttributable("no_usage_attempts")
 		return r.store.RecordGoalUsageAttributionRepair(ctx, seam.GoalUsageAttributionRepair{Candidate: candidate, Source: source,
 			Disposition: "no_usage_attempts", Cause: "canonical operation has no retained usage attempts", ObservedAt: time.Now().UTC()})
 	}
