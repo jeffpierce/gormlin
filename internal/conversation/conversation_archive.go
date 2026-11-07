@@ -53,6 +53,9 @@ func (s *Store) refuseBusyOrStanding(ctx context.Context, id seam.OpaqueID, acti
 				fmt.Sprintf("This conversation started the Jobs run %q (%s)%s, which has not finished, so it cannot be %s. Stop the run or let it finish first.", title, runs[0].State, more, action))
 		}
 	}
+	if items := s.unfinishedWorkOf(ctx, id); len(items) > 0 {
+		return catalogError(seam.CodeConversationBusy, "has_unfinished_work", unfinishedWorkRefusal(items, action))
+	}
 	agents, err := hub.agentsRoutedTo(id)
 	if err != nil {
 		return err
