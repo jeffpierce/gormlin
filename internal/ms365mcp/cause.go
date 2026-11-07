@@ -40,5 +40,5 @@ func signInCause(res childResult) string {
 	case strings.Contains(lower, "timeout") || strings.Contains(lower, "timed out"):
 		return "sign_in_timeout: no sign-in completed in the browser in time"
 	}
-	return fmt.Sprintf("sign_in_failed: exit %d: %s", res.exit, redactLine(lastLine(res.stderr+"\n"+res.stdout)))
+	return fmt.Sprintf("sign_in_failed: exit %d: %s", res.exit, redactLine(lastLine(res.stderr+"\n"+res.stdout))) + res.overflowNote()
 }

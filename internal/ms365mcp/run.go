@@ -35,17 +35,27 @@ func helperEnv(extra ...string) []string {
 	return append(out, extra...)
 }
 
-type capped struct{ buf bytes.Buffer }
+// capped keeps the first maxCaptured bytes of a helper stream and records when it had to drop the rest, so a
+// cause built from the capture can say it is partial (implementation directive 7: report a reached bound).
+type capped struct {
+	buf  bytes.Buffer
+	over bool
+}
 
 func (c *capped) Write(p []byte) (int, error) {
-	if room := maxCaptured - c.buf.Len(); room > 0 {
+	room := maxCaptured - c.buf.Len()
+	if room > 0 {
 		c.buf.Write(p[:min(len(p), room)])
+	}
+	if len(p) > max(room, 0) {
+		c.over = true
 	}
 	return len(p), nil
 }
 
 type childResult struct {
 	stdout, stderr string
+	truncated      bool // either stream passed maxCaptured; the capture is its first maxCaptured bytes
 	exit           int
 	duration       time.Duration
 	err            error // start failure or context end; nil when the process exited
@@ -60,7 +70,7 @@ func runChild(ctx context.Context, dir, executable string, args []string, env []
 	hide(command)
 	started := time.Now()
 	err := command.Run()
-	result := childResult{stdout: out.buf.String(), stderr: errOut.buf.String(), duration: time.Since(started)}
+	result := childResult{stdout: out.buf.String(), stderr: errOut.buf.String(), duration: time.Since(started), truncated: out.over || errOut.over}
 	if err != nil {
 		if exit := exitCode(err); exit >= 0 {
 			result.exit = exit
@@ -92,4 +102,12 @@ func redactLine(text string) string {
 func lastLine(text string) string {
 	lines := strings.Split(strings.TrimSpace(text), "\n")
 	return lines[len(lines)-1]
+}
+
+// overflowNote is appended to a cause built from the capture when a stream passed maxCaptured.
+func (r childResult) overflowNote() string {
+	if !r.truncated {
+		return ""
+	}
+	return " (helper output exceeded 64 KiB; this cause comes from its first 64 KiB)"
 }
