@@ -75,7 +75,7 @@ func (m *Manager) refreshLocked(ctx context.Context, op string) {
 	case ok:
 		m.state, m.account, m.cause = "signed_out", "", "session_unusable: "+redactLine(report.Message)
 	default:
-		m.state, m.cause = "error", "verify_failed: exit "+strconv.Itoa(res.exit)+": "+redactLine(lastLine(res.stderr))
+		m.state, m.cause = "error", "verify_failed: exit "+strconv.Itoa(res.exit)+": "+redactLine(lastLine(res.stderr))+res.overflowNote()
 	}
 	m.log.Info("ms365 verify observed", "module", "mcp.ms365", "receipt", true, "operation_id", op, "state", m.state,
 		"cause", m.cause, "duration_ms", res.duration.Milliseconds(), "account_present", m.account != "")
@@ -86,10 +86,26 @@ func (m *Manager) loadScopesLocked(ctx context.Context) {
 	var out struct {
 		Permissions []string `json:"permissions"`
 	}
-	if res.err == nil && json.Unmarshal([]byte(res.stdout), &out) == nil {
-		sort.Strings(out.Permissions)
-		m.scopes = out.Permissions
+	// The scope list feeds the panel's tenant checklist; a failed read is reported, never left as an empty list
+	// that looks like "the server asks for nothing".
+	var cause string
+	switch {
+	case res.err != nil:
+		cause = res.err.Error()
+	case res.exit != 0:
+		cause = "exit " + strconv.Itoa(res.exit) + ": " + redactLine(lastLine(res.stderr))
+	default:
+		if err := json.Unmarshal([]byte(res.stdout), &out); err != nil {
+			cause = "unreadable permissions list: " + err.Error()
+		}
 	}
+	if cause != "" {
+		m.log.Warn("ms365 permissions not read", "module", "mcp.ms365", "cause", cause+res.overflowNote(),
+			"effect", "the panel lists no scopes until the next status read")
+		return
+	}
+	sort.Strings(out.Permissions)
+	m.scopes = out.Permissions
 }
 
 // signInLocked starts the helper that opens the system browser and returns

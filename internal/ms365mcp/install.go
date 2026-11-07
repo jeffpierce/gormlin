@@ -55,7 +55,7 @@ func (l Layout) install(ctx context.Context, log *slog.Logger, op string, tc too
 	res := runChild(ictx, l.Pkg, tc.npm, []string{"ci", "--ignore-scripts", "--no-audit", "--no-fund", "--loglevel=error"},
 		helperEnv("npm_config_update_notifier=false"))
 	if res.err != nil || res.exit != 0 {
-		cause := fmt.Sprintf("npm_ci_failed: exit %d: %s", res.exit, redactLine(lastLine(res.stderr)))
+		cause := fmt.Sprintf("npm_ci_failed: exit %d: %s", res.exit, redactLine(lastLine(res.stderr))) + res.overflowNote()
 		if res.err != nil {
 			cause = "npm_ci_failed: " + res.err.Error()
 		}
