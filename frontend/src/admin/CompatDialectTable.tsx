@@ -13,8 +13,8 @@ export function CompatDialectTable({ dialect, caption }: { readonly dialect: rea
       return <tr key={row.name} className={changed ? 'compatHost__changed' : undefined}>
         <th scope="row">{DIALECT_FIELD_WORDS[row.name]}</th>
         <td>{cell.state}</td>
-        <td>{cell.value || '-'}</td>
-        <td>{row.previous ? <>{row.previous}{changed ? <span> (changed{disagrees ? ': the host disagrees with the declared value' : ''})</span> : null}</> : '-'}</td>
+        <td>{cell.value || 'none'}</td>
+        <td>{row.previous ? <>{row.previous}{changed ? <span> (changed{disagrees ? ': the host disagrees with the declared value' : ''})</span> : null}</> : 'none recorded'}</td>
       </tr>;
     })}</tbody>
   </table>;

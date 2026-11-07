@@ -3,7 +3,7 @@ import type { BillingReportPageClient } from './billingReportClient';
 import type { BillingSourceView, BillingSummary } from '../bridge/generated/usage.gen';
 import { BillingLineItems } from './BillingLineItems';
 
-const absent = '—';
+const absent = 'no totals reported';
 function utc(value: string): string {
   const instant = new Date(value);
   return Number.isNaN(instant.valueOf()) ? value : instant.toISOString();

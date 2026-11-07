@@ -29,7 +29,7 @@ export const runStateLabel = (state: string): string => {
   return label ?? (state || 'No state');
 };
 
-export const count = (value: number | undefined): string => (value === undefined ? '—' : String(value));
+export const count = (value: number | undefined): string => (value === undefined ? 'not read' : String(value));
 
 export const dateText = (value: string): string => { const date = new Date(value); return Number.isFinite(date.valueOf()) ? date.toLocaleString() : 'date not observed'; };
 

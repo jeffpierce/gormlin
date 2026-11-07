@@ -3,7 +3,7 @@ import type { HostStorageHome } from '../bridge/generated/hostDiagnostics.gen';
 import { observedText } from './diagnosticValues';
 
 function bytes(value: number | undefined): string {
-  if (value === undefined || !Number.isFinite(value)) return '—';
+  if (value === undefined || !Number.isFinite(value)) return 'size not reported';
   const units = ['B', 'KiB', 'MiB', 'GiB'];
   let amount = value; let unit = 0;
   while (amount >= 1024 && unit < units.length - 1) { amount /= 1024; unit += 1; }
@@ -11,7 +11,7 @@ function bytes(value: number | undefined): string {
 }
 
 function when(value: string | undefined): string {
-  if (!value) return '—';
+  if (!value) return 'time not reported';
   const at = new Date(value);
   return Number.isNaN(at.getTime()) ? value : at.toLocaleString();
 }
@@ -41,7 +41,7 @@ export function StorageDiagnosticsPanel({ reply }: { readonly reply: HostDiagnos
     ]} />
     {storage?.journal_error && <p className="diagnostics__error">Journal count unavailable: {storage.journal_error}</p>}
     {homes.length === 0 ? <p>No homes reported.</p> : <ul>{homes.map((row) => <li key={row.name}>
-      <strong>{row.name}</strong> · <code>{row.path || '—'}</code> · {homeState(row)}
+      <strong>{row.name}</strong> · <code>{row.path || 'path not reported'}</code> · {homeState(row)}
     </li>)}</ul>}
     <h3>Settings file (gormlin.json)</h3>
     <p>{observedText(config?.message)}</p>

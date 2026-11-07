@@ -26,6 +26,6 @@ export function DebugModulesPanel({ client, active }: { readonly client: HostCli
       <label><input type="checkbox" checked={all} onChange={(event) => setDraft(event.target.checked ? ['all'] : [])} /> All modules</label>
       {modules.filter((name) => name !== 'all').map((name) => <label key={name}><input type="checkbox" checked={all || draft.includes(name)} disabled={all} onChange={(event) => toggle(name, event.target.checked)} /> {name}</label>)}
     </fieldset>}
-    <footer className="diagnostics__footer"><span className={dirty ? 'diagnostics__dirty diagnostics__dirty--on' : 'diagnostics__dirty'} aria-hidden="true"/><span>{dirty ? `${draft.length} unsaved selection${draft.length === 1 ? '' : 's'}` : `Configuration revision ${config?.revision ?? '—'}`}</span><button type="button" onClick={() => config && setDraft([...config.debug_modules])} disabled={busy || !dirty}>Discard</button><button type="button" onClick={() => void save()} disabled={busy || !dirty}>Save changes</button></footer>
+    <footer className="diagnostics__footer"><span className={dirty ? 'diagnostics__dirty diagnostics__dirty--on' : 'diagnostics__dirty'} aria-hidden="true"/><span>{dirty ? `${draft.length} unsaved selection${draft.length === 1 ? '' : 's'}` : `Configuration revision ${config?.revision ?? 'not read yet'}`}</span><button type="button" onClick={() => config && setDraft([...config.debug_modules])} disabled={busy || !dirty}>Discard</button><button type="button" onClick={() => void save()} disabled={busy || !dirty}>Save changes</button></footer>
   </section>;
 }

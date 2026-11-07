@@ -42,7 +42,7 @@ export function DAGJobsTaskTable({ client, active, run, holds, selectedTaskId, o
     return <Fragment key={task.task_id}>
       <tr className={task.task_id === selectedTaskId ? 'dagJobs__row--selected' : ''}>
         <th scope="row"><button type="button" onClick={() => { onSelectTask(task.task_id); onView('table'); }} aria-pressed={task.task_id === selectedTaskId}><StatusIndicator state={indicator(task.state)} showWord={false} />{task.spec.title || task.spec.key}</button></th>
-        <td>{task.spec.standing_agent_id || '—'}</td>
+        <td>{task.spec.standing_agent_id || 'not set'}</td>
         <td><StatusIndicator state={indicator(task.state)} /></td>
         {target ? <DAGJobsResultCell key={childResultTextKey(target)} client={client} target={target} active={active} /> : <td><span className="dagJobs__muted">no result</span></td>}
         <td className="dagJobs__mono">{elapsedText(attempt?.created_at, task.state, ended)}</td>

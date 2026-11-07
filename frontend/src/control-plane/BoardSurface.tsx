@@ -96,7 +96,7 @@ export function BoardSurface({ active, plane, client, onOpenConversation, onOpen
       <div className="boardSurface__runHeading"><div className="boardSurface__runTitle">{runStatus && <StatusIndicator state={runStatus} showWord={false} />}
         <span className="boardSurface__eyebrow">{run ? RUN_EYEBROW[run.state] ?? 'JOB' : 'JOB'}</span>{run ? <h3>{run.title || run.run_id}</h3> : <h3>No run selected</h3>}</div>
         {run && <><div className="boardSurface__progressLine"><span className="boardSurface__progressTrack" role="progressbar" aria-label="Completed tasks" aria-valuemin={0} aria-valuemax={progress?.total ?? undefined} aria-valuenow={progress?.completed ?? undefined}><span style={{ width: completion === undefined ? '0%' : `${completion}%` }} /></span>
-          <strong>{progress ? `${progress.completed}/${progress.total}` : '—'}</strong>{tally.map(([label, value, state]) => <span className={`boardSurface__tally boardSurface__tally--${state}`} key={label}>{label} {value}</span>)}</div>
+          <strong>{progress ? `${progress.completed}/${progress.total}` : 'no task counts'}</strong>{tally.map(([label, value, state]) => <span className={`boardSurface__tally boardSurface__tally--${state}`} key={label}>{label} {value}</span>)}</div>
           {!runEnded && <button type="button" className="boardSurface__stop" onClick={plane.stopRun} disabled={stopDisabled}
             aria-label={`Stop job: all work in selected run ${run.title || run.run_id}`}>{plane.stopPending ? 'Requesting Stop…' : run.stop_requested ? 'Stop requested' : 'Stop job'}</button>}</>}
         {!run && runPicker}

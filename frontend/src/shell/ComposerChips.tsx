@@ -23,7 +23,7 @@ export interface ComposerChip { readonly label: string; readonly elevated?: bool
 
 function hasChipValue(label: string): boolean {
   const trimmed = label.trim();
-  return trimmed !== '' && trimmed !== '—';
+  return trimmed !== '' && trimmed !== '—' && trimmed !== 'unavailable';
 }
 
 /** Rows rendered per page of the picker; larger catalogs grow by this on Show more. */
@@ -48,7 +48,7 @@ export function ComposerChipView({
   showActivity = false,
 }: ComposerChip & { readonly name: string; readonly showActivity?: boolean }) {
   const hasValue = hasChipValue(label);
-  const displayLabel = hasValue ? label.trim() : '—';
+  const displayLabel = hasValue ? label.trim() : 'unavailable';
   const className = [
     'gormlinComposer__chip',
     `gormlinComposer__chip--${name.toLowerCase()}`,
