@@ -195,14 +195,13 @@ static void place(shim_mac_content_t* r, NSView* sv) {
   if ([g_mirror.view superview] != sv || [[sv subviews] lastObject] != g_mirror.view)
     [sv addSubview:g_mirror.view positioned:NSWindowAbove relativeTo:nil];
   if (!NSEqualRects([g_mirror.view frame], frame)) {
-    [g_mirror.view setFrame:frame];
-    [[g_mirror.view layer] setFrame:[g_mirror.view bounds]];
+    [g_mirror.view setFrame:frame]; /* AppKit places the view's own layer; setting it drew at x=0 (2026-11-07) */
     [g_mirror.flipped setFrame:[g_mirror.view bounds]];
     if (goCefBrowserDebugEnabled()) {
-      char d[160];
-      snprintf(d, sizeof(d), "debug: frame=%.0f,%.0f,%.0fx%.0f context_id=%u geometry_revision=%llu",
-               NSMinX(frame), NSMinY(frame), NSWidth(frame), NSHeight(frame), g_mirror.context,
-               (unsigned long long)r->geometry_revision);
+      CGRect l = [[g_mirror.view layer] frame]; char d[200];
+      snprintf(d, sizeof(d), "debug: frame=%.0f,%.0f,%.0fx%.0f layer_frame=%.0f,%.0f,%.0fx%.0f context_id=%u"
+               " geometry_revision=%llu", NSMinX(frame), NSMinY(frame), NSWidth(frame), NSHeight(frame), l.origin.x,
+               l.origin.y, l.size.width, l.size.height, g_mirror.context, (unsigned long long)r->geometry_revision);
       shim_mac_page_receipt_record("mirror_geometry", r, d);
     }
   }
@@ -238,14 +237,14 @@ void shim_mac_mirror_update(shim_mac_content_t* r) {
   start_recheck();
   g_mirror.unavailable = NULL;
   g_mirror.pending_since = 0;
-  char d[260];
+  char d[320]; CGRect l = [[g_mirror.view layer] frame];
   if (attaching) {
-    snprintf(d, sizeof(d), "context_id=%u source=%s page_window=%ld page_sharing=%lu"
-             " shareable_windows=%d mirror_frame=%.0f,%.0f,%.0fx%.0f holes=%d",
-             context, source, (long)[(NSWindow*)r->window windowNumber],
-             (unsigned long)[(NSWindow*)r->window sharingType], shareable_windows(),
-             NSMinX([g_mirror.view frame]), NSMinY([g_mirror.view frame]),
-             NSWidth([g_mirror.view frame]), NSHeight([g_mirror.view frame]), r->hole_count);
+    snprintf(d, sizeof(d), "context_id=%u source=%s page_window=%ld page_sharing=%lu shareable_windows=%d"
+             " mirror_frame=%.0f,%.0f,%.0fx%.0f layer_frame=%.0f,%.0f,%.0fx%.0f holes=%d", context, source,
+             (long)[(NSWindow*)r->window windowNumber], (unsigned long)[(NSWindow*)r->window sharingType],
+             shareable_windows(), NSMinX([g_mirror.view frame]), NSMinY([g_mirror.view frame]),
+             NSWidth([g_mirror.view frame]), NSHeight([g_mirror.view frame]), l.origin.x, l.origin.y,
+             l.size.width, l.size.height, r->hole_count);
     shim_mac_page_receipt_record("mirror_attached", r, d);
   } else if (context != was) {
     snprintf(d, sizeof(d), "from=%u to=%u source=refresh", was, context);
