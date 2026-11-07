@@ -107,7 +107,7 @@ func (s *Store) newGoal(command seam.GoalCommand, caller seam.GoalCommandContext
 		return nil, refuse(seam.CodeJobInvalid, "goals: goal id is host-minted")
 	}
 	spec := *command.Spec
-	if err := validateSpec(spec, caller.PrincipalID); err != nil {
+	if err := validateSpec(spec, caller.PrincipalID, nil); err != nil {
 		return nil, err
 	}
 	if caller.Actor == seam.GoalActorPrimaryAgent {
@@ -131,7 +131,7 @@ func (s *Store) newGoal(command seam.GoalCommand, caller seam.GoalCommandContext
 
 func (s *Store) applyToExisting(g *goal, command seam.GoalCommand, caller seam.GoalCommandContext) error {
 	if command.Spec != nil {
-		if err := validateSpec(*command.Spec, caller.PrincipalID); err != nil {
+		if err := validateSpec(*command.Spec, caller.PrincipalID, g.body.Spec.Budgets); err != nil {
 			return err
 		}
 		if command.Action == seam.GoalRevise && (command.Spec.Target.StandingAgentID != g.body.Spec.Target.StandingAgentID || command.Spec.Target.Original != g.body.Spec.Target.Original) {

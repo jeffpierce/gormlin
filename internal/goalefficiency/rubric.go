@@ -34,8 +34,11 @@ func validateRubric(c seam.GoalEfficiencyRubricCommand) error {
 		}
 	}
 	if b := c.MoneyBaseline; b != nil {
-		if (b.Kind != "estimated_api_cost" && b.Kind != "actual_billed_cost") || !currencyCode.MatchString(b.Currency) || !validBaseline(b.Value, false) || len(b.EvidenceRefs) == 0 {
-			return fmt.Errorf("money baseline needs an explicit supported kind, ISO currency, positive value, and evidence references")
+		if !seam.GoalBasisSelectable(seam.GoalBudgetBasis(b.Kind)) {
+			return fmt.Errorf("money baseline: %s", seam.GoalBasisRefusal(b.Kind))
+		}
+		if !currencyCode.MatchString(b.Currency) || !validBaseline(b.Value, false) || len(b.EvidenceRefs) == 0 {
+			return fmt.Errorf("money baseline needs an ISO currency, positive value, and evidence references")
 		}
 	}
 	return nil

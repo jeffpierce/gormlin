@@ -16,7 +16,20 @@ import (
 )
 
 const FamilyName = "goals"
-const schema = `{
+// schema is the tool input schema; the budget basis enum is filled from the one
+// list of selectable bases.
+var schema = strings.Replace(schemaTemplate, "%BASES%", basisEnumJSON(), 1)
+
+func basisEnumJSON() string {
+	names := make([]string, len(seam.GoalSelectableBases))
+	for i, b := range seam.GoalSelectableBases {
+		names[i] = string(b)
+	}
+	out, _ := json.Marshal(names)
+	return string(out)
+}
+
+const schemaTemplate = `{
   "type": "object",
   "additionalProperties": false,
   "required": ["action"],
@@ -52,7 +65,7 @@ const schema = `{
           "kind": {"type": "string", "enum": ["elapsed_time", "observed_tokens", "spend"]},
           "limit": {"type": "string"},
           "unit": {"type": "string"},
-          "basis": {"type": "string", "enum": ["estimated_api_cost", "actual_billed_cost"]}
+          "basis": {"type": "string", "enum": %BASES%}
         }
       }
     },
