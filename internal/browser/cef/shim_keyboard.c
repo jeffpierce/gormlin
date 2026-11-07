@@ -105,6 +105,10 @@ static int CEF_CALLBACK on_pre_key_event(cef_keyboard_handler_t* self,
     return 1;
   }
   if (key != 0x4c && key != 0x54 && key != 0x57) return 0;
+  /* The shell's own view keeps L/T/W: the frontend's DOM listener owns them
+   * there (answer-first Ctrl+W, address-field focus) and the host fan-out
+   * does not route shell events, so swallowing them here lost the key. */
+  if (!shim_kind_is_page(shim_slot_get(h)->context_kind)) return 0;
   if ((key == 0x57 || key == 0x4c) && shift) return 0;
   if (is_keyboard_shortcut != NULL) *is_keyboard_shortcut = 1;
   int packed = key | ((event->modifiers & 0xffff) << 16);
