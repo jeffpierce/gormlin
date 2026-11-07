@@ -7,7 +7,7 @@ server named `teams` with `--org-mode --read-only` and only the read tools for
 chats, chat messages, teams, channels and channel messages. Built-in Teams
 tools replace this after 1.0.
 
-Agents see only the 14 read tools. The server's own account tools are hidden from them, so an agent cannot sign you in or out. Signing in and out happens only in Admin, under Integrations, Microsoft Teams.
+Agents see only the 14 read tools. The server's own account tools are hidden from them, so an agent cannot sign you in or out. Signing in and out happens only in Admin, under Integrations, Microsoft Teams. The six account tools (login, logout, verify-login, list-accounts, select-account and remove-account) are dropped from the catalog by the server's `hidden_tools` setting, and a call to one is refused with `tool_hidden`. Admin shows the server with 14 tools.
 
 ## What you need
 
@@ -67,6 +67,8 @@ logs a token or authorization code.
   your user folder can read both files.
 
 ## Failure causes Admin shows
+
+- `npm_not_found` or `node_not_found`: Install could not find Node.js or npm. The panel says which PATH source it searched. On macOS Gormlin looks only after it has captured your login shell's environment, so a Homebrew Node is found. The Install receipt names the npm and node paths and where the PATH came from.
 
 - `AADSTS700016`: the client ID is not registered in that tenant.
 - `AADSTS65001`: admin consent is missing.

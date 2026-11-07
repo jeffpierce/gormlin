@@ -1,6 +1,6 @@
 # Admin: Secure browsing
 
-**Admin > Secure browsing** controls secure tabs in the built-in browser (see [Browser](browser.md)). Secure tabs keep nothing on disk except history and sealed cookies. A single sign-on (SSO) sign-in decides which sites they may open.
+**Admin > Secure browsing** controls secure tabs in the built-in browser (see [Browser](browser.md)). Secure tabs keep nothing on disk except sealed cookies, and history when single sign-on is configured. A single sign-on (SSO) sign-in decides which sites they may open.
 
 Gormlin supports one OpenID Connect sign-in. Microsoft Entra ID is the usual provider.
 

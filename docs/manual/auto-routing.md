@@ -9,10 +9,10 @@ Auto has no rules to write and no fallback. If Tev1 cannot decide, the message i
 ## What you need
 
 - **Ollama 0.40.4 or newer**, running on this machine. Gormlin only talks to the Ollama address set in Admin > General > Memory palace > "Embedding ollama URL" (default `http://localhost:11434`). An address that is not this machine is refused.
-- **The Tev1 model**, tag `tev1:4b-q4_K_M` (2.8 GB download). Gormlin checks that your copy is exactly the build it expects (a pinned digest). A copy of the same tag with a different digest is not used.
+- **The Tev1 model**, in one of two builds: `tev1:4b-q4_K_M` (2.8 GB download), used when your Ollama runs it on a GPU, and `tev1:0.8b-q8_0` (834 MB), used when your Ollama runs on the CPU only. You do not choose; see [GPU or CPU](#the-decision-model-gpu-or-cpu). Gormlin checks that your copy is exactly the build it expects (a pinned digest). A copy of the same tag with a different digest is not used.
 - **At least one provider account** in Admin > Providers, with its model list read.
 
-Memory: Tev1 asks Ollama to keep it loaded, so it holds its memory (more than the 2.8 GB download) for as long as Ollama runs. The first Auto message after a fresh start is slower while it loads.
+Memory: Tev1 asks Ollama to keep it loaded, so it holds its memory (more than its download size) for as long as Ollama runs. The first Auto message after a fresh start is slower while it loads.
 
 ## Choosing Auto
 
@@ -40,13 +40,15 @@ A greyed-out Auto row always shows its reason. Sending on Auto while it is unava
 | "Auto asks only this machine's Ollama; the configured Ollama URL ... is not this machine." | The URL points off-machine. | Point it at localhost. |
 | "Ollama's model list could not be read (...)" | Ollama answered the version check but not the model list. | Check Ollama, then reopen the menu. |
 
+The model tags in these messages name the build Auto is using at that moment, the 4B or the 0.8B.
+
 While Auto is the selected choice and Tev1 is not ready, the menu rechecks about every 10 seconds (every second while a download runs), so starting Ollama or finishing a download turns the row on without you doing anything. Once Tev1 is ready it rereads about every 30 seconds so the memory figure in the row stays current.
 
 ## The Download action
 
-When the model is missing or is the wrong build, the greyed row has one action button: **Download tev1:4b-q4_K_M (2.8 GB)**.
+When the model is missing or is the wrong build, the greyed row has one action button: **Download <model> (<size>)**, for example **Download tev1:4b-q4_K_M (2.8 GB)** or **Download tev1:0.8b-q8_0 (834 MB)**. It names the build Auto would use now.
 
-1. Click it. The button changes to `Downloading tev1:4b-q4_K_M… <Ollama's status> <percent>%` and updates about once a second.
+1. Click it. The button changes to `Downloading <model>… <Ollama's status> <percent>%` and updates about once a second.
 2. When Ollama finishes, Gormlin checks that the pulled model has the expected digest. If it does, the row turns on.
 3. If the tag in Ollama's library has moved on and the pulled model is not the expected build, Gormlin refuses it and the row says why (`pulled_digest_mismatch`).
 
@@ -98,13 +100,18 @@ The effort actually used appears in the transcript line (`Auto -> <model>, <effo
 
 Tev1 runs wherever your Ollama runs it.
 
-- **With a GPU**, a decision takes well under a second (measured 0.14 s median, 0.4 s at the 99th percentile on one test GPU).
-- **CPU-only**, Auto works but every message waits for the decision. Measured on one 8-thread desktop CPU: a typical message about 3 s, and a message near the 1 KB cap about 8 s, with the 99th percentile near 12.7 s.
+Gormlin pins two builds of Tev1, each by digest. It does no hardware detection of its own. It asks Ollama where it runs a loaded decision model (Ollama's `/api/ps` reports the model's size and how much of it is in GPU memory):
+
+- **Fully in GPU or Apple-silicon memory:** Auto decides with `tev1:4b-q4_K_M`. A decision then takes well under a second (measured 0.14 s median, 0.34 s at the 95th percentile on one test GPU).
+- **Anything less (CPU-only):** Auto decides with the smaller `tev1:0.8b-q8_0`, and unloads the 4B from Ollama. On one 8-thread desktop CPU the 0.8B measured a median of 1.4 s and a 99th percentile of 4.6 s.
+- **Nothing loaded yet:** Ollama has declared nothing, so Auto starts with the 4B (or with the 0.8B if only the 0.8B is installed) and reads where Ollama runs it after the first decision. A CPU-only Ollama then switches to the 0.8B.
+
+The Auto row in the chat model menu says which build is active and why (for example "Ollama runs tev1:4b-q4_K_M on the GPU (... of its ... are in GPU memory), so Auto decides with it."). The log receipt `routing: decision model selected` names the evidence, and `routing: decision model unloaded` records the 4B being unloaded.
 
 <!-- recheck: cpu-decision -->
-How long Gormlin waits: the three questions are sent in parallel and must all answer within **15 seconds** when Ollama reports Tev1 as already loaded. That is the measured CPU-only 99th percentile (12.7 s) plus about 18%. When Tev1 is not loaded yet, Gormlin adds 10 more seconds (25 s total) so the first message can load the model. The timeout is not a setting.
+How long Gormlin waits: the three questions are sent in parallel and must all answer within a bound that depends on the build, taken from its measured latency: **3 seconds** for the 4B on a GPU, **7 seconds** for the 0.8B on the CPU, and **15 seconds** for the very first decision, while it is still unknown whether Ollama runs the 4B on a GPU. When Ollama does not list the model as loaded, Gormlin adds 10 more seconds so the model can load. The timeouts are not a setting.
 
-If Tev1 does not answer in time, the send is refused as `decider_timeout` and the chat says "The decision model did not answer ... within N ms (model loaded: ...)". Send it again, or choose a model yourself. Once loaded, Tev1 stays loaded, so the longer allowance is only needed once per Ollama start.
+If Tev1 does not answer in time, the send is refused as `decider_timeout` and the chat says "The decision model did not answer ... within N ms (model loaded: ...)". Send it again, or choose a model yourself. Once loaded, Tev1 stays loaded, so the load allowance is only needed once per Ollama start.
 
 Any one of the three questions failing refuses the send. There is no one-question fallback.
 
@@ -141,7 +148,8 @@ What Tev1 saw and how long it took:
 | `state_bytes`, `state_capped`, `state_cut` | Size of what Tev1 read, whether it was cut to fit 1 KB, and how (`whole`, or `head_tail` for start and end). |
 | `decision_latency_ms` | Time for the whole decision. |
 | `work_latency_ms`, `tier_latency_ms`, `effort_latency_ms` | Time for each of the three requests. |
-| `timeout_ms` | The time allowed (15000, or 25000 when the model was not loaded). |
+| `timeout_ms` | The time allowed: 3000 (4B), 7000 (0.8B) or 15000 (first decision, processor unknown), plus 10000 when the model was not loaded. |
+| `decision_processor`, `decision_model_why` | Whether Ollama runs the decision model on the `gpu` or `cpu` (or `unknown` before any load), and the sentence the Auto row shows for it. |
 | `model_loaded` | Whether Ollama already had Tev1 loaded. |
 | `image_count`, `attachment_count`, `continuation` | Attachments in the message, and whether this is a host-driven turn (a child result, job result or wake). |
 

@@ -71,64 +71,27 @@ Admin, General, Logging has a **Level** (debug, info, warn, error). It is a live
 
 ### The module list
 
-These are the names `gormlin --debug-list` prints, in the registry's order. The meaning is the area whose records the module carries.
+Run `gormlin --debug-list` for the current list. It prints every valid module name, one per line, then `all`. That output is the only list; this page does not repeat it, so it cannot go stale. A name that is not in it is rejected.
 
-| Module | What it covers |
+Names are dotted. Selecting a module also enables its dotted descendants: `browser` includes `browser.webmcp`, `palace` includes every `palace.` family, and `provider.codex` includes the records under it. Selecting a descendant alone traces just that part.
+
+These modules have a meaning worth knowing, taken from where the registry defines them:
+
+| Module | What it carries |
 | --- | --- |
-| `cli` | Startup and shutdown: boot stages, the browser-engine check, crash and previous-session reports |
-| `config` | The configuration authority: settings applied, edits from Admin or `gormlin.json`, debug and logging changes |
-| `diag` | The diagnostics system itself, including log file overflow |
-| `conversation` | Conversations and the standing main conversation |
-| `credential` | Provider credentials: reading sign-ins, refreshing tokens, storing keys |
-| `provider.anthropic` | The Claude provider |
-| `provider.codex` | The Codex (ChatGPT subscription) provider and its managed process |
-| `provider.gemini` | The Gemini provider |
-| `provider.ollama` | The Ollama provider |
-| `provider.openai` | The OpenAI provider |
-| `providerhost` | Provider setup on this machine, such as searching for prerequisite programs |
-| `modeldiscovery` | Discovering which models an account offers |
-| `message` | Sending a message and running the turn |
-| `usage` | The usage log |
-| `goals` | Goals |
-| `pricing` | Price lists, refresh and per-request price estimates |
-| `billing` | Billing sources and their usage reports |
-| `jobs` | Jobs and background work |
-| `bridge` | The channel between the app window and the host |
-| `poll` | The routine reads the page repeats on a timer, kept out of `bridge` so an idle window stays quiet |
-| `shell` | The application window |
-| `assets` | The built-in interface files |
-| `tools` | The shared tool surface: permission decisions, the artifact store, the workspace-root receipt |
-| `tools.exec` | Command-running tool actions |
-| `tools.fs` | File tool actions |
-| `tools.web_search` | Web search tool actions |
-| `web_fetch` | Fetching web pages for the model |
-| `mcp.client` | MCP servers Gormlin connects to |
-| `browser` | The built-in browser: engine host, page bridge and browser tools |
-| `browser.webmcp` | WebMCP: pages offering tools, consent, calls and audit |
-| `computer` | Computer use |
-| `singleinstance` | Making sure one Gormlin owns a data root |
-| `teams` | Team channels, wakes and reply posting |
-| `discord` | The operator Discord gateway |
-| `palace` | The Memory palace (selecting it enables all `palace.` families) |
-| `palace.recall` | Palace recall |
-| `palace.similarity` | Palace similarity |
-| `palace.citations` | Palace citations |
-| `palace.crosslink` | Palace crosslinks |
-| `palace.backup` | Palace backups |
-| `palace.toolface` | The Palace tool face |
-| `palace.index_coverage` | Palace index coverage |
-| `review` | Review of work |
-| `dag` | DAG runs |
-| `alerts` | Alerts |
-| `heartbeat` | Heartbeats |
-| `routing` | Route pools and Auto: each decision-model request and its probabilities, Auto's members and prices, the decision model's status and download, rejections and fallback |
-| `imageimport` | Importing images |
-| `process` | Starting child processes; on macOS every start, failure and exit, by program name only |
-| `claudecode` | Claude Code setup: the consented install and the launch of its sign-in |
-| `ui` | Interface activity reported by the page |
-| `ui.events` | UI events the page sends to the host, accepted or refused |
-| `securejar` | The secure browser profile's cookie jar: counts and durations only, never cookie names, values or domains |
-| `sso` | Sign-in to the identity provider: discovery, sign-in, token checks, refresh, sign-out and each secure-browsing reach decision |
+| `poll` | The per-request lines of routine reads the page repeats on a timer, kept out of `bridge` so an idle window stays quiet. Ask for it by name. |
+| `tools` | The shared tool surface: permission decisions, the artifact store and the workspace-root receipt. `tools.exec`, `tools.fs` and `tools.web_search` carry the per-action records of those tool families. |
+| `browser` | The embedded browser host, its page bridge and the browser tools. |
+| `browser.webmcp` | WebMCP: the page's tool channel, consent, calls, audit and discovery. |
+| `routing` | Route pools and Auto: each decision-model request and its probabilities, Auto's members and prices, the decision model's status and download, rejections and fallback. |
+| `process` | Child-process creation. On macOS every start, failure and exit, by program name only. |
+| `claudecode` | Claude Code setup: the consented install and the launch of its sign-in. |
+| `securejar` | The secure browser profile's cookie jar: counts and durations only, never cookie names, values or domains. |
+| `sso` | The identity authority: discovery, sign-in, ID token checks, refresh, sign-out and each secure-browsing reach decision. |
+| `teams`, `discord` | Team channels, wakes and reply posting; and the operator Discord gateway. |
+| `palace` | The memory palace, with its families `palace.recall`, `palace.similarity`, `palace.citations`, `palace.crosslink`, `palace.backup`, `palace.toolface` and `palace.index_coverage`. |
+
+For any other module, the name is the area: the records say what they are. Turn the module on and read them.
 
 <!-- recheck: cpu-decision -->
 `routing` is where to look when Auto or a pool refuses a message; see [Auto routing](auto-routing.md).
@@ -236,7 +199,7 @@ To capture what the engine did on the network, start Gormlin with `--net-log=<ab
 
 ### Auto or a pool will not send: Ollama is too old, off, or missing the model
 
-Auto asks a small decision model on your own machine's Ollama before it picks a model. When it cannot, the send is refused, the chat says why, and the log has a WARN `routing: decision failed` with `effect` "the send is refused and the chat says why". The status is also logged once per change as `routing: decision model status` with a `cause`.
+Auto asks a small decision model (Tev1, in a 4B build for a GPU or a 0.8B build for a CPU-only Ollama) on your own machine's Ollama before it picks a model. When it cannot, the send is refused, the chat says why, and the log has a WARN `routing: decision failed` with `effect` "the send is refused and the chat says why". The status is also logged once per change as `routing: decision model status` with a `cause`.
 
 <!-- recheck: cpu-decision -->
 | `cause` | What the message says | What to do |
@@ -244,7 +207,7 @@ Auto asks a small decision model on your own machine's Ollama before it picks a 
 | `decider_ollama_too_old` | "This machine runs Ollama X; tev1:4b-q4_K_M needs Ollama 0.40.4 or newer. Update Ollama to use Auto." | Update Ollama |
 | `decider_unreachable` | "...which could not be reached (...). Start Ollama to use Auto." | Start Ollama |
 | `decider_ollama_not_local` | "Auto asks only this machine's Ollama; the configured Ollama URL ... is not this machine. Point it at localhost to use Auto." | Set the Ollama URL (Admin, General, Memory palace, "Embedding ollama URL") to localhost |
-| `decider_model_absent` | "The decision model tev1:4b-q4_K_M is not in this machine's Ollama. Download it (...) to use Auto." | Download the decision model (Gormlin offers the download; `ollama pull tev1:4b-q4_K_M` also fetches it) |
+| `decider_model_absent` | "The decision model tev1:4b-q4_K_M is not in this machine's Ollama. Download it (...) to use Auto." | Download the decision model (Gormlin offers the download; `ollama pull` of the tag named in the message also fetches it: `tev1:4b-q4_K_M` on a GPU, `tev1:0.8b-q8_0` on a CPU-only Ollama) |
 | `decider_digest_mismatch` | "Ollama's tev1:4b-q4_K_M is ..., not the pinned ..., so Gormlin does not ask it. Download the pinned model to use Auto." | Download the pinned model again |
 | `decider_status_unreadable` | "Ollama's model list could not be read (...)." | Check Ollama is healthy, then retry |
 | `decider_timeout`, `decider_http_status`, `decider_bad_reply`, `decider_request_failed` | The decision request timed out, returned an error status or an unreadable reply, or could not be made | Read the message in the chat; it names the question and the cause |
