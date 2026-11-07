@@ -59,7 +59,10 @@ func (s *Store) planRetire(ctx context.Context, id seam.OpaqueID) (Memory, seam.
 		return Memory{}, seam.StandingAgentBody{}, nil, err
 	}
 	defer view.Release()
-	defs := agentDefsFor(ctx, view, string(id))
+	defs, err := agentDefsFor(ctx, view, string(id))
+	if err != nil {
+		return Memory{}, seam.StandingAgentBody{}, nil, err
+	}
 	if len(defs) == 0 {
 		return Memory{}, seam.StandingAgentBody{}, nil, lifecycleError(seam.CodeAgentUnavailable, "agent_not_found", fmt.Sprintf("%s has no active agent_def, so there is nothing to retire.", id))
 	}
@@ -79,8 +82,9 @@ func (s *Store) planRetire(ctx context.Context, id seam.OpaqueID) (Memory, seam.
 		}
 		mine[n] = true
 	}
+	// A scan that ends early must not read as "no other agent shares these entries": retiring then would break that agent.
 	var shared error
-	_ = view.EachMemory(ctx, func(other Memory) bool {
+	if err := view.EachMemory(ctx, func(other Memory) bool {
 		if other.MemoryType != "agent_def" || other.IsArchived || other.ID == def.ID {
 			return true
 		}
@@ -95,7 +99,9 @@ func (s *Store) planRetire(ctx context.Context, id seam.OpaqueID) (Memory, seam.
 			}
 		}
 		return true
-	})
+	}); err != nil {
+		return def, body, nil, err
+	}
 	return def, body, entries, shared
 }
 
@@ -142,7 +148,7 @@ func (s *Store) agentDefsByState(ctx context.Context, subject string) (archived,
 		return nil, nil, err
 	}
 	defer view.Release()
-	_ = view.EachMemory(ctx, func(m Memory) bool {
+	if err := view.EachMemory(ctx, func(m Memory) bool {
 		if m.MemoryType == "agent_def" && (subject == "" || m.Subject == subject) {
 			if m.IsArchived {
 				archived = append(archived, m)
@@ -151,7 +157,9 @@ func (s *Store) agentDefsByState(ctx context.Context, subject string) (archived,
 			}
 		}
 		return true
-	})
+	}); err != nil {
+		return nil, nil, err
+	}
 	return archived, active, nil
 }
 

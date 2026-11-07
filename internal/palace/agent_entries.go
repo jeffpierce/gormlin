@@ -28,7 +28,10 @@ func (s *Store) ReadStandingAgent(ctx context.Context, id seam.OpaqueID) (*seam.
 		return nil, err
 	}
 	defer view.Release()
-	defs := agentDefsFor(ctx, view, string(id))
+	defs, err := agentDefsFor(ctx, view, string(id))
+	if err != nil {
+		return nil, err
+	}
 	switch len(defs) {
 	case 0:
 		return nil, nil
@@ -51,12 +54,14 @@ func (s *Store) ListStandingAgents(ctx context.Context) ([]seam.StandingAgentDef
 	}
 	defer view.Release()
 	bySubject := map[string][]Memory{}
-	_ = view.EachMemory(ctx, func(memory Memory) bool {
+	if err := view.EachMemory(ctx, func(memory Memory) bool {
 		if memory.MemoryType == "agent_def" && !memory.IsArchived {
 			bySubject[memory.Subject] = append(bySubject[memory.Subject], memory)
 		}
 		return true
-	})
+	}); err != nil {
+		return nil, nil, err
+	}
 	ids := make([]string, 0, len(bySubject))
 	for id := range bySubject {
 		ids = append(ids, id)
@@ -87,15 +92,17 @@ func (s *Store) ListStandingAgents(ctx context.Context) ([]seam.StandingAgentDef
 	return agents, refusals, nil
 }
 
-func agentDefsFor(ctx context.Context, view View, id string) []Memory {
+// agentDefsFor lists id's active agent_defs. A scan that ends early (a released view, a cancelled context) is an
+// error, never a short list: a short list reads as "this agent has no definition".
+func agentDefsFor(ctx context.Context, view View, id string) ([]Memory, error) {
 	var defs []Memory
-	_ = view.EachMemory(ctx, func(memory Memory) bool {
+	err := view.EachMemory(ctx, func(memory Memory) bool {
 		if memory.MemoryType == "agent_def" && !memory.IsArchived && memory.Subject == id {
 			defs = append(defs, memory)
 		}
 		return true
 	})
-	return defs
+	return defs, err
 }
 
 func agentFromEntries(view View, def Memory) (*seam.StandingAgentDefinition, error) {
@@ -179,7 +186,7 @@ func (s *Store) AgentDefEntries(ctx context.Context, id seam.OpaqueID) ([]Memory
 		return nil, err
 	}
 	defer view.Release()
-	return agentDefsFor(ctx, view, string(id)), nil
+	return agentDefsFor(ctx, view, string(id))
 }
 
 // AllAgentDefEntries returns every active agent_def entry, for every agent, in
@@ -196,12 +203,14 @@ func (s *Store) AllAgentDefEntries(ctx context.Context) ([]Memory, error) {
 	}
 	defer view.Release()
 	var defs []Memory
-	_ = view.EachMemory(ctx, func(memory Memory) bool {
+	if err := view.EachMemory(ctx, func(memory Memory) bool {
 		if memory.MemoryType == "agent_def" && !memory.IsArchived {
 			defs = append(defs, memory)
 		}
 		return true
-	})
+	}); err != nil {
+		return nil, err
+	}
 	return defs, nil
 }
 
