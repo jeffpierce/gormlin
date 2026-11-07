@@ -1,3 +1,4 @@
+import { CodedMessage } from '../shell/CodedMessage';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PalaceRecallClient } from '../bridge/palaceRecallClient';
 import { PALACE_RECALL_MAX_QUERY_BYTES } from '../bridge/palaceConstants';
@@ -106,7 +107,7 @@ export function MemoryRecall({ client, memory, busy }: Props) {
       <button type="button" onClick={recall} disabled={!memory.database || !text.trim() || overLimit || busy}>{recalling ? 'Recalling…' : 'Recall'}</button>
     </div>
     {overLimit && <p className="memoryBank__notice memoryBank__notice--error" role="alert">Query text is longer than the {PALACE_RECALL_MAX_QUERY_BYTES.toLocaleString()}-byte maximum.</p>}
-    {error && <p className="memoryBank__notice memoryBank__notice--error" role="alert">{error}</p>}
+    {error && <p className="memoryBank__notice memoryBank__notice--error" role="alert"><CodedMessage text={error} /></p>}
     {page && <p className="memoryBank__semanticCoverage" role="status">
       <StatusIndicator state={stateFor(gateState(page.gate_reason_code))} />
       <span> Query “{applied}” observed at {displayMemoryDate(page.observed_at)}: {page.count} {page.count === 1 ? 'result' : 'results'} by {page.search_method || 'unreported'} search — {gateExplanation(page.gate_reason_code)}.</span>

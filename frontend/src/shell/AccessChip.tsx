@@ -1,3 +1,4 @@
+import { CodedMessage } from './CodedMessage';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { ChipChevron } from './ChipChevron';
 import type { ComposerChipState } from './composerChipState';
@@ -68,7 +69,7 @@ export function AccessChip({ permission, defaultTier, disabled, error, errorId, 
             onClick={() => choose(row.value)}>{row.label}</button>)}
         </div>}
       </span>
-      {error && <span id={errorId} className="gormlinComposer__accessError" role="alert">{error}</span>}
+      {error && <span id={errorId} className="gormlinComposer__accessError" role="alert"><CodedMessage text={error} /></span>}
     </>
   );
 }

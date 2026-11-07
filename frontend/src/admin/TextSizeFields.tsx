@@ -1,3 +1,4 @@
+import { CodedMessage } from '../shell/CodedMessage';
 import { useEffect, useState } from 'react';
 import { DEFAULT_TEXT_PREFERENCES, saveTextPreferences, useTextPreferences, type TextPreferences } from '../shell/textPreferences';
 
@@ -21,6 +22,6 @@ export function TextSizeFields() {
       </div>)}
     </div>
     <button type="button" className="generalPanel__control" style={{ width: 'auto', marginTop: 12 }} onClick={() => apply(DEFAULT_TEXT_PREFERENCES)}>Reset text sizes</button>
-    {error && <p className="generalPanel__capability" role="alert">{error}</p>}
+    {error && <p className="generalPanel__capability" role="alert"><CodedMessage text={error} /></p>}
   </section>;
 }

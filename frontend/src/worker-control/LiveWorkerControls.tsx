@@ -1,3 +1,4 @@
+import { CodedMessage } from '../shell/CodedMessage';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { LiveControlClient, LiveControlInput } from '../bridge/liveControlClient';
 import type { LiveControlCommand, LiveControlReceipt, LiveControlResult, LiveControlTarget } from '../bridge/generated/liveControl.gen';
@@ -184,7 +185,7 @@ export function LiveWorkerControls({ client, operationId, label = 'Worker contro
     <div className="liveWorkerControls__heading"><h4 id={headingId}>{label}</h4><StatusIndicator state={indicator(target)} /></div>
     <p role="status">{terminal ? (visible.refreshing ? 'The job attempt is terminal; refreshing the exact worker owner.' : 'The job attempt is terminal; live controls are disabled.') : phaseText(target)}</p>
     {visible.liveError && <p className="liveWorkerControls__notice">{visible.liveError}</p>}
-    {localError && <p role="alert">{localError}</p>}
+    {localError && <p role="alert"><CodedMessage text={localError} /></p>}
     <div className="liveWorkerControls__actions">
       <button type="button" onClick={() => void refresh()} disabled={!operationId || visible.refreshing}>{visible.refreshing ? 'Refreshing…' : 'Refresh controls and history'}</button>
       <button type="button" onClick={() => void send('stop')} disabled={!canStop}>Request Stop</button>
@@ -208,7 +209,7 @@ export function LiveWorkerControls({ client, operationId, label = 'Worker contro
       <details><summary>Command and receipt details</summary><p>Command {entry.input.command_id}</p>{entry.command && <ReceiptDetail item={entry.command} />}</details>
     </div>)}
     <details className="liveWorkerControls__history"><summary>Retained control receipts ({visible.receipts?.length ?? 'not read'})</summary>
-      {visible.historyError && <p role="alert">{visible.historyError}</p>}
+      {visible.historyError && <p role="alert"><CodedMessage text={visible.historyError} /></p>}
       {visible.receipts?.length === 0 && <p>No control receipts observed for this operation.</p>}
       {!visible.receipts && <p>History has not been read successfully. It can be read even when the live owner is unavailable.</p>}
       {visible.receipts?.map((item) => <article className="liveWorkerControls__receipt" key={item.command_id}><p><strong>{item.action}</strong> · {observation(item.action, item.result, item.state)}</p><ReceiptDetail item={item} /></article>)}

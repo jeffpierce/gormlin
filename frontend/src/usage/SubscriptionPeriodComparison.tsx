@@ -1,3 +1,4 @@
+import { CodedMessage } from '../shell/CodedMessage';
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import type { SubscriptionComparisonClient } from './subscriptionClient';
 import type { SubscriptionChargeEvidence, SubscriptionPeriodComparisonReply } from '../bridge/generated/usage.gen';
@@ -222,7 +223,7 @@ export function SubscriptionPeriodComparison({ client, accounts }: {
         {correctionTarget ? 'Record corrected charge evidence' : 'Record fixed-charge evidence'}
       </button>
     </section>
-    {error && <p role="alert">{error}</p>}
+    {error && <p role="alert"><CodedMessage text={error} /></p>}
     {busy && <p role="status">{busy}</p>}
     {history && <EvidenceHistory evidence={history} selected={correctionTarget} onSelect={setCorrectionTarget} />}
     {historyCursor && <button type="button" onClick={() => void loadMoreHistory()} disabled={loadingHistory || busy !== ''}>

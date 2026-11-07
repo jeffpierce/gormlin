@@ -1,3 +1,4 @@
+import { CodedMessage } from './CodedMessage';
 import { useState } from 'react';
 import { GoalRuns } from '../goals/GoalRuns';
 import { GoalSteps } from '../goals/GoalSteps';
@@ -22,7 +23,7 @@ export function GoalPanel({ active, onOpenRun }: { readonly active: ActiveGoal; 
       {goal.blocker ? <p className="goalPanel__cause">{goal.blocker.kind}: {goal.blocker.cause}</p> : null}
       {steps.length > 0 ? <GoalSteps steps={steps} label="Goal steps" /> : <p className="goalPanel__empty">This goal has no steps.</p>}
       <GoalRuns runs={goal.runs ?? []} runsMore={goal.runs_more === true} onOpenRun={onOpenRun} />
-      {active.error ? <p className="planCard__error" role="alert">{active.error}</p> : null}
+      {active.error ? <p className="planCard__error" role="alert"><CodedMessage text={active.error} /></p> : null}
       <div className="goalPanel__actions">
         {goal.state === 'active' && <button type="button" className="target-size" disabled={active.busy} title="Pauses the goal; running work finishes, nothing new starts" onClick={() => active.control('pause')}>Pause</button>}
         {['paused', 'blocked', 'budget_exhausted'].includes(goal.state) && <button type="button" className="target-size" disabled={active.busy} onClick={() => active.control('resume')}>Resume</button>}

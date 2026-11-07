@@ -1,3 +1,4 @@
+import { CodedMessage } from '../shell/CodedMessage';
 import { useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { MCPServerPatch } from '../bridge/configClient';
@@ -78,6 +79,6 @@ export function Ms365TeamsPanel({ client }: { readonly client: HostClient }) {
       <button disabled={busy || !ready} type="button" onClick={() => void act('sign_out', 'Signing out...')}>{state === 'signing_in' ? 'Cancel sign-in' : 'Sign out'}</button>
       <button disabled={busy || !ready || state === 'signing_in'} type="button" onClick={() => void act('verify', 'Checking the sign-in...')}>Check sign-in</button>
     </div>
-    {error && <p role="alert" className="mcpServers__error">{error}</p>}{note && <p role="status">{note}</p>}
+    {error && <p role="alert" className="mcpServers__error"><CodedMessage text={error} /></p>}{note && <p role="status">{note}</p>}
   </section>;
 }

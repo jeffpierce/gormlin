@@ -1,3 +1,4 @@
+import { CodedMessage } from '../shell/CodedMessage';
 import { useId, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import { useOllamaModelPull, pullFinished } from './useOllamaModelPull';
@@ -26,6 +27,6 @@ export function OllamaModelPull({ client, onPulled }: { readonly client: HostCli
         : <><progress max={100} value={progress} aria-label={`Pulling ${operation.model}`} /> <span>{progress}%</span></>}
     </span>}
     <span role="status" className="providerAccounts__meta">{running && operation ? `${operation.status === 'queued' ? 'Queued' : 'Pulling'} ${operation.model}.` : outcome}</span>
-    {pull.error && <span className="providerAccounts__cause" role="alert">{pull.error}</span>}
+    {pull.error && <span className="providerAccounts__cause" role="alert"><CodedMessage text={pull.error} /></span>}
   </form>;
 }

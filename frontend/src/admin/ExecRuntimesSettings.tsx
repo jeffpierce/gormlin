@@ -1,3 +1,4 @@
+import { CodedMessage } from '../shell/CodedMessage';
 import { useEffect, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { ConfigView, ExecRuntimeObservation } from '../bridge/configClient';
@@ -91,7 +92,7 @@ export function ExecRuntimesSettings({ client }: { readonly client: HostClient }
       <button type="button" onClick={() => void save()} disabled={busy || !config}>Save runtime settings</button>
     </div>
     {config?.exec_runtime_state && <p className="adminRuntime__help">Observed at {config.exec_runtime_state.observed_at} · configuration revision {config.exec_runtime_state.config_revision}</p>}
-    {error && <p role="alert" className="adminRuntime__cause">{error}</p>}
+    {error && <p role="alert" className="adminRuntime__cause"><CodedMessage text={error} /></p>}
     {status && <p role="status" className="adminRuntime__status">{status}</p>}
   </div>;
 }

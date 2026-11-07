@@ -1,3 +1,4 @@
+import { CodedMessage } from '../shell/CodedMessage';
 import { subscribePushedRead } from '../bridge/stateTopic';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
@@ -233,8 +234,8 @@ export function HeartbeatPanel({ client, agentID }: { readonly client: HostClien
   return <section className="heartbeat" aria-label="Agent heartbeats">
     <HeartbeatScheduleHeader />
     <HeartbeatPauseAll client={client} version={schedules} onChanged={() => void observe()} />
-    {error && <p role="alert" className="heartbeat__error">{error}</p>}
-    {readError && <p role="alert" className="heartbeat__error">{readError}</p>}
+    {error && <p role="alert" className="heartbeat__error"><CodedMessage text={error} /></p>}
+    {readError && <p role="alert" className="heartbeat__error"><CodedMessage text={readError} /></p>}
     {status && <p role="status">{status}</p>}
     <div className="heartbeat__actions"><button type="button" disabled={busy} onClick={() => { setError(null); void observe(); }}>Refresh heartbeats</button></div>
     {schedules === null ? <p>{readError ? 'Refresh to try reading saved heartbeats again.' : 'Reading saved heartbeats…'}</p> : schedules.length === 0 ? <p>No heartbeats configured for this agent.</p> : schedules.map((s) => { const holdReason = activeHoldReason(s, history[s.schedule_id]?.occurrences); return <article key={s.schedule_id} className="heartbeat__schedule">

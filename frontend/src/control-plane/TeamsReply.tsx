@@ -1,3 +1,4 @@
+import { CodedMessage } from '../shell/CodedMessage';
 import { useState } from 'react';
 import type { TeamsDelivery } from '../bridge/teamsClient';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
@@ -45,6 +46,6 @@ export function TeamsReplyDetails({ delivery, agentName, onOpenConversation }: R
     {!retainedTime(reply.observed_at) && <p>This reply's result timestamp was not retained.</p>}
     {reasoning.length > 0 && <details><summary>Reasoning</summary>{reasoning.map((b, i) => <p key={i}>{b.text}</p>)}</details>}
     <button type="button" className="teamsStream__openReply target-size" disabled={busy} onClick={() => void open()}>Open source conversation</button>
-    {error && <p role="alert">{error}</p>}
+    {error && <p role="alert"><CodedMessage text={error} /></p>}
   </div>;
 }

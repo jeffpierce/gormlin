@@ -1,3 +1,4 @@
+import { CodedMessage } from '../shell/CodedMessage';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { ConfigView, StandingAgentDefinition } from '../bridge/configClient';
@@ -156,7 +157,7 @@ export function StandingAgentsPanel({ client, topology, onNewAgentConversation, 
 
   return <section className="standingAgents" aria-label="Standing agents administration">
     <header className="standingAgents__header"><div><h2>Standing agents</h2><p>Each agent is a soul, a role and agent instructions: three entries in the Palace agents database.</p></div></header>
-    {error && <div className="standingAgents__error" role="alert">{error}</div>}{status && <div className="standingAgents__status" role="status">{status}</div>}
+    {error && <div className="standingAgents__error" role="alert"><CodedMessage text={error} /></div>}{status && <div className="standingAgents__status" role="status">{status}</div>}
     {!config ? <p className="standingAgents__muted">{busy ? 'Reading standing agents…' : 'No configuration readback.'}</p> : <div className="standingAgents__body">
       <div className="standingAgents__list" aria-label="Standing agents">
         {config.standing_agents.map((agent) => <button type="button" key={agent.standing_agent_id} disabled={busy}

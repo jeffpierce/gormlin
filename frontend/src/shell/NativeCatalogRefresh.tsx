@@ -1,3 +1,4 @@
+import { CodedMessage } from './CodedMessage';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { HostClient, HostReady } from '../bridge/client';
 import type { NativeCatalogCommand, NativeCatalogOffer, NativeCatalogQuery } from '../bridge/nativeCatalogClient';
@@ -152,7 +153,7 @@ export function NativeCatalogRefresh({ client, ready, selectedBinding, selectedR
       <p className="nativeCatalogRefresh__explain">This checks whether a native tool refresh can be prepared. It does not list native tools. Refresh prepares the next explicit message to start a new provider context using saved history, and makes no provider request.</p>
       <p className="nativeCatalogRefresh__state"><strong>Current state:</strong> {stateText}. Preparation itself makes no provider request.{refresh?.state === 'consumed' ? ' Consumed means the accepted message owns the provider outcome; it does not claim success.' : ''}</p>
       {(currentOffer?.available !== true || currentOffer?.pending_stale === true) && <p className="nativeCatalogRefresh__reason">{currentOffer?.reason || 'The prepared native refresh is stale; prepare a new refresh for the current conversation state.'}</p>}
-      {error !== null && <p className="nativeCatalogRefresh__error" role="alert">{error}</p>}
+      {error !== null && <p className="nativeCatalogRefresh__error" role="alert"><CodedMessage text={error} /></p>}
       <div className="nativeCatalogRefresh__actions">
         <button className="target-size" type="button" onClick={prepare} disabled={actionLocked || currentOffer?.available !== true || currentOffer.fingerprint === undefined}>Refresh native tools</button>
         <button className="target-size" type="button" onClick={cancel} disabled={actionLocked || refresh?.state !== 'pending'}>Cancel prepared refresh</button>

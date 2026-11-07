@@ -1,3 +1,4 @@
+import { CodedMessage } from '../shell/CodedMessage';
 import { ChipChevron } from '../shell/ChipChevron';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -116,7 +117,7 @@ export function WorkerRoster({ client, enabled, onOpenConversation, parentConver
     {open && createPortal(<section ref={contentRef} id="spawned-workers-panel" data-browser-overlay="worker-roster-panel" data-browser-overlay-rect="worker-roster" className="workerRoster__content" aria-labelledby="spawned-workers-heading">
       <div className="workerRoster__heading"><h2 id="spawned-workers-heading">{title}</h2><button type="button" onClick={() => void model.refresh()}>Refresh</button></div>
       {model.error && <p role="status">{model.error}</p>}
-      {renameError && <p role="alert">{renameError}</p>}
+      {renameError && <p role="alert"><CodedMessage text={renameError} /></p>}
       {!model.loaded && !model.error && <p>Checking spawned workers…</p>}
       {model.loaded && model.rows.length === 0 && !model.error && <p>{parentConversationId ? 'No child agents have been retained for this conversation.' : 'No spawned workers have been retained.'}</p>}
       <ul>{model.rows.map((row) => <li key={row.work_origin_id} className="workerRoster__row">

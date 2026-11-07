@@ -1,3 +1,4 @@
+import { CodedMessage } from '../shell/CodedMessage';
 import { useEffect, useRef, useState } from 'react';
 import type { HostClient, HostReady } from '../bridge/client';
 import type { PalaceAccessLevel, PalaceFaceState, PalaceToolFaceConfig } from '../bridge/configClient';
@@ -156,7 +157,7 @@ export function PalaceToolFacesSettings({ client, ready }: { readonly client: Ho
     <header><h2 id="palace-faces-heading">Palace MCP faces</h2><p>Each face has its own listener and database access table. An omitted access default means read.</p></header>
     <p className="palaceFaces__notice">Validation: IDs must be unique tokens; listening addresses must be host:port and cannot collide. A face with any database resolving to “none” cannot enable the hook or palace_backup. Exact database names are preserved.</p>
     <div className="palaceFaces__runtimeHeader"><span>{runtime ? `${runtime.composed ? 'Live runtime state' : 'No FaceSet composed this boot'} · captured ${adminTime(runtime.capturedAt)}` : 'Live runtime state unavailable'}. Compared with loaded configuration revision {revision}.</span><button type="button" onClick={() => void refreshRuntime(true)} disabled={refreshing || busy}>{refreshing ? 'Refreshing…' : 'Refresh saved and runtime state'}</button></div>
-    {runtimeError && <p className="palaceFaces__error" role="alert">{runtimeError} {ready?.tool_faces || ready?.tool_face ? 'Showing startup host-ready data as a labeled fallback.' : 'No startup runtime observation is available.'}</p>}
+    {runtimeError && <p className="palaceFaces__error" role="alert"><CodedMessage text={runtimeError} /> {ready?.tool_faces || ready?.tool_face ? 'Showing startup host-ready data as a labeled fallback.' : 'No startup runtime observation is available.'}</p>}
     <div className="palaceFaces__list">{draft.map((face, index) => {
       const savedFace = saved.find((item) => item.draftKey === face.draftKey);
       const runtimeID = savedFace?.id || face.id;
@@ -164,6 +165,6 @@ export function PalaceToolFacesSettings({ client, ready }: { readonly client: Ho
     })}</div>
     {removedRuntime.length > 0 && <div className="palaceFaces__list" aria-label="Runtime observations without a draft face"><h3>Runtime observations without a draft face</h3>{removedRuntime.map((face) => <div className="palaceFaces__runtime" key={face.id}><strong>{face.id} · {liveRuntime ? 'live observation' : 'startup host-ready snapshot'} · revision {face.config_revision}</strong><span>{face.serving ? 'Serving' : face.cause ? 'Failed' : 'Not serving'} · bound address: <code>{face.address || 'none reported'}</code></span>{saved.some((item) => item.id === face.id) ? <span>This face remains in saved configuration but is removed from the current draft.</span> : <span>No matching saved face.</span>}{face.cause && <span className="palaceFaces__error">{face.cause}</span>}</div>)}</div>}
     <div className="palaceFaces__actions"><span>{dirty ? 'Unsaved changes' : `Saved configuration revision ${revision}`}</span><button type="button" disabled={busy} onClick={() => setDraft((items) => [...items, blankFace()])}>Add face</button><button type="button" disabled={busy || !dirty} onClick={() => { setDraft(cloneDrafts(saved)); setError(null); setStatus(null); }}>Discard</button><button className="palaceFaces__primary" type="button" disabled={busy || !dirty} onClick={() => void save()}>{busy ? 'Saving…' : 'Save faces'}</button></div>
-    {error && <p className="palaceFaces__error" role="alert">{error}</p>}{status && <p role="status">{status}</p>}
+    {error && <p className="palaceFaces__error" role="alert"><CodedMessage text={error} /></p>}{status && <p role="status">{status}</p>}
   </section>;
 }

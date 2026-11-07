@@ -1,3 +1,4 @@
+import { CodedMessage } from '../shell/CodedMessage';
 import { useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { DAGAgentSummary, DAGAttemptSnapshot, DAGTaskCommand, DAGTaskSnapshot } from '../bridge/generated/dag.gen';
@@ -146,7 +147,7 @@ export function BoardAgentLane({ agent, tasks, parentConversationId, client, sel
       </div>
     </div>
     {dismissDisabledReason && <p className="boardLane__dismissReason boardSurface__muted">{dismissDisabledReason}</p>}
-    {error && <p className="boardSurface__error" role="alert">{error}</p>}
+    {error && <p className="boardSurface__error" role="alert"><CodedMessage text={error} /></p>}
     {stopScopeMatches && taskActions.error && <p className="boardSurface__error" role="alert">Stop: {taskActions.error} {taskActions.unanswered ? 'Check the original command from Jobs before retrying.' : ''}</p>}
     <details className="boardLane__details"><summary>{tasks.length ? `${tasks.length} task${tasks.length === 1 ? '' : 's'} in this lane` : 'No task assigned in this run'}</summary>
       {tasks.length > 0 && <ul>{tasks.map((item) => <li key={item.task_id}>

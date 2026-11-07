@@ -1,3 +1,4 @@
+import { CodedMessage } from './CodedMessage';
 import { useCallback, useRef, useState } from 'react';
 import type { ChildResultOpenRequest } from './ChildResultInput';
 import type { ChildResultClient } from '../bridge/childResultClient';
@@ -28,7 +29,7 @@ export function useChildResultNavigation(client: ChildResultClient & LiveControl
   const visible = navigation && [navigation.child.conversation_id, navigation.parent.conversation_id].includes(parentConversationId);
   const childResultPanel = <>
     {busy && <p role="status">Resolving the original child from its published result…</p>}
-    {error && <p role="alert">{error}</p>}
+    {error && <p role="alert"><CodedMessage text={error} /></p>}
     {visible && <aside className="childResultNavigation" aria-label="Original child result history">
       <details><summary>Original child result and control history</summary>
         <p>Child conversation {navigation.child.conversation_id} · accepted head {navigation.child.head_id} · generation {navigation.child.generation}.</p>

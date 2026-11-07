@@ -1,3 +1,4 @@
+import { CodedMessage } from '../shell/CodedMessage';
 import { useEffect, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { ConfigView } from '../bridge/configClient';
@@ -60,7 +61,7 @@ export function ReviewAttributionSettings({ client }: { readonly client: HostCli
     <p className="adminRuntime__help">Use the full form <code>Co-Authored-By: Name &lt;email@example.com&gt;</code>. The operator owns the identity shown in each landed commit.</p>
     <button type="button" onClick={discard} disabled={busy || !dirty}>Discard</button>
     <button type="button" onClick={() => void save()} disabled={busy || !config || !dirty}>{busy ? 'Saving…' : 'Save attribution'}</button>
-    {error && <p role="alert" className="adminRuntime__cause">{error}</p>}
+    {error && <p role="alert" className="adminRuntime__cause"><CodedMessage text={error} /></p>}
     {status && <p role="status" className="adminRuntime__status">{status}</p>}
   </div>;
 }

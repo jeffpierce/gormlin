@@ -1,3 +1,4 @@
+import { CodedMessage } from '../shell/CodedMessage';
 import { useState } from 'react';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 import { stateFor, type PresentationState } from '../state-vocab';
@@ -111,6 +112,6 @@ export function ReviewRetainedRequests({ journal, onSelectRetained, onRefresh }:
       })}
     </ul>}
     {hasResolved && <button type="button" className="reviewRetained__clearAll" disabled={clearingAll} onClick={() => void clearAllResolved()}>{clearingAll ? 'Clearing verified receipts…' : 'Clear all verified receipts'}</button>}
-    {clearAllError && <p role="alert" className="reviewRetained__error">{clearAllError}</p>}
+    {clearAllError && <p role="alert" className="reviewRetained__error"><CodedMessage text={clearAllError} /></p>}
   </section>;
 }

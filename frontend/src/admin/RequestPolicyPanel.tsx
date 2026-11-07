@@ -1,3 +1,4 @@
+import { CodedMessage } from '../shell/CodedMessage';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { ConfigView, MoneyLimitRule, RequestLimitRule, RequestPolicySummary, RequestTarget, TimeLimitRule } from '../bridge/configClient';
@@ -166,7 +167,7 @@ export function RequestPolicyPanel({ client }: RequestPolicyPanelProps) {
 
   return <section className="requestPolicy" aria-label="Policy limits administration">
     <header className="requestPolicy__header"><div><h2>Policy limits</h2><p>Set a limit for this route and model.</p></div><div className="requestPolicy__revision">{config ? `Saved revision ${config.revision}` : 'Configuration not loaded'}</div></header>
-    {error && <div className="requestPolicy__error" role="alert">{error}</div>}
+    {error && <div className="requestPolicy__error" role="alert"><CodedMessage text={error} /></div>}
     {status && <div className="requestPolicy__status" role="status">{status}</div>}
     {!config ? <p className="requestPolicy__muted">{busy ? 'Reading saved configuration…' : 'No configuration readback yet.'}</p> : <>
       <label className="requestPolicy__field"><span>Route and model</span><select value={selectedId} onChange={(event) => selectBinding(event.target.value)} disabled={busy || targets.length === 0}>

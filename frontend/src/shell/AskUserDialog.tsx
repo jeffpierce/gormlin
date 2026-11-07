@@ -1,3 +1,4 @@
+import { CodedMessage } from './CodedMessage';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { subscribePushedRead } from '../bridge/stateTopic';
 import type { HostClient } from '../bridge/client';
@@ -111,7 +112,7 @@ export function AskUserDialog({ client, enabled }: { readonly client: HostClient
       : <textarea id="ask-user-text" ref={(node) => { textInput.current = node; }} value={text} onChange={(event) => setText(event.target.value)} maxLength={8192} rows={3} disabled={busy || retained !== null} />}
       {canDictate && !active.secret && <button type="button" onClick={dictate} disabled={busy || retained !== null}>Dictate answer</button>}
     </div>}
-    {error && <p className="askUserDialog__error" role="alert">{error}</p>}
+    {error && <p className="askUserDialog__error" role="alert"><CodedMessage text={error} /></p>}
     <div className="askUserDialog__actions">
       {retained ? <button type="button" className="askUserDialog__primary" onClick={() => void send(retained)} disabled={busy}>Retry same answer</button>
         : <button type="button" className="askUserDialog__primary" onClick={() => submit(mode === 'typed' ? 'typed' : 'selected')} disabled={busy || (mode === 'typed' ? active.secret ? text.length === 0 : !text.trim() : selected.length === 0)}>Send answer</button>}

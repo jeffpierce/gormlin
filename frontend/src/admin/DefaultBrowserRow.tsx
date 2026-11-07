@@ -1,3 +1,4 @@
+import { CodedMessage } from '../shell/CodedMessage';
 import type { HostClient } from '../bridge/client';
 import { defaultBrowserOutcome, defaultBrowserSummary, useDefaultBrowser } from '../browser/useDefaultBrowser';
 
@@ -11,7 +12,7 @@ export function DefaultBrowserRow({ client }: { readonly client: HostClient }) {
     {state === null && !error && <p role="status">Asking the system…</p>}
     {state !== null && <p>{defaultBrowserSummary(state)}</p>}
     {outcome && <p role="status" className="generalPanel__defaultBrowserOutcome">{outcome}</p>}
-    {error && <p role="alert">{error}</p>}
+    {error && <p role="alert"><CodedMessage text={error} /></p>}
     <div className="generalPanel__defaultBrowserActions">
       <button type="button" disabled={busy || !canChange} onClick={() => void act('make_default')}>Make Gormlin your default browser</button>
       <button type="button" disabled={busy} onClick={() => void refresh()}>Check again</button>

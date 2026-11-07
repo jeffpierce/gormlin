@@ -1,3 +1,4 @@
+import { CodedMessage } from '../shell/CodedMessage';
 import type { ReactElement } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { DAGRunSnapshot } from '../bridge/generated/dag.gen';
@@ -13,7 +14,7 @@ export function DAGLogExport({ client, run }: { readonly client: HostClient; rea
     {receipt ? <label className="dagJobs__logPath">Recorded published file path<input readOnly value={receipt.path} aria-label="Recorded published transition log file path" /></label> : null}
     <p className="dagJobs__status" role="status">{exportState.notice}</p>
     {receipt && receipt.pruned_through > 0 ? <p>Earlier transitions through sequence {receipt.pruned_through} are not retained in this export.</p> : null}
-    {exportState.error ? <p className="dagJobs__error" role="alert">{exportState.error}</p> : null}
+    {exportState.error ? <p className="dagJobs__error" role="alert"><CodedMessage text={exportState.error} /></p> : null}
     <div className="dagJobs__actions"><button type="button" onClick={exportState.exportLog} disabled={exportState.busy}>Export transition log</button>{receipt ? <button type="button" onClick={exportState.copyPath}>Copy log path</button> : null}</div>
   </section>;
 }

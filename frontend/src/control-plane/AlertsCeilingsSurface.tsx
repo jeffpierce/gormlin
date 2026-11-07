@@ -1,3 +1,4 @@
+import { CodedMessage } from '../shell/CodedMessage';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { AlertChannel, AlertEventKind, AlertsView, AlertEvent, AlertCeiling, AlertApplyReceipt } from '../bridge/generated/alerts.gen';
@@ -138,7 +139,7 @@ export function AlertsCeilingsSurface({ client, active, notifications, activatio
   };
   return <section className="alertsCeilings" aria-labelledby="alerts-ceilings-heading">
     <header className="adminView__pageHeader"><h1 id="alerts-ceilings-heading">Alerts &amp; Ceilings</h1><p>Choose which events reach you when the window isn’t focused, and review the ceiling for each lane.</p></header>
-    {error && <p className="alertsCeilings__error" role="alert">{error}</p>}
+    {error && <p className="alertsCeilings__error" role="alert"><CodedMessage text={error} /></p>}
     <AlertBadgePreview badge={badge} capability={channels.get('badge')} stale={notifications?.stale ?? !view} />
     {onOpenEvent && <AlertActivity view={view} loading={!view && !error} stale={notifications?.stale} activation={activation} onOpenEvent={onOpenEvent} />}
     <section className="alertsCeilings__block" aria-labelledby="alerts-matrix-heading"><div className="alertsCeilings__sectionTitle"><h2 id="alerts-matrix-heading">Which events reach which channel</h2></div><div className="alertsCeilings__matrix" role="table" tabIndex={0} aria-label="Alert event channel preferences"><div className="alertsCeilings__matrixRow alertsCeilings__matrixHead" role="row"><span role="columnheader">Event</span>{CHANNELS.map((channel) => <span key={channel.key} role="columnheader">{channel.label}</span>)}</div>{EVENTS.map((event) => <div className="alertsCeilings__matrixRow" role="row" key={event.kind}><span className="alertsCeilings__event" role="rowheader"><strong>{event.label}</strong><small>{event.kind}</small></span>{CHANNELS.map((channel) => { const key = prefKey(event.kind, channel.key); return <span role="cell" className="alertsCeilings__channel" key={channel.key}><ChannelToggle label={`${event.label}: ${channel.label}`} enabled={view ? preferences.get(key) : undefined} supported={view ? channels.get(channel.key)?.supported : undefined} busy={!active || saving || reading || Boolean(notifications?.stale)} onClick={() => void toggle(event.kind, channel.key)} /></span>; })}</div>)}</div><div className="alertsCeilings__legend"><span><StatusIndicator state={stateFor('healthy')} showWord={false} inheritColor /><span>On</span></span><span><StatusIndicator state={stateFor('unavailable')} showWord={false} inheritColor /><span>Off or unavailable from host</span></span></div><AlertChannelNotes channels={view?.channels} /></section>

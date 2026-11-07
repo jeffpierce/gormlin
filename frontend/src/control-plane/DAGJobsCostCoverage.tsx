@@ -1,3 +1,4 @@
+import { CodedMessage } from '../shell/CodedMessage';
 import type { HostClient } from '../bridge/client';
 import type { DAGAttemptSnapshot } from '../bridge/generated/dag.gen';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
@@ -29,7 +30,7 @@ export function DAGJobsCostCoverage({ client, attempt }: DAGJobsCostCoverageProp
   return <section className="dagJobs__costCoverage" aria-label="Cost and coverage for this attempt">
     <div className="dagJobs__detailsHeader"><h3>Cost &amp; coverage</h3><StatusIndicator state={coverageState} /></div>
     {loading && !reply && <p className="dagJobs__empty">Reading usage evidence…</p>}
-    {error && <p className="dagJobs__error" role="alert">{error}{reply ? ` Last observed at ${reply.as_of}.` : ''}</p>}
+    {error && <p className="dagJobs__error" role="alert"><CodedMessage text={error} />{reply ? ` Last observed at ${reply.as_of}.` : ''}</p>}
     {reply && <dl className="dagJobs__facts">
       <dt>Tokens</dt><dd>{totals?.counters.total_tokens ?? 'not observed'}</dd>
       <dt>Cost</dt><dd>{amount ?? 'not observed'}</dd>

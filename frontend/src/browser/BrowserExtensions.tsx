@@ -1,3 +1,4 @@
+import { CodedMessage } from '../shell/CodedMessage';
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { StatusIndicator } from '../primitives/status-indicator';
 import { Toggle } from '../primitives/form';
@@ -68,7 +69,7 @@ export function BrowserExtensions({ disabled = false }: { readonly disabled?: bo
       <header><strong>EXTENSIONS</strong>
         <button type="button" className="target-size" disabled={anyBusy} onClick={api.addFromFolder}>{api.busy === 'install' ? 'Adding…' : 'Add from folder...'}</button>
         <button type="button" className="target-size" aria-label="Close extensions" onClick={close}>Close</button></header>
-      {api.error !== '' && <p className="browser-extensions__error" role="alert">{api.error} <button type="button" className="target-size" onClick={api.dismissError}>Dismiss</button></p>}
+      {api.error !== '' && <p className="browser-extensions__error" role="alert"><CodedMessage text={api.error} /> <button type="button" className="target-size" onClick={api.dismissError}>Dismiss</button></p>}
       {extensions === null ? (api.error === '' ? <p className="browser-extensions__empty" role="status">Reading the browser profile…</p> : null)
         : extensions.length === 0 ? <p className="browser-extensions__empty">No extensions are installed.</p>
           : <ul aria-label="Installed extensions">

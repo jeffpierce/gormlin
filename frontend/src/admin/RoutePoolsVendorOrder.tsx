@@ -1,3 +1,4 @@
+import { CodedMessage } from '../shell/CodedMessage';
 import { useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import { ROUTE_POOLS_CHANGED, type RouteVendorOrder } from '../bridge/routePoolsClient';
@@ -46,6 +47,6 @@ export function RoutePoolsVendorOrder({ client }: { readonly client: HostClient 
       <button type="button" className="routePools__primary" disabled={busy || !draft} onClick={() => draft && void run(() => client.routeVendorOrderSave(draft), 'Saved the vendor preference.')}>Save order</button>
       <button type="button" disabled={busy || order?.source !== 'saved'} onClick={() => void run(() => client.routeVendorOrderSave([]), 'Back to the default order.')}>Use default order</button>
     </div>
-    {error && <p className="routePools__error" role="alert">{error}</p>}
+    {error && <p className="routePools__error" role="alert"><CodedMessage text={error} /></p>}
   </article>;
 }
