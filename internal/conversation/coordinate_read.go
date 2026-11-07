@@ -15,6 +15,11 @@ func loadCoordinate(ctx context.Context, l *homes.Homes, conversationID string) 
 	if err != nil {
 		return "", 0, "", err
 	}
+	return loadCoordinateFrom(ctx, files, conversationID)
+}
+
+// loadCoordinateFrom is loadCoordinate over one transcript file set: the active folder, or the archive view.
+func loadCoordinateFrom(ctx context.Context, files *TranscriptFiles, conversationID string) (headID string, generation int64, standingAgentID string, err error) {
 	head, err := transcriptHead(ctx, files, conversationID)
 	if err != nil {
 		return "", 0, "", err
