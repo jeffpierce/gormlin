@@ -211,6 +211,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 	}
 	goalHost.SetGoalDAGRunReader(dagStore)
 	w.store.SetDAGRunCallerReader(dagStore.RunCallerOperation)
+	goalUsage.Start() // recovery needs the run reader just wired
 	dagStore.SetGoalExecutionReader(goalAuthority)
 	authority.SetDAGGoalSourceReader(dagStore)
 	w.store.SetDAGWorkerTargetQualifier(dagStore.QualifyWorkerTarget)
