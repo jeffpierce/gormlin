@@ -92,6 +92,7 @@ export function useBrowserControl(): BrowserControlApi {
       ...(options?.answer_id === undefined ? {} : { answer_id: options.answer_id }),
       ...(options?.conversation_id === undefined ? {} : { conversation_id: options.conversation_id }),
       ...(options?.request_id === undefined ? {} : { request_id: options.request_id }),
+      ...(options?.text === undefined ? {} : { text: options.text }),
       ...(options?.operation_id === undefined ? {} : { operation_id: options.operation_id }),
       ...(options?.observed_url === undefined ? {} : { observed_url: options.observed_url }),
       ...(options?.answer_state === undefined ? {} : { answer_state: options.answer_state }), ...chromeOptionsWire(options),

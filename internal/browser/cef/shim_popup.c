@@ -196,6 +196,7 @@ int shim_popup_after_created(cef_browser_t* browser) {
 void shim_page_access_browser_closing(cef_browser_t* browser) {
   int id = browser->get_identifier(browser);
   shim_page_permission_browser_closed(id);
+  shim_jsdialog_browser_closed(id);
   shim_popup_frame_abort(id, -1, 0);
   shim_popup_tab_abort(id, -1);
   shim_popup_request_drop(id, -1, 0);

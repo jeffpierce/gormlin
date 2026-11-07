@@ -88,6 +88,8 @@ int shim_page_permission_request(cef_browser_t* browser, int handle,
 void shim_page_permission_withdraw_prompt(cef_browser_t* browser,
     uint64_t prompt_id, int result);
 void shim_page_permission_browser_closed(int browser_id);
+/* shim_jsdialog.c: page JavaScript dialogs held for the shell. */
+void shim_jsdialog_browser_closed(int browser_id);
 /* A main-frame navigation ends the browser's Allow-once grants. */
 void shim_page_permission_navigation(int browser_id);
 

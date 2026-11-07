@@ -25,6 +25,21 @@ enum {
  * request is unknown or already gone, -1 for a bad mode. CEF UI thread only. */
 int shim_page_permission_respond(unsigned long long request_id, int decision, int mode);
 
+/* Answers one held page JavaScript dialog (shim_jsdialog.c). accept 1 is OK;
+ * text is the prompt input (UTF-16). Returns 1 when answered, 0 when the dialog
+ * is unknown or already gone. CEF UI thread only. */
+int shim_jsdialog_respond(unsigned long long dialog_id, int accept, const unsigned short* text, int text_len);
+
+/* Linux X keyboard focus of a page tab (shim_linux_focus.c): -1 unavailable, else
+ * bit 0 = the page view held focus, bit 1 = it still does after release. */
+#if defined(__linux__)
+int shim_linux_page_focus(int handle, int release);
+int shim_linux_page_input(int handle, int enabled); /* 1 applied, 0 left alone, -1 unavailable */
+#else
+static inline int shim_linux_page_focus(int handle, int release) { (void)handle; (void)release; return -1; }
+static inline int shim_linux_page_input(int handle, int enabled) { (void)handle; (void)enabled; return -1; }
+#endif
+
 /* Closes every popup whose opener tab is handle (the tab itself stays).
  * Returns the number of popup closes issued. CEF UI thread only. */
 int shim_popup_close_for_opener(int handle);

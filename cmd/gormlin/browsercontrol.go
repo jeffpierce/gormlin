@@ -154,6 +154,12 @@ func (b *browserWiring) BrowserControl(ctx context.Context, cmd bridge.BrowserCo
 			return result, nil
 		}
 		result.Outcome = "accepted"
+	case bridge.BrowserActionJSDialogAccept, bridge.BrowserActionJSDialogDismiss:
+		if code, err := b.decideJSDialog(cmd); err != nil {
+			result.Outcome, result.ErrorCode, result.Error = "rejected", code, err.Error()
+			return result, nil
+		}
+		result.Outcome = "accepted"
 	case bridge.BrowserActionPagePermissionForget:
 		if err := b.forgetPagePermission(ctx, cmd.Origin, cmd.Permission); err != nil {
 			result.Outcome, result.ErrorCode, result.Error = "rejected", "page_permission_store_failed", err.Error()

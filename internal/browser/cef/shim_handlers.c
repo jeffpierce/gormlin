@@ -59,6 +59,7 @@ static cef_browser_process_handler_t* g_bph = NULL;
 
 void shim_context_menu_install(cef_client_t* client);
 void shim_shell_permission_install(cef_client_t* client);
+void shim_jsdialog_install(cef_client_t* client);
 
 static void CEF_CALLBACK on_title_change(cef_display_handler_t* self,
                                          cef_browser_t* browser,
@@ -196,12 +197,10 @@ static void CEF_CALLBACK on_load_error(cef_load_handler_t* self,
                                          failedUrl);
 }
 
-/* JOIN FIX (w5b): returning a ref-counted struct from a CEF callback
- * TRANSFERS one reference to the caller (same C-API ownership rule as
- * parameter passing). Without the add_ref below, every CEF call to one of
- * these getters released a reference the shim never granted, driving the
- * shared handlers' counts to zero and freeing them while in use -- the
- * spike's no-op refcounts masked this entire class. */
+/* Returning a ref-counted struct from a CEF callback TRANSFERS one reference to
+ * the caller (same C-API ownership rule as parameter passing). Without the
+ * add_ref below, every CEF call to one of these getters released a reference
+ * the shim never granted, freeing the shared handlers while in use. */
 static cef_display_handler_t* CEF_CALLBACK get_display_handler(cef_client_t* self) {
   (void)self;
   g_display->base.add_ref(&g_display->base);
@@ -258,6 +257,7 @@ void shim_client_init(void) {
   shim_views_install_drag_handler(g_client);
   shim_context_menu_install(g_client);
   shim_shell_permission_install(g_client);
+  shim_jsdialog_install(g_client);
   shim_ext_dialog_install(g_client);
 #if defined(__APPLE__)
   shim_mac_content_focus_install(g_client);

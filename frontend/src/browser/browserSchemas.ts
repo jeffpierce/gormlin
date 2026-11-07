@@ -19,6 +19,7 @@ export interface BrowserControlOptions {
   readonly find_next?: boolean;
   readonly origin?: string;
   readonly permission?: string;
+  readonly text?: string;
 }
 
 export type BrowserAnswerPalaceState = 'unsaved' | 'saved' | 'failed' | 'unavailable';

@@ -4,6 +4,7 @@ import { stateFor } from '../state-vocab';
 import type { BrowserControlAction, BrowserControlOptions } from './browserSchemas';
 import type { BrowserControlApi } from './browserControl';
 import { BrowserChrome } from './BrowserChrome';
+import { BrowserJSDialog } from './BrowserJSDialog';
 import { sourceProgressText } from './browserSourceProgress';
 import { useBrowserTrailLayout } from './useBrowserTrailLayout';
 import { useDisplayDefaults } from '../shell/displayDefaults';
@@ -133,6 +134,7 @@ export function BrowserSurface({ hostRef, attachedNote, browser, onAsk, answer, 
           {statusText}
         </div>
       )}
+      <BrowserJSDialog dialogs={state.js_dialogs ?? []} tabs={state.tabs} activeTabId={state.active_tab_id} disabled={navigationDisabled} onAction={(action, url, options) => invoke(action, url, options)} />
       <div ref={hostRef} data-browser-host role="region" aria-label="Browser page" className="stage__browser-host browser-surface__host" />
       <span className="gormlin-visually-hidden" aria-live="polite">{attachedNote}</span>
     </div>

@@ -1,0 +1,14 @@
+/* Sits in the page host's grid cell, over the stage; the shell clips the native page view around it. */
+.browser-js-dialog { grid-column: 2; grid-row: 5; z-index: 50; align-self: start; justify-self: center; display: grid; gap: 10px; box-sizing: border-box; width: min(440px, calc(100% - 32px)); max-height: calc(100% - 32px); margin-top: 16px; overflow: auto; padding: 16px; border: 1px solid var(--color-shell-menu-border); border-radius: 10px; background: var(--color-shell-menu); color: var(--color-shell-control-text); box-shadow: 0 12px 36px rgb(0 0 0 / .45); }
+.browser-js-dialog__title { margin: 0; font-size: .9375rem; font-weight: 600; overflow-wrap: anywhere; }
+.browser-js-dialog__message { margin: 0; max-height: 40vh; overflow: auto; font-size: .875rem; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.browser-js-dialog__note { margin: 0; color: var(--color-shell-grip); font-size: .75rem; }
+.browser-js-dialog__input { box-sizing: border-box; width: 100%; height: 32px; padding: 0 8px; border: 1px solid var(--color-shell-divider); border-radius: 4px; background: transparent; color: inherit; font: inherit; }
+.browser-js-dialog__actions { display: flex; justify-content: flex-end; gap: 8px; }
+.browser-js-dialog button { min-width: 72px; min-height: 32px; padding: 4px 14px; border: 0; border-radius: 4px; background: var(--color-shell-control); color: inherit; font: inherit; cursor: pointer; }
+.browser-js-dialog button.browser-js-dialog__ok { background: var(--color-shell-menu-selected); font-weight: 600; }
+.browser-js-dialog button:hover:not(:disabled) { background: var(--color-shell-menu-selected); }
+.browser-js-dialog button:disabled { color: var(--color-shell-grip); cursor: not-allowed; }
+.browser-js-dialog button:focus-visible, .browser-js-dialog__input:focus-visible { outline: 2px solid var(--color-shell-grip); outline-offset: 1px; }
+.browser-chrome__dialog-badge { display: inline-block; margin-inline-end: 6px; min-width: 14px; padding: 0 4px; border-radius: 7px; background: oklch(.62 .18 275); color: white; font-size: .625rem; font-weight: 700; line-height: 14px; text-align: center; }
+@media (forced-colors: active) { .browser-js-dialog { border-color: CanvasText; } .browser-chrome__dialog-badge { border: 1px solid CanvasText; } }

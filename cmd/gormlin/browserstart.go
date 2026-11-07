@@ -101,6 +101,7 @@ func (b *browserWiring) Start(ctx context.Context, reg *tools.Registry, dataRoot
 		ListTabs:         b.listToolTabs,
 		SwitchTab:        b.switchToolTab,
 		CloseTab:         b.closeToolTab,
+		AnswerDialog:     b.answerToolDialog,
 		Host:             b.adapter,
 		DOM:              cefDOM{hostAdapter: b.adapter, wiring: b},
 		Objects:          &objects.Store{Root: filepath.Join(dataRoot, "objects")},

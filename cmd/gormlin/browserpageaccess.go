@@ -37,6 +37,7 @@ type openPopup struct {
 type pageAccessState struct {
 	prompts []pendingPagePrompt
 	popups  []openPopup
+	dialogs []pendingJSDialog // page JavaScript dialogs (browserjsdialog.go)
 
 	config    seam.ConfigControl
 	current   func() ([]seam.PagePermissionRule, uint64)
@@ -60,6 +61,10 @@ func (b *browserWiring) routePageAccessEvent(ev cef.Event) bool {
 		b.observePagePermission(ev)
 	case cef.EventPagePermissionWithdrawn:
 		b.withdrawPagePermission(ev)
+	case cef.EventJSDialog:
+		b.observeJSDialog(ev)
+	case cef.EventJSDialogReset:
+		b.resetJSDialog(ev)
 	case cef.EventPopupRequested, cef.EventPopupOpened, cef.EventPopupClosed, cef.EventPopupRefused,
 		cef.EventPopupAborted, cef.EventPopupAddress, cef.EventPopupTitle:
 		b.observePopup(ev)

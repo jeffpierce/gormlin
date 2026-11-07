@@ -26,3 +26,17 @@ type (
 	BrowserPagePermission = seam.BrowserPagePermission
 	BrowserPopup          = seam.BrowserPopup
 )
+
+// Page JavaScript dialog actions: the operator's answer to the alert, confirm,
+// prompt or beforeunload dialog a page is blocked in. They carry RequestID (the
+// dialog's id); js_dialog_accept carries a prompt's input in Text.
+const (
+	BrowserActionJSDialogAccept  = "js_dialog_accept"
+	BrowserActionJSDialogDismiss = "js_dialog_dismiss"
+)
+
+func jsDialogAction(action seam.BrowserControlAction) bool {
+	return action == BrowserActionJSDialogAccept || action == BrowserActionJSDialogDismiss
+}
+
+type BrowserJSDialog = seam.BrowserJSDialog

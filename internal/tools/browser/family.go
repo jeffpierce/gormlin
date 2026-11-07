@@ -75,7 +75,7 @@ func FamilyDefinition() tools.ToolDefinition {
 	return tools.ToolDefinition{
 		Name: FamilyName,
 		Description: "Browser actions against the embedded CEF engine: navigate, read_page, read_accessibility_tree, audit_accessibility, measure_contrast, " +
-			"click_selector, type_into_selector, select_option, evaluate, scroll, screenshot, new_tab, list_tabs, switch_tab, close_tab, back, forward, reload, stop, or home. " +
+			"click_selector, type_into_selector, select_option, evaluate, scroll, screenshot, new_tab, list_tabs, switch_tab, close_tab, handle_dialog, back, forward, reload, stop, or home. " +
 			"Browser input ownership is a host control: an idle lease expiry releases physical input but preserves the standing Allow agent grant. If Take the wheel or Stop agent revoked the grant, only the human may restore it; Watch it work resumes only the exact still-live displaced operation, while Allow agent applies to newly accepted operations only. Ownership refusal errors report the observed cause and timing. " +
 			"new_tab creates and activates a tab through the existing tab owner; optional url defaults to about:blank. Its issued receipt confirms tab registration/native dispatch, not document completion. " +
 			"scroll takes direction up/down/left/right and a positive integer CSS-pixel amount; it converts to platform CEF wheel units and issues a native wheel at the viewport center. wheel_conversion discloses native units and nominal pixel quantization. Readback observes document offsets and the nearest scrollable ancestor under the wheel target; the result names which moved, and no observed movement is reported as scroll_no_effect. " +
@@ -86,6 +86,7 @@ func FamilyDefinition() tools.ToolDefinition {
 			"limits.root_candidate_scan_limited reports only the root-selection heuristic. read_accessibility_tree returns Chromium-computed main-frame roles, names, and states. " +
 			"audit_accessibility runs bundled axe-core; measure_contrast reads computed CSS for a selector. " +
 			"list_tabs returns each open tab's id, url, title, loading, pinned and active state. switch_tab (tab_id) makes that tab the one every other action drives and the operator sees. close_tab (tab_id) closes it; a pinned tab must be unpinned first, and closing the last tab navigates it to the Home page instead. " +
+			"A page can block in a JavaScript alert, confirm, prompt or beforeunload dialog: list_tabs then shows that tab's dialog (kind, origin, bounded message), and page actions are refused with ERR-BROWSER-DIALOG until handle_dialog (dialog_action accept or dismiss; text is a prompt's answer; optional tab_id, default the active tab) answers it. Navigation actions clear it. " +
 			"stop cancels the active tab's load; home navigates it to the operator's configured home page. " +
 			"select_option picks an option of a native select element by option_text and/or option_value (match_mode exact or contains, default exact) and reports whether the select's value read back as that option; for a custom dropdown use click_selector on it and then on its option. " +
 			"evaluate runs script in the active page: one JavaScript expression, or an immediately-invoked function for several statements. It returns the value as JSON text with its type; a Promise is not awaited, a throw comes back as an error message, and a script that does not parse fails as evaluation_failed. It acts with the page's own authority, so use it deliberately." +
@@ -95,7 +96,8 @@ func FamilyDefinition() tools.ToolDefinition {
 }
 
 var browserSchema = `{"type":"object","additionalProperties":false,"required":["action"],"properties":{` +
-	`"action":{"type":"string","enum":["navigate","read_page","read_accessibility_tree","audit_accessibility","measure_contrast","click_selector","type_into_selector","scroll","screenshot","new_tab","back","forward","reload","stop","home","list_tabs","switch_tab","close_tab","select_option","evaluate"]},` +
+	`"action":{"type":"string","enum":["navigate","read_page","read_accessibility_tree","audit_accessibility","measure_contrast","click_selector","type_into_selector","scroll","screenshot","new_tab","back","forward","reload","stop","home","list_tabs","switch_tab","close_tab","select_option","evaluate","handle_dialog"]},` +
+	`"dialog_action":{"type":"string","enum":["accept","dismiss"]},` +
 	`"direction":{"type":"string","enum":["up","down","left","right"]},` +
 	`"amount":{"type":"integer","minimum":1,"maximum":2147483647},` +
 	`"url":{"type":"string"},` +
@@ -126,10 +128,12 @@ type Family struct {
 	ListTabs         ListTabs
 	SwitchTab        TabChange
 	CloseTab         TabChange
-	Host             BrowserHost
-	DOM              DOM
-	Objects          *objects.Store
-	Policy           tools.Policy
+	// AnswerDialog answers a pending page JavaScript dialog (nil: none can be answered).
+	AnswerDialog DialogAnswer
+	Host         BrowserHost
+	DOM          DOM
+	Objects      *objects.Store
+	Policy       tools.Policy
 	// GuardTarget refuses an action aimed at a secure tab (nil: no secure tabs).
 	GuardTarget GuardTarget
 }
@@ -165,6 +169,12 @@ func (f *Family) Dispatch(ctx context.Context, call tools.ToolCall) (tools.ToolR
 
 	if f.GuardTarget != nil && action != "list_tabs" && action != "new_tab" {
 		if err := f.GuardTarget(ctx, action, stringParam(params, "tab_id")); err != nil {
+			return tools.ToolResult{}, err
+		}
+	}
+
+	if pageAction(action) {
+		if err := f.refuseBlockedPage(ctx, action); err != nil {
 			return tools.ToolResult{}, err
 		}
 	}
@@ -213,6 +223,8 @@ func (f *Family) Dispatch(ctx context.Context, call tools.ToolCall) (tools.ToolR
 		return f.listTabs(ctx)
 	case "switch_tab", "close_tab":
 		return f.changeTab(ctx, action, params)
+	case "handle_dialog":
+		return f.handleDialog(ctx, params)
 	case "select_option":
 		return f.selectOption(ctx, params)
 	case "evaluate":
@@ -233,7 +245,7 @@ func (f *Family) Dispatch(ctx context.Context, call tools.ToolCall) (tools.ToolR
 
 func knownAction(action string) bool {
 	switch action {
-	case "navigate", "new_tab", "read_page", "read_accessibility_tree", "audit_accessibility", "measure_contrast", "click_selector", "type_into_selector", "scroll", "screenshot", "back", "forward", "reload", "stop", "home", "list_tabs", "switch_tab", "close_tab", "select_option", "evaluate":
+	case "navigate", "new_tab", "read_page", "read_accessibility_tree", "audit_accessibility", "measure_contrast", "click_selector", "type_into_selector", "scroll", "screenshot", "back", "forward", "reload", "stop", "home", "list_tabs", "switch_tab", "close_tab", "select_option", "evaluate", "handle_dialog":
 		return true
 	default:
 		return false

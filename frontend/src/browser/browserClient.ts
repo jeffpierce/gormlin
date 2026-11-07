@@ -1,14 +1,14 @@
 import type {
   BrowserAnswerReference, BrowserBookmark, BrowserControlResult, BrowserDownload, BrowserFind, BrowserHistoryEntry,
   BrowserHistoryStatus, BrowserKeyboardShortcut, BrowserNavigationReceipt, BrowserObservation, BrowserOwnership,
-  BrowserPagePermission, BrowserPopup, BrowserSecureStatus, BrowserSourceProgress, BrowserStateEvent, BrowserTab, PagePermissionRule,
+  BrowserJSDialog, BrowserPagePermission, BrowserPopup, BrowserSecureStatus, BrowserSourceProgress, BrowserStateEvent, BrowserTab, PagePermissionRule,
 } from '../bridge/generated/browser.gen';
 
 export { SchemaBrowserControl, SchemaBrowserState } from '../bridge/generated/browser.gen';
 export type {
   BrowserActor, BrowserAnswerReference, BrowserBookmark, BrowserControlAction, BrowserControlEvent, BrowserControlOutcome,
   BrowserControlResult, BrowserDownload, BrowserFind, BrowserHistoryEntry, BrowserHistoryStatus, BrowserKeyboardShortcut,
-  BrowserNavigationReceipt, BrowserObservation, BrowserOwnerState, BrowserOwnership, BrowserPagePermission, BrowserPopup,
+  BrowserNavigationReceipt, BrowserObservation, BrowserOwnerState, BrowserOwnership, BrowserJSDialog, BrowserPagePermission, BrowserPopup,
   BrowserSecureNotice, BrowserSecureStatus, BrowserSourceProgress, BrowserStateEvent, BrowserTab, PagePermissionRule,
 } from '../bridge/generated/browser.gen';
 
@@ -42,6 +42,7 @@ export interface BrowserViewState {
   readonly answers: readonly BrowserAnswerReference[];
   readonly page_permissions?: readonly BrowserPagePermission[];
   readonly popups?: readonly BrowserPopup[];
+  readonly js_dialogs?: readonly BrowserJSDialog[];
   readonly page_permission_rules?: readonly PagePermissionRule[];
   readonly downloads?: readonly BrowserDownload[];
   readonly find?: BrowserFind | null;
@@ -59,7 +60,7 @@ export const initialBrowserState: BrowserViewState = {
   attached: false, target_id: null, generation: null, loading: false,
   can_go_back: false, can_go_forward: false, observation: null, navigation: null,
   input_owner: unavailableInputOwner,
-  tabs: [], active_tab_id: '', history: [], history_status: null, history_error: '', bookmarks: [], page_permissions: [], popups: [],
+  tabs: [], active_tab_id: '', history: [], history_status: null, history_error: '', bookmarks: [], page_permissions: [], popups: [], js_dialogs: [],
   page_permission_rules: [], downloads: [], find: null, answers: [], keyboard_shortcut: null, source_progress: null, secure: null,
 };
 
@@ -82,7 +83,7 @@ export function viewFromResult(result: BrowserControlResult): BrowserViewState {
     error: result.error, observation: result.observation, navigation: result.navigation ?? null,
     input_owner: result.input_owner, tabs: result.tabs ?? [], active_tab_id: result.active_tab_id ?? '',
     history: result.history ?? [], history_status: result.history_status, history_error: '', bookmarks: result.bookmarks ?? [],
-    answers: result.answers ?? [], page_permissions: result.page_permissions ?? [], popups: result.popups ?? [],
+    answers: result.answers ?? [], page_permissions: result.page_permissions ?? [], popups: result.popups ?? [], js_dialogs: result.js_dialogs ?? [],
     page_permission_rules: result.page_permission_rules ?? [], downloads: result.downloads ?? [], find: result.find ?? null,
     keyboard_shortcut: result.keyboard_shortcut ?? null, source_progress: result.source_progress ?? null, secure: result.secure ?? null,
   };
