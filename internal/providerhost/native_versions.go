@@ -14,6 +14,9 @@ import (
 
 type NativeBinaryDiagnostic = seam.HostNativeBinaryDiagnostic
 
+// nativeVersionTimeout bounds one `--version` observation of a native provider binary.
+const nativeVersionTimeout = 15 * time.Second
+
 type nativeVersionObservation struct {
 	fingerprint string
 	value       NativeBinaryDiagnostic
@@ -73,7 +76,11 @@ func (r *Resources) readNativeVersion(path string) NativeBinaryDiagnostic {
 	go func() {
 		defer finish()
 		operation := seam.NewOpaqueID()
-		version, cause := launcher.ObserveVersion(ctx)
+		// Bounded: a `codex --version` that never exits (a wrapper waiting on a prompt) must not leave this
+		// diagnostic "pending" for the life of the process.
+		observeCtx, cancelObserve := context.WithTimeout(ctx, nativeVersionTimeout)
+		version, cause := launcher.ObserveVersion(observeCtx)
+		cancelObserve()
 		value := NativeBinaryDiagnostic{Executable: path, Version: version, Cause: cause, ObservedAt: time.Now().UTC().Format(time.RFC3339Nano)}
 		r.diagnosticMu.Lock()
 		if r.nativeVersions[path] == entry {
