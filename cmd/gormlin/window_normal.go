@@ -7,6 +7,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/heartbeat"
 
 	"github.com/jeffpierce/gormlin/internal/bridge"
+	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/dagcontrol"
 	"github.com/jeffpierce/gormlin/internal/goalruntime"
 	goalstore "github.com/jeffpierce/gormlin/internal/goals"
@@ -213,6 +214,14 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 	dagStore.SetGoalExecutionReader(goalAuthority)
 	authority.SetDAGGoalSourceReader(dagStore)
 	w.store.SetDAGWorkerTargetQualifier(dagStore.QualifyWorkerTarget)
+	w.store.SetLiveParentRunReader(func(ctx context.Context, id seam.OpaqueID) ([]conversation.LiveParentRun, error) {
+		runs, err := dagStore.LiveRunsParentedBy(ctx, id)
+		out := make([]conversation.LiveParentRun, 0, len(runs))
+		for _, run := range runs {
+			out = append(out, conversation.LiveParentRun{Title: run.Title, State: run.State})
+		}
+		return out, err
+	})
 	normal.review, normal.runArtifacts, err = w.composeReview(ctx, d, dagStore)
 	if err != nil {
 		return nil, err
