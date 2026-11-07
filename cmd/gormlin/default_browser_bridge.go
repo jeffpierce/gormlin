@@ -44,6 +44,12 @@ func (b defaultBrowserBridge) offer() defaultBrowserOffer {
 func (b defaultBrowserBridge) State(ctx context.Context) seam.DefaultBrowserState {
 	state := defaultbrowser.Read(ctx)
 	state.OfferPending = !b.offer().Shown
+	if !state.Registered {
+		state.RegistrationCause = defaultbrowser.RegistrationNote()
+		if state.RegistrationCause == "" {
+			state.RegistrationCause = "registered_not_observed: Gormlin wrote its registration this launch but the system does not report it"
+		}
+	}
 	return state
 }
 

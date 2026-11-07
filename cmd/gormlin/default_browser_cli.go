@@ -97,22 +97,26 @@ func runDefaultBrowserMode(flags cliFlags, stdout, stderr io.Writer) (code int, 
 // links depend on.
 func registerDefaultBrowser(flags cliFlags, launchRoot string, log *slog.Logger) {
 	if flags.dataRoot != "" && !flags.dataRootFromProfile {
+		defaultbrowser.NoteRegistration("launch_with_data_root: This launch used --data-root, so Gormlin did not register itself as a browser. A normal launch registers it.")
 		log.Info("default browser registration skipped", "module", string(seam.ModuleBrowser), "receipt", true,
 			"cause", "explicit_data_root", "effect", "the_os_registration_keeps_pointing_at_the_primary_profile")
 		return
 	}
 	executable, err := os.Executable()
 	if err != nil {
+		defaultbrowser.NoteRegistration("executable_unknown: Gormlin could not find its own executable path, so it could not register: " + err.Error())
 		log.Warn("default browser not registered", "effect", "os_cannot_offer_gormlin_as_a_browser", "module", string(seam.ModuleBrowser),
 			"receipt", true, "error", err.Error())
 		return
 	}
 	registration, err := defaultbrowser.Register(executable, launchRoot)
 	if err != nil {
+		defaultbrowser.NoteRegistration("registration_failed: the system refused Gormlin's registration: " + err.Error())
 		log.Warn("default browser not registered", "effect", "os_cannot_offer_gormlin_as_a_browser", "module", string(seam.ModuleBrowser),
 			"receipt", true, "where", registration.Where, "error", err.Error())
 		return
 	}
+	defaultbrowser.NoteRegistration("")
 	state := defaultbrowser.Read(context.Background())
 	log.Info("default browser registered", "module", string(seam.ModuleBrowser), "receipt", true,
 		"where", registration.Where, "detail", registration.Detail, "changed", registration.Changed, "is_default", state.IsDefault, "handler", state.Handler)

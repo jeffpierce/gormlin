@@ -54,6 +54,9 @@ type DefaultBrowserState struct {
 	Handler string `json:"handler"`
 	// Cause is set when the OS could not be read or the host cannot do this.
 	Cause string `json:"cause"`
+	// RegistrationCause says why Gormlin is not registered as a browser when Registered
+	// is false: the cause the host recorded when it tried (or chose not to) at launch.
+	RegistrationCause string `json:"registration_cause"`
 	// OfferPending is true until the one-time Browser-stage offer was shown.
 	OfferPending bool `json:"offer_pending"`
 	// Outcome is the result of the last action in plain words, e.g.

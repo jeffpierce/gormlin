@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"strings"
+	"sync/atomic"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -58,4 +59,21 @@ func ctxErr(ctx context.Context) error {
 		return nil
 	}
 	return ctx.Err()
+}
+
+// registrationNote is what this process did about registering at launch: empty
+// when it registered, else the typed cause and plain words. The host records it
+// at its decision point so the Admin row can state the real reason.
+var registrationNote atomic.Pointer[string]
+
+// NoteRegistration records the launch's registration outcome ("" = registered).
+func NoteRegistration(note string) { registrationNote.Store(&note) }
+
+// RegistrationNote reports it. A process that never decided says so, which is
+// itself a true cause for "not registered".
+func RegistrationNote() string {
+	if note := registrationNote.Load(); note != nil {
+		return *note
+	}
+	return "registration_not_attempted: this process has not attempted to register Gormlin as a browser"
 }
