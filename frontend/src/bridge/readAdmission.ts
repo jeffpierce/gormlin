@@ -11,7 +11,7 @@ export type ReadAdmissionFailure = {
   readonly correlation_id: string | null;
   readonly message: string;
 };
-type EventReason = 'queued' | 'started' | 'queue_full' | 'expired' | 'unavailable' | 'completed';
+type EventReason = 'queued' | 'parked' | 'started' | 'queue_full' | 'expired' | 'unavailable' | 'completed';
 type DispatchGate = 'ready' | 'waiting' | 'unavailable';
 export type ReadAdmissionEvent = {
   readonly schema: string; readonly correlation_id: string; readonly reason: EventReason;
@@ -31,6 +31,13 @@ type Entry = {
   startedAt?: number;
   timer: ReturnType<typeof setTimeout>;
 };
+// A read refused for capacity is parked, not failed: it is re-admitted in arrival order as the waiting queue drains,
+// and only a read still parked at its bound (PARK_LIMIT_MS or its own deadline) is refused. The queue bounds are a
+// design limit and stay as they are; parking is how a burst larger than them is absorbed without an error state.
+export const PARK_LIMIT_MS = 15_000;
+const MAX_PARKED = 512;
+const BUSY = (waitedMs: number): string =>
+  `The interface was busy: this read waited ${Math.round(waitedMs / 1000)} s for the bridge to have room and was never started.`;
 type Failure = (code: string, schema: string, correlationId: string | null, message: string) => unknown;
 
 export function isPollingRead(kind: string, schema: string, payload: Record<string, unknown>): boolean {
@@ -53,6 +60,7 @@ export function createReadAdmission(options: {
   const maxInflight = options.maxInflight ?? 2;
   const maxWaiting = options.maxWaiting ?? 16;
   const waiting: Entry[] = [];
+  const parked: Entry[] = [];
   let inflight = 0;
   let pumpScheduled = false;
   const emit = (entry: Pick<Entry, 'schema' | 'correlation_id' | 'queuedAt' | 'startedAt' | 'canDispatch'>, reason: EventReason): void => {
@@ -64,9 +72,29 @@ export function createReadAdmission(options: {
   };
   const rejectWith = (entry: Pick<Entry, 'schema' | 'correlation_id'>, code: string, message: string): unknown =>
     options.failure(code, entry.schema, entry.correlation_id, message);
+  const queueTimer = (entry: Entry): ReturnType<typeof setTimeout> =>
+    setTimeout(() => {
+      const index = waiting.indexOf(entry);
+      if (index < 0) return;
+      waiting.splice(index, 1); emit(entry, 'expired');
+      entry.reject(rejectWith(entry, 'reply-timeout', 'The read waited past its original deadline before dispatch.'));
+      schedulePump();
+    }, Math.max(0, entry.deadline - Date.now()));
+  // Moves parked reads into the waiting queue, oldest first, while it has room.
+  const promote = (): void => {
+    while (parked.length > 0 && waiting.length < maxWaiting) {
+      const entry = parked.shift()!;
+      clearTimeout(entry.timer);
+      if (Date.now() >= entry.deadline) { emit(entry, 'queue_full'); entry.reject(rejectWith(entry, 'ERR-ADMISSION-QUEUE-FULL', BUSY(Date.now() - entry.queuedAt))); continue; }
+      entry.timer = queueTimer(entry);
+      waiting.push(entry); emit(entry, 'queued');
+    }
+  };
   const pump = (): void => {
+    promote();
     while (inflight < maxInflight && waiting.length > 0) {
       const entry = waiting.shift()!;
+      promote();
       const remaining = entry.deadline - Date.now();
       if (remaining <= 0) {
         clearTimeout(entry.timer);
@@ -103,19 +131,25 @@ export function createReadAdmission(options: {
     submit<T>(entry: Omit<Entry, 'resolve' | 'reject' | 'timer' | 'queuedAt' | 'startedAt'>): Promise<T> {
       return new Promise<T>((resolve, reject) => {
         const queuedAt = Date.now();
-        if (waiting.length >= maxWaiting) {
-          emit({ ...entry, queuedAt }, 'queue_full');
-          reject(rejectWith(entry, 'ERR-ADMISSION-QUEUE-FULL', 'The bounded read admission queue is full.'));
+        const queued: Entry = { ...entry, queuedAt, resolve: (value) => resolve(value as T), reject, timer: undefined as unknown as Entry['timer'] };
+        if (waiting.length < maxWaiting) {
+          queued.timer = queueTimer(queued);
+          waiting.push(queued); emit(queued, 'queued'); schedulePump();
           return;
         }
-        const queued: Entry = { ...entry, queuedAt, resolve: (value) => resolve(value as T), reject, timer: setTimeout(() => {
-          const index = waiting.indexOf(queued);
+        if (parked.length >= MAX_PARKED) {
+          emit(queued, 'queue_full');
+          reject(rejectWith(queued, 'ERR-ADMISSION-QUEUE-FULL', BUSY(0)));
+          return;
+        }
+        queued.timer = setTimeout(() => {
+          const index = parked.indexOf(queued);
           if (index < 0) return;
-          waiting.splice(index, 1); emit(queued, 'expired');
-          reject(rejectWith(queued, 'reply-timeout', 'The read waited past its original deadline before dispatch.'));
-          schedulePump();
-        }, Math.max(0, entry.deadline - Date.now())) };
-        waiting.push(queued); emit(queued, 'queued'); schedulePump();
+          parked.splice(index, 1);
+          emit(queued, 'queue_full');
+          reject(rejectWith(queued, 'ERR-ADMISSION-QUEUE-FULL', BUSY(Date.now() - queuedAt)));
+        }, Math.max(0, Math.min(queued.deadline - queuedAt, PARK_LIMIT_MS)));
+        parked.push(queued); emit(queued, 'parked');
       });
     },
     wake: schedulePump,

@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactElement } from 'react';
+import { adminErrorText } from '../admin/adminErrorText';
 import type { UsageHistoryClient, UsageHistoryDays } from './usageHistoryClient';
 import type { UsageHistoryReply } from '../bridge/generated/usage.gen';
 import { UsageHistoryChart, HistoryLegend } from './UsageHistoryChart';
@@ -16,7 +17,7 @@ export function UsageHistoryPanel({ client, refreshKey, titles }: Props): ReactE
   useEffect(() => {
     let live = true;
     setError(null);
-    client.usageHistory(days).then((next) => { if (live) setReply(next); }, (cause: unknown) => { if (live) setError(cause instanceof Error ? cause.message : String(cause)); });
+    client.usageHistory(days).then((next) => { if (live) setReply(next); }, (cause: unknown) => { if (live) setError(adminErrorText(cause, 'The usage history could not be read.')); });
     return () => { live = false; };
   }, [client, days, refreshKey]);
   const shown = reply !== null && reply.days === days ? reply : null;

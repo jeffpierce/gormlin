@@ -1,3 +1,4 @@
+import { adminErrorText } from '../admin/adminErrorText';
 import { pageHostClient } from '../bridge/client';
 
 /**
@@ -22,7 +23,7 @@ const MAX_REPORTS = 20;
       return;
     }
     const name = reason instanceof Error ? reason.name : typeof reason;
-    const message = reason instanceof Error ? reason.message : String(reason);
+    const message = reason instanceof Error ? reason.message : adminErrorText(reason, String(reason));
     void client.uiEvent({ level: 'error', event: 'shell.script_error', surface: 'shell', cause: `${name}: ${message}`,
       fields: { kind, source: source.split('/').pop() ?? '', line, column } }).catch(() => undefined);
   };

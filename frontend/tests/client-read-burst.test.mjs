@@ -57,3 +57,37 @@ test('starting-model read progresses while another foreground read remains activ
   reply(1, transcript);
   await Promise.all([first, second]);
 });
+
+const hostClient = () => {
+  const sent = [];
+  let receive;
+  const transport = {
+    state: () => ({ state: 'host', post: () => {} }),
+    subscribe: (fn) => { receive = fn; return () => {}; },
+    send: (envelope) => { sent.push(envelope); return { ok: true }; },
+  };
+  return { sent, reply: (i, payload) => receive({ kind: 'reply', schema_version: sent[i].schema_version, correlation_id: sent[i].correlation_id, payload }),
+    make: (timeoutMs) => createHostClient({ transport, timeoutMs }) };
+};
+
+test('a read burst past the queue bound is parked and answered, never refused', async () => {
+  const host = hostClient();
+  const client = host.make(5000);
+  const pending = Array.from({ length: 80 }, () => client.loadTranscript(null));
+  await tick();
+  assert.equal(host.sent.length, 2, 'the native lane bound is unchanged');
+  for (let index = 0; index < 80; index += 1) {
+    host.reply(index, transcript);
+    await tick();
+  }
+  assert.equal((await Promise.all(pending)).length, 80, 'every read of the burst resolves');
+});
+
+test('a read parked past its bound fails as the UI being busy, not as a host failure', async () => {
+  const host = hostClient();
+  const client = host.make(150);
+  const outcomes = await Promise.allSettled(Array.from({ length: 40 }, () => client.loadTranscript(null)));
+  const busy = outcomes.filter((o) => o.status === 'rejected' && o.reason.code === 'ERR-ADMISSION-QUEUE-FULL');
+  assert.equal(busy.length, 6, 'the six reads past 2 in flight + 32 waiting were parked, then refused as busy');
+  assert.match(busy[0].reason.message, /The interface was busy/);
+});

@@ -17,7 +17,7 @@ import { SchemaMCPCatalog, SchemaMCPControl, SchemaMCPStatus } from './generated
 import { SchemaNativeOrphanAbandon, SchemaOrphanInspect, SchemaOrphanRelease } from './generated/orphanRecovery.gen';
 import { SchemaPermissionGrants, SchemaPermissionRevoke } from './generated/security.gen';
 import { SchemaImageImport } from './generated/imageImport.gen';
-import { ChildResultLabelSchema } from './generated/childResult.gen';
+import { ChildResultLabelSchema, ChildResultLabelsSchema } from './generated/childResult.gen';
 import { SchemaClipboardRequest, SchemaClipboardOutcome } from './generated/clipboard.gen';
 import { SchemaBrowserPageActivated } from './generated/browser.gen';
 import { SchemaWebMCPState, SchemaWebMCPConsentAnswer, SchemaWebMCPInteractionAnswer, SchemaWebMCPGrantForget } from './generated/webmcp.gen';
@@ -101,7 +101,7 @@ const INBOUND_SCHEMA_VALUES: ReadonlySet<string> = new Set([
   Schema.ReviewQuery,
   Schema.ReviewCommand,
   Schema.MessageAccepted, Schema.MessageStream, Schema.MessageResult, Schema.MessageError,
-  Schema.HostReady, Schema.StartupStatus, Schema.HostDiagnostics, Schema.TranscriptLoad, Schema.ChildResultNavigation, Schema.ChildResultObservation, Schema.ChildResultCaptureRefusals, ChildResultLabelSchema, Schema.MessageCancel, Schema.BridgeError,
+  Schema.HostReady, Schema.StartupStatus, Schema.HostDiagnostics, Schema.TranscriptLoad, Schema.ChildResultNavigation, Schema.ChildResultObservation, Schema.ChildResultCaptureRefusals, ChildResultLabelSchema, ChildResultLabelsSchema, Schema.MessageCancel, Schema.BridgeError,
   Schema.BrowserState, Schema.BrowserControl, SchemaBrowserPageActivated, Schema.RecoveryInspect, Schema.RecoveryContinue,
   SchemaComputerUse,
   Schema.RecoveryPreview, Schema.RecoveryAdopt,

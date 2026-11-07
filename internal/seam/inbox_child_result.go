@@ -36,3 +36,33 @@ type ChildResultLabel struct {
 type ChildResultLabelReader interface {
 	ReadChildResultLabel(context.Context, ChildResultObservationRequest) (ChildResultLabel, error)
 }
+
+// ChildResultLabelsSchema reads many results' labels in one request. A
+// transcript with many worker-result cards names them all at once; one read per
+// card would flood the bridge's bounded read admission on open.
+const ChildResultLabelsSchema = "gormlin.conversation.child-result-labels.v1"
+
+// ChildResultLabelsMax bounds one batch; a page asks again for the remainder.
+const ChildResultLabelsMax = 64
+
+// ChildResultLabelsRequest names the results to label. Like the single read it
+// carries no actor, endpoint or child: the host authorizes each id itself.
+type ChildResultLabelsRequest struct {
+	ResultIDs []OpaqueID `json:"result_ids"`
+}
+
+// ChildResultLabelUnavailable is one id the host could not label. Other ids in
+// the same reply are unaffected.
+type ChildResultLabelUnavailable struct {
+	ResultID OpaqueID `json:"result_id"`
+	Code     string   `json:"code"`
+	Message  string   `json:"message"`
+}
+
+// ChildResultLabelsReply answers every requested id exactly once, in Labels or
+// in Unavailable.
+type ChildResultLabelsReply struct {
+	SchemaVersion string                        `json:"schema_version"`
+	Labels        []ChildResultLabel            `json:"labels"`
+	Unavailable   []ChildResultLabelUnavailable `json:"unavailable"`
+}

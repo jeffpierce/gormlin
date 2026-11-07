@@ -1,3 +1,4 @@
+import { adminErrorText } from '../admin/adminErrorText';
 import { CodedMessage } from '../shell/CodedMessage';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { HostClient, HostReady } from '../bridge/client';
@@ -65,7 +66,7 @@ export function RecoveryPanel({ client, ready, operations, onAdopted }: Recovery
       const next = await inspectRequest(attemptOperationId);
       if (isCurrentContext(actionContext) && next?.error?.message) setError(next.error.message);
     } catch (cause: unknown) {
-      if (isCurrentContext(actionContext)) setError(cause instanceof Error ? cause.message : 'Recovery inspection failed.');
+      if (isCurrentContext(actionContext)) setError(adminErrorText(cause, 'Recovery inspection failed.'));
     } finally { endBusy(runToken); }
   }, [beginBusy, captureContext, endBusy, inspectRequest, isCurrentContext, ready, setError]);
 
