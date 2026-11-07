@@ -28,7 +28,15 @@ import (
 
 const toolDeadline = 8 * time.Second
 
-var browserMIME = []string{"x-scheme-handler/http", "x-scheme-handler/https", "text/html"}
+// setDeadline bounds a change: xdg-settings on GNOME-family desktops sleeps 4 s
+// after each local .desktop MimeType it has to add (about and unknown, which
+// Gormlin does not declare), so a first set legitimately takes over 8 s.
+const setDeadline = 30 * time.Second
+
+// about and unknown are declared because xdg-settings on GNOME-family desktops
+// requires them in the local .desktop and rewrites the file (sleeping 4 s each)
+// when they are missing.
+var browserMIME = []string{"x-scheme-handler/http", "x-scheme-handler/https", "text/html", "x-scheme-handler/about", "x-scheme-handler/unknown"}
 
 func desktopID() string { return strings.ToLower(identity()) + ".desktop" }
 
@@ -136,7 +144,7 @@ func Unregister() error {
 	return nil
 }
 
-// Read observes the .desktop file and asks xdg-settings who the default is.
+// Read observes the .desktop file and asks the desktop's tool who the default is.
 func Read(ctx context.Context) State {
 	state := newState("linux", seam.DefaultBrowserDirect)
 	if err := ctxErr(ctx); err != nil {
@@ -160,34 +168,36 @@ func Read(ctx context.Context) State {
 	return state
 }
 
-// currentHandler prefers xdg-settings; xdg-mime answers where xdg-settings does
-// not know the desktop environment.
+// currentHandler asks the one tool the declared desktop selects (see chooseTool);
+// its failure is the answer, with its cause.
 func currentHandler(ctx context.Context) (string, error) {
-	if out, err := run(ctx, "xdg-settings", "get", "default-web-browser"); err == nil && out != "" {
-		return out, nil
-	}
-	out, err := run(ctx, "xdg-mime", "query", "default", "x-scheme-handler/https")
+	desktop, tool := chooseTool()
+	out, err := readVia(ctx, tool)
+	logTool(ctx, "read", desktop, tool, err, out)
 	if err != nil {
+		return "", fmt.Errorf("default_browser_unreadable: %w", err)
+	}
+	if out == "" {
+		err = fmt.Errorf("%s reported no default browser", tool)
 		return "", fmt.Errorf("default_browser_unreadable: %w", err)
 	}
 	return out, nil
 }
 
-// MakeDefault sets the default through xdg-settings, falling back to xdg-mime
-// for the three browser MIME types, then reads the result back: success is what
-// the desktop reports, not what the tool's exit status implied.
+// MakeDefault sets the default through the tool the declared desktop selects,
+// then reads the result back: success is what the desktop reports, not what the
+// tool's exit status implied. A set failure is the result; no other tool runs.
 func MakeDefault(ctx context.Context) (string, error) {
 	if state := Read(ctx); state.IsDefault {
 		return OutcomeAlreadyDefault, nil
 	} else if !state.Registered {
 		return "", errors.New("defaultbrowser: Gormlin is not registered as a browser yet")
 	}
-	_, setErr := run(ctx, "xdg-settings", "set", "default-web-browser", desktopID())
+	desktop, tool := chooseTool()
+	setErr := setVia(ctx, tool)
+	logTool(ctx, "set", desktop, tool, setErr, "")
 	if setErr != nil {
-		args := append([]string{"default", desktopID()}, browserMIME...)
-		if _, mimeErr := run(ctx, "xdg-mime", args...); mimeErr != nil {
-			return "", fmt.Errorf("defaultbrowser: xdg-settings: %v; xdg-mime: %w", setErr, mimeErr)
-		}
+		return "", fmt.Errorf("defaultbrowser: %w", setErr)
 	}
 	if state := Read(ctx); !state.IsDefault {
 		return "", fmt.Errorf("defaultbrowser: the desktop still reports %q as the default browser", state.Handler)
@@ -196,10 +206,14 @@ func MakeDefault(ctx context.Context) (string, error) {
 }
 
 func run(ctx context.Context, tool string, args ...string) (string, error) {
+	return runWithin(ctx, toolDeadline, tool, args...)
+}
+
+func runWithin(ctx context.Context, deadline time.Duration, tool string, args ...string) (string, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	ctx, cancel := context.WithTimeout(ctx, toolDeadline)
+	ctx, cancel := context.WithTimeout(ctx, deadline)
 	defer cancel()
 	var stdout, stderr bytes.Buffer
 	cmd := exec.CommandContext(ctx, tool, args...)
