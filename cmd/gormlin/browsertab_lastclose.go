@@ -18,6 +18,7 @@ func (b *browserWiring) recordLastTabClosed(handle cef.Handle, snapshot browserT
 		b.mu.Unlock()
 		return
 	}
+	snapshot.reopenSlot = 1
 	if !snapshot.Secure {
 		b.closedTabs = append([]browserTabState{snapshot}, b.closedTabs...)
 	}
@@ -32,4 +33,18 @@ func (b *browserWiring) recordLastTabClosed(handle cef.Handle, snapshot browserT
 	b.log.Info("browser last tab closed and recorded for reopen", "module", string(seam.ModuleBrowser), "receipt", true,
 		"closed_tab_id", oldID, "replacement_tab_id", newID, "native_handle", handle,
 		"recorded", !snapshot.Secure, "closed_tabs", closed)
+}
+
+// restoreTabSlot puts a reopened tab back at the strip position it closed from,
+// or at the end when fewer tabs remain. A pinned/unpinned boundary still wins.
+func (b *browserWiring) restoreTabSlot(tabID string, slot int) {
+	b.mu.Lock()
+	last := len(b.tabOrder) - 1
+	b.mu.Unlock()
+	if slot > last {
+		slot = last
+	}
+	err := b.moveTab(tabID, slot)
+	b.log.Info("browser reopened tab position restored", "module", string(seam.ModuleBrowser), "receipt", true,
+		"tab_id", tabID, "slot", slot, "error", err)
 }

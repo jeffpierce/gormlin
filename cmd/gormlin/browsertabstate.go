@@ -30,6 +30,9 @@ type browserTabState struct {
 	// would not reproduce it. lastGetURL is the newest address a GET reproduces.
 	postReached bool
 	lastGetURL  string
+	// reopenSlot is 1 + the strip position the tab closed from, 0 when unknown
+	// (a closed tab restored from the saved layout): reopen puts it back there.
+	reopenSlot int
 }
 
 func (b *browserWiring) activeTabLocked() *browserTabState { return b.tabs[b.activeHandle] }

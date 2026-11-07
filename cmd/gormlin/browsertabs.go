@@ -276,6 +276,9 @@ func (b *browserWiring) reopenClosedTab(ctx context.Context) error {
 		b.log.Info("browser closed tab reopen url chosen", "module", string(seam.ModuleBrowser), "receipt", true,
 			"tab_id", closed.ID, "restore_basis", basis, "skipped_cause", skipped, "navigation_url", secureLogURL(closed.Secure, url))
 	}
-	_, err := b.createTabWith(ctx, url, closed.Pinned, tabCreateOptions{secure: closed.Secure})
+	tabID, err := b.createTabWith(ctx, url, closed.Pinned, tabCreateOptions{secure: closed.Secure})
+	if err == nil && closed.reopenSlot > 0 {
+		b.restoreTabSlot(tabID, closed.reopenSlot-1)
+	}
 	return err
 }

@@ -21,7 +21,7 @@ func TestLastTabCloseIsRecordedForReopen(t *testing.T) {
 	}
 	snapshot := *only
 	b.recordLastTabClosed(only.Handle, snapshot, only.ID)
-	if len(b.closedTabs) != 1 || b.closedTabs[0].ID != "only" || !b.closedTabs[0].Pinned {
+	if len(b.closedTabs) != 1 || b.closedTabs[0].ID != "only" || !b.closedTabs[0].Pinned || b.closedTabs[0].reopenSlot != 1 {
 		t.Fatalf("closed tab not recorded: %+v", b.closedTabs)
 	}
 	if url, basis, _ := b.closedTabs[0].replayTarget(""); url != "https://form.test/" || basis != replayLastGet {
