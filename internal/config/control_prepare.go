@@ -82,7 +82,9 @@ func (a *Authority) prepareControl(_ context.Context, cmd seam.ConfigApplyComman
 		next.Config, err = applyPatch(next.Config, patchCommand)
 	}
 	if err != nil {
-		p.receipt.ErrorCode, p.receipt.Message = seam.CodeConfigInvalid, err.Error()
+		// The code travels in ErrorCode; Message is the sentence alone. TypedError.Error() is "CODE: sentence", so
+		// using it here put the code on screen twice ("ERR-CONFIG-INVALID: ERR-CONFIG-INVALID: …", witnessed 2026-11-07).
+		p.receipt.ErrorCode, p.receipt.Message = seam.CodeConfigInvalid, typedMessage(err, err.Error())
 		a.log.Info("configuration action rejected", "module", "config", "command_id", cmd.CommandID, "source", cmd.Source,
 			"revision", revision, "cause", err.Error())
 		if cmd.Patch.PalaceToolFaces != nil || cmd.Patch.PalaceToolFace != nil {
