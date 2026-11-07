@@ -67,8 +67,8 @@ type DAGTaskCommand struct {
 	ExpectedRunRevision       int64                     `json:"expected_run_revision,omitempty"`
 	// RetryChoice names one of the task's review_hold.retry_choices (retry_at only).
 	RetryChoice string `json:"retry_choice,omitempty"`
-	// Actor is who ruled: "operator" (the default) or "agent"; set by the host, never decoded.
-	Actor string `json:"-"`
+	// FromAgent marks a command the dag tool issued for an agent; review-hold rulings refuse it. Set by the host, never decoded.
+	FromAgent bool `json:"-"`
 }
 type DAGQuery struct {
 	HoldsAfterSequence  int64           `json:"holds_after_sequence,omitempty"`

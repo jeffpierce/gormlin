@@ -44,7 +44,7 @@ type DAGEscalationReceipt struct {
 	AccountID         string   `json:"account_id"`
 	Model             string   `json:"model"`
 	Reasons           string   `json:"reasons"`
-	// Actor is "reviewer" (empty on older receipts) or "operator"/"agent" when a ruling on a review hold ordered the retry.
+	// Actor is "reviewer" (empty on older receipts) or "operator" when a ruling on a review hold ordered the retry.
 	Actor     string    `json:"actor,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 }
@@ -57,7 +57,7 @@ type DAGWorkerVerdicts interface {
 
 // DAGOperatorReceipt records a ruling on a review hold: who ruled, what they
 // ruled and the rejection it answered. Retry rulings also write an escalation
-// receipt (actor operator or agent) on the attempt they order.
+// receipt (actor operator) on the attempt they order.
 type DAGOperatorReceipt struct {
 	Action    DAGTaskAction `json:"action"`
 	Actor     string        `json:"actor"`

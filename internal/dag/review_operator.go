@@ -38,12 +38,14 @@ func ruling(cmd seam.DAGTaskCommand, actor, reason string) *seam.DAGOperatorRece
 
 // reviewHoldControl carries out accept_anyway, retry_at and cancel_task on a
 // task a reviewer's verdict holds. One path serves the operator surfaces and
-// the agent's dag tool; Actor says which ruled, and every ruling writes a
-// receipt on the attempt, in the run log and in the debug log.
+// the dag tool's refusal; only the operator rules. A hold keeps all the work
+// and blocks for a human, so the agent tree a reviewer gates cannot overrule
+// it. Every ruling writes a receipt on the attempt, in the run log and in the
+// debug log.
 func (s *Store) reviewHoldControl(ctx context.Context, cmd seam.DAGTaskCommand) (seam.DAGMutation, error) {
-	actor := cmd.Actor
-	if actor == "" {
-		actor = "operator"
+	const actor = "operator"
+	if cmd.FromAgent {
+		return seam.DAGMutation{}, s.refuseAgentRuling(cmd)
 	}
 	out := seam.DAGMutation{SchemaVersion: seam.DAGMutationSchema, CommandID: cmd.CommandID, ReceiptID: seam.NewOpaqueID(), RunID: cmd.RunID, TaskID: cmd.TaskID, AttemptID: cmd.ExpectedAttemptID}
 	var err error
@@ -223,4 +225,22 @@ func (s *Store) rerunReviewer(ctx context.Context, cmd seam.DAGTaskCommand, acto
 		}
 		return errNoChange
 	})
+}
+
+// refuseAgentRuling is the typed refusal an agent gets for any review-hold
+// ruling: the hold waits for the operator in Board or Jobs, and the message
+// names the host's hold summary.
+func (s *Store) refuseAgentRuling(cmd seam.DAGTaskCommand) error {
+	summary := "this task is not held by a reviewer"
+	_ = s.read(cmd.RunID, func(r *runDoc) error {
+		if t := r.task(cmd.TaskID); t != nil {
+			if h := s.reviewHold(context.Background(), r, t); h != nil {
+				summary = h.Summary
+			}
+		}
+		return nil
+	})
+	s.log.Info("DAG review-hold ruling refused", "module", "dag", "run_id", cmd.RunID, "task_id", cmd.TaskID, "action", cmd.Action,
+		"cause", "review_hold_operator_only", "receipt", true, "effect", "hold unchanged; waits for the operator")
+	return held("review_hold_operator_only", "Review-hold rulings are the operator's. "+summary+". The hold waits for the operator's ruling in Board or Jobs; the agent cannot accept, retry or cancel it.")
 }

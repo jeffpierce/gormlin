@@ -98,8 +98,11 @@ escalation, the verdict and the hold reason on the task and attempt.
 A task held by a reviewer's verdict (reviewed task rejected, or a reviewer with
 no verdict) carries `review_hold` in `status` and in Board and Jobs: the host's
 `summary` ("Held: reviewer rejected (3 attempts) · first reason"), the `actions`
-it accepts and its `retry_choices`. The operator (Board stuck-run card, Jobs task
-details) and the agent (the dag tool; same host command) rule with:
+it accepts and its `retry_choices`. Only the operator rules (Board stuck-run card, Jobs task details). The
+dag tool accepts the same three actions but refuses them with a typed
+`review_hold_operator_only` error naming the hold summary: a hold keeps the
+work and blocks for a human, so the agent tree a reviewer gates cannot overrule
+it. The rulings are:
 
 - `accept_anyway`: records an accept ruling; the reviewer completes and
   dependents proceed.
@@ -109,6 +112,6 @@ details) and the agent (the dag tool; same host command) rule with:
 - `cancel_task`: cancels the task, its reviewer and their unstarted dependents.
 
 Each takes `run_id`, `task_id`, `expected_attempt_id` from `status`. Every ruling
-writes `operator_ruling` on the attempt (action, actor `operator` or `agent`),
+writes `operator_ruling` on the attempt (action, actor `operator`),
 an `operator_*` run-log event and a `receipt=true` debug line; a retry also
 writes an `escalation` receipt with the actor.

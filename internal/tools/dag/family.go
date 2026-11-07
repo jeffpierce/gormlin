@@ -60,7 +60,7 @@ func Handler(cfg Config) tools.RichHandler {
 			reply, err = verdicts.LogReviewVerdict(ctx, actor, p.Decision, p.Text)
 		default:
 			reply, err = cfg.Control.ControlDAG(ctx, seam.DAGTaskCommand{Endpoint: cfg.Endpoint, CommandID: commandID(actor),
-				Action: seam.DAGTaskAction(p.Action), RunID: p.RunID, TaskID: p.TaskID, ExpectedAttemptID: p.ExpectedAttemptID, ExpectedRunRevision: p.ExpectedRunRevision, RetryChoice: p.RetryChoice, Actor: "agent"})
+				Action: seam.DAGTaskAction(p.Action), RunID: p.RunID, TaskID: p.TaskID, ExpectedAttemptID: p.ExpectedAttemptID, ExpectedRunRevision: p.ExpectedRunRevision, RetryChoice: p.RetryChoice, FromAgent: true})
 		}
 		if err != nil {
 			return tools.ToolResult{}, err
