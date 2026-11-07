@@ -35,10 +35,13 @@ export function useDefaultBrowser(client: HostClient, enabled = true): DefaultBr
 }
 
 /** The sentence under the heading: what the OS reports, in plain words. */
+/** Causes read "typed_code: plain words"; the row shows the words, and the code stays in the logs. */
+const causeWords = (cause: string): string => cause.replace(/^[a-z_]+: /, '');
+
 export function defaultBrowserSummary(state: DefaultBrowserState): string {
   if (!state.supported) return `Gormlin cannot be set as the default browser on this system${state.cause ? ` (${state.cause})` : ''}.`;
   if (state.is_default) return 'Gormlin is your default browser. Links you open in other apps open here, in a new tab.';
-  if (!state.registered) return `Gormlin is not registered as a browser: ${state.registration_cause || state.cause || 'the system does not list it'}`;
+  if (!state.registered) return `Gormlin is not registered as a browser: ${causeWords(state.registration_cause || state.cause || 'the system does not list it')}`;
   const current = state.handler ? ` Your default is currently ${state.handler}.` : '';
   return `Gormlin is available as a browser but is not your default.${current}${state.cause ? ` Note: ${state.cause}` : ''}`;
 }
