@@ -25,6 +25,7 @@ export const ConversationWorkflowControls = forwardRef<ConversationWorkflowContr
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
   const [edit, setEdit] = useState<{ id: string; revision: number; draft: string } | null>(null);
+  const [moreFor, setMoreFor] = useState<string | null>(null);
   const [renameBusy, setRenameBusy] = useState(false);
   const [renameError, setRenameError] = useState<string | null>(null);
   const detailsRef = useRef<HTMLDivElement | null>(null);
@@ -32,9 +33,10 @@ export const ConversationWorkflowControls = forwardRef<ConversationWorkflowContr
   const searchRef = useRef<HTMLInputElement | null>(null);
   const renameInputRef = useRef<HTMLInputElement | null>(null);
   useImperativeHandle(ref, () => ({ openSearch: () => { setOpen(true); requestAnimationFrame(() => searchRef.current?.focus()); } }), []);
-  const close = () => { setOpen(false); setEdit(null); setRenameError(null); summaryRef.current?.focus(); };
+  const close = () => { setMoreFor(null); setOpen(false); setEdit(null); setRenameError(null); summaryRef.current?.focus(); };
   const selectConversation = (id: string) => { if (id !== '') { onResume(id); close(); } };
   const startRename = (entry: ConversationCatalogEntry) => {
+    setMoreFor(null);
     setEdit({ id: entry.conversation_id, revision: entry.metadata_revision, draft: entry.title });
     setRenameError(null);
     requestAnimationFrame(() => { renameInputRef.current?.focus(); renameInputRef.current?.select(); });
@@ -142,12 +144,13 @@ export const ConversationWorkflowControls = forwardRef<ConversationWorkflowContr
                 <span className="conversationWorkflowControls__rowTitle">{entry.title || `Conversation ${entry.conversation_id.slice(0, 8)}`}</span>
                 <span className="conversationWorkflowControls__rowMeta" title={conversationRowDetail(entry)}>{conversationRowMeta(entry, Date.now())}</span>
               </button>
-              <span className="conversationWorkflowControls__itemActions" role="group" aria-label={`Actions for ${entry.title || 'conversation'}`}>
+              <button type="button" className="conversationWorkflowControls__more target-size" aria-label={`More actions for ${entry.title || `Conversation ${entry.conversation_id.slice(0, 8)}`}`} aria-expanded={moreFor === entry.conversation_id} title="Rename, archive or delete" onClick={() => setMoreFor(moreFor === entry.conversation_id ? null : entry.conversation_id)}>…</button>
+              {moreFor === entry.conversation_id && <span className="conversationWorkflowControls__itemActions" role="group" aria-label={`Actions for ${entry.title || 'conversation'}`}>
               <button type="button" className="conversationWorkflowControls__renameButton target-size" aria-label={`Rename ${entry.title || `Conversation ${entry.conversation_id.slice(0, 8)}`}`} onClick={() => startRename(entry)}>Rename</button>
               {archive && <ConversationRowActions title={entry.title || `Conversation ${entry.conversation_id.slice(0, 8)}`} onFailed={setRenameError}
                 onArchive={async () => { setRenameError(null); await archive.archive(entry.conversation_id); }}
                 onDelete={async () => { setRenameError(null); await archive.remove(entry.conversation_id); }} />}
-              </span>
+              </span>}
             </>}
           </div>)}
         </div>

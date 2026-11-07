@@ -182,18 +182,11 @@
   .conversationWorkflowControls button:disabled { color: GrayText; }
 }
 
-/* Row actions sit over the row's right end and show on hover, keyboard focus, or while a delete is being confirmed,
- * so the list reads as titles instead of a wall of Rename/Archive/Delete buttons. */
-.conversationWorkflowControls__item { position: relative; flex-wrap: nowrap; padding-bottom: 0; }
-.conversationWorkflowControls__row { flex: 1 1 auto; }
+/* The row (title and meta) is the whole switch target. Rename, Archive and Delete never sit over it: a trailing "…" button
+ * (its own reserved width) opens them on a line under the row. */
+.conversationWorkflowControls__item { position: relative; flex-wrap: wrap; padding-bottom: 0; }
+.conversationWorkflowControls__row { flex: 1 1 0; min-width: 0; }
 .conversationWorkflowControls__list { scrollbar-gutter: stable; padding-inline-end: var(--space-xs); }
-.conversationWorkflowControls__itemActions {
-  position: absolute; inset-block: 0; inset-inline-end: var(--space-xs);
-  display: flex; align-items: center; gap: var(--space-xs); padding-inline-start: var(--space-md);
-  background: linear-gradient(to right, transparent, var(--color-shell-menu-selected) var(--space-md));
-  opacity: 0; pointer-events: none;
-}
-.conversationWorkflowControls__item:hover .conversationWorkflowControls__itemActions,
-.conversationWorkflowControls__item:focus-within .conversationWorkflowControls__itemActions,
-.conversationWorkflowControls__itemActions:has(.conversationRowActions__confirm) { opacity: 1; pointer-events: auto; }
+.conversationWorkflowControls__more { flex: 0 0 auto; min-width: 36px; font-size: var(--font-size-14, 14px); line-height: 1; cursor: pointer; }
+.conversationWorkflowControls__itemActions { flex: 1 1 100%; display: flex; justify-content: flex-end; align-items: center; gap: var(--space-xs); padding: 2px var(--space-xs) var(--space-xs); }
 .conversationWorkflowControls__itemActions button { min-height: 32px; height: 32px; }
