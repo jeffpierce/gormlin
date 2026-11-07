@@ -150,7 +150,7 @@ func (b *browserWiring) routeKeyboardShortcut(ev cef.Event) {
 			b.log.Warn("browser native focus handoff failed", "effect", "address_bar_focus_not_moved_to_the_page_view", "module", "browser", "receipt_id", receipt.ReceiptID, "error", err)
 		}
 	case "new_tab", "new_secure_tab":
-		if _, err = b.createTabWith(ctx, "about:blank", false, tabCreateOptions{secure: action == "new_secure_tab"}); err != nil {
+		if _, err = b.createTabWith(ctx, b.newTabURL("", "keyboard_"+action, true), false, tabCreateOptions{secure: action == "new_secure_tab"}); err != nil {
 			receipt.ErrorCode = "tab_create_failed"
 			b.logNewTabRefused(receipt.ErrorCode, err.Error())
 		}

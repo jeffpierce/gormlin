@@ -27,6 +27,12 @@ func (b *browserWiring) reconcileClosedTabLocked(handle cef.Handle, source strin
 	}
 	closed := *tab
 	wasActive := b.activeHandle == handle
+	for i, candidate := range b.tabOrder {
+		if candidate == handle {
+			closed.reopenSlot = i + 1
+			break
+		}
+	}
 	if !closed.Secure { // a secure tab leaves no closed-tab record to reopen
 		b.closedTabs = append([]browserTabState{closed}, b.closedTabs...)
 	}
