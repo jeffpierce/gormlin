@@ -94,6 +94,22 @@ func (s *Store) ClassifyChildrenAtRestart(ctx context.Context) ([]ChildRestartCa
 	return out, nil
 }
 
+// ChildResultSettled reports whether a captured child result already has its disposition for the parent: it
+// was published, or recorded quietly without a wake. Such a result needs no delivery and no parent read.
+func (s *Store) ChildResultSettled(id seam.OpaqueID) bool {
+	st, err := s.children()
+	if err != nil {
+		return false
+	}
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if _, ok := st.published[id]; ok {
+		return true
+	}
+	_, quiet := st.quiet[id]
+	return quiet
+}
+
 // parentHoldsChildResult reads the parent's transcript for the committed inbox
 // item the result's publication would have carried.
 func (s *Store) parentHoldsChildResult(ctx context.Context, adm seam.ChildAdmission, result seam.OpaqueID) (string, error) {

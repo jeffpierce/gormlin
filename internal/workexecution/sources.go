@@ -3,6 +3,7 @@ package workexecution
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -17,10 +18,10 @@ func (e *Executor) captureAndPublish(ctx context.Context, producer *conversation
 	if err != nil {
 		return at("read_child_outcome_sources", err)
 	}
-	parent, err := e.store.ReadConversationCoordinate(ctx, enrollment.Producer.ConversationID)
-	if err != nil {
-		return at("read_parent_coordinate", err)
-	}
+	// The parent is read only when a result actually has to be published, so a finished child whose results
+	// the parent already holds never reads it: old children of archived or deleted conversations cost nothing.
+	var parent seam.ConversationCoordinate
+	parentRead := false
 	for _, source := range page.Sources {
 		cacheKey := key + "\x00" + source.Key
 		e.mu.Lock()
@@ -38,6 +39,12 @@ func (e *Executor) captureAndPublish(ctx context.Context, producer *conversation
 			}
 			return at("capture_child_source", err)
 		}
+		if e.store.ChildResultSettled(obs.ResultID) {
+			e.mu.Lock()
+			e.published[cacheKey] = struct{}{}
+			e.mu.Unlock()
+			continue
+		}
 		// A local unknown disposition is observable without causing a provider wake.
 		// The canonical publication writer independently enforces this same boundary.
 		if obs.Source.Kind == "native_local_abandon" || obs.Source.Kind == "ordinary_local_abandon" {
@@ -51,6 +58,13 @@ func (e *Executor) captureAndPublish(ctx context.Context, producer *conversation
 		e.mu.Unlock()
 		if done {
 			continue
+		}
+		if !parentRead {
+			var parentErr error
+			if parent, parentErr = e.store.ReadConversationCoordinate(ctx, enrollment.Producer.ConversationID); parentErr != nil {
+				return at("read_parent_coordinate", fmt.Errorf("result %s is waiting to be published: %w", safeID(obs.ResultID), parentErr))
+			}
+			parentRead = true
 		}
 		if err := e.publishOne(ctx, producer, enrollment, revision, parent, cacheKey, obs); err != nil {
 			return err

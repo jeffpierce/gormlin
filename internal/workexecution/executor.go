@@ -258,7 +258,8 @@ func (e *Executor) parkMissingParent(ctx context.Context, enrollment seam.WorkEx
 		}
 		e.log.Info("enrolled work parked: its parent conversation is not active", "receipt", true, "work_origin_id", safeID(origin),
 			"parent_conversation_id", safeID(enrollment.Producer.ConversationID), "parent_state", state,
-			"effect", "nothing is delivered to it; rechecked about once a minute and resumes if the conversation is active again")
+			"cause", boundedError(err),
+			"effect", "nothing is delivered to it; rechecked about once a minute (a few in-memory reads and one file lookup) and resumes if the conversation is active again")
 	}
 	return true
 }
