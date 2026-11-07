@@ -35,6 +35,11 @@ type DAGGoalSource struct {
 	OperationID, PrincipalID                    OpaqueID
 	CallerOperationID, CallerToolCallID         OpaqueID
 	ParentConversationID, ParentStandingAgentID OpaqueID
+	// RunGoalID and RunGoalRevision are the goal the run file recorded when its agent
+	// submitted it (empty when the run was not goal-attributed). They are the durable
+	// answer when the caller's operation no longer exists in process memory.
+	RunGoalID       OpaqueID
+	RunGoalRevision uint64
 }
 
 type DAGGoalSourceReader interface {

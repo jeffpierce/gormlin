@@ -35,6 +35,9 @@ func (a *Authority) runDispatch(job *dispatchJob) {
 	dispatchCtx = a.captureSkillContext(dispatchCtx, job)
 	if job.op.goalCaptureErr != nil {
 		typed := policyUnavailable(job.op.goalCaptureErr)
+		// Say what failed: this is goal attribution, not request settings.
+		typed.Message = "The goal this task belongs to could not be determined, so no provider request was sent: " + job.op.goalCaptureErr.Error()
+		typed.UnderlyingCause.Type = "goal_attribution_unavailable"
 		stamp(&timing)
 		a.recordNonCompleted(job, nil, nil, seam.DispatchOutcome{}, typed, timing, nil, "", log)
 		return

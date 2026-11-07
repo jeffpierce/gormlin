@@ -14,6 +14,7 @@ const REASONS: Readonly<Record<string, string>> = {
   review_rejected_level_unknown: 'A reviewer rejected it; its level is unknown, so it was not escalated',
   review_no_higher_member: 'A reviewer rejected it; its pool has no member at a higher level',
   review_no_verdict: 'The reviewer finished without a verdict',
+  goal_attribution_unavailable: 'Held: the goal this task belongs to could not be determined, so nothing was sent',
   reviewed_task_cancelled: 'The task it reviews was cancelled',
   operator_cancelled: 'Cancelled by a ruling on its review hold',
   dependency_cancelled: 'Cancelled because a task it depends on was cancelled',

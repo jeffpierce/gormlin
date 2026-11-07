@@ -60,7 +60,9 @@ func (s *Store) captureDAGGoalExecution(request seam.GoalExecutionCapture) (seam
 	}
 	sel, ok := s.ops.selections[source.CallerOperationID]
 	if !ok {
-		return seam.GoalExecutionCaptureReply{}, fmt.Errorf("goals: accepted Jobs caller %s has no goal selection", source.CallerOperationID)
+		// The caller's operation ended with an earlier process; the run file is the
+		// durable record of what it was attributed to.
+		return s.captureRestartedDAGSource(request, source)
 	}
 	if request.ExplicitGoalID != "" {
 		return seam.GoalExecutionCaptureReply{}, fmt.Errorf("goals: explicit goal does not override a non-selected Jobs caller")
@@ -125,4 +127,46 @@ func (s *Store) GoalExecutionForDAGWorkOrigin(ctx context.Context, runID, origin
 		return seam.GoalExecutionCaptureReply{}, fmt.Errorf("goals: linked DAG work origin has no selected worker snapshot")
 	}
 	return seam.GoalExecutionCaptureReply{Selected: true, Snapshot: best}, nil
+}
+
+// captureRestartedDAGSource attributes a Jobs worker whose run was submitted by
+// an operation of an earlier process, so neither its snapshot nor its selection
+// is in memory. The run file recorded the goal at submission: none means the
+// run was never goal-attributed; a goal is re-linked at the revision the run
+// recorded, exactly as the live path links it. The caller holds s.mu.
+func (s *Store) captureRestartedDAGSource(request seam.GoalExecutionCapture, source *seam.DAGGoalSource) (seam.GoalExecutionCaptureReply, error) {
+	if request.ExplicitGoalID != "" {
+		return seam.GoalExecutionCaptureReply{}, fmt.Errorf("goals: explicit goal does not override a Jobs run whose caller ended with an earlier process")
+	}
+	if source.RunGoalID == "" {
+		s.recordSelection(request, "inherited_parent_not_goal_attributed")
+		s.ops.dagSources[request.OperationID] = *source
+		s.logEvent("jobs worker goal attribution from the run file", "receipt", true, "operation_id", request.OperationID, "run_id", source.RunID,
+			"caller_operation_id", source.CallerOperationID, "cause", "caller_operation_ended_with_earlier_process", "outcome", "run_not_goal_attributed")
+		return seam.GoalExecutionCaptureReply{Reason: "inherited_parent_not_goal_attributed"}, nil
+	}
+	g, err := s.load(source.RunGoalID)
+	if err != nil {
+		return seam.GoalExecutionCaptureReply{}, err
+	}
+	record, ok := g.specAt(source.RunGoalRevision)
+	if !ok {
+		return seam.GoalExecutionCaptureReply{}, fmt.Errorf("goals: the run's goal %s has no revision %d", source.RunGoalID, source.RunGoalRevision)
+	}
+	if g.body.StandingAgentID != source.ParentStandingAgentID {
+		return seam.GoalExecutionCaptureReply{}, fmt.Errorf("goals: the run's goal belongs to another standing agent than its Jobs parent")
+	}
+	if _, err = s.linkChildRecord(source.RunGoalID, childRecord{WorkOriginID: source.WorkOriginID, GoalRevision: source.RunGoalRevision, ParentOperationID: source.CallerOperationID}); err != nil {
+		return seam.GoalExecutionCaptureReply{}, err
+	}
+	snapshot := seam.GoalExecutionSnapshot{OperationID: request.OperationID, GoalID: source.RunGoalID, GoalRevision: source.RunGoalRevision,
+		PrincipalID: request.PrincipalID, StandingAgentID: g.body.StandingAgentID, ConversationID: request.ConversationID, WorkRole: "delegated",
+		ParentOperationID: source.CallerOperationID, WorkOriginID: source.WorkOriginID, Spec: record.Spec, CapturedAt: time.Now().UTC()}
+	s.ops.snapshots[snapshot.OperationID] = snapshot
+	s.ops.dagSources[request.OperationID] = *source
+	snapshot.ActivationReceipt = activationReceipt(g, snapshot.GoalRevision)
+	s.logEvent("jobs worker goal attribution from the run file", "receipt", true, "operation_id", request.OperationID, "run_id", source.RunID,
+		"caller_operation_id", source.CallerOperationID, "goal_id", source.RunGoalID, "goal_revision", source.RunGoalRevision,
+		"cause", "caller_operation_ended_with_earlier_process", "outcome", "goal_relinked_from_run")
+	return seam.GoalExecutionCaptureReply{Selected: true, Snapshot: snapshot}, nil
 }
