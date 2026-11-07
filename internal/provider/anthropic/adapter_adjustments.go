@@ -62,6 +62,8 @@ func logRequestDispatch(log *slog.Logger, req seam.DispatchRequest, body []byte,
 		"tool_count", countToolBlocks(req.Command.Input), "body_bytes", len(body)}
 	wireTools, wireDeferred, wireNames := wireToolsReceipt(body)
 	attrs = append(attrs, "wire_tool_definitions", wireTools, "wire_tools_deferred", wireDeferred, "wire_tool_names", wireNames)
+	systemBytes, toolBytes, deferredBytes, messageBytes := wireSectionBytes(body)
+	attrs = append(attrs, "wire_system_bytes", systemBytes, "wire_tools_bytes", toolBytes, "wire_deferred_tools_bytes", deferredBytes, "wire_messages_bytes", messageBytes)
 	for i, adjustment := range adjustments {
 		attrs = append(attrs, fmt.Sprintf("request_adjustment_%d", i), adjustment.Setting+":"+adjustment.Decision+":"+adjustment.Reason+":"+adjustment.Sent)
 	}
