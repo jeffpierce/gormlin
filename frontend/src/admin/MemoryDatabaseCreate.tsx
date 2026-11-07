@@ -1,3 +1,4 @@
+import { CodedMessage } from '../shell/CodedMessage';
 import { useState, type FormEvent } from 'react';
 import type { PalaceClient } from '../bridge/palaceClient';
 import type { PalaceDatabaseCreate } from '../bridge/generated/palace.gen';
@@ -70,7 +71,7 @@ export function MemoryDatabaseCreate({ client, controller, blocked, onBusyChange
         <button type="button" onClick={() => void controller.refreshDatabases()} disabled={blocked || sending}>Refresh databases</button>
       </div>
       {blocked && controller.dirty && <p className="memoryBank__databaseCreateHint">Save or discard the current memory draft before creating and selecting a database.</p>}
-      {error && <p className="memoryBank__notice memoryBank__notice--error" role="alert">{error}</p>}
+      {error && <p className="memoryBank__notice memoryBank__notice--error" role="alert"><CodedMessage text={error} /></p>}
       {status && <p className="memoryBank__notice memoryBank__notice--status" role="status">{status}</p>}
     </form>
   </details>;

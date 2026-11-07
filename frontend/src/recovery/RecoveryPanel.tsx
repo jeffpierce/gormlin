@@ -1,3 +1,4 @@
+import { CodedMessage } from '../shell/CodedMessage';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { HostClient, HostReady } from '../bridge/client';
 import type { ComposerOperation } from '../shell/composerTypes';
@@ -232,7 +233,7 @@ export function RecoveryPanel({ client, ready, operations, onAdopted }: Recovery
         );
         })}
       </details>
-      {error && <p className="gormlinRecovery__error" role="alert">{error}</p>}
+      {error && <p className="gormlinRecovery__error" role="alert"><CodedMessage text={error} /></p>}
     </section>
   );
 }

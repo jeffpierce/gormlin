@@ -1,3 +1,4 @@
+import { CodedMessage } from '../shell/CodedMessage';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import type { HostClient } from '../bridge/client';
 import { adminErrorText } from './adminErrorText';
@@ -88,7 +89,7 @@ export function DiscordAdminPanel({ client }: { readonly client: HostClient }) {
   return <div className="adminRuntime__card" aria-labelledby="discord-admin-heading">
     <div className="adminRuntime__cardHeader"><h2 id="discord-admin-heading">Discord operator DM</h2>
       <button type="button" onClick={() => void refresh()} disabled={busy}>Refresh</button></div>
-    {error && <p role="alert" className="adminRuntime__notice">{error}</p>}
+    {error && <p role="alert" className="adminRuntime__notice"><CodedMessage text={error} /></p>}
     {!settings && !error && <p role="status" className="adminRuntime__notice">Reading Discord integration state…</p>}
     {settings && <>
       <dl><dt>Connection</dt><dd>{settings.connection_state}</dd><dt>Configured</dt><dd>{settings.configured ? 'Yes' : 'No'}</dd>
@@ -113,7 +114,7 @@ export function DiscordAdminPanel({ client }: { readonly client: HostClient }) {
       <div className="adminRuntime__cardHeader"><h3 id="discord-delivery-heading">Delivery history</h3>
         <button type="button" onClick={() => void refreshHistory()} disabled={historyBusy}>{historyBusy ? 'Refreshing…' : 'Refresh history'}</button></div>
       <p className="adminRuntime__help">Pending, interrupted, failed, delivered, and rerouted projections retain their exact bot, user, and DM destination. Reroute creates a new intent for the currently authenticated destination; it never edits the old one. An interrupted result can already exist remotely.</p>
-      {historyError && <p role="alert" className="adminRuntime__notice">{historyError}</p>}
+      {historyError && <p role="alert" className="adminRuntime__notice"><CodedMessage text={historyError} /></p>}
       {!history && !historyError && <p role="status" className="adminRuntime__notice">Reading retained delivery history…</p>}
       {history && history.items.length === 0 && <p className="adminRuntime__help">No Discord delivery receipts are recorded.</p>}
       {history?.items.map(({ delivery, attempts }) => <details key={delivery.delivery_id} className="adminRuntime__subcard">

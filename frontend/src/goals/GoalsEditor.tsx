@@ -1,3 +1,4 @@
+import { CodedMessage } from '../shell/CodedMessage';
 import { useEffect, useState } from 'react';
 import type { GoalBudget, GoalView } from '../bridge/generated/goals.gen';
 
@@ -48,7 +49,7 @@ export function GoalsEditor({ mode, goal, busy, error, onSave, onCancel }: Props
   }}>
     <h3>{mode === 'edit' ? 'Edit goal' : 'New goal'}</h3>
     {mode === 'create' && goal && <p className="goals__hint">This creates a new goal for the selected conversation. The completed goal and its receipts stay in history.</p>}
-    {error && <p className="goals__error" role="alert">{error}</p>}
+    {error && <p className="goals__error" role="alert"><CodedMessage text={error} /></p>}
     <label>Objective<textarea autoFocus value={objective} onChange={(event) => setObjective(event.target.value)} required maxLength={12000} rows={4} /></label>
     <label>Completion criteria<textarea value={criteria} onChange={(event) => setCriteria(event.target.value)} rows={3} aria-describedby="goals-lines-help" /></label>
     <label>Constraints<textarea value={constraints} onChange={(event) => setConstraints(event.target.value)} rows={3} aria-describedby="goals-lines-help" /></label>

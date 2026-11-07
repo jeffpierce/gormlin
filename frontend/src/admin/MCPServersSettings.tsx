@@ -1,3 +1,4 @@
+import { CodedMessage } from '../shell/CodedMessage';
 import { useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { MCPServerPatch, MCPServerView } from '../bridge/configClient';
@@ -152,6 +153,6 @@ export function MCPServersSettings({ client }: { readonly client: HostClient }) 
       </article>;
     })}</div>
     <div className="mcpServers__actions"><span>{dirty ? `Unsaved changes · based on revision ${revision}` : `Saved configuration revision ${revision}`}</span><button disabled={locked || anyServerBusy} type="button" onClick={() => void readConfig(true)}>Reload saved settings</button><button disabled={locked || anyServerBusy} type="button" onClick={() => setDraft((items) => [...items, blank()])}>Add server</button><button disabled={locked || anyServerBusy || !dirty} type="button" onClick={() => setDraft(clone(saved))}>Discard</button><button className="mcpServers__primary" disabled={locked || anyServerBusy || !dirty} type="button" onClick={() => void save()}>Save servers</button><button disabled={locked || runtimeRefreshing} type="button" onClick={() => void refreshRuntime()}>{runtimeRefreshing ? 'Refreshing status…' : 'Refresh status'}</button></div>
-    {error && <p role="alert" className="mcpServers__error">{error}</p>}{status && <p role="status">{status}</p>}
+    {error && <p role="alert" className="mcpServers__error"><CodedMessage text={error} /></p>}{status && <p role="status">{status}</p>}
   </section>;
 }

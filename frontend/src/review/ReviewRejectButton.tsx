@@ -1,3 +1,4 @@
+import { CodedMessage } from '../shell/CodedMessage';
 import { useId, useRef, useState, type FormEvent } from 'react';
 import type { ReviewProposal } from '../bridge/generated/review.gen';
 import { Modal } from '../primitives/modal';
@@ -46,7 +47,7 @@ export function ReviewRejectButton({ proposal, runId, journal, stale, onRefresh 
       <form className="reviewFeedback" onSubmit={(event) => void submit(event)}>
         <p className="reviewFeedback__context"><strong>{proposal.intent || 'This review proposal'}</strong> will end as rejected. Nothing is committed.</p>
         <label className="reviewFeedback__label" htmlFor={fieldId}>Reason (optional)<textarea ref={textareaRef} id={fieldId} value={reason} disabled={busy} onChange={(event) => { setReason(event.target.value); setError(''); }} /></label>
-        {error && <p className="reviewFeedback__error" role="alert">{error}</p>}
+        {error && <p className="reviewFeedback__error" role="alert"><CodedMessage text={error} /></p>}
         <div className="reviewFeedback__actions"><button type="button" onClick={() => setOpen(false)}>Cancel</button><button type="submit" className="reviewFeedback__send" disabled={busy || unavailable || tooLong}>{busy ? 'Rejecting…' : 'Reject change'}</button></div>
       </form>
     </Modal>

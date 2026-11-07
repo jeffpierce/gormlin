@@ -1,3 +1,4 @@
+import { CodedMessage } from '../shell/CodedMessage';
 import { useEffect, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { DAGAttemptSnapshot, DAGRunSnapshot, DAGTaskCommand, DAGTaskSnapshot } from '../bridge/generated/dag.gen';
@@ -64,7 +65,7 @@ export function DAGJobsTaskDetails({ client, run, task, stopRequested, hasHold, 
       {localRetry && <button type="button" disabled={busy || stale || !acknowledged || stopRequested} onClick={() => { runControl('retry', true); }}>Retry as new task</button>}
       {hasHold && <button type="button" onClick={() => { onSelectTask(task.task_id); onOpenBoard(); }}>Rule on it</button>}
     </div>
-    {actionMatches && taskActions.error && <p className="dagJobs__error" role="alert">{taskActions.error} {taskActions.unanswered ? 'The original command is retained; check it before retrying.' : ''}</p>}
+    {actionMatches && taskActions.error && <p className="dagJobs__error" role="alert"><CodedMessage text={taskActions.error} /> {taskActions.unanswered ? 'The original command is retained; check it before retrying.' : ''}</p>}
     {actionMatches && taskActions.pending && <p className="dagJobs__status" role="status">Task control request sent; waiting for the saved reply.</p>}
     {!actionMatches && busy && <p className="dagJobs__status" role="status">A control request for task {taskActions.scope?.task_id} in run {taskActions.scope?.run_id} is still unresolved. Its original command is retained.</p>}
     {!actionMatches && taskActions.unanswered && <button type="button" disabled={stale} onClick={() => { void taskActions.recover(); }}>Check that original task control command</button>}

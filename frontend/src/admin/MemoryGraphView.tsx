@@ -1,3 +1,4 @@
+import { CodedMessage } from '../shell/CodedMessage';
 import { useMemo } from 'react';
 import type { PalaceClient } from '../bridge/palaceClient';
 import type { PalaceArchive as PalaceMemoryArchive } from '../bridge/generated/palace.gen';
@@ -24,7 +25,7 @@ export function MemoryGraphView({ client, database, archive, active, selectedID,
       <p className="memoryBank__semanticHelp">Memories of this database as nodes, with their outgoing relationships as lines. Up to {GRAPH_VIEW_NODE_LIMIT} memories and {GRAPH_VIEW_EDGES_PER_NODE} relationships per memory are read.</p></div>
       <button type="button" onClick={() => void reload()} disabled={!database || loading}>{loading ? 'Reading…' : 'Refresh graph'}</button></div>
     {!database && <p className="memoryBank__notice">Choose a database to draw its graph.</p>}
-    {error && <p className="memoryBank__notice memoryBank__notice--error" role="alert">{error}</p>}
+    {error && <p className="memoryBank__notice memoryBank__notice--error" role="alert"><CodedMessage text={error} /></p>}
     {blocked && <p className="memoryBank__notice">Save or discard the current draft before opening another memory.</p>}
     {data && <>
       <p className="memoryGraphView__coverage" role="status">

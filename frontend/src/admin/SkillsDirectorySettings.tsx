@@ -1,3 +1,4 @@
+import { CodedMessage } from '../shell/CodedMessage';
 import { useEffect, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { ConfigView } from '../bridge/configClient';
@@ -64,7 +65,7 @@ export function SkillsDirectorySettings({ client }: { readonly client: HostClien
       <button type="button" onClick={discard} disabled={busy || !dirty}>Discard</button>
       <button type="button" onClick={() => void save()} disabled={busy || !dirty}>{busy ? 'Saving…' : 'Save directories'}</button>
     </footer>
-    {error && <p role="alert" className="skillsDirectorySettings__error">{error}</p>}
+    {error && <p role="alert" className="skillsDirectorySettings__error"><CodedMessage text={error} /></p>}
     {status && <p role="status" className="skillsDirectorySettings__status">{status}</p>}
   </section>;
 }

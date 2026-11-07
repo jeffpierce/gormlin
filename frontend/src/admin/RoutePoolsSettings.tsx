@@ -1,3 +1,4 @@
+import { CodedMessage } from '../shell/CodedMessage';
 import { useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { ProviderTopologyObservation } from './providerTopologyObservation';
@@ -73,6 +74,6 @@ export function RoutePoolsSettings({ client, topology }: { readonly client: Host
         <button className="routePools__primary" type="button" disabled={busy} onClick={() => void save()}>{busy ? 'Saving…' : 'Save pool'}</button></div>
     </article>}
     {!draft && <div className="routePools__actions"><button type="button" disabled={busy} onClick={() => setDraft(blankPool())}>New pool</button></div>}
-    {error && <p className="routePools__error" role="alert">{error}</p>}{status && <p role="status">{status}</p>}
+    {error && <p className="routePools__error" role="alert"><CodedMessage text={error} /></p>}{status && <p role="status">{status}</p>}
   </section>;
 }

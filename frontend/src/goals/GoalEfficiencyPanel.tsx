@@ -1,3 +1,4 @@
+import { CodedMessage } from '../shell/CodedMessage';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { GoalView } from '../bridge/generated/goals.gen';
@@ -182,7 +183,7 @@ export function GoalEfficiencyPanel({ client, goal, scope, onClose }: Props) {
   return <section className="goals__efficiency" aria-label="Goal efficiency comparison">
     <header><div><p className="goals__eyebrow">Goal comparison</p><h2>{goal.spec.objective}</h2></div><button ref={backButton} type="button" className="goals__button" onClick={onClose}>Back to goals</button></header>
     <p>Efficiency metrics stay separate. A saved assessment can still be incomplete or unavailable; the UI does not combine them into a score.</p>
-    {error && <p className="goals__error" role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
+    {error && <p className="goals__error" role="alert"><CodedMessage text={error} /></p>}{notice && <p role="status">{notice}</p>}
     <fieldset disabled={busy} className="goals__efficiency-form">
       <legend>Versioned comparison rules</legend>
       <label>Rubric name<input value={name} onChange={(event) => setName(event.target.value)} /></label>

@@ -1,3 +1,4 @@
+import { CodedMessage } from '../shell/CodedMessage';
 import { subscribePushedRead } from '../bridge/stateTopic';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
@@ -66,7 +67,7 @@ export function SecureBrowsingPanel({ client, onOpenBrowser }: { readonly client
   const dirty = Boolean(draft && saved && (draft.issuer !== saved.issuer || draft.clientId !== saved.client_id || JSON.stringify(reachRules(draft.reach)) !== JSON.stringify(view?.settings.reach)));
   return <section className="adminView__section secureBrowsing" aria-labelledby="admin-secure-browsing-heading">
     <header className="adminView__pageHeader"><h1 id="admin-secure-browsing-heading">Secure browsing</h1><p>Secure tabs keep nothing on disk except sealed cookies, and history when single sign-on is configured. A single sign-on (SSO) sign-in decides which sites they may open.</p></header>
-    {error && <p role="alert" className="secureBrowsing__error">{error}</p>}
+    {error && <p role="alert" className="secureBrowsing__error"><CodedMessage text={error} /></p>}
     {status && !error && <p role="status" className="secureBrowsing__help">{status}</p>}
     {!view || !draft ? <p className="secureBrowsing__help">Reading secure browsing state…</p> : <>
       <div className="adminRuntime__card secureBrowsing__card">

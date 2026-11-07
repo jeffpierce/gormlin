@@ -1,3 +1,4 @@
+import { CodedMessage } from './CodedMessage';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Modal } from '../primitives/modal/Modal';
 import { AnnotationChips } from '../browser/WebMCPChips';
@@ -87,7 +88,7 @@ export function WebMCPConsentDialog() {
       {active.page_title && <p><strong>Page</strong> {active.page_title}</p>}
     </section>
     <p className="webmcpConsent__timer">Expires in {clock(remaining)}. If you do not answer, the call fails and nothing is remembered.</p>
-    {error && <p className="webmcpConsent__error" role="alert">{error}</p>}
+    {error && <p className="webmcpConsent__error" role="alert"><CodedMessage text={error} /></p>}
     <div className="webmcpConsent__actions">
       {retained ? <button type="button" className="webmcpConsent__primary" disabled={busy} onClick={() => void send(retained)}>Retry same answer</button> : <>
         <button type="button" className="webmcpConsent__primary" disabled={busy} onClick={() => choose('allow_once')}>Allow once</button>

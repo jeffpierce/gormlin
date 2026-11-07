@@ -1,3 +1,4 @@
+import { CodedMessage } from '../shell/CodedMessage';
 import { useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { ConversationCoordinate, DAGResultRef } from '../bridge/generated/dag.gen';
@@ -27,8 +28,8 @@ export function ChildResultProse({ client, result, child, agentName, title, onOp
     <details onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>Read saved response</summary>
       {loading && <p role="status">Reading this result…</p>}
-      {read.error && <p role="alert">{read.error} <button disabled={loading} onClick={read.retry}>Retry result read</button></p>}
-      {error && <p role="alert">{error}</p>}
+      {read.error && <p role="alert"><CodedMessage text={read.error} /> <button disabled={loading} onClick={read.retry}>Retry result read</button></p>}
+      {error && <p role="alert"><CodedMessage text={error} /></p>}
       <div data-context-menu-message-content="">
         {content?.length === 0 && <p>This result contains no text response. Its observed outcome is {result.outcome}.</p>}
         {content?.map((text, index) => <p className="childResultProse__text" key={index}>{text}</p>)}

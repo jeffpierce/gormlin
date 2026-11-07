@@ -1,3 +1,4 @@
+import { CodedMessage } from '../shell/CodedMessage';
 import { useEffect, useState, type ReactElement } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { DAGRunSummary, DAGTaskSnapshot } from '../bridge/generated/dag.gen';
@@ -35,7 +36,7 @@ function StuckRunCard({ client, run, onOpenRun, onStopRun, stopping, error }: { 
     <div className="dagRuns__taskHeading"><strong>{run.title || run.run_id}</strong><span>Waiting on you</span></div>
     {tasks?.filter((task) => task.review_hold).map((task) => <ReviewHoldPanel key={task.task_id} client={client} runId={run.run_id} task={task} className="dagRuns__ids" />)}
     {!tasks?.some((task) => task.review_hold) && <p>{why}</p>}
-    {error && <p className="dagRuns__error" role="alert">{error}</p>}
+    {error && <p className="dagRuns__error" role="alert"><CodedMessage text={error} /></p>}
     <div className="dagRuns__actions">
       <button type="button" onClick={() => onOpenRun(run.run_id)}>Open run</button>
       <button type="button" onClick={() => onStopRun(run)} disabled={stopping || run.stop_requested}>{stopping ? 'Requesting Stop…' : run.stop_requested ? 'Stop requested' : 'Stop run'}</button>

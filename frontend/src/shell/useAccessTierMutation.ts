@@ -1,3 +1,4 @@
+import { failureSentence } from './failureSentence';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { PermissionTier, ResolvedPermissionTier } from '../bridge/permissionTierProjection';
@@ -34,7 +35,7 @@ export function useAccessTierMutation(client: HostClient, conversationId: string
           fields: { decision: 'applied', from: current.tier, to: tier ?? 'default', config_revision: receipt.resulting_revision ?? receipt.observed_revision } }).catch(() => undefined);
       })
       .catch((cause: unknown) => {
-        const detail = cause instanceof Error ? cause.message.replace(/^ERR-[A-Z0-9-]+:\s*/, '') : '';
+        const detail = cause instanceof Error ? failureSentence(cause.message) : '';
         const causeCode = cause !== null && typeof cause === 'object' && 'code' in cause && typeof cause.code === 'string'
           ? cause.code : 'config_write_failed';
         const message = `Could not change access. The current tier is still ${current.tier === 'full' ? 'Full access' : current.tier === 'project' ? 'Project' : 'Plan'}.${detail ? ` ${detail}` : ''}`;

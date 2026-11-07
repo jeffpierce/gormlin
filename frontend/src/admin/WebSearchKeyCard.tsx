@@ -1,3 +1,4 @@
+import { CodedMessage } from '../shell/CodedMessage';
 import { useCallback, useEffect, useId, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import { adminErrorText } from './adminErrorText';
@@ -41,6 +42,6 @@ export function WebSearchKeyCard({ client }: { readonly client: HostClient }) {
       {configured && <button type="button" disabled={busy} onClick={() => { if (window.confirm('Remove the saved Brave key? web_search stops working unless BRAVE_API_KEY is set.')) void apply('', 'Brave key removed.'); }}>Remove key</button>}
     </form>
     {status && !error && <p role="status">{status}</p>}
-    {error && <p role="alert" className="adminRuntime__notice">{error}</p>}
+    {error && <p role="alert" className="adminRuntime__notice"><CodedMessage text={error} /></p>}
   </section>;
 }

@@ -1,3 +1,4 @@
+import { CodedMessage } from '../shell/CodedMessage';
 import { useEffect, type FormEvent } from 'react';
 import type { TeamsMember } from '../bridge/teamsClient';
 import type { TeamsChannelsController } from '../control-plane/useTeamsChannelsController';
@@ -26,7 +27,7 @@ export function TeamsChannelsPage({ controller, directory, onOpenTeamChannel, on
   const directoryName = (id: string) => directory.find((member) => member.standing_agent_id === id)?.display_name ?? id;
   return <section className="adminView__section teamsChannelsPage" aria-labelledby="admin-team-channels-heading">
     <header className="adminView__pageHeader"><h1 id="admin-team-channels-heading" tabIndex={-1}>Team channels</h1><p>Create named Teams destinations, manage exact membership, and open retained history.</p></header>
-    {error && <p className="adminRuntime__notice teamsChannelsPage__error" role="alert">{error}</p>}
+    {error && <p className="adminRuntime__notice teamsChannelsPage__error" role="alert"><CodedMessage text={error} /></p>}
     {notice && <p className="adminRuntime__notice" role="status">{notice}</p>}
     <form className="adminRuntime__card teamsChannelsPage__create" onSubmit={create}>
       <div className="adminRuntime__cardHeader"><h2>Create a team channel</h2></div>
@@ -68,7 +69,7 @@ export function TeamsChannelsPage({ controller, directory, onOpenTeamChannel, on
     </section>
     {controller.hasMore && <button type="button" disabled={loading} onClick={controller.loadMore}>{loading ? 'Loading…' : 'Load more channels'}</button>}
     {pending.map((item) => <div className="teamsChannelsPage__pending" key={item.command.command_id}>
-      <p>Command {item.command.command_id} has no confirmed result yet.</p>{item.error && <p role="alert">{item.error}</p>}
+      <p>Command {item.command.command_id} has no confirmed result yet.</p>{item.error && <p role="alert"><CodedMessage text={item.error} /></p>}
       <button type="button" onClick={() => controller.retry(item.command.command_id)}>Retry exact command</button>
     </div>)}
     <p className="adminRuntime__help">{channels.length} channel records currently retained in this loaded page set.</p>

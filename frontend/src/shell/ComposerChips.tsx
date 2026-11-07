@@ -1,3 +1,4 @@
+import { CodedMessage } from './CodedMessage';
 import { ChipChevron } from './ChipChevron';
 import type { ComposerBinding } from './composerTypes';
 import type { ComposerModelOption } from './useComposerModelOptions';
@@ -210,7 +211,7 @@ export function BindingChipSelect({ bindings, options = [], selectedRouteModel, 
             else if (event.key === 'Escape') { event.preventDefault(); close(true); }
           }} />
         {preferenceReason && <p className="gormlinComposer__modelEmpty" role="status">{preferenceReason}</p>}
-        {prefs.error && <p className="gormlinComposer__modelEmpty" role="alert">{prefs.error}</p>}
+        {prefs.error && <p className="gormlinComposer__modelEmpty" role="alert"><CodedMessage text={prefs.error} /></p>}
         <ModelPickerList entries={shown} selectedKey={selectedKey} pins={prefs.pins} optionRefs={optionRefs}
           onNavigate={optionKeyDown} onTogglePin={prefs.pin}
           onSelect={(choice, key) => {

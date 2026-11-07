@@ -1,3 +1,4 @@
+import { CodedMessage } from '../shell/CodedMessage';
 import { useCallback, useEffect, useRef, useState, type Ref } from 'react';
 import { subscribePushedRead } from '../bridge/stateTopic';
 import type { ReactNode } from 'react';
@@ -215,7 +216,7 @@ export function DAGHolds({ client, runId, projection, onRefreshProjection, proje
     <div className={`dagRuns__body${rulingBoard ? ' dagHolds__rulingBody' : ''}`}>
       {rulingInbox}
       {globalRulings?.pageBound && <p className="dagRuns__warning">Showing holds observed on this page; more holds exist beyond it.</p>}
-      {readError && !external && <p className="dagRuns__error" role="alert">{readError}</p>}{mutationError && <p className="dagRuns__error" role="alert">{mutationError}</p>}{status && <p className="dagRuns__status" role="status">{status}</p>}
+      {readError && !external && <p className="dagRuns__error" role="alert"><CodedMessage text={readError} /></p>}{mutationError && <p className="dagRuns__error" role="alert"><CodedMessage text={mutationError} /></p>}{status && <p className="dagRuns__status" role="status">{status}</p>}
       <div className="dagRuns__toolbar">{!external && <button type="button" onClick={() => inspectRef.current()} disabled={reading || busy}>Refresh holds</button>}{(!external || holdView) && <button type="button" onClick={() => changeView(!settled)} disabled={busy || retained !== null}>{settled ? 'Hide settled history' : 'Show settled history'}</button>}{more && (!external || holdView) && <button type="button" onClick={() => changeView(settled, snapshot?.next_hold_sequence)} disabled={busy || retained !== null}>More holds</button>}{cursor !== undefined && <button type="button" onClick={() => changeView(settled)} disabled={busy || retained !== null}>First holds</button>}</div>
       {external && more && !holdView && <p className="dagRuns__warning">More holds exist beyond this page. Full hold history remains available in Admin.</p>}
       {retained && <p className="dagRuns__warning">Ruling sent without a reply, retained for hold {retained.hold.hold_id}. Retry exact command and coordinates; it will not be retargeted.</p>}

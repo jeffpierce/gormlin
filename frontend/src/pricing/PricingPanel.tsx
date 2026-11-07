@@ -1,3 +1,4 @@
+import { CodedMessage } from '../shell/CodedMessage';
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import type { HostClient } from '../bridge/client';
 import { PricingEstimateCard } from './PricingEstimateCard';
@@ -207,7 +208,7 @@ export function PricingPanel({ client }: { readonly client: HostClient }): React
         <button type="button" onClick={() => void load()} disabled={busy !== ''}>Refresh status</button>
       </header>
 
-      {error && <p className="pricing__error" role="alert">{error}</p>}
+      {error && <p className="pricing__error" role="alert"><CodedMessage text={error} /></p>}
       {busy && <p role="status">{busy}</p>}
 
       <div className="pricing__sources">

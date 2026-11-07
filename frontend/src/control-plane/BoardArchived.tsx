@@ -1,3 +1,4 @@
+import { CodedMessage } from '../shell/CodedMessage';
 import { useState } from 'react';
 import type { ArchivedJob } from '../bridge/generated/jobFiles.gen';
 import type { useArchivedJobs } from './useArchivedJobs';
@@ -34,7 +35,7 @@ export function BoardArchived({ archived }: { archived: Archived }) {
     <button type="button" onClick={archived.toggle} aria-expanded={archived.open}>{archived.open ? 'Hide archived jobs' : 'Show archived jobs'}</button>
     {archived.open && <>
       {archived.loading && !archived.page && <p className="boardSurface__empty">Reading the archive…</p>}
-      {archived.error && <p className="boardSurface__error" role="alert">{archived.error}</p>}
+      {archived.error && <p className="boardSurface__error" role="alert"><CodedMessage text={archived.error} /></p>}
       {archived.page && jobs.length === 0 && <p className="boardSurface__empty">Nothing is archived.</p>}
       {jobs.length > 0 && <ul>{jobs.map((job) => <ArchivedRow key={job.id} job={job} archived={archived} />)}</ul>}
       {archived.page && archived.page.total > jobs.length && <p className="boardWork__reason">Showing the newest {jobs.length} of {archived.page.total} archived jobs.</p>}

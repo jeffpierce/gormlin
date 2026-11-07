@@ -1,3 +1,4 @@
+import { CodedMessage } from '../shell/CodedMessage';
 import { useRef, useState } from 'react';
 import { isRunSetReview } from '../bridge/reviewProposal';
 import type { ReviewProposal } from '../bridge/generated/review.gen';
@@ -17,6 +18,6 @@ export function ReviewRevertButton({ proposal, runId, journal, onRefresh }: { re
   };
   return <>
     <button type="button" disabled={disabled} onClick={() => void revert()} title={isRunSetReview(proposal) ? 'Create inverse commits for the exact landed repositories; preserve unrelated work' : 'Create an inverse commit for this exact landed change; preserve unrelated work'}>{busy ? 'Queuing revert…' : 'Revert this change'}</button>
-    {error && <span role="alert" className="reviewPane__error">{error}</span>}
+    {error && <span role="alert" className="reviewPane__error"><CodedMessage text={error} /></span>}
   </>;
 }

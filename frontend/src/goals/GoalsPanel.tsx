@@ -1,3 +1,4 @@
+import { CodedMessage } from '../shell/CodedMessage';
 import { subscribePushedRead } from '../bridge/stateTopic';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -169,7 +170,7 @@ export function GoalsPanel({ client, coordinate, enabled }: Props) {
             <div className="goals__toolbar"><span>{loading ? 'Refreshing saved goals…' : error && loadedScopeKey !== scopeKey ? 'Saved goal count unavailable' : `${visibleGoals.length} saved ${visibleGoals.length === 1 ? 'goal' : 'goals'}`}</span>
               <button className="goals__button goals__button--primary" type="button" onClick={() => { setError(''); setView({ kind: 'create' }); }}>New goal</button>
             </div>
-            {error && <p className="goals__error" role="alert">{error}</p>}
+            {error && <p className="goals__error" role="alert"><CodedMessage text={error} /></p>}
             {!loading && !error && visibleGoals.length === 0 && <p>No goals are saved for this conversation.</p>}
             {visibleGoals.map((goal) => <GoalCard key={goal.goal_id} goal={goal} busy={saving}
               onEdit={(selected) => { setError(''); setView({ kind: 'edit', goal: selected }); }}

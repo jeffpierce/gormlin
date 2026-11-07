@@ -1,3 +1,4 @@
+import { CodedMessage } from '../shell/CodedMessage';
 import { useCallback, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { DAGMutation, DAGRunSnapshot, DAGRunStopCommand, DAGRunSummary } from '../bridge/generated/dag.gen';
@@ -150,7 +151,7 @@ export function DAGStopDiagnostics({ client }: DAGStopDiagnosticsProps) {
       <div className="dagStopDiagnostics__capture">
         <button type="button" onClick={capture} disabled={captureDisabled}>{captured ? 'Replace captured request' : 'Capture observed Stop request'}</button>
         {currentCaptureReason && !loading && <p role="status">{currentCaptureReason}</p>}
-        {captureError && <p role="alert">{captureError}</p>}
+        {captureError && <p role="alert"><CodedMessage text={captureError} /></p>}
         {captured && <dl><dt>Frozen command</dt><dd><code>{captured.command_id}</code></dd><dt>Frozen run</dt><dd><code>{captured.run_id}</code></dd><dt>Frozen revision</dt><dd>{captured.expected_run_revision}</dd><dt>Captured</dt><dd>{capturedAt ? new Date(capturedAt).toLocaleString() : 'not captured'}</dd></dl>}
         {captured && currentRun && captured.run_id === currentRun.run_id && captured.expected_run_revision !== currentRun.revision && <p role="status">The current observation is revision {currentRun.revision}; the captured request remains revision {captured.expected_run_revision}.</p>}
       </div>

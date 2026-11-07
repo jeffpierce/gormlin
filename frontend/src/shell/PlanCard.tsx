@@ -1,3 +1,5 @@
+import { failureSentence } from './failureSentence';
+import { CodedMessage } from './CodedMessage';
 import { useId, useState } from 'react';
 import { PLAN_MAX_CHARS, PLAN_MAX_REASON_CHARS } from '../bridge/planClient';
 import type { GoalStep, PlanRecord } from '../bridge/generated/plan.gen';
@@ -8,7 +10,7 @@ import { TranscriptMarkdown } from './TranscriptMarkdown';
 import './PlanCard.css';
 
 type Mode = 'view' | 'edit' | 'reject';
-const messageOf = (cause: unknown): string => cause instanceof Error ? cause.message.replace(/^ERR-[A-Z0-9-]+:\s*/, '') : 'The host could not be reached.';
+const messageOf = (cause: unknown): string => cause instanceof Error ? failureSentence(cause.message) : 'The host could not be reached.';
 const length = (text: string): number => Array.from(text).length;
 
 const STATE_WORD: Record<PlanRecord['state'], string> = {
@@ -88,7 +90,7 @@ export function PlanCard({ toolCallId, planText, declared }: { readonly toolCall
       <textarea id={reasonId} value={reason} rows={3} onChange={(event) => setReason(event.target.value)} aria-describedby={error ? errorId : undefined} />
       <span className="planCard__count" aria-live="polite">{length(reason)} of {PLAN_MAX_REASON_CHARS} characters</span>
     </div>}
-    {error ? <p className="planCard__error" id={errorId} role="alert">{error}</p> : null}
+    {error ? <p className="planCard__error" id={errorId} role="alert"><CodedMessage text={error} /></p> : null}
     {unsent !== null && surface ? <div className="planCard__actions">
       <p className="planCard__error" role="alert">The decision is saved, but the message to the agent was not sent.</p>
       <button type="button" className="target-size" onClick={() => retrySend(surface)}>Send the decision to the agent</button>

@@ -1,3 +1,4 @@
+import { CodedMessage } from '../shell/CodedMessage';
 import { useEffect, useRef, useState } from 'react';
 import type { DAGAgentSummary, DAGTaskSnapshot } from '../bridge/generated/dag.gen';
 import { avatarInitials } from '../control-plane/TeamsAvatar';
@@ -132,7 +133,7 @@ export function ReviewPane({ model, embedded = false, projection, onSelectRetain
       <span>{proposal.state === 'partially_landed' ? 'Change partially landed' : proposal.state === 'partially_reverted' ? 'Change partially reverted' : proposal.state === 'landed' ? 'Change landed' : proposal.state === 'rejected' ? 'Change rejected' : proposal.state === 'approved' ? 'Approved · waiting for landing' : proposal.state === 'landing' ? 'Landing approved change' : proposal.state === 'interrupted' ? 'Landing interrupted · reconcile before another attempt' : proposal.state === 'revert_queued' ? 'Revert queued' : proposal.state === 'reverting' ? aggregate ? 'Creating inverse commits' : 'Creating the inverse commit' : proposal.state === 'reverted' ? aggregate ? 'Change reverted by inverse commits' : 'Change reverted by an inverse commit' : proposal.state === 'revert_interrupted' ? 'Revert interrupted · inspect before another effect' : proposal.state}</span>
       {model.actions[0]?.commit && <code>{model.actions[0].commit}</code>}{model.actions[0]?.error && <span>{model.actions[0].error}</span>}
     </div>}
-    {error && <p role="alert" className="reviewPane__error">{error}<button onClick={model.refresh}>Retry reading</button></p>}
+    {error && <p role="alert" className="reviewPane__error"><CodedMessage text={error} /><button onClick={model.refresh}>Retry reading</button></p>}
     {recovering && <ReviewRecoveryPanel key={`${proposal.proposal_id}:${proposal.revision}`} client={model.client} proposal={proposal} runId={proposal.run_id} journal={model.journal} onRefresh={model.refresh} onObservation={aggregate ? (value) => setRecovery({ scope: recoveryScope, value }) : undefined} />}
     <div className="reviewPane__scroll" ref={scroll} tabIndex={0} aria-label="Continuous diff of all changed files">
       {manifest.map((file, index) => <ReviewDiffFile key={`${proposal.digest}:${reviewFileKey(file)}`} file={file} diff={diffs.get(reviewFileKey(file))} compact={embedded} index={index} total={manifest.length}

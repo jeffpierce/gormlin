@@ -1,3 +1,4 @@
+import { CodedMessage } from '../shell/CodedMessage';
 import { useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { ReviewProposal, ReviewRecovery } from '../bridge/generated/review.gen';
@@ -96,6 +97,6 @@ export function ReviewRecoveryPanel({ client, proposal, runId, journal, onRefres
       {['landed', 'not_applied', 'reverted', 'partially_landed', 'partially_reverted'].includes(observation.state) && <button disabled={controlsDisabled} onClick={() => void act(reconcileAction)}>{observation.state.startsWith('partially_') ? 'Record repository outcomes' : reverting ? (observation.state === 'reverted' ? 'Record verified revert' : 'Return to landed change') : (observation.state === 'landed' ? 'Record verified landing' : 'Return to proposal')}</button>}
     </>}
     {RECOVERY_ACTIONS.filter((action) => pendingFor(action) !== undefined).map((action) => <button key={action} disabled={controlsDisabled} onClick={() => void retry(action)}>Retry saved {ACTION_LABEL[action]} (revision {pendingFor(action)?.revision})</button>)}
-    {error && <p role="alert">{error}</p>}
+    {error && <p role="alert"><CodedMessage text={error} /></p>}
   </div>;
 }

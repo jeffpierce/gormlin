@@ -1,3 +1,4 @@
+import { CodedMessage } from '../shell/CodedMessage';
 import { useRef, useState } from 'react';
 import type { HostClient, HostReady } from '../bridge/client';
 import type { ConversationCoordinate } from '../bridge/generated/conversation.gen';
@@ -99,7 +100,7 @@ export function OrphanRecoveryPanel({ client, ready, coordinate, dispatches, onR
         <p>Saved state: {dispatch.state}</p>
         <details><summary>Request details</summary><p><code>operation {dispatch.operation_id}</code><br />endpoint {dispatch.owning_endpoint_id}<br />expected head {dispatch.expected_head_id} generation {dispatch.expected_generation}</p></details>
         <button type="button" onClick={() => void inspect(dispatch)} disabled={row.releasing || row.checking || replaying}>{row.checking ? 'Checking owner…' : replaying ? 'Owner check held while replay is unresolved' : 'Check owner'}</button>
-        {row.error && <p className="orphanRecovery__error" role="alert">{row.error}</p>}
+        {row.error && <p className="orphanRecovery__error" role="alert"><CodedMessage text={row.error} /></p>}
         {inspection && <div className="orphanRecovery__observation" role="status">
           <p className="orphanRecovery__owner"><StatusIndicator state={inspection.owner.state === 'alive' ? stateFor('running') : inspection.owner.state === 'dead' ? stateFor('failed') : inspection.owner.state === 'failed' ? stateFor('failed') : inspection.owner.state === 'interrupted' ? stateFor('interrupted') : stateFor('unavailable')} /> <strong>Owner {inspection.owner.state}</strong> · observed {inspection.owner.observed_at}</p>
           <p>{inspection.owner.reason}. {inspection.message}</p>

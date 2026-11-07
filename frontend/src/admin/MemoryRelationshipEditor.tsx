@@ -1,3 +1,4 @@
+import { CodedMessage } from '../shell/CodedMessage';
 import { useState } from 'react';
 import type { PalaceGraphPage as GraphPage } from '../bridge/generated/palace.gen';
 import type { MemoryBankController } from './useMemoryBankController';
@@ -42,7 +43,7 @@ export function MemoryRelationshipEditor({ page, memory, mutation, busy, onRefre
       <button type="button" onClick={() => void add()} disabled={blocked}>Add relationship</button>
     </div>
     {rows.length > 0 && <div className="memoryRelationships__removals"><h4>Remove matching semantic rows</h4>{rows.map((edge) => <div className="memoryRelationships__removal" key={`${edge.source.id}:${edge.target.id}:${edge.relation_type}`}><span>#{edge.source.id} → #{edge.target.id} · {edge.relation_type}{creationMetadata(edge.bidirectional, edge.source.id, edge.target.id)}</span><button type="button" onClick={() => void remove(edge.source.id, edge.target.id, edge.relation_type)} disabled={blocked}>Remove all matching</button></div>)}</div>}
-    {formError && <p className="memoryRelationships__mutationError" role="alert">{formError}</p>}
-    {refreshing && <p role="status">Refreshing relationships…</p>}{refreshError && <p className="memoryRelationships__mutationError" role="alert">{refreshError}</p>}
+    {formError && <p className="memoryRelationships__mutationError" role="alert"><CodedMessage text={formError} /></p>}
+    {refreshing && <p role="status">Refreshing relationships…</p>}{refreshError && <p className="memoryRelationships__mutationError" role="alert"><CodedMessage text={refreshError} /></p>}
   </section>;
 }

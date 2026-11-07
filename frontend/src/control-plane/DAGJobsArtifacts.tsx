@@ -1,3 +1,4 @@
+import { CodedMessage } from '../shell/CodedMessage';
 import { getFocusRingProps } from '../primitives/focus';
 import '../primitives/target-size/target-size.css';
 import './DAGJobsArtifacts.css';
@@ -70,7 +71,7 @@ export function DAGJobsArtifacts({ model, canReviewAll, reviewAllUnavailable, re
       {model.uncommittedCount !== undefined && model.uncommittedCount > 0 && <span className="dagArtifacts__uncommitted"><i aria-hidden="true" /><span>{model.uncommittedCount} uncommitted in your tree</span></span>}
       <div className="dagArtifacts__spacer" />
       {reviewAllPending && <span className="dagArtifacts__reviewStatus" role="status">Capturing the run review set…</span>}
-      {!reviewAllPending && reviewAllError && <span className="dagArtifacts__reviewStatus" data-failed="true" role="alert">{reviewAllError}</span>}
+      {!reviewAllPending && reviewAllError && <span className="dagArtifacts__reviewStatus" data-failed="true" role="alert"><CodedMessage text={reviewAllError} /></span>}
       <button {...getFocusRingProps('dagArtifacts__review target-size')} type="button" disabled={reviewDisabled} title={reviewDisabled && !reviewAllPending ? reviewAllUnavailable || undefined : undefined} onClick={onReviewAll}>Review as one change</button>
     </header>
     <div className="dagArtifacts__list">{model.groups.map((group, index) => {

@@ -1,3 +1,4 @@
+import { CodedMessage } from '../shell/CodedMessage';
 import { useEffect, useMemo, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { ConfigView } from '../bridge/configClient';
@@ -20,7 +21,7 @@ export function DebugModulesPanel({ client, active }: { readonly client: HostCli
   };
   return <section className="diagnostics__section" aria-labelledby="diagnostics-debug-heading">
     <div className="diagnostics__sectionHead"><h2 id="diagnostics-debug-heading">Debug modules</h2><span>Warnings and errors remain available when debug modules are off.</span></div>
-    {error && <p className="diagnostics__error" role="alert">{error}</p>}{message && <p role="status">{message}</p>}
+    {error && <p className="diagnostics__error" role="alert"><CodedMessage text={error} /></p>}{message && <p role="status">{message}</p>}
     {!config && !error && <p role="status">Reading debug configuration…</p>}
     {config && <fieldset className="diagnostics__modules" disabled={busy}><legend>Choose modules</legend>
       <label><input type="checkbox" checked={all} onChange={(event) => setDraft(event.target.checked ? ['all'] : [])} /> All modules</label>
