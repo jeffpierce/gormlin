@@ -44,8 +44,10 @@ func (s *Store) ReadInboxLineageWrite(ctx context.Context, parent seam.Conversat
 	return inboxLineage(ctx, parent)
 }
 
+// inboxLineage is the read-only retained-export lineage: unlike delivery, it also resolves archived conversations,
+// which still exist and keep the identity a Jobs run names.
 func inboxLineage(ctx context.Context, parent seam.ConversationCoordinate) ([]seam.ConversationCoordinate, error) {
-	_, chain, err := inboxDestination(ctx, parent)
+	_, chain, err := inboxDestinationWith(ctx, parent, readHistoricalCoordinate)
 	if err != nil {
 		return nil, err
 	}
@@ -57,7 +59,7 @@ func inboxLineage(ctx context.Context, parent seam.ConversationCoordinate) ([]se
 	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
 	coordinates := make([]seam.ConversationCoordinate, 0, len(ids))
 	for _, id := range ids {
-		coordinate, readErr := readCoordinate(ctx, id)
+		coordinate, readErr := readHistoricalCoordinate(ctx, id)
 		if readErr != nil {
 			return nil, readErr
 		}
@@ -67,6 +69,10 @@ func inboxLineage(ctx context.Context, parent seam.ConversationCoordinate) ([]se
 }
 
 func inboxDestination(ctx context.Context, parent seam.ConversationCoordinate) (seam.ConversationCoordinate, map[seam.OpaqueID]struct{}, error) {
+	return inboxDestinationWith(ctx, parent, readCoordinate)
+}
+
+func inboxDestinationWith(ctx context.Context, parent seam.ConversationCoordinate, read func(context.Context, seam.OpaqueID) (seam.ConversationCoordinate, error)) (seam.ConversationCoordinate, map[seam.OpaqueID]struct{}, error) {
 	if parent.ConversationID == "" || parent.StandingAgentID == "" || parent.HeadID == "" || parent.Generation < 0 {
 		return seam.ConversationCoordinate{}, nil, admissionProtocol("inbox_parent_coordinate", "The retained inbox parent coordinate is incomplete.")
 	}
@@ -74,7 +80,7 @@ func inboxDestination(ctx context.Context, parent seam.ConversationCoordinate) (
 	// Its head may have advanced before feedback or an inbox item is read.
 	// Resolve that conversation's actual head, then reuse the committed-chain
 	// authority. The immutable source and C6 publication rules stay unchanged.
-	current, err := readCoordinate(ctx, parent.ConversationID)
+	current, err := read(ctx, parent.ConversationID)
 	if err != nil {
 		return seam.ConversationCoordinate{}, nil, err
 	}

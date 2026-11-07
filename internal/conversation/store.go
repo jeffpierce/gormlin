@@ -125,6 +125,34 @@ func (s *Store) LoadTranscript(ctx context.Context, conversationID seam.OpaqueID
 	return transcriptToSeam(t)
 }
 
+// LoadHistoricalTranscript is LoadTranscript that also reads an archived conversation, for retained exports
+// (a Jobs run's transcript evidence) that must keep working after the operator archives the conversation.
+func (s *Store) LoadHistoricalTranscript(ctx context.Context, conversationID seam.OpaqueID) (seam.Transcript, error) {
+	out, err := s.LoadTranscript(ctx, conversationID)
+	var missing *NotFoundError
+	var typed seam.TypedError
+	if err == nil || !(errors.As(err, &missing) || (errors.As(err, &typed) && typed.Code == seam.CodeConversationMissing)) {
+		return out, err
+	}
+	files, ferr := settledFiles(s.transcriptFiles)
+	if ferr != nil {
+		return out, err
+	}
+	view, verr := files.archiveView()
+	if verr != nil {
+		return out, err
+	}
+	t, lerr := loadTranscriptWithFiles(ctx, string(conversationID), view)
+	if lerr != nil {
+		var stillMissing *NotFoundError
+		if errors.As(lerr, &stillMissing) {
+			return out, err
+		}
+		return out, lerr
+	}
+	return transcriptToSeam(t)
+}
+
 // EnsureStandingMain forwards to the concrete standing authority.
 func (s *Store) EnsureStandingMain(ctx context.Context) (seam.Conversation, error) {
 	st, err := EnsureStandingMain(ctx, s.homes, s.log)
