@@ -49,5 +49,7 @@ func (w *windowStartup) startNormalBrowser(d windowDeps, browser *browserWiring,
 		w.log.Error("window browser wiring failed", "effect", "browser_unavailable", "module", "cli", "receipt", true,
 			"stage", "browser-wiring", "error_type", fmt.Sprintf("%T", wireErr), "error", wireErr.Error())
 	}
+	// From here a link the OS hands this process (default browser) can open as a tab.
+	d.activation.BindBrowser(browser.openExternalURL)
 	return identity
 }

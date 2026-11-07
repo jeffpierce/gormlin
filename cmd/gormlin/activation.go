@@ -20,6 +20,7 @@ import (
 	"sync"
 
 	"github.com/jeffpierce/gormlin/internal/alerts"
+	"github.com/jeffpierce/gormlin/internal/defaultbrowser"
 	"github.com/jeffpierce/gormlin/internal/singleinstance"
 )
 
@@ -52,6 +53,11 @@ type activationRelay struct {
 	authority *alerts.Authority
 	focus     alerts.WindowFocus
 	pending   []string
+
+	// The default-browser route (activation_open_url.go): targets the OS handed
+	// this process, held until the Browser can open them.
+	openTarget     openTargetFunc
+	pendingTargets []heldTarget
 }
 
 func newActivationRelay(ctx context.Context, log *slog.Logger) *activationRelay {
@@ -62,6 +68,8 @@ func newActivationRelay(ctx context.Context, log *slog.Logger) *activationRelay 
 	// macOS hands a notification click to this process directly; it joins the
 	// same relay (held until the authority binds) as a Windows protocol launch.
 	alerts.SetNativeActivationReceiver(relay.Deliver)
+	// macOS delivers a clicked link as an Apple event inside this process.
+	defaultbrowser.SetNativeReceiver(relay.deliverTarget)
 	return relay
 }
 
@@ -70,6 +78,10 @@ func newActivationRelay(ctx context.Context, log *slog.Logger) *activationRelay 
 // data-folder read never stalls the pipe listener that handed it over.
 func (r *activationRelay) Deliver(uri string) {
 	if r == nil {
+		return
+	}
+	if raw, isTarget := singleinstance.OpenURLTarget(uri); isTarget {
+		r.deliverTarget(defaultbrowser.SourceArgv, raw)
 		return
 	}
 	r.mu.Lock()
@@ -154,7 +166,7 @@ func (r *activationRelay) watch(holder *singleinstance.Holder) {
 				if !open {
 					return
 				}
-				r.Deliver(uri)
+				r.deliverForwarded(uri)
 			}
 		}
 	}()

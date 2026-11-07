@@ -2,6 +2,7 @@ import { useLayoutToolCalls } from './useLayoutToolCalls';
 import { AskUserDialog } from './AskUserDialog';
 import { WebMCPConsentDialog } from './WebMCPConsentDialog';
 import { WebMCPInteractionNotice } from './WebMCPInteractionNotice';
+import { useExternalOpenReveal } from './useExternalOpenReveal';
 import { WebMCPContext, useWebMCPState } from '../browser/useWebMCPState';
 import { useTranscriptLinks } from './useTranscriptLinks';
 import { transcriptRevision } from './layoutTranscriptPresentation';
@@ -103,6 +104,7 @@ export function Layout() {
   const navigation = useShellNavigation({ setStageTab: shell.setStageTab, announce, compact,
     focus: focusProxy, resume: host.resume });
   const { compactChat, setCompactChat, chatCollapsed, openStage, openChat, openConversation, collapseChat } = navigation;
+  useExternalOpenReveal(browser, openStage);
   const [boardProbeGeneration, setBoardProbeGeneration] = useState(0);
   const conversationPickerRef = useRef<ConversationWorkflowControlsHandle | null>(null);
   const focus = useFocusZones({

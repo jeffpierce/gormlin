@@ -1,8 +1,8 @@
-import { SchemaContainerRuntime, SchemaContainerRuntimeRefresh, SchemaPermissionGrants, SchemaPermissionRevoke } from './generated/security.gen';
-import type { AgentEgress, AgentSandbox, ContainerRuntimeState, EgressMode, PermissionGrant, PermissionGrantsReply, PermissionLevel, SecurityConfig } from './generated/security.gen';
+import { SchemaContainerRuntime, SchemaContainerRuntimeRefresh, SchemaDefaultBrowser, SchemaDefaultBrowserAction, SchemaPermissionGrants, SchemaPermissionRevoke } from './generated/security.gen';
+import type { AgentEgress, AgentSandbox, ContainerRuntimeState, DefaultBrowserAction, DefaultBrowserState, EgressMode, PermissionGrant, PermissionGrantsReply, PermissionLevel, SecurityConfig } from './generated/security.gen';
 import type { ClientRequest } from './clientRequests';
 
-export type { AgentEgress, AgentSandbox, ContainerRuntimeState, EgressMode, MCPSandbox, PagePermissionRule, PermissionGrant, PermissionLevel, PermissionRule, SandboxMode, SecurityConfig } from './generated/security.gen';
+export type { AgentEgress, AgentSandbox, ContainerRuntimeState, DefaultBrowserAction, DefaultBrowserState, EgressMode, MCPSandbox, PagePermissionRule, PermissionGrant, PermissionLevel, PermissionRule, SandboxMode, SecurityConfig } from './generated/security.gen';
 
 // The levels an operator may choose in Admin. "allow_conversation" is an Ask
 // card's grant: it lives in memory and never appears in a stored rule.
@@ -20,6 +20,10 @@ export interface SecurityClient {
   readonly revokePermissionGrant: (grantId: string) => Promise<readonly PermissionGrant[]>;
   readonly containerRuntime: () => Promise<ContainerRuntimeState>;
   readonly refreshContainerRuntime: () => Promise<ContainerRuntimeState>;
+  /** The OS's answer on whether Gormlin is the default browser, read fresh. */
+  readonly defaultBrowser: () => Promise<DefaultBrowserState>;
+  /** One operator action on the default-browser row; the reply is the state read back afterwards. */
+  readonly defaultBrowserAction: (action: DefaultBrowserAction) => Promise<DefaultBrowserState>;
 }
 
 // Replies come from Gormlin's own host and are typed by the generated wire
@@ -33,6 +37,9 @@ export function securityRequests(request: ClientRequest): SecurityClient {
     containerRuntime: async () => (await request('query', SchemaContainerRuntime, {}, [SchemaContainerRuntime], 15_000)) as ContainerRuntimeState,
     // Detection shells out to the runtime CLI; the host bounds each probe at 30s.
     refreshContainerRuntime: async () => (await request('command', SchemaContainerRuntimeRefresh, {}, [SchemaContainerRuntimeRefresh], 45_000)) as ContainerRuntimeState,
+    defaultBrowser: async () => (await request('query', SchemaDefaultBrowser, {}, [SchemaDefaultBrowser], 15_000)) as DefaultBrowserState,
+    // Linux runs xdg-settings (bounded at 8s by the host); Windows and macOS return as soon as the OS UI is requested.
+    defaultBrowserAction: async (action) => (await request('command', SchemaDefaultBrowserAction, { action }, [SchemaDefaultBrowserAction], 30_000)) as DefaultBrowserState,
   };
 }
 

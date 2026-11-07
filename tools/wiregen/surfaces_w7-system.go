@@ -5,8 +5,8 @@ func init() {
 		Surface{
 			Name:    "security",
 			Pkg:     seamPkg,
-			Roots:   []string{"SecurityConfig", "PagePermissionRule", "MCPSandbox", "PermissionGrantsReply", "PermissionRevokeRequest", "ContainerRuntimeState"},
-			Schemas: []string{"SchemaPermissionGrants", "SchemaPermissionRevoke", "SchemaContainerRuntime", "SchemaContainerRuntimeRefresh"},
+			Roots:   []string{"SecurityConfig", "PagePermissionRule", "MCPSandbox", "PermissionGrantsReply", "PermissionRevokeRequest", "ContainerRuntimeState", "DefaultBrowserState", "DefaultBrowserActionCommand"},
+			Schemas: []string{"SchemaPermissionGrants", "SchemaPermissionRevoke", "SchemaContainerRuntime", "SchemaContainerRuntimeRefresh", "SchemaDefaultBrowser", "SchemaDefaultBrowserAction"},
 			Open:    []string{"OpaqueID"},
 		},
 		Surface{

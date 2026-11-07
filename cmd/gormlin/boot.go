@@ -223,6 +223,7 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 	activation := newActivationRelay(ctx, log)
 	closeActivation := openActivationRoute(activation, instance, launchRoot, flags.activationURI, log)
 	defer closeActivation()
+	registerDefaultBrowser(flags, launchRoot, log)
 
 	// Stage: window (wave 2). runWindow owns assets-materialize, the message
 	// authority, bridge lanes, shell start, bridge attach, host.ready, the

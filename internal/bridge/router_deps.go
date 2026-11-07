@@ -26,6 +26,7 @@ type Deps struct {
 	AskUser                    *askuser.Service
 	Permissions                PermissionGrants
 	Containers                 ContainerRuntime
+	DefaultBrowser             DefaultBrowser
 	WebMCP                     seam.WebMCPOperator
 	Plan                       *plan.Service
 	ComputerUse                *computeruse.Service

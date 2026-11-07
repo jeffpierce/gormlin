@@ -5,6 +5,7 @@ import type { BrowserControlAction, BrowserControlOptions } from './browserSchem
 import type { BrowserControlApi } from './browserControl';
 import { BrowserChrome } from './BrowserChrome';
 import { BrowserJSDialog } from './BrowserJSDialog';
+import { DefaultBrowserOffer } from './DefaultBrowserOffer';
 import { sourceProgressText } from './browserSourceProgress';
 import { useBrowserTrailLayout } from './useBrowserTrailLayout';
 import { useDisplayDefaults } from '../shell/displayDefaults';
@@ -111,6 +112,7 @@ export function BrowserSurface({ hostRef, attachedNote, browser, onAsk, answer, 
         navigationBusy={navigationBusy}
         busyActions={busyActions}
       />
+      <DefaultBrowserOffer />
       {ownerVisible && <section className={`browser-surface__owner browser-surface__owner--${owner.state}`} aria-label="Browser input ownership">
         {agentOwned
           ? <span className="browser-surface__owner-dot" aria-hidden="true" />

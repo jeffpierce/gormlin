@@ -12,6 +12,29 @@
   <key>CFBundleShortVersionString</key><string>0.9.0</string>
   <key>CFBundleVersion</key><string>1</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
+  <!-- Default-browser eligibility: Launch Services offers an app as a web browser when it
+       declares http and https here, and as an HTML viewer through the document type below
+       (https://developer.apple.com/documentation/bundleresources/information-property-list/cfbundleurltypes).
+       URLs arrive as the kAEGetURL Apple event, HTML files as kAEOpenDocuments
+       (internal/defaultbrowser/darwin.m). -->
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key><string>Web site URL</string>
+      <key>CFBundleURLSchemes</key>
+      <array><string>http</string><string>https</string></array>
+    </dict>
+  </array>
+  <key>CFBundleDocumentTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeName</key><string>HTML document</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>LSItemContentTypes</key>
+      <array><string>public.html</string><string>public.xhtml</string></array>
+    </dict>
+  </array>
   <key>NSHighResolutionCapable</key><true/>
   <!-- Privacy usage strings: the keys Chromium 156 ships for its embedded web features
        (chrome/tools/build/mac/infoplist_strings_util.cc), with Chromium's reason text.
