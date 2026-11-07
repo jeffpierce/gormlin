@@ -5,6 +5,7 @@ import type { OrphanDispatchCoordinate, OrphanInspection, OrphanReleaseAction } 
 import { StatusIndicator } from '../primitives/status-indicator';
 import { stateFor } from '../state-vocab';
 import './orphanRecovery.css';
+import { adminErrorText } from '../admin/adminErrorText';
 
 export interface RetainedDispatch {
   readonly operation_id: string; readonly state: string; readonly active: boolean;
@@ -20,15 +21,7 @@ export interface OrphanRecoveryPanelProps {
 }
 type ReleaseCommand = OrphanDispatchCoordinate & { readonly command_id: string; readonly observation_id: string; readonly acknowledge_uncertainty: true };
 type RowState = { inspection?: OrphanInspection; error?: string; checking?: boolean; releasing?: boolean; acknowledged?: boolean; released?: string; pending_command?: ReleaseCommand; pending_action?: OrphanReleaseAction };
-const messageOf = (value: unknown): string => {
-  if (value instanceof Error && value.message) return value.message;
-  if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
-    const row = value as { code?: unknown; message?: unknown };
-    if (typeof row.code === 'string' && typeof row.message === 'string') return `${row.code}: ${row.message}`;
-    if (typeof row.message === 'string') return row.message;
-  }
-  return 'The owner check could not be completed.';
-};
+const messageOf = (value: unknown): string => adminErrorText(value, 'The owner check could not be completed.');
 const definitiveCodes = new Set(['ERR-ORPHAN-HELD', 'ERR-DAG-CONFLICT', 'ERR-DAG-INVALID', 'ERR-DAG-HELD', 'ERR-GENERATION-STALE', 'ERR-ATTACHMENT-STALE', 'ERR-CONVERSATION-MISSING', 'ERR-CONVERSATION-ACTION-CONFLICT', 'ERR-CONVERSATION-BUSY', 'ERR-BINDING-MISSING', 'ERR-BINDING-AMBIGUOUS', 'ERR-MODEL-SELECTION-HOLD', 'ERR-ADMISSION-QUEUE-FULL', 'ERR-COMMIT-CONFLICT', 'ERR-CONFIG-STALE', 'ERR-CONFIG-INVALID', 'ERR-AGENT-DISABLED', 'ERR-AGENT-UNAVAILABLE']);
 const certainRefusal = (value: unknown): boolean => typeof value === 'object' && value !== null && !Array.isArray(value) && typeof (value as { code?: unknown }).code === 'string' && definitiveCodes.has((value as { code: string }).code);
 const coordinateOf = (ready: HostReady | null, coordinate: ConversationCoordinate | null, dispatch: RetainedDispatch): OrphanDispatchCoordinate | null => {
