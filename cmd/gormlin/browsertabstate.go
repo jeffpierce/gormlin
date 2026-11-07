@@ -33,6 +33,9 @@ type browserTabState struct {
 	// reopenSlot is 1 + the strip position the tab closed from, 0 when unknown
 	// (a closed tab restored from the saved layout): reopen puts it back there.
 	reopenSlot int
+	// untouchedHome: this tab is the Home that replaced a closed last tab and has
+	// shown nothing else since; reopen reuses it instead of adding a second tab.
+	untouchedHome bool
 }
 
 func (b *browserWiring) activeTabLocked() *browserTabState { return b.tabs[b.activeHandle] }

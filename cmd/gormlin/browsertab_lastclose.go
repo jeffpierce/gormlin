@@ -1,8 +1,12 @@
 package main
 
 import (
+	"context"
+
+	"github.com/jeffpierce/gormlin/internal/bridge"
 	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
 // recordLastTabClosed is the close of the final tab. The native child is kept
@@ -25,6 +29,7 @@ func (b *browserWiring) recordLastTabClosed(handle cef.Handle, snapshot browserT
 	newID := string(seam.NewOpaqueID())
 	tab.ID, tab.Pinned = newID, false
 	tab.postReached, tab.lastGetURL = false, ""
+	tab.untouchedHome = !snapshot.Secure
 	if b.activeHandle == tab.Handle {
 		b.activeTabID = newID
 	}
@@ -47,4 +52,38 @@ func (b *browserWiring) restoreTabSlot(tabID string, slot int) {
 	err := b.moveTab(tabID, slot)
 	b.log.Info("browser reopened tab position restored", "module", string(seam.ModuleBrowser), "receipt", true,
 		"tab_id", tabID, "slot", slot, "error", err)
+}
+
+// reuseUntouchedHome reopens a closed tab into the Home tab that replaced the
+// last closed tab, when that Home was never used: the strip ends where it
+// started. It reports false (and changes nothing) when a new tab is needed.
+func (b *browserWiring) reuseUntouchedHome(ctx context.Context, closed browserTabState, url string) bool {
+	b.mu.Lock()
+	var home *browserTabState
+	if len(b.tabOrder) == 1 {
+		home = b.tabs[b.tabOrder[0]]
+	}
+	if home == nil || !home.untouchedHome || closed.Secure || b.activeHandle != home.Handle {
+		b.mu.Unlock()
+		return false
+	}
+	homeID := home.ID
+	b.mu.Unlock()
+	r := b.issueNavigation(tools.WithOrigin(ctx, b.toolbarOrigin), bridge.BrowserActionNavigate, url)
+	if r.Outcome != "issued" {
+		b.log.Warn("browser closed tab reopen into untouched home failed", "module", string(seam.ModuleBrowser), "receipt", true,
+			"closed_tab_id", closed.ID, "tab_id", homeID, "outcome", r.Outcome, "error_code", r.ErrorCode, "effect", "falls_back_to_new_tab")
+		return false
+	}
+	b.mu.Lock()
+	home.untouchedHome = false
+	b.mu.Unlock()
+	if closed.Pinned {
+		_ = b.setTabPinned(homeID, true)
+	}
+	b.log.Info("browser closed tab reopened", "module", string(seam.ModuleBrowser), "receipt", true,
+		"closed_tab_id", closed.ID, "reopen_as", "reused_untouched_home", "tab_id", homeID, "navigation_url", url)
+	b.postState()
+	b.saveLibrary()
+	return true
 }
