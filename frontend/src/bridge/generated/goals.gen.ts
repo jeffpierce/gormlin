@@ -81,7 +81,7 @@ export interface GoalBudget {
   readonly basis?: GoalBudgetBasis;
 }
 
-export type GoalBudgetBasis = 'estimated_api_cost' | 'actual_billed_cost';
+export type GoalBudgetBasis = 'estimated_api_cost';
 
 export type GoalBudgetKind = 'elapsed_time' | 'observed_tokens' | 'spend';
 

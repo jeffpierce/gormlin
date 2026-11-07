@@ -2,6 +2,8 @@ package seam
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"time"
 )
 
@@ -15,10 +17,37 @@ const (
 
 type GoalBudgetBasis string
 
-const (
-	GoalBudgetEstimatedAPICost GoalBudgetBasis = "estimated_api_cost"
-	GoalBudgetActualBilledCost GoalBudgetBasis = "actual_billed_cost"
-)
+const GoalBudgetEstimatedAPICost GoalBudgetBasis = "estimated_api_cost"
+
+// GoalBudgetActualBilledCost is the retired basis. The host cannot measure it
+// (no provider billing evidence is composed), so a new goal or rubric may not
+// choose it; goals that already hold it keep reading it, unavailable. It is
+// untyped on purpose: the generated wire type lists only selectable bases.
+const GoalBudgetActualBilledCost = "actual_billed_cost"
+
+// GoalSelectableBases is the one definition of the budget bases a new goal or
+// rubric may choose. The agent tool enum, goal and rubric validation and the
+// wire type all derive from it.
+var GoalSelectableBases = []GoalBudgetBasis{GoalBudgetEstimatedAPICost}
+
+// GoalBasisSelectable reports whether a new budget may choose the basis.
+func GoalBasisSelectable(basis GoalBudgetBasis) bool {
+	for _, b := range GoalSelectableBases {
+		if b == basis {
+			return true
+		}
+	}
+	return false
+}
+
+// GoalBasisRefusal words the refusal for a basis a new budget may not choose.
+func GoalBasisRefusal(basis string) string {
+	valid := make([]string, len(GoalSelectableBases))
+	for i, b := range GoalSelectableBases {
+		valid[i] = string(b)
+	}
+	return fmt.Sprintf("cost basis %q cannot be used: the host cannot measure it, so the budget would read no spend; use %s", basis, strings.Join(valid, " or "))
+}
 
 type GoalBudget struct {
 	BudgetID OpaqueID        `json:"budget_id"`

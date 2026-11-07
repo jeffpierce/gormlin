@@ -69,7 +69,10 @@ func normalizeSpecTarget(spec *seam.GoalSpec, principal seam.OpaqueID) {
 	spec.Target.ChainReason = ""
 }
 
-func validateSpec(spec seam.GoalSpec, principal seam.OpaqueID) error {
+// validateSpec checks a goal specification. kept are the budgets the goal already
+// holds: a retired spend basis stays valid on a budget that already had it, and
+// is refused on any new budget.
+func validateSpec(spec seam.GoalSpec, principal seam.OpaqueID, kept []seam.GoalBudget) error {
 	if strings.TrimSpace(spec.Objective) == "" || spec.Target.StandingAgentID == "" {
 		return refuse(seam.CodeJobInvalid, "goals: objective and exact standing-agent target are required")
 	}
@@ -98,8 +101,11 @@ func validateSpec(spec seam.GoalSpec, principal seam.OpaqueID) error {
 				return refuse(seam.CodeJobInvalid, "goals: token budget uses whole tokens")
 			}
 		case seam.GoalBudgetSpend:
-			if len(b.Unit) != 3 || !upperASCII(b.Unit) || b.Basis != seam.GoalBudgetEstimatedAPICost && b.Basis != seam.GoalBudgetActualBilledCost {
+			if len(b.Unit) != 3 || !upperASCII(b.Unit) || b.Basis == "" {
 				return refuse(seam.CodeJobInvalid, "goals: spend budget needs ISO currency and an explicit cost basis")
+			}
+			if !seam.GoalBasisSelectable(b.Basis) && !keptBasis(kept, b) {
+				return refuse(seam.CodeJobInvalid, "goals: %s", seam.GoalBasisRefusal(string(b.Basis)))
 			}
 		default:
 			return refuse(seam.CodeJobInvalid, "goals: unsupported budget kind")
@@ -175,4 +181,15 @@ func applyState(c seam.GoalCommand, state seam.GoalState, blocker string) (seam.
 	default:
 		return state, blocker, refuse(seam.CodeJobInvalid, "goals: unsupported command action %q", c.Action)
 	}
+}
+
+// keptBasis reports whether the goal already holds this exact budget with this
+// basis, so revising it does not lose a retired basis it already read.
+func keptBasis(kept []seam.GoalBudget, b seam.GoalBudget) bool {
+	for _, k := range kept {
+		if k.BudgetID == b.BudgetID && k.Basis == b.Basis {
+			return true
+		}
+	}
+	return false
 }
