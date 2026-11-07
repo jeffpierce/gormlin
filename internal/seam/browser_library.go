@@ -10,6 +10,9 @@ type BrowserTab struct {
 	Title   string `json:"title"`
 	Loading bool   `json:"loading"`
 	Pinned  bool   `json:"pinned"`
+	// RestoreBasis is set only on tabs headed for or read from the saved layout;
+	// see layoutfile.Tab. Never sent to the page.
+	RestoreBasis string `json:"-"`
 	// Secure marks a tab in the in-memory secure profile; it is fixed at
 	// creation and a secure tab is never saved with the layout.
 	Secure bool `json:"secure,omitempty"`

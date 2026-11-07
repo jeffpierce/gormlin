@@ -64,6 +64,7 @@ func (b *browserWiring) routeEvent(ev cef.Event) {
 		b.mu.Lock()
 		b.forgetFaviconOnOriginChangeLocked(tab, ev.Address)
 		tab.URL = ev.Address
+		tab.noteAddressReplayable(ev.Address, ev.PostReached)
 		tab.LoadError, tab.loadErrorCode = "", 0
 		if ev.Handle == b.activeHandle {
 			b.url = ev.Address

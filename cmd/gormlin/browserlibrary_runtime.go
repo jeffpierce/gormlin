@@ -7,9 +7,9 @@ import (
 	"time"
 
 	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
-	browserlibrary "github.com/jeffpierce/gormlin/internal/browser/library"
 	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/shell"
 )
 
 func closedTabStates(tabs []seam.BrowserTab) []browserTabState {
@@ -51,6 +51,8 @@ func (b *browserWiring) restoreSavedTabs(ctx context.Context, host *cef.Host, sa
 		b.tabOrder = append(b.tabOrder, handle)
 		b.mu.Unlock()
 		b.logNativeVisibility(handle, savedTab.ID, "restore.hide", causeRestore, false)
+		b.log.Info("browser tab restore issued", append([]any{"module", string(seam.ModuleBrowser), "receipt", true,
+			"tab_id", savedTab.ID, "navigation_url", shell.RedactNavigationURL(savedTab.URL)}, restoreBasisAttrs(savedTab)...)...)
 	}
 	b.mu.Lock()
 	b.pinnedFirstLocked()
@@ -102,34 +104,7 @@ func (b *browserWiring) saveLibrary() error {
 	// close or navigation snapshot and undo the observed state.
 	b.librarySaveMu.Lock()
 	defer b.librarySaveMu.Unlock()
-	b.mu.Lock()
-	// Secure tabs, open or closed, and their answers never reach the layout:
-	// only history (below) and the sealed cookie jar outlive them.
-	snapshot := browserlibrary.Snapshot{History: append([]seam.BrowserHistoryEntry(nil), b.history...)}
-	secureIDs := map[string]struct{}{}
-	open := b.tabSnapshotsLocked()
-	for _, tab := range open {
-		if tab.Secure {
-			secureIDs[tab.ID] = struct{}{}
-		}
-	}
-	snapshot.Tabs, snapshot.ActiveID = persistableTabs(open, b.activeTabID)
-	for _, tab := range b.closedTabs {
-		if tab.Secure {
-			secureIDs[tab.ID] = struct{}{}
-			continue
-		}
-		snapshot.Closed = append(snapshot.Closed, seam.BrowserTab{ID: tab.ID, URL: tab.URL, Title: tab.Title, Loading: tab.Loading, Pinned: tab.Pinned})
-	}
-	for _, answer := range b.answers {
-		if _, secure := secureIDs[answer.TabID]; !secure {
-			snapshot.Answers = append(snapshot.Answers, answer)
-		}
-	}
-	for id := range b.closedAnswers {
-		snapshot.ClosedAnswers = append(snapshot.ClosedAnswers, id)
-	}
-	b.mu.Unlock()
+	snapshot := b.captureSession(b.configuredHomepage())
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	sessionErr := b.libraryStore.SaveSession(ctx, snapshot)

@@ -168,9 +168,13 @@ func (b *browserWiring) Start(ctx context.Context, reg *tools.Registry, dataRoot
 		}
 		// Address/loading state comes from CEF callbacks. Do not overwrite a
 		// newer callback or the restored active tab with this command's URL.
-		b.log.Info("browser initial navigation issued", "module", string(seam.ModuleBrowser), "receipt", true,
+		attrs := []any{"module", string(seam.ModuleBrowser), "receipt", true,
 			"configured_homepage", shell.RedactNavigationURL(homepage),
-			"navigation_url", shell.RedactNavigationURL(navigationURL), "restored", len(saved.Tabs) > 0)
+			"navigation_url", shell.RedactNavigationURL(navigationURL), "restored", len(saved.Tabs) > 0}
+		if len(saved.Tabs) > 0 {
+			attrs = append(attrs, restoreBasisAttrs(saved.Tabs[0])...)
+		}
+		b.log.Info("browser initial navigation issued", attrs...)
 	}
 
 	b.libraryStore.BeginTabPersistence() // saved tabs are restored; the layout may now follow the live list

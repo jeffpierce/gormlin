@@ -250,7 +250,7 @@ void shim_mac_app_termination_complete(int success);
 enum {
   SHIM_EV_TITLE = 1,       /* str = new title */
   SHIM_EV_CONSOLE = 2,     /* str = "source|message", aux = line number */
-  SHIM_EV_ADDRESS = 3,     /* str = new main-frame URL */
+  SHIM_EV_ADDRESS = 3,     /* str = new main-frame URL, aux = 1 when reached by POST */
   SHIM_EV_CREATED = 4,     /* aux = native browser identifier */
   SHIM_EV_BEFORECLOSE = 5, /* no payload; handle is no longer valid after */
   SHIM_EV_LOADEND = 6,     /* aux = HTTP status code */
