@@ -35,3 +35,26 @@ int shim_linux_page_focus(int handle, int release) {
   }
   return result;
 }
+
+/* X delivers a key to the deepest window under the pointer that is inside the
+ * focus window, so with the pointer over the page view keys reach the page, which
+ * is blocked in its dialog, not the shell. While a dialog is pending the page
+ * view takes no pointer input (an empty input shape, the way owner mode does):
+ * the pointer is then over the shell and keys follow focus. enabled restores the
+ * default input shape. A tab in owner mode already has its own input shape and
+ * is left alone. Returns 1 when applied, 0 when left alone, -1 unavailable. */
+int shim_linux_page_input(int handle, int enabled) {
+  Display* dpy = p_cef_get_xdisplay ? p_cef_get_xdisplay() : NULL;
+  shim_linux_native_t* state = shim_linux_native(handle);
+  if (!dpy || !state || !state->browser) return -1;
+  if (state->active) return 0;
+  if (enabled) {
+    XShapeCombineMask(dpy, state->browser, ShapeInput, 0, 0, None, ShapeSet);
+  } else {
+    Region empty = XCreateRegion();
+    XShapeCombineRegion(dpy, state->browser, ShapeInput, 0, 0, empty, ShapeSet);
+    XDestroyRegion(empty);
+  }
+  XSync(dpy, False);
+  return 1;
+}

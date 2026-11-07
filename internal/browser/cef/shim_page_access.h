@@ -34,8 +34,10 @@ int shim_jsdialog_respond(unsigned long long dialog_id, int accept, const unsign
  * bit 0 = the page view held focus, bit 1 = it still does after release. */
 #if defined(__linux__)
 int shim_linux_page_focus(int handle, int release);
+int shim_linux_page_input(int handle, int enabled); /* 1 applied, 0 left alone, -1 unavailable */
 #else
 static inline int shim_linux_page_focus(int handle, int release) { (void)handle; (void)release; return -1; }
+static inline int shim_linux_page_input(int handle, int enabled) { (void)handle; (void)enabled; return -1; }
 #endif
 
 /* Closes every popup whose opener tab is handle (the tab itself stays).

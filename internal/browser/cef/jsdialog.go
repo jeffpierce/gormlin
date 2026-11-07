@@ -135,3 +135,19 @@ func (h *Host) PageFocusOwner(handle Handle, release bool) (before, after string
 	})
 	return before, after, err
 }
+
+// SetPageInput turns a page view's pointer input off while a dialog blocks it
+// (Linux: X sends keys to the window under the pointer, so with the pointer over
+// the page view the dialog's Esc/Enter/Tab never reach the shell) and back on.
+// It reports whether it applied; other platforms and owner-mode tabs report false.
+func (h *Host) SetPageInput(handle Handle, enabled bool) (applied bool, err error) {
+	err = h.Do(func() error {
+		on := C.int(0)
+		if enabled {
+			on = 1
+		}
+		applied = C.shim_linux_page_input(C.int(handle), on) == 1
+		return nil
+	})
+	return applied, err
+}

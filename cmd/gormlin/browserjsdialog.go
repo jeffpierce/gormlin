@@ -97,16 +97,16 @@ func (b *browserWiring) observeJSDialog(ev cef.Event) {
 		b.log.Debug("browser js dialog message", "module", string(seam.ModuleBrowser), "dialog_id", req.DialogID, "message_bounded", shown)
 	}
 	b.postState()
-	if active {
-		go b.focusShellForDialog(req.DialogID, ev.Handle)
-	}
+	go b.focusShellForDialog(req.DialogID, ev.Handle, active)
 }
 
-// focusShellForDialog hands native keyboard focus from the page view to the
-// shell so Esc, Enter and Tab reach the dialog. A link click that raised a
-// beforeunload dialog moves native focus back to the page just after, so the
-// handoff repeats once while the dialog is still waiting.
-func (b *browserWiring) focusShellForDialog(id uint64, handle cef.Handle) {
+// focusShellForDialog makes Esc, Enter and Tab reach the dialog. Witnessed cause on
+// Linux: X sends a key to the window under the pointer, so with the pointer over
+// the page view (a link click, outside the dialog) keys went to the blocked page
+// whatever held focus; the page view takes no pointer input while the dialog waits
+// (SetPageInput, restored in removeJSDialog). Then CEF focus moves from the page
+// view to the shell, once more after 250 ms.
+func (b *browserWiring) focusShellForDialog(id uint64, handle cef.Handle, active bool) {
 	if b.focusAddress == nil || b.adapter == nil {
 		return
 	}
@@ -125,6 +125,14 @@ func (b *browserWiring) focusShellForDialog(id uint64, handle cef.Handle) {
 		}
 		// A click in the page leaves CEF focus (and sometimes X focus) on the page view, so
 		// blur it first, then give the shell focus; name who held X focus before and after.
+		if attempt == 0 {
+			applied, perr := b.adapter.host.SetPageInput(handle, false)
+			b.log.Info("browser js dialog page input", "module", string(seam.ModuleBrowser), "receipt", true, "dialog_id", id,
+				"page_input", "off", "applied", applied, "error", perr)
+		}
+		if !active { // a background tab's dialog gets the shell's focus when its tab is switched to
+			return
+		}
 		before, after, ferr := b.adapter.host.PageFocusOwner(handle, true)
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		err := b.focusAddress(ctx)
@@ -155,10 +163,20 @@ func (b *browserWiring) resetJSDialog(ev cef.Event) {
 }
 
 func (b *browserWiring) removeJSDialog(id uint64) (pendingJSDialog, bool) {
+	gone, removed, last := b.dropJSDialog(id)
+	if removed && last && b.adapter != nil {
+		applied, err := b.adapter.host.SetPageInput(gone.handle, true)
+		b.log.Debug("browser js dialog page input", "module", string(seam.ModuleBrowser), "dialog_id", id,
+			"page_input", "on", "applied", applied, "error", err)
+	}
+	return gone, removed
+}
+
+// dropJSDialog removes the dialog; last says no other dialog waits on its tab.
+func (b *browserWiring) dropJSDialog(id uint64) (gone pendingJSDialog, removed, last bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	var gone pendingJSDialog
-	removed, kept := false, b.pageAccess.dialogs[:0]
+	kept := b.pageAccess.dialogs[:0]
 	for _, d := range b.pageAccess.dialogs {
 		if d.dialogID == id {
 			removed, gone = true, d
@@ -167,7 +185,13 @@ func (b *browserWiring) removeJSDialog(id uint64) (pendingJSDialog, bool) {
 		kept = append(kept, d)
 	}
 	b.pageAccess.dialogs = kept
-	return gone, removed
+	last = removed
+	for _, d := range kept {
+		if d.handle == gone.handle {
+			last = false
+		}
+	}
+	return gone, removed, last
 }
 
 // jsDialogsLocked is the pending dialogs for a post or reply. Caller holds b.mu.
