@@ -31,18 +31,20 @@ type Store struct {
 	workRouteModelValidator         func(context.Context, uint64, seam.RouteModelCoordinate) error
 	workRouteModelDispatchValidator func(context.Context, uint64, seam.RouteModelCoordinate, seam.Accepted) error
 	qualifyWorkerTarget             func(context.Context, seam.DAGWorkerIdentity) (seam.DAGWorkerTarget, error)
-	hostProcessObserver             seam.HostProcessObserver
-	dispatchActivityReader          seam.DispatchActivityReader
-	modelAgentPreferenceReader      seam.ConversationAgentPreferenceReader
-	activityReader                  seam.AgentActivityReader
-	commandJobActivity              seam.CommandJobActivityReader
-	inboxSourcePolicy               InboxSourcePolicy
-	currentEndpoint                 *seam.SurfaceEndpoint
-	globalWorkMu                    sync.Mutex
-	globalWorkDiagnostic            string
-	transcriptFiles                 *TranscriptFiles
-	browserLibrary                  *browserlibrary.Store
-	admissionSweepDone              atomic.Bool
+	// dagRunCaller names the operation that submitted a Jobs run; set by composition.
+	dagRunCaller               func(context.Context, seam.OpaqueID) (seam.OpaqueID, error)
+	hostProcessObserver        seam.HostProcessObserver
+	dispatchActivityReader     seam.DispatchActivityReader
+	modelAgentPreferenceReader seam.ConversationAgentPreferenceReader
+	activityReader             seam.AgentActivityReader
+	commandJobActivity         seam.CommandJobActivityReader
+	inboxSourcePolicy          InboxSourcePolicy
+	currentEndpoint            *seam.SurfaceEndpoint
+	globalWorkMu               sync.Mutex
+	globalWorkDiagnostic       string
+	transcriptFiles            *TranscriptFiles
+	browserLibrary             *browserlibrary.Store
+	admissionSweepDone         atomic.Bool
 }
 
 // SetStandingAgentAuthority is installed before the production store is

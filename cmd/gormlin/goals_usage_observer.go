@@ -128,7 +128,15 @@ func (o *goalUsageObserver) settleStaleCancellations() {
 }
 
 func (o *goalUsageObserver) reconcileChildAttribution() {
-	if err := o.runtime.ReconcileUsageAttribution(o.ctx, 25); err != nil && o.ctx.Err() == nil {
-		o.log.Warn("goal child usage attribution recovery failed", "module", "goals", "cause_type", "usage_attribution_recovery_failed", "cause", err.Error(), "effect", "child_usage_not_attributed_until_next_recovery")
+	err := o.runtime.ReconcileUsageAttribution(o.ctx, 25)
+	counts := o.runtime.LastAttributionRecovery()
+	if err != nil {
+		if o.ctx.Err() == nil {
+			o.log.Warn("goal child usage attribution recovery failed", "module", "goals", "cause_type", "usage_attribution_recovery_failed", "cause", err.Error(), "effect", "child_usage_not_attributed_until_next_recovery",
+				"candidates", counts.Candidates, "newly_attributed", counts.NewlyAttributed, "incomplete", counts.Incomplete)
+		}
+		return
 	}
+	o.log.Info("goal child usage attribution recovery finished", "module", "goals", "receipt", true, "candidates", counts.Candidates, "newly_attributed", counts.NewlyAttributed,
+		"already_attributed", counts.AlreadyAttributed, "no_usage_attempts", counts.NoUsageAttempts, "incomplete", counts.Incomplete, "conflict", counts.Conflict)
 }

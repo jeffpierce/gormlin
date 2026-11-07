@@ -210,6 +210,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 		return nil, err
 	}
 	goalHost.SetGoalDAGRunReader(dagStore)
+	w.store.SetDAGRunCallerReader(dagStore.RunCallerOperation)
 	dagStore.SetGoalExecutionReader(goalAuthority)
 	authority.SetDAGGoalSourceReader(dagStore)
 	w.store.SetDAGWorkerTargetQualifier(dagStore.QualifyWorkerTarget)

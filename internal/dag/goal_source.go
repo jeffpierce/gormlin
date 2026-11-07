@@ -35,3 +35,14 @@ func (s *Store) ReadDAGGoalSource(ctx context.Context, id seam.DAGWorkerIdentity
 }
 
 var _ seam.DAGGoalSourceReader = (*Store)(nil)
+
+// RunCallerOperation is the operation that submitted a run (empty for a run
+// started from the GUI), read from the run file.
+func (s *Store) RunCallerOperation(ctx context.Context, runID seam.OpaqueID) (seam.OpaqueID, error) {
+	var caller seam.OpaqueID
+	err := s.read(runID, func(r *runDoc) error {
+		caller = seam.OpaqueID(r.CallerOperationID)
+		return nil
+	})
+	return caller, err
+}

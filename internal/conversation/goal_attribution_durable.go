@@ -40,9 +40,11 @@ func (s *Store) readGoalChildAttributionDurable(ctx context.Context, parentOpera
 		return out, err
 	}
 	adm := rec.Admission
-	if !ok || adm.WorkOriginID != childOrigin || adm.Producer.Kind != MessageWorkProducerKind || adm.Producer.ResourceID != parentOperation ||
-		adm.Child.ConversationID == "" {
+	if !ok || adm.WorkOriginID != childOrigin || adm.Child.ConversationID == "" {
 		return out, producerUnavailable("goal_child_admission_lineage")
+	}
+	if err = s.proveChildProducer(ctx, adm.Producer, parentOperation); err != nil {
+		return out, err
 	}
 	files, err := settledFiles(s.transcriptFiles)
 	if err != nil {
@@ -64,4 +66,39 @@ func (s *Store) readGoalChildAttributionDurable(ctx context.Context, parentOpera
 	return seam.GoalChildWorkSource{WorkOriginID: childOrigin, ParentOperationID: parentOperation, ParentWorkOriginID: parentOrigin,
 		OperationID: seam.OpaqueID(op), PrincipalID: adm.Producer.PrincipalID, ProducerStandingAgentID: adm.Producer.StandingAgentID,
 		ConversationID: adm.Child.ConversationID, Target: adm.Child, OriginKind: "child"}, nil
+}
+
+// SetDAGRunCallerReader lets the durable attribution proof ask the Jobs store
+// which operation submitted a run. Composition sets it once.
+func (s *Store) SetDAGRunCallerReader(read func(context.Context, seam.OpaqueID) (seam.OpaqueID, error)) {
+	if s != nil {
+		s.dagRunCaller = read
+	}
+}
+
+// proveChildProducer checks that a child's saved producer is the parent
+// operation the goal linked it to: the parent operation itself for a message
+// child, or the run that parent operation submitted for a Jobs worker (whose
+// producer is the run, not the operation).
+func (s *Store) proveChildProducer(ctx context.Context, producer seam.WorkProducerIdentity, parentOperation seam.OpaqueID) error {
+	switch producer.Kind {
+	case seam.MessageWorkProducerKind:
+		if producer.ResourceID != parentOperation {
+			return producerUnavailable("goal_child_admission_lineage")
+		}
+		return nil
+	case seam.DAGRunWorkProducerKind:
+		if s.dagRunCaller == nil {
+			return producerUnavailable("goal_child_run_reader_missing")
+		}
+		caller, err := s.dagRunCaller(ctx, producer.ResourceID)
+		if err != nil {
+			return err
+		}
+		if caller == "" || caller != parentOperation {
+			return producerUnavailable("goal_child_run_caller_mismatch")
+		}
+		return nil
+	}
+	return producerUnavailable("goal_child_producer_kind")
 }
