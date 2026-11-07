@@ -16,7 +16,7 @@ function RecentProblemsPanel({ reply, error }: { readonly reply: HostDiagnostics
     {!recent && !error && <p role="status">Reading host diagnostics…</p>}
     {recent && entries.length === 0 && <p>No retained entries match this view.</p>}
     {entries.map((item, index) => <DiagnosticRow key={`${item.previous_session ? 'previous' : 'current'}-${item.seq ?? item.time}-${index}`} entry={item} />)}
-    {recent && <footer className="diagnostics__provenance">{recent.rolled_off > 0 && <span>{recent.rolled_off} older entries rolled off.</span>}<span>Full log path: <code>{recent.log_path || '—'}</code></span><span>Session: <code>{reply?.session_id || 'not reported'}</code></span></footer>}
+    {recent && <footer className="diagnostics__provenance">{recent.rolled_off > 0 && <span>{recent.rolled_off} older entries rolled off.</span>}<span>Full log path: <code>{recent.log_path || 'not reported'}</code></span><span>Session: <code>{reply?.session_id || 'not reported'}</code></span></footer>}
   </section>;
 }
 function DiagnosticRow({ entry }: { readonly entry: HostDiagnosticEntry }) {

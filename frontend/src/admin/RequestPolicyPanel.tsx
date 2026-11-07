@@ -202,7 +202,7 @@ export function RequestPolicyPanel({ client }: RequestPolicyPanelProps) {
           <div><dt>Outside this UTC window</dt><dd>No limit applies.</dd></div>
         </dl>
         {dirty && rule && <p className="requestPolicy__saved">Saved setting: {rule.enabled ? 'enabled' : 'disabled'}, limit {rule.request_limit}, {inputDate(rule.window_start).replace('T', ' ')} UTC to {inputDate(rule.window_end).replace('T', ' ')} UTC.</p>}
-        {summary && <div className="requestPolicy__counts"><h3>Observed count detail</h3><dl>{[['Occupied', summary.occupied], ['Possible effect', summary.possible_effect], ['Reserved', summary.reserved], ['Held', summary.held], ['Released', summary.released], ['Unknown', '—']].map(([label, value]) => <div key={String(label)}><dt>{label}</dt><dd>{String(value)}</dd></div>)}</dl><p>UTC {summary.window_start} to {summary.window_end} · as of {summary.as_of} · completeness {summary.completeness}{summary.reason ? ` · ${summary.reason}` : ''}</p></div>}
+        {summary && <div className="requestPolicy__counts"><h3>Observed count detail</h3><dl>{[['Occupied', summary.occupied], ['Possible effect', summary.possible_effect], ['Reserved', summary.reserved], ['Held', summary.held], ['Released', summary.released], ['Unknown', 'not reported']].map(([label, value]) => <div key={String(label)}><dt>{label}</dt><dd>{String(value)}</dd></div>)}</dl><p>UTC {summary.window_start} to {summary.window_end} · as of {summary.as_of} · completeness {summary.completeness}{summary.reason ? ` · ${summary.reason}` : ''}</p></div>}
       </>
       </>}
     </>}

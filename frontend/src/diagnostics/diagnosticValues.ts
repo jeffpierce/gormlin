@@ -12,7 +12,7 @@ export function record(value: unknown): Readonly<Record<string, unknown>> | null
 }
 
 export function observedText(value: unknown): string {
-  if (value === undefined || value === null || value === '') return '—';
+  if (value === undefined || value === null || value === '') return 'not reported';
   if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return String(value);
   if (Array.isArray(value) && value.length === 0) return 'None reported';
   return JSON.stringify(value, null, 2);

@@ -60,7 +60,7 @@ export function SkillsDirectorySettings({ client }: { readonly client: HostClien
     <label htmlFor="skills-directory-paths">One directory path per line</label>
     <textarea id="skills-directory-paths" value={directoriesText} onChange={(event) => { setDirectoriesText(event.target.value); setStatus(null); }} disabled={busy} rows={5} spellCheck={false} />
     <p className="skillsDirectorySettings__help">Leave the list empty to disable skill directories. By default, Gormlin uses the profile’s skills folder.</p>
-    <footer><span>{dirty ? 'Unsaved changes' : `Configuration revision ${config?.revision ?? '—'}`}</span>
+    <footer><span>{dirty ? 'Unsaved changes' : `Configuration revision ${config?.revision ?? 'not read yet'}`}</span>
       <button type="button" onClick={discard} disabled={busy || !dirty}>Discard</button>
       <button type="button" onClick={() => void save()} disabled={busy || !dirty}>{busy ? 'Saving…' : 'Save directories'}</button>
     </footer>

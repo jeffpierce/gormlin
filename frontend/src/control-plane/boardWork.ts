@@ -137,7 +137,7 @@ export const splitRows = (rows: readonly BoardRow[]) => ({ active: rows.filter((
 
 export function elapsedText(from: string | undefined, to: string | undefined, now: number): string {
   const start = Date.parse(from ?? '');
-  if (!Number.isFinite(start)) return '—';
+  if (!Number.isFinite(start)) return 'not started';
   const end = to ? Date.parse(to) : now;
   const seconds = Math.max(0, Math.floor(((Number.isFinite(end) ? end : now) - start) / 1000));
   if (seconds >= 3600) return `${Math.floor(seconds / 3600)}h ${String(Math.floor((seconds % 3600) / 60)).padStart(2, '0')}m`;

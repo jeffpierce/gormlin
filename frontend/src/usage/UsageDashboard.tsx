@@ -14,7 +14,7 @@ import { BillingEvidence } from './BillingEvidence';
 import type { BillingReportPageClient } from './billingReportClient';
 import { hasOllamaEstimate, OLLAMA_RATE_PROVENANCE } from './usageOllamaProvenance';
 
-const empty = '—';
+const empty = 'not reported';
 const numberText = (value: number | null): string => value === null ? 'not reported' : value.toLocaleString();
 const compactText = tokenCount;
 const shortId = (value: string): string => value.length > 8 ? `${value.slice(0, 8)}…` : value;

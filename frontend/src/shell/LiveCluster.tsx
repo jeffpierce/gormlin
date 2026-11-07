@@ -29,7 +29,7 @@ function ClusterChip({ count, state, className, word = state.word, counts, onOpe
   const label = count === undefined ? `: count unavailable` : ` `;
   const body = <>
     <StatusIndicator state={state} inheritColor showWord={false} />
-    <span className="gormlinLiveCluster__count">{count ?? '—'}</span>
+    <span className="gormlinLiveCluster__count">{count ?? 'unread'}</span>
     <span className="gormlinLiveCluster__word">{word}</span>
   </>;
   if (!onOpen) return <div className={`gormlinLiveCluster__chip ${className}`} role="group" aria-label={label}>{body}</div>;
@@ -57,7 +57,7 @@ function ProblemChip({ problems, error, onOpen }: { readonly problems?: HostProb
     : `${errors} ${plural(errors, 'host error', 'host errors')} and ${warnings} ${plural(warnings, 'warning', 'warnings')} not yet seen. Open Diagnostics.`;
   const body = <>
     <StatusIndicator state={state} inheritColor showWord={false} />
-    <span className="gormlinLiveCluster__count">{count ?? '—'}</span>
+    <span className="gormlinLiveCluster__count">{count ?? 'unread'}</span>
     <span className="gormlinLiveCluster__word">{word}</span>
     {errors > 0 && warnings > 0 ? <span className="gormlinLiveCluster__extra">+{warnings} warn</span> : null}
   </>;
