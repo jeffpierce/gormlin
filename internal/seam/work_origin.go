@@ -4,6 +4,9 @@ package seam
 // Consumers must not substitute a display name or a shortened family label.
 const MessageWorkProducerKind = "message.dispatch"
 
+// DAGRunWorkProducerKind is the producer kind of a Jobs run; its ResourceID is the run id.
+const DAGRunWorkProducerKind = "dag.run"
+
 // WorkProducerIdentity names the durable source resource and exact target.
 // It is evidence, not a capability. Mutable revisions and process handles are
 // intentionally excluded; conversation owns the opaque host capability.

@@ -24,14 +24,28 @@ type goalUsageObserver struct {
 	goals     map[seam.OpaqueID]struct{}
 	signal    chan struct{}
 	done      chan struct{}
+	start     sync.Once
+	ran       bool
 }
 
 func newGoalUsageObserver(parent context.Context, runtime *goalruntime.Runtime, principal seam.OpaqueID, log *slog.Logger) *goalUsageObserver {
 	ctx, cancel := context.WithCancel(parent)
 	o := &goalUsageObserver{started: time.Now().UTC(), ctx: ctx, cancel: cancel, runtime: runtime, principal: principal, log: log,
 		pending: map[seam.OpaqueID]struct{}{}, goals: map[seam.OpaqueID]struct{}{}, signal: make(chan struct{}, 1), done: make(chan struct{})}
-	go o.run()
 	return o
+}
+
+// Start begins the observer: boot recovery, then the accounting loop. Composition
+// calls it once every reader that recovery asks (the Jobs run reader among them) is
+// wired, so recovery never runs against a half-composed host.
+func (o *goalUsageObserver) Start() {
+	o.start.Do(func() {
+		o.mu.Lock()
+		o.ran = true
+		o.mu.Unlock()
+		o.log.Info("goal usage observer starting", "module", "goals", "receipt", true, "after", "jobs run reader wired")
+		go o.run()
+	})
 }
 
 func (o *goalUsageObserver) Notify(_ context.Context, attempt seam.OpaqueID) error {
@@ -65,7 +79,12 @@ func (o *goalUsageObserver) NotifyGoal(_ context.Context, goal seam.OpaqueID) {
 
 func (o *goalUsageObserver) Close() {
 	o.cancel()
-	<-o.done
+	o.mu.Lock()
+	ran := o.ran
+	o.mu.Unlock()
+	if ran {
+		<-o.done
+	}
 }
 
 func (o *goalUsageObserver) run() {
@@ -128,7 +147,15 @@ func (o *goalUsageObserver) settleStaleCancellations() {
 }
 
 func (o *goalUsageObserver) reconcileChildAttribution() {
-	if err := o.runtime.ReconcileUsageAttribution(o.ctx, 25); err != nil && o.ctx.Err() == nil {
-		o.log.Warn("goal child usage attribution recovery failed", "module", "goals", "cause_type", "usage_attribution_recovery_failed", "cause", err.Error(), "effect", "child_usage_not_attributed_until_next_recovery")
+	err := o.runtime.ReconcileUsageAttribution(o.ctx, 25)
+	counts := o.runtime.LastAttributionRecovery()
+	if err != nil {
+		if o.ctx.Err() == nil {
+			o.log.Warn("goal child usage attribution recovery failed", "module", "goals", "cause_type", "usage_attribution_recovery_failed", "cause", err.Error(), "effect", "child_usage_not_attributed_until_next_recovery",
+				"candidates", counts.Candidates, "newly_attributed", counts.NewlyAttributed, "incomplete", counts.Incomplete, "not_attributable", counts.NotAttributable)
+		}
+		return
 	}
+	o.log.Info("goal child usage attribution recovery finished", "module", "goals", "receipt", true, "candidates", counts.Candidates, "newly_attributed", counts.NewlyAttributed,
+		"already_attributed", counts.AlreadyAttributed, "no_usage_attempts", counts.NoUsageAttempts, "incomplete", counts.Incomplete, "conflict", counts.Conflict, "not_attributable", counts.NotAttributable)
 }

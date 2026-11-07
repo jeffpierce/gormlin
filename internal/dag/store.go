@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	producerKind     = "dag.run"
+	producerKind     = seam.DAGRunWorkProducerKind
 	producerRevision = int64(1)
 	maxTasks         = 32
 	maxAttempts      = 8

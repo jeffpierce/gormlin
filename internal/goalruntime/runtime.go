@@ -24,6 +24,7 @@ type UsageOperationAttemptReader interface {
 
 type Runtime struct {
 	store                    *goals.Store
+	tally                    attributionTally
 	cancel                   Canceler
 	usage                    UsageAttemptReader
 	usageOperations          UsageOperationAttemptReader
