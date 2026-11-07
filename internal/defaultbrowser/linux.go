@@ -46,7 +46,14 @@ func applicationsDir() (string, error) {
 // execQuote quotes one Exec argument as the Desktop Entry spec requires:
 // double quotes, with backslash, quote, backtick and dollar escaped, and a
 // literal percent doubled so it is not read as a field code.
+//
+// An argument with no reserved character is written bare: the spec only requires
+// quoting for those, and xdg-open's generic fallback (no desktop environment
+// detected) cannot run an Exec whose program is quoted, so a plain path must not be.
 func execQuote(arg string) string {
+	if !strings.ContainsAny(arg, " \t\n\"'\\><~|&;$*?#()`") {
+		return strings.ReplaceAll(arg, "%", "%%")
+	}
 	var out strings.Builder
 	out.WriteByte('"')
 	for _, r := range arg {
