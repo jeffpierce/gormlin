@@ -33,7 +33,10 @@ const toolDeadline = 8 * time.Second
 // Gormlin does not declare), so a first set legitimately takes over 8 s.
 const setDeadline = 30 * time.Second
 
-var browserMIME = []string{"x-scheme-handler/http", "x-scheme-handler/https", "text/html"}
+// about and unknown are declared because xdg-settings on GNOME-family desktops
+// requires them in the local .desktop and rewrites the file (sleeping 4 s each)
+// when they are missing.
+var browserMIME = []string{"x-scheme-handler/http", "x-scheme-handler/https", "text/html", "x-scheme-handler/about", "x-scheme-handler/unknown"}
 
 func desktopID() string { return strings.ToLower(identity()) + ".desktop" }
 
