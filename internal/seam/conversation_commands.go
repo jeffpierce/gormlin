@@ -7,6 +7,9 @@ const (
 	CodeCatalogStale               Code = "ERR-CATALOG-STALE"
 	CodeConversationActionConflict Code = "ERR-CONVERSATION-ACTION-CONFLICT"
 	CodeConversationBusy           Code = "ERR-CONVERSATION-BUSY"
+	// CodeConversationCurrent: the conversation is an agent's current (Main) one, so it cannot be archived or deleted.
+	// Nothing is busy; the operator has to make another conversation current first.
+	CodeConversationCurrent Code = "ERR-CONVERSATION-CURRENT"
 )
 
 // CatalogActionOwner is stamped by the host channel. The page supplies only

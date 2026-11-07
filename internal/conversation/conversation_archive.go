@@ -67,7 +67,7 @@ func (s *Store) refuseBusyOrStanding(ctx context.Context, id seam.OpaqueID, acti
 			}
 		}
 		names := strings.Join(agents, ", ")
-		return catalogError(seam.CodeConversationBusy, "standing_agent_current",
+		return catalogError(seam.CodeConversationCurrent, "standing_agent_current",
 			fmt.Sprintf("This is the current conversation of %s, so it cannot be %s. Start a new conversation for %s first.", names, action, names))
 	}
 	return nil

@@ -5,6 +5,7 @@ import './ConversationWorkflowControls.css';
 import { useRovingTabIndex } from '../primitives/focus';
 import { recordDiagnosticMetadata } from '../diagnostic/metadataRing';
 import { typedErrorOf } from './transcriptModel';
+import { failureCode, failureSentence } from './failureSentence';
 import type { ConversationArchiveActions } from './useConversationArchive';
 import { ConversationRowActions } from './ConversationRowActions';
 import { ArchivedConversations } from './ArchivedConversations';
@@ -131,7 +132,7 @@ export const ConversationWorkflowControls = forwardRef<ConversationWorkflowContr
         <button type="button" onClick={onPromote} disabled={activeId === null || activeIsMain} aria-label="Make selected conversation its agent’s Main" title={activeIsMain ? "This conversation already is its agent’s Main." : undefined}>Make Main</button>
         {onRepository && <button type="button" disabled={activeId === null} onClick={() => { close(); if (activeId) onRepository(activeId); }}>Repository…</button>}
       </div>
-      {renameError && <p className="conversationWorkflowControls__error" role="alert">{renameError}</p>}
+      {renameError && <p className="conversationWorkflowControls__error" role="alert" title={failureCode(renameError)}>{failureSentence(renameError)}</p>}
       {savedConversations.length === 0 ? <p className="conversationWorkflowControls__empty" role="status">No saved conversations observed yet.</p> : visible.length === 0 ? <p className="conversationWorkflowControls__empty" role="status">No saved conversation matches “{query}”.</p> : (
         <div className="conversationWorkflowControls__list" role="list" aria-label="Saved conversations">
           {visible.map((entry, index) => <div key={entry.conversation_id} role="listitem" className="conversationWorkflowControls__item">
