@@ -10,6 +10,7 @@ extern cef_window_t* g_window;
 extern int g_shell_handle;
 extern void goCefWindowBoundsChanged(int x, int y, int w, int h, int maximized, int minimized);
 void shim_views_clamp_initial_bounds(cef_rect_t* bounds);
+cef_size_t CEF_CALLBACK shim_views_minimum_size(cef_view_delegate_t* self, cef_view_t* view);
 int shim_views_can_close(void);
 void CEF_CALLBACK shim_views_window_activation_changed(
     cef_window_delegate_t* self, cef_window_t* window, int active);

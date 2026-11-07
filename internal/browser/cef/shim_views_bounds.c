@@ -38,3 +38,17 @@ void shim_views_clamp_initial_bounds(cef_rect_t* bounds) {
   bounds->x = clamp_coordinate(bounds->x, work.x, max_x);
   bounds->y = clamp_coordinate(bounds->y, work.y, max_y);
 }
+
+/* The smallest window the UI is laid out for: at 480 DIP wide every control
+ * still fits (frontend narrow-window collapse rules), and the height keeps the
+ * header, a screen's content and the composer usable. Views enforces it on all
+ * three platforms (WM_GETMINMAXINFO, NSWindow contentMinSize, X11 size hints). */
+#define SHIM_VIEWS_MIN_WIDTH 480
+#define SHIM_VIEWS_MIN_HEIGHT 480
+
+cef_size_t CEF_CALLBACK shim_views_minimum_size(cef_view_delegate_t* self,
+                                               cef_view_t* view) {
+  cef_size_t s = {SHIM_VIEWS_MIN_WIDTH, SHIM_VIEWS_MIN_HEIGHT};
+  (void)self; (void)view;
+  return s;
+}
