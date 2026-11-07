@@ -2,6 +2,7 @@ package managedprocess
 
 import (
 	"context"
+	"errors"
 	"regexp"
 	"strings"
 	"sync"
@@ -56,6 +57,9 @@ func (l *Launcher) ObserveVersion(ctx context.Context) (string, string) {
 	stop := context.AfterFunc(ctx, func() { _ = process.Close() })
 	defer stop()
 	exit, err := process.Wait(ctx)
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return "", "version_observation_timeout"
+	}
 	if ctx.Err() != nil {
 		return "", "version_observation_cancelled"
 	}
