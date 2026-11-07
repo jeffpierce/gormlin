@@ -26,7 +26,7 @@ func (b *browserWiring) newToolTab(ctx context.Context, url string) browsertools
 		}
 	}
 	if err == nil {
-		tabID, err = b.createTab(ctx, url, false)
+		tabID, err = b.createTab(ctx, b.newTabURL(url, "agent_tool", false), false)
 	}
 	b.mu.Lock()
 	r.TargetID, r.Generation, r.ActiveTabID = b.targetID, b.generation, b.activeTabID

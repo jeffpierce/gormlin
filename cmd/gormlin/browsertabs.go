@@ -99,13 +99,20 @@ func (b *browserWiring) closeTab(ctx context.Context, tabID string) (*seam.Brows
 			b.presentationMu.Unlock()
 			return nil, fmt.Errorf("browser target changed before final-tab Home navigation")
 		}
+		snapshot := *target
 		b.mu.Unlock()
 		// The last tab is never destroyed. Navigate its existing native child to
-		// the fixed local Home document, leaving its identity and history intact.
+		// the fixed local Home document. The page being closed is recorded for reopen
+		// and the child that stays gets a new tab identity (recordLastTabClosed).
 		// The configurable toolbar Home action remains a separate command.
 		b.closePopupsWithTab(target.Handle, tabID, "final_tab_home")
 		r := b.issueNavigation(tools.WithOrigin(ctx, b.toolbarOrigin), bridge.BrowserActionNavigate, localBrowserHomeURL)
 		b.presentationMu.Unlock()
+		if r.Outcome == "issued" {
+			b.recordLastTabClosed(snapshot.Handle, snapshot, tabID)
+			b.postState()
+			b.saveLibrary()
+		}
 		b.log.Info("browser final tab Home navigation", "module", string(seam.ModuleBrowser), "receipt", true,
 			"tab_id", tabID, "operation_id", r.OperationID, "outcome", r.Outcome, "error_code", r.ErrorCode)
 		return &r, nil
@@ -269,6 +276,14 @@ func (b *browserWiring) reopenClosedTab(ctx context.Context) error {
 		b.log.Info("browser closed tab reopen url chosen", "module", string(seam.ModuleBrowser), "receipt", true,
 			"tab_id", closed.ID, "restore_basis", basis, "skipped_cause", skipped, "navigation_url", secureLogURL(closed.Secure, url))
 	}
-	_, err := b.createTabWith(ctx, url, closed.Pinned, tabCreateOptions{secure: closed.Secure})
+	if b.reuseUntouchedHome(ctx, closed, url) {
+		return nil
+	}
+	tabID, err := b.createTabWith(ctx, url, closed.Pinned, tabCreateOptions{secure: closed.Secure})
+	b.log.Info("browser closed tab reopened", "module", string(seam.ModuleBrowser), "receipt", true,
+		"closed_tab_id", closed.ID, "reopen_as", "new_tab", "error", err)
+	if err == nil && closed.reopenSlot > 0 {
+		b.restoreTabSlot(tabID, closed.reopenSlot-1)
+	}
 	return err
 }

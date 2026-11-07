@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"time"
 
 	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
@@ -65,6 +66,9 @@ func (b *browserWiring) routeEvent(ev cef.Event) {
 		b.forgetFaviconOnOriginChangeLocked(tab, ev.Address)
 		tab.URL = ev.Address
 		tab.noteAddressReplayable(ev.Address, ev.PostReached)
+		if tab.untouchedHome && strings.TrimSuffix(ev.Address, "/") != strings.TrimSuffix(localBrowserHomeURL, "/") {
+			tab.untouchedHome = false // the replacement Home was used
+		}
 		tab.LoadError, tab.loadErrorCode = "", 0
 		if ev.Handle == b.activeHandle {
 			b.url = ev.Address
