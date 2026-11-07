@@ -29,6 +29,8 @@ func (s *Store) observeCommandJobs(_ context.Context, activity seam.CommandJobAc
 		return 0, 0, 0, fmt.Errorf("global work command-job read: %w", err)
 	}
 	count := 0
+	reasons := ""
+	defer func() { s.noteCommandJobReasons(reasons) }()
 	for _, job := range jobs {
 		if job.State != jobfiles.StateRunning {
 			continue
@@ -37,10 +39,14 @@ func (s *Store) observeCommandJobs(_ context.Context, activity seam.CommandJobAc
 		if count > maxGlobalWorkCandidates {
 			return 0, 0, 0, fmt.Errorf("global work command-job read exceeded bound %d", maxGlobalWorkCandidates)
 		}
-		var record seam.JobRecord
-		if err := json.Unmarshal(job.Body, &record); err != nil {
+		// A command job file's body is {"record": JobRecord, ...} (internal/jobs body), not the record itself.
+		var wrapped struct {
+			Record seam.JobRecord `json:"record"`
+		}
+		if err := json.Unmarshal(job.Body, &wrapped); err != nil {
 			return 0, 0, 0, fmt.Errorf("global work command-job %s record is invalid: %w", job.ID, err)
 		}
+		record := wrapped.Record
 		var live *seam.CommandJobActivity
 		for i := range activity.Jobs {
 			item := &activity.Jobs[i]
@@ -51,13 +57,26 @@ func (s *Store) observeCommandJobs(_ context.Context, activity seam.CommandJobAc
 		}
 		if !activity.Available || activity.Closing || activity.Truncated || live == nil {
 			unobserved++
+			reasons += fmt.Sprintf("%s:no_live_match(available=%t closing=%t truncated=%t live_jobs=%d) ", job.ID, activity.Available, activity.Closing, activity.Truncated, len(activity.Jobs))
 			continue
 		}
 		if live.ProcessComplete || live.Shutdown {
 			unobserved++
+			reasons += fmt.Sprintf("%s:process_complete=%t shutdown=%t ", job.ID, live.ProcessComplete, live.Shutdown)
 		} else {
 			running++
 		}
 	}
 	return running, holds, unobserved, nil
+}
+
+// noteCommandJobReasons says once per change why a running command-job file is not counted as running work.
+func (s *Store) noteCommandJobReasons(reasons string) {
+	s.globalWorkMu.Lock()
+	same := reasons == s.globalWorkJobReasons
+	s.globalWorkJobReasons = reasons
+	s.globalWorkMu.Unlock()
+	if !same && reasons != "" {
+		s.log.Debug("global work: running command jobs not counted", "module", "conversation", "reasons", reasons)
+	}
 }
