@@ -35,6 +35,24 @@ func (s *Store) refuseBusyOrStanding(ctx context.Context, id seam.OpaqueID, acti
 		return catalogError(seam.CodeConversationBusy, "turn_running",
 			fmt.Sprintf("A reply is running in this conversation, so it cannot be %s. Stop it first.", action))
 	}
+	if s.liveParentRuns != nil {
+		runs, runErr := s.liveParentRuns(ctx, id)
+		if runErr != nil {
+			return runErr
+		}
+		if len(runs) > 0 {
+			more := ""
+			if len(runs) > 1 {
+				more = fmt.Sprintf(" (and %d more unfinished runs)", len(runs)-1)
+			}
+			title := runs[0].Title
+			if title == "" {
+				title = "untitled"
+			}
+			return catalogError(seam.CodeConversationBusy, "parents_live_run",
+				fmt.Sprintf("This conversation started the Jobs run %q (%s)%s, which has not finished, so it cannot be %s. Stop the run or let it finish first.", title, runs[0].State, more, action))
+		}
+	}
 	agents, err := hub.agentsRoutedTo(id)
 	if err != nil {
 		return err

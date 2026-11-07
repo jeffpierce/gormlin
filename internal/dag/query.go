@@ -247,3 +247,20 @@ func (s *Store) ScanRuns(ctx context.Context, afterSequence int64, limit int) ([
 func runProducer(r *seam.DAGRunSnapshot, principal string) seam.WorkProducerIdentity {
 	return seam.WorkProducerIdentity{Kind: producerKind, ResourceID: r.RunID, PrincipalID: seam.OpaqueID(principal), StandingAgentID: r.Parent.StandingAgentID, ConversationID: r.Parent.ConversationID}
 }
+
+// LiveRunsParentedBy lists the unfinished runs whose parent is this exact conversation, for the archive and
+// delete refusals. A run is finished once it is completed, failed, cancelled or interrupted.
+func (s *Store) LiveRunsParentedBy(_ context.Context, conversation seam.OpaqueID) ([]conversationLiveRun, error) {
+	out := []conversationLiveRun{}
+	err := s.readAll(func(all []*runDoc) error {
+		for _, r := range all {
+			if r.Parent.ConversationID == conversation && !terminalGoalDAGRun(r.State) {
+				out = append(out, conversationLiveRun{Title: r.Title, State: r.State})
+			}
+		}
+		return nil
+	})
+	return out, err
+}
+
+type conversationLiveRun = struct{ Title, State string }
