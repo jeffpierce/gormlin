@@ -81,11 +81,12 @@ func (s *Store) resolveTaskPool(ctx context.Context, run *runDoc, task *taskDoc,
 	state := routing.StateFromText(task.Spec.Instructions)
 	verdict := routing.Verdict{}
 	var decision routing.Decision
-	if minLevel > 0 {
-		// A reviewer rejected the last attempt: no decision model, the pool's
-		// cheapest member at or above the ordered level answers.
+	if task.Pending != nil {
+		// A reviewer rejected the last attempt, or a ruling ordered a retry: no
+		// decision model. The ruled member answers, else the pool's cheapest
+		// member at or above the ordered level.
 		var ok bool
-		if decision, ok = escalatedPick(pool, minLevel); !ok {
+		if decision, ok = pendingPick(pool, task.Pending, minLevel); !ok {
 			return fail(causeNoHigherMember, fmt.Sprintf("The task's route pool has no member at level %d or above for the reviewer-ordered retry.", minLevel))
 		}
 		verdict.Level = decision.Level

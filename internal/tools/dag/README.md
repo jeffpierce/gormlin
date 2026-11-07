@@ -92,3 +92,26 @@ attempt carries `review_verdict` with the host's `outcome`; the run log has
 `review_verdict`, `review_rejected`, `review_escalated`, `review_held`; the
 debug log marks each with `receipt=true`. Board and Jobs show the level, the
 escalation, the verdict and the hold reason on the task and attempt.
+
+### Ruling on a review hold
+
+A task held by a reviewer's verdict (reviewed task rejected, or a reviewer with
+no verdict) carries `review_hold` in `status` and in Board and Jobs: the host's
+`summary` ("Held: reviewer rejected (3 attempts) · first reason"), the `actions`
+it accepts and its `retry_choices`. Only the operator rules (Board stuck-run card, Jobs task details). The
+dag tool accepts the same three actions but refuses them with a typed
+`review_hold_operator_only` error naming the hold summary: a hold keeps the
+work and blocks for a human, so the agent tree a reviewer gates cannot overrule
+it. The rulings are:
+
+- `accept_anyway`: records an accept ruling; the reviewer completes and
+  dependents proceed.
+- `retry_at` with `retry_choice` (`member:<n>` for a pool member, `pinned` for the
+  task's own model, `rerun` for a silent reviewer): one more attempt there,
+  told the reasons, bypassing the two-step bound; the reviewer then judges it.
+- `cancel_task`: cancels the task, its reviewer and their unstarted dependents.
+
+Each takes `run_id`, `task_id`, `expected_attempt_id` from `status`. Every ruling
+writes `operator_ruling` on the attempt (action, actor `operator`),
+an `operator_*` run-log event and a `receipt=true` debug line; a retry also
+writes an `escalation` receipt with the actor.

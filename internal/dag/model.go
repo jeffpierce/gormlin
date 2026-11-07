@@ -89,6 +89,7 @@ type attemptDoc struct {
 	Level      *int                       `json:"level,omitempty"`
 	Verdict    *verdictDoc                `json:"review_verdict,omitempty"`
 	Escalation *seam.DAGEscalationReceipt `json:"escalation,omitempty"`
+	Operator   *seam.DAGOperatorReceipt   `json:"operator_ruling,omitempty"`
 }
 
 // worktreeDoc is the isolated checkout one attempt edits in.
@@ -237,6 +238,11 @@ type pendingEscalation struct {
 	Reasons           string        `json:"reasons"`
 	ReviewerTaskID    seam.OpaqueID `json:"reviewer_task_id"`
 	ReviewerAttemptID seam.OpaqueID `json:"reviewer_attempt_id"`
+	// Actor is "" (the reviewer's reject) or "operator" when a ruling ordered it.
+	Actor string `json:"actor,omitempty"`
+	// MemberIndex pins the retry to one pool member; Pinned retries the task's own pinned model. Both bypass the ladder.
+	MemberIndex *int `json:"member_index,omitempty"`
+	Pinned      bool `json:"pinned,omitempty"`
 }
 
 // verdictDoc is a reviewer attempt's structured verdict.

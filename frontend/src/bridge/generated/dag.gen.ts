@@ -46,6 +46,7 @@ export interface DAGAttemptSnapshot {
   readonly level?: number;
   readonly review_verdict?: DAGReviewVerdict;
   readonly escalation?: DAGEscalationReceipt;
+  readonly operator_ruling?: DAGOperatorReceipt;
 }
 
 export interface DAGCreateCommand {
@@ -81,6 +82,7 @@ export interface DAGEscalationReceipt {
   readonly account_id: string;
   readonly model: string;
   readonly reasons: string;
+  readonly actor?: string;
   readonly created_at: string;
 }
 
@@ -226,6 +228,13 @@ export interface DAGNativeAbandonRetryReceipt {
   readonly acknowledge_unknown_outcome: boolean;
 }
 
+export interface DAGOperatorReceipt {
+  readonly action: DAGTaskAction;
+  readonly actor: string;
+  readonly reason?: string;
+  readonly created_at: string;
+}
+
 export interface DAGOrdinaryOrphanRetryReceipt {
   readonly source_attempt_id: string;
   readonly source_operation_id: string;
@@ -249,6 +258,22 @@ export interface DAGResultRef {
   readonly source: ChildResultSource;
   readonly outcome: Outcome;
   readonly observed_at?: string;
+}
+
+export interface DAGRetryChoice {
+  readonly id: string;
+  readonly label: string;
+  readonly level?: number;
+}
+
+export interface DAGReviewHold {
+  readonly kind: string;
+  readonly attempts: number;
+  readonly first_reason?: string;
+  readonly cause: string;
+  readonly summary: string;
+  readonly actions: readonly DAGTaskAction[];
+  readonly retry_choices: readonly DAGRetryChoice[];
 }
 
 export interface DAGReviewVerdict {
@@ -322,7 +347,7 @@ export interface DAGSnapshot {
   readonly next_before_sequence?: number;
 }
 
-export type DAGTaskAction = 'cancel' | 'retry' | 'stop_run';
+export type DAGTaskAction = 'cancel' | 'retry' | 'stop_run' | 'accept_anyway' | 'retry_at' | 'cancel_task';
 
 export interface DAGTaskCommand {
   readonly acknowledge_unknown_outcome?: boolean;
@@ -335,6 +360,7 @@ export interface DAGTaskCommand {
   readonly task_id: string;
   readonly expected_attempt_id: string;
   readonly expected_run_revision?: number;
+  readonly retry_choice?: string;
 }
 
 export interface DAGTaskCounts {
@@ -356,6 +382,7 @@ export interface DAGTaskSnapshot {
   readonly current_attempt_id?: string;
   readonly effective_result_id?: string;
   readonly attempts: readonly DAGAttemptSnapshot[];
+  readonly review_hold?: DAGReviewHold;
 }
 
 export interface DAGTaskSpec {

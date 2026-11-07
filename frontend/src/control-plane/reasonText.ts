@@ -8,6 +8,15 @@ const REASONS: Readonly<Record<string, string>> = {
   operator_stop: 'Stopped by you',
   operator_wait: 'Waiting for your answer',
   local_cancel_requested: 'Cancel requested',
+  review_rejected_escalating: 'A reviewer rejected it; a higher-level attempt is queued',
+  review_rejected_exhausted: 'A reviewer rejected it and the escalation steps are used up',
+  review_rejected_pinned_model: 'A reviewer rejected it; its pinned model is not escalated',
+  review_rejected_level_unknown: 'A reviewer rejected it; its level is unknown, so it was not escalated',
+  review_no_higher_member: 'A reviewer rejected it; its pool has no member at a higher level',
+  review_no_verdict: 'The reviewer finished without a verdict',
+  reviewed_task_cancelled: 'The task it reviews was cancelled',
+  operator_cancelled: 'Cancelled by a ruling on its review hold',
+  dependency_cancelled: 'Cancelled because a task it depends on was cancelled',
 };
 
 /** Sentence for a reason code; unknown codes lose the ERR- prefix and underscores rather than showing raw. */

@@ -152,6 +152,7 @@ func (s *Store) snapshotRun(ctx context.Context, r *runDoc) (seam.DAGRunSnapshot
 	out.Tasks = []seam.DAGTaskSnapshot{}
 	for _, t := range r.Tasks {
 		snap := seam.DAGTaskSnapshot{TaskID: t.ID, Spec: t.Spec, State: seam.DAGTaskState(t.State), Reason: t.Reason, CurrentAttemptID: t.Current, Attempts: []seam.DAGAttemptSnapshot{}}
+		snap.ReviewHold = s.reviewHold(ctx, r, t)
 		if snap.Spec.Key == "" {
 			snap.Spec.Key = t.Key
 		}
@@ -206,6 +207,7 @@ func attemptSnapshot(a *attemptDoc) (seam.DAGAttemptSnapshot, error) {
 		out.Worktree = &seam.DAGWorktree{Branch: w.Branch, Path: w.Path, State: seam.DAGWorktreeState(w.State), ProposalID: w.ProposalID, Error: w.Error}
 	}
 	out.Level, out.Escalation = a.Level, a.Escalation
+	out.Operator = a.Operator
 	if a.Verdict != nil {
 		v := verdictSnapshot(a.Verdict)
 		out.Verdict = &v

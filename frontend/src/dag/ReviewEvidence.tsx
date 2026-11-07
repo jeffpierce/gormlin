@@ -8,7 +8,7 @@ export function ReviewEvidence({ attempt, className }: { readonly attempt: DAGAt
   if (level === undefined && !escalation && !verdict) return null;
   return <section aria-label="Review evidence">
     {level !== undefined && <p className={className}>Routing level {level}</p>}
-    {escalation && <p className={className} role="status">Escalated by reviewer rejection: level {escalation.from_level} → {escalation.to_level} · model {escalation.model} · account {escalation.account_id} · reviewer attempt {escalation.reviewer_attempt_id} · reasons: {escalation.reasons}</p>}
+    {escalation && <p className={className} role="status">{escalation.actor === 'operator' ? 'Retry ordered by the operator' : 'Escalated by reviewer rejection'}: {escalation.to_level < 0 ? 'pinned model' : `level ${escalation.from_level < 0 ? 'unknown' : escalation.from_level} → ${escalation.to_level}`} · model {escalation.model} · account {escalation.account_id} · reviewer attempt {escalation.reviewer_attempt_id} · reasons: {escalation.reasons}</p>}
     {verdict && <p className={className}>Review verdict: {verdict.decision}{verdict.outcome ? ` · host ${verdict.outcome}${verdict.outcome_reason ? ` (${verdict.outcome_reason})` : ''}` : ''} · of attempt {verdict.reviewed_attempt_id} · reasons: {verdict.reasons || 'none given'}</p>}
   </section>;
 }

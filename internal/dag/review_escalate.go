@@ -20,15 +20,22 @@ func rejectionNote(p *pendingEscalation) string {
 // the task's pending order. It runs inside the admission's mutate.
 func recordEscalation(r *runDoc, t *taskDoc, a *attemptDoc, plan taskAdmissionPlan) {
 	p := plan.Escalation
-	if p == nil || plan.Level == nil {
+	if p == nil {
 		return
 	}
-	created := time.Now().UTC()
+	to := -1 // a pinned model has no level
+	if plan.Level != nil {
+		to = *plan.Level
+	}
+	actor := p.Actor
+	if actor == "" {
+		actor = "reviewer"
+	}
 	a.Escalation = &seam.DAGEscalationReceipt{ReviewerTaskID: p.ReviewerTaskID, ReviewerAttemptID: p.ReviewerAttemptID,
-		FromLevel: p.FromLevel, ToLevel: *plan.Level, AccountID: plan.PoolAccount, Model: plan.PoolModel, Reasons: summarize80(p.Reasons), CreatedAt: created}
+		FromLevel: p.FromLevel, ToLevel: to, AccountID: plan.PoolAccount, Model: plan.PoolModel, Reasons: summarize80(p.Reasons), Actor: actor, CreatedAt: time.Now().UTC()}
 	t.Pending = nil
 	r.appendLog("review_escalated", string(t.ID), string(a.ID),
-		fmt.Sprintf("attempt %d level %d->%d model %s account %s: %s", a.Ordinal, p.FromLevel, *plan.Level, plan.PoolModel, plan.PoolAccount, summarize80(p.Reasons)), "")
+		fmt.Sprintf("by %s: attempt %d level %d->%d model %s account %s: %s", actor, a.Ordinal, p.FromLevel, to, plan.PoolModel, plan.PoolAccount, summarize80(p.Reasons)), "")
 }
 
 // summarize80 is the first line of text, cut to 80 bytes on a rune boundary.

@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactElement } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { DAGRunSummary, DAGTaskSnapshot } from '../bridge/generated/dag.gen';
 import { stuckRunText } from './stuckRunText';
+import { ReviewHoldPanel } from '../dag/ReviewHoldPanel';
 import '../dag/dag.css';
 
 export interface StuckRunCardsProps {
@@ -32,7 +33,8 @@ function StuckRunCard({ client, run, onOpenRun, onStopRun, stopping, error }: { 
   const why = tasks ? stuckRunText(tasks) : failed ? 'The run\'s tasks could not be read. Open the run to see why it waits.' : 'Reading the run\'s tasks…';
   return <article className="dagHolds__card" aria-label={`Stuck run: ${run.title || run.run_id}`}>
     <div className="dagRuns__taskHeading"><strong>{run.title || run.run_id}</strong><span>Waiting on you</span></div>
-    <p>{why}</p>
+    {tasks?.filter((task) => task.review_hold).map((task) => <ReviewHoldPanel key={task.task_id} client={client} runId={run.run_id} task={task} className="dagRuns__ids" />)}
+    {!tasks?.some((task) => task.review_hold) && <p>{why}</p>}
     {error && <p className="dagRuns__error" role="alert">{error}</p>}
     <div className="dagRuns__actions">
       <button type="button" onClick={() => onOpenRun(run.run_id)}>Open run</button>

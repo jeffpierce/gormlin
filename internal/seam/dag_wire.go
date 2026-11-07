@@ -21,6 +21,10 @@ const (
 	DAGActionCancel  DAGTaskAction = "cancel"
 	DAGActionRetry   DAGTaskAction = "retry"
 	DAGActionStopRun DAGTaskAction = "stop_run"
+	// Review-hold controls: the operator, or the agent through the dag tool, rules on a task a reviewer's verdict held.
+	DAGActionAcceptAnyway DAGTaskAction = "accept_anyway"
+	DAGActionRetryAt      DAGTaskAction = "retry_at"
+	DAGActionCancelTask   DAGTaskAction = "cancel_task"
 )
 
 // DAGHoldAction is the closed set of rulings an operator gives a parked worker.

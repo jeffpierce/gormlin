@@ -65,6 +65,7 @@ func (s *Store) planTaskAdmission(ctx context.Context, producer *conversation.Wo
 		}
 	}
 	plan.Ordinal = len(task.Attempts) + 1
+	plan.Escalation = task.Pending
 	if plan.Ordinal > maxAttempts {
 		return plan, held("attempt_bound", "DAG task attempt limit reached")
 	}
@@ -81,7 +82,7 @@ func (s *Store) planTaskAdmission(ctx context.Context, producer *conversation.Wo
 	if routeModel != nil && routeModel.IsPool() {
 		minLevel := 0
 		if task.Pending != nil {
-			minLevel, plan.Escalation = task.Pending.MinLevel, task.Pending
+			minLevel = task.Pending.MinLevel
 		}
 		choice, poolErr := s.resolveTaskPool(ctx, run, task, snapshot, minLevel)
 		if poolErr != nil {
@@ -96,6 +97,9 @@ func (s *Store) planTaskAdmission(ctx context.Context, producer *conversation.Wo
 			return plan, selectErr
 		}
 		routeModel = &selected
+		if plan.Escalation != nil && plan.Level == nil {
+			plan.PoolAccount, plan.PoolModel = string(selected.AccountID), selected.VendorModelID
+		}
 		if err = s.configuration.ValidateWorkRouteModel(ctx, currentRevision, *routeModel); err != nil {
 			return plan, err
 		}
