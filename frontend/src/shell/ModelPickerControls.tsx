@@ -28,6 +28,6 @@ export function ModelPickerControls({ query, onQuery, filters, onFilters, hidden
         </select>
       </label>
     </div>
-    <p className="gormlinComposer__modelEmpty" role="status">{hidden > 0 ? `${hidden} hidden by filters` : MODEL_PICKER_ORDER_RULE}</p>
+    {hidden > 0 && <p className="gormlinComposer__modelEmpty gormlinComposer__modelHidden" role="status">{hidden} hidden by filters</p>}
   </div>;
 }

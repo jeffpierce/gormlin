@@ -1,6 +1,7 @@
 import type { RouteModelChoice } from './routeModelChoice';
 import type { ResolvedPermissionTier } from '../bridge/permissionTierProjection';
 import { resolveThinkingChip, type ThinkingResolution } from './thinkingChoices';
+import { poolEffortChip } from './poolEffortChip';
 import { levelsBasisNote, noEffortReason, unsentSettingNote } from './effortBasisNote';
 import { advertisedEffort, effortChoices, resolveConcreteEffort, type AdvertisedEffort, type ConcreteEffortSource, type EffortChoice, type ModelCapabilities } from '../bridge/modelCapabilities';
 
@@ -38,8 +39,10 @@ export interface ComposerChipState {
  * note says where Gormlin got the levels and whether a configured effort is not sent as set.
  * Access reflects the Go-resolved permission tier that send.go freezes for the next turn.
  */
-export function composerChipState(effort: string | null, effortOverride: string, effortSource: ComposerChipState['effortSource'], routeChoice?: RouteModelChoice | null, capabilities?: ModelCapabilities, inventoryObserved = false, inherited?: InheritedEffort, accessTier?: ResolvedPermissionTier | null): ComposerChipState {
+export function composerChipState(effort: string | null, effortOverride: string, effortSource: ComposerChipState['effortSource'], routeChoice?: RouteModelChoice | null, capabilities?: ModelCapabilities, inventoryObserved = false, inherited?: InheritedEffort, accessTier?: ResolvedPermissionTier | null, poolEffort?: readonly string[]): ComposerChipState {
   const access = accessTier ?? null;
+  const pool = routeChoice?.pool_id ? poolEffortChip(poolEffort, NO_EFFORT_VALUE) : null;
+  if (pool) return { ...pool, accessTier: access };
   const fallback: InheritedEffort = inherited ?? { value: effortSource === 'chat' ? '' : (effort ?? ''), source: effortSource === 'agent' ? 'agent' : 'admin' };
   const thinking = resolveThinkingChip(routeChoice?.route_type_id, capabilities, inventoryObserved, effortOverride, fallback);
   if (thinking) {

@@ -1,0 +1,12 @@
+.gormlinComposer__accessChipWrap { position: relative; display: inline-flex; }
+.gormlinComposer__accessChip { gap: 6px; padding: 0 9px; cursor: pointer; }
+.gormlinComposer__accessChip:disabled { cursor: not-allowed; }
+.gormlinComposer__accessMenu {
+  position: absolute; z-index: 20; inset-inline-start: 0; bottom: calc(100% + var(--space-xs)); min-width: 11rem; padding: var(--space-xs);
+  border: 1px solid var(--color-border-default); border-radius: var(--radius-control); background: var(--color-surface-overlay);
+  box-shadow: 0 8px 24px var(--color-shadow-menu); display: grid; gap: 2px;
+}
+.gormlinComposer__accessOption { appearance: none; min-height: var(--target-min); padding: 0 var(--space-sm); border: 0; border-radius: var(--radius-row); background: transparent; color: var(--color-text-primary); font: inherit; font-size: var(--font-size-12-5); text-align: start; cursor: pointer; white-space: nowrap; }
+.gormlinComposer__accessOption:hover, .gormlinComposer__accessOption[aria-selected='true'] { background: var(--color-surface-selected); }
+.gormlinComposer__accessOption:focus-visible { outline: var(--focus-outline-width) solid var(--color-border-focus); outline-offset: -2px; }
+@media (forced-colors: active) { .gormlinComposer__accessMenu { border-color: CanvasText; background: Canvas; box-shadow: none; } }

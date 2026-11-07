@@ -20,7 +20,7 @@ func (s *Store) logModelChoiceCommand(commandID seam.OpaqueID, action string, en
 	conversationID seam.OpaqueID, choice seam.RouteModelIntent, revision int64, _ bool) {
 	s.log.Info("conversation.model_choice.command", "module", "conversation", "command_id", commandID,
 		"action", action, "endpoint_id", endpoint.EndpointID,
-		"conversation_id", conversationID, "account_id", choice.AccountID, "route_instance_id", choice.RouteInstanceID,
+		"conversation_id", conversationID, "pool_id", choice.PoolID, "account_id", choice.AccountID, "route_instance_id", choice.RouteInstanceID,
 		"billing_lane_id", choice.BillingLaneID, "vendor_model_id", choice.VendorModelID,
 		"revision", revision)
 }

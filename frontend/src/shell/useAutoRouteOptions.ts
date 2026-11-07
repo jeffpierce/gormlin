@@ -78,7 +78,9 @@ function autoOption(base: AutoBase | null, read: AutoRead | undefined, view: Pro
   const row: ComposerModelOption = { key: base ? autoPickerKey(base.key) : autoPickerKey(''), accountId: base?.accountId ?? AUTO_POOL_ID,
     shortname: account?.label ?? base?.accountId ?? 'No account', routeId: base?.routeId ?? AUTO_POOL_ID,
     routeLabel: route?.label ?? 'Automatic routing', modelId: AUTO_LABEL, label: AUTO_LABEL, mode: base?.choice?.execution_mode,
-    routeModel: base?.choice ?? poolRouteChoice(AUTO_POOL_ID) };
+    routeModel: base?.choice ?? poolRouteChoice(AUTO_POOL_ID),
+    // Every Auto member declares effort "auto" (routing.Auto), so the chip says so even before or without a read.
+    poolEffort: ['auto'] };
   // Shown, never hidden: an Auto that cannot run says exactly why.
   if (!base) return { ...row, unavailableReason: AUTO_NEEDS_ACCOUNT };
   if (!base.choice) return { ...row, unavailableReason: base.cause };
@@ -91,7 +93,9 @@ function autoOption(base: AutoBase | null, read: AutoRead | undefined, view: Pro
     return { ...row, unavailableReason: (auto.unavailable || 'Auto has no model to choose from on this account.') + failed + (auto.decider.selection_why ? ` ${auto.decider.selection_why}` : ''),
       rowAction: downloadAction(auto.decider, download) };
   }
-  return { ...row, modelNote: `${auto.decider.model} picks the lowest level per message; the cheapest model at or above it runs, cache counted: ${levelText(auto)}. ${auto.decider.selection_why} ${residencyText(auto.decider)}` };
+  const poolEffort = auto.pool.members.map((member) => member.effort ?? '');
+  const why = auto.decider.selection_why ? `${auto.decider.selection_why} ` : '';
+  return { ...row, poolEffort, modelNote: `Chooses a model for each message: a level (0 to 3) is decided, then the cheapest model at or above it runs, cache counted. Levels: ${levelText(auto)}. Decision model: ${auto.decider.model}. ${why}${residencyText(auto.decider)}` };
 }
 
 /** The chat menu's Auto rows, one per account route (autoBases). The host builds each (routing.Pools.Auto) from that

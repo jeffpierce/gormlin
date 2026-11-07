@@ -27,7 +27,7 @@ func (w *windowStartup) wireNormalProviderAdmin(d windowDeps, normal *windowNorm
 		providerhost.WithCodexAppServer(w.providers),
 		providerhost.WithRuntimeAccountModels(w.providers.Runtime),
 		providerhost.WithRouteModelDiscovery(w.providers.ModelDiscovery),
-		providerhost.WithEnrolledAccounts(d.configAuthority))
+		providerhost.WithEnrolledAccounts(d.configAuthority), modelRates(normal.pricing))
 	normal.deps.ModelDiscovery = w.providers.ModelDiscovery
 	// Claude installation retains consent; sign-in launches directly on operator action.
 	claudeSetup := w.composeClaudeCodeSetup()
@@ -41,4 +41,13 @@ func (w *windowStartup) wireNormalProviderAdmin(d windowDeps, normal *windowNorm
 	normal.deps.AccountSignIn = accountAdmin.(seam.ProviderAccountSignInLauncher)
 	enrollmentAdmin := providerhost.NewProviderRouteEnrollmentAdmin(d.homes, d.configAuthority, w.providers, w.log)
 	normal.deps.RouteEnrollmentAdmin = enrollmentAdmin
+}
+
+// modelRates wires the Chat menu's prices to the pricing catalog; a host
+// without pricing leaves the option unset rather than a typed-nil quoter.
+func modelRates(prices *pricingHost) providerhost.SourceModelsOption {
+	if prices == nil {
+		return nil
+	}
+	return providerhost.WithModelRates(prices)
 }

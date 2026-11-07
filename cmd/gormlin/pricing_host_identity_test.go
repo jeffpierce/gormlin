@@ -50,8 +50,12 @@ type syncBuffer struct {
 	buf bytes.Buffer
 }
 
-func (b *syncBuffer) Write(p []byte) (int, error) { b.mu.Lock(); defer b.mu.Unlock(); return b.buf.Write(p) }
-func (b *syncBuffer) String() string              { b.mu.Lock(); defer b.mu.Unlock(); return b.buf.String() }
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+func (b *syncBuffer) String() string { b.mu.Lock(); defer b.mu.Unlock(); return b.buf.String() }
 
 // The boot race on Jeff's profile (2026-11-05): the pricing page was fetched
 // before the account's model list was read, so no Anthropic row named a model
@@ -70,7 +74,10 @@ func TestPricesRemapWhenTheModelListArrivesAfterThePage(t *testing.T) {
 		Counters: seam.UsageCounters{InputTokens: i64p(1000), OutputTokens: i64p(100), CacheReadTokens: i64p(0), CacheWriteTokens: i64p(0),
 			CacheWrite5mTokens: i64p(0), CacheWrite1hTokens: i64p(0)},
 		CacheWrite5mTokens: i64p(0), CacheWrite1hTokens: i64p(0), UsageCoverage: "complete"}
-	waitFor(t, func() bool { status, _ := host.Status(context.Background()); return snapshotFor(status, "anthropic") != "" }, logs.String)
+	waitFor(t, func() bool {
+		status, _ := host.Status(context.Background())
+		return snapshotFor(status, "anthropic") != ""
+	}, logs.String)
 	if quote, _ := host.Quote(context.Background(), haiku); quote.Amount != nil {
 		t.Fatalf("priced before the model list was read: %v", *quote.Amount)
 	}

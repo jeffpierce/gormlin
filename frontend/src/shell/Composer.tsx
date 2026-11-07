@@ -13,7 +13,8 @@ import type { ComposerManualRoute, ComposerModelOption } from './useComposerMode
 import type { RouteModelChoice } from './routeModelChoice';
 import type { EffortChoice } from '../bridge/modelCapabilities';
 import { ComposerImageChips } from './ComposerImageChips';
-import { ComposerChipView, EffortChipSelect, AccessChip, BindingChipSelect } from './ComposerChips';
+import { ComposerChipView, EffortChipSelect, BindingChipSelect } from './ComposerChips';
+import { AccessChip } from './AccessChip';
 import { ImageOutputChip } from './ImageOutputChip';
 import { SlashMenu } from './SlashMenu';
 import { useSlashMenu } from './useSlashMenu';

@@ -161,7 +161,7 @@ export function Layout() {
     host.active?.modelChoiceEffort ?? null, host.active?.modelChoiceEffortOverride ?? '',
     host.active?.modelChoiceEffortSource ?? 'admin', effectiveRouteChoice, selectedModel?.capabilities,
     selectedModel !== undefined && !selectedModel.key.startsWith('saved:') && !selectedModel.routeModel?.explicit_unverified,
-    { value: host.active?.modelChoiceInheritedEffort ?? '', source: host.active?.modelChoiceInheritedSource ?? 'admin' }, host.permissionTier);
+    { value: host.active?.modelChoiceInheritedEffort ?? '', source: host.active?.modelChoiceInheritedSource ?? 'admin' }, host.permissionTier, selectedModel?.poolEffort);
   useComposerEffortEvent(host.client, modelPicker.debug, modelChip, thinking, effort);
   const imageInput = effectiveRouteChoice
     ? { support: imageInputSupport(selectedModel?.capabilities), model: effectiveRouteChoice.vendor_model_id } : undefined;
