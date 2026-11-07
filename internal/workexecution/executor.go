@@ -74,6 +74,7 @@ type Executor struct {
 	mu           sync.Mutex
 	cursor       int64
 	backoff      map[string]retryState
+	parked       map[string]struct{}
 	sourceCursor map[string]string
 	published    map[string]struct{}
 	reconcileMu  sync.Mutex
@@ -214,6 +215,9 @@ func (e *Executor) reconcile(ctx context.Context) (err error) {
 		}
 		n, err := e.reconcileOne(ctx, enrollment, snapshot.Revision, sends < maxSendsPerTick)
 		if err != nil {
+			if e.parkMissingParent(ctx, enrollment, err) {
+				continue
+			}
 			e.hold(enrollment.Command.WorkOriginID, err)
 			e.log.Warn("enrollment held", "work_origin_id", safeID(enrollment.Command.WorkOriginID), "cause", boundedError(err), "effect", "enrolled work not advanced; retried with backoff")
 			continue
@@ -222,8 +226,41 @@ func (e *Executor) reconcile(ctx context.Context) (err error) {
 			sends++
 		}
 		e.clearHold(enrollment.Command.WorkOriginID)
+		e.mu.Lock()
+		delete(e.parked, string(enrollment.Command.WorkOriginID))
+		e.mu.Unlock()
 	}
 	return nil
+}
+
+// parkMissingParent settles enrolled work whose parent conversation cannot be read in the active
+// folder (archived, or deleted) instead of holding it with a WARN every retry. The work waits quietly
+// (one receipt per origin, a one-minute recheck) and resumes by itself if the conversation comes back.
+func (e *Executor) parkMissingParent(ctx context.Context, enrollment seam.WorkExecutionEnrollment, err error) bool {
+	if !conversationMissing(err) || errorStage(err) != "read_parent_coordinate" {
+		return false
+	}
+	origin := enrollment.Command.WorkOriginID
+	e.hold(origin, err)
+	e.mu.Lock()
+	_, seen := e.parked[string(origin)]
+	if !seen {
+		if len(e.parked) >= maxCacheEntries {
+			e.parked = make(map[string]struct{})
+		}
+		e.parked[string(origin)] = struct{}{}
+	}
+	e.mu.Unlock()
+	if !seen {
+		state := "gone"
+		if _, historicalErr := e.store.ReadHistoricalConversationCoordinate(ctx, enrollment.Producer.ConversationID); historicalErr == nil {
+			state = "archived"
+		}
+		e.log.Info("enrolled work parked: its parent conversation is not active", "receipt", true, "work_origin_id", safeID(origin),
+			"parent_conversation_id", safeID(enrollment.Producer.ConversationID), "parent_state", state,
+			"effect", "nothing is delivered to it; rechecked about once a minute and resumes if the conversation is active again")
+	}
+	return true
 }
 
 func (e *Executor) reconcileOne(ctx context.Context, enrollment seam.WorkExecutionEnrollment, liveRevision uint64, allowSend bool) (bool, error) {
