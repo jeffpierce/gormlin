@@ -248,6 +248,16 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 	if err != nil {
 		return nil, err
 	}
+	w.store.SetPendingJobResultReader(func(ctx context.Context, id seam.OpaqueID) ([]string, error) {
+		rows, err := jobResults.PendingJobResults(ctx, 100)
+		var jobs []string
+		for _, row := range rows {
+			if row.Result.Parent.Conversation.ConversationID == id {
+				jobs = append(jobs, string(row.Result.Source.JobID))
+			}
+		}
+		return jobs, err
+	})
 	normal.work, err = workexecution.New(w.ctx, workexecution.Config{JobResults: jobResults, JobPublisher: jobPublisher, Store: w.store, Messages: authority, Endpoint: w.surface.Endpoint, ReadConfig: d.configAuthority.Read, Logger: w.log, OpenProducer: producerFactory, GoalChildren: goalHost})
 	if err != nil {
 		return nil, err

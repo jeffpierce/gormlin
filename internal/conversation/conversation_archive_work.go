@@ -37,6 +37,20 @@ func (s *Store) unfinishedWorkOf(ctx context.Context, id seam.OpaqueID) []string
 			items = append(items, fmt.Sprintf("the %s %q (%s)", label, title, job.State))
 		}
 	}
+	if s.pendingJobResults != nil {
+		ids, err := s.pendingJobResults(ctx, id)
+		if err != nil {
+			s.log.Warn("conversation: unfinished work could not read pending job results", "module", "conversation", "conversation_id", id, "cause", err.Error(),
+				"effect", "job results still on their way are not named in an archive refusal")
+		}
+		for _, jobID := range ids {
+			title := jobID
+			if job, readErr := s.homes.Jobs.Read(jobID); readErr == nil && job.Title != "" {
+				title = job.Title
+			}
+			items = append(items, fmt.Sprintf("the job %q, whose result has not been delivered to it yet", title))
+		}
+	}
 	cases, err := s.ClassifyChildrenAtRestart(ctx)
 	if err != nil {
 		s.log.Warn("conversation: unfinished work could not classify child results", "module", "conversation", "conversation_id", id, "cause", err.Error(),
