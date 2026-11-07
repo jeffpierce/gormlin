@@ -74,3 +74,12 @@
   outline-offset: var(--focus-outline-offset);
   box-shadow: 0 0 0 var(--focus-shadow-spread) var(--color-text-primary);
 }
+.jobs__goal-tag { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); margin: var(--space-md) 0; }
+.jobs__goal-tag-button, .jobs__goal-tag-choice { min-height: 44px; padding: 0 var(--space-md); border: 1px solid var(--color-border-selected); border-radius: var(--radius-control); color: var(--color-text-primary); background: transparent; cursor: pointer; text-align: left; }
+.jobs__goal-tag-button:disabled { cursor: not-allowed; opacity: 0.6; }
+.jobs__goal-tag-button:focus-visible, .jobs__goal-tag-choice:focus-visible { outline: 3px solid var(--color-info-text); outline-offset: 2px; }
+.jobs__goal-tag-list { flex-basis: 100%; list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-sm); }
+.jobs__goal-tag-choice { width: 100%; }
+.jobs__goal-tag-error { color: var(--color-danger-text, #ff8a80); }
+.dagJobs__goalTag { grid-column: 1 / -1; }
+.dagJobs__goalTag .jobs__goal-tag { margin: 0; }

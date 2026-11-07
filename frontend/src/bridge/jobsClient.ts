@@ -1,5 +1,5 @@
-import { SchemaJobsCancel, SchemaJobsList, SchemaJobsOutput, SchemaJobsStatus } from './generated/jobs.gen';
-import type { JobCancelAdmission, JobCancelCommand, JobList, JobOutputPage, JobStatus, JobTarget } from './generated/jobs.gen';
+import { SchemaJobsCancel, SchemaJobsGoalChoices, SchemaJobsGoalTag, SchemaJobsList, SchemaJobsOutput, SchemaJobsStatus } from './generated/jobs.gen';
+import type { GoalJobTagReceipt, JobCancelAdmission, JobCancelCommand, JobGoalChoices, JobGoalTagRequest, JobList, JobOutputPage, JobStatus, JobTarget } from './generated/jobs.gen';
 
 type Request = (kind: string, schema: string, payload: Record<string, unknown>, schemas: readonly string[], deadlineMs?: number) => Promise<unknown>;
 
@@ -11,6 +11,8 @@ export interface JobsClient {
   readonly jobsStatus: (target: JobTarget) => Promise<JobStatus>;
   readonly jobsOutput: (query: JobOutputQuery) => Promise<JobOutputPage>;
   readonly jobsCancel: (command: JobCancelCommand) => Promise<JobCancelAdmission>;
+  readonly jobsGoalChoices: () => Promise<JobGoalChoices>;
+  readonly jobsGoalTag: (request: JobGoalTagRequest) => Promise<GoalJobTagReceipt>;
 }
 
 export function newJobCommandId(): string {
@@ -45,6 +47,12 @@ export function jobsRequests(request: Request): JobsClient {
         job_id: command.job_id, job_attempt_id: command.job_attempt_id,
         command_id: command.command_id, expected_revision: command.expected_revision,
       }, [SchemaJobsCancel], 30_000)) as JobCancelAdmission;
+    },
+    async jobsGoalChoices() {
+      return (await request('query', SchemaJobsGoalChoices, {}, [SchemaJobsGoalChoices], 30_000)) as JobGoalChoices;
+    },
+    async jobsGoalTag(tag) {
+      return (await request('command', SchemaJobsGoalTag, { job_id: tag.job_id, goal_id: tag.goal_id, standing_agent_id: tag.standing_agent_id }, [SchemaJobsGoalTag], 30_000)) as GoalJobTagReceipt;
     },
   };
 }

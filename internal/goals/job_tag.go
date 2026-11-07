@@ -3,6 +3,8 @@ package goals
 import (
 	"context"
 	"fmt"
+	"sort"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -87,4 +89,25 @@ func childJobViewState(state string) string {
 		return "cancelled"
 	}
 	return state
+}
+
+// ActiveGoalChoices lists the principal's active goals, newest first, for the
+// operator's add-to-goal picker.
+func (s *Store) ActiveGoalChoices(ctx context.Context, principal seam.OpaqueID) ([]seam.JobGoalChoice, error) {
+	goals, err := s.all()
+	if err != nil {
+		return nil, err
+	}
+	out := []seam.JobGoalChoice{}
+	for _, g := range goals {
+		if g.body.PrincipalID == principal && g.body.State == seam.GoalActive {
+			out = append(out, seam.JobGoalChoice{GoalID: g.id(), StandingAgentID: g.body.StandingAgentID, Objective: g.body.Spec.Objective, Revision: g.revision()})
+		}
+	}
+	created := map[seam.OpaqueID]time.Time{}
+	for _, g := range goals {
+		created[g.id()] = g.job.CreatedAt
+	}
+	sort.Slice(out, func(i, j int) bool { return created[out[i].GoalID].After(created[out[j].GoalID]) })
+	return out, nil
 }

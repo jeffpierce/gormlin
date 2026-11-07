@@ -48,13 +48,13 @@ func (r *Runtime) TagGoalJob(ctx context.Context, tag seam.GoalJobTag) (seam.Goa
 	receipt, err := r.tagGoalJob(ctx, tag, receipt)
 	log := slog.Default()
 	attrs := []any{"module", "goals", "goal_id", tag.GoalID, "goal_revision", receipt.GoalRevision, "observed_goal_revision", tag.ObservedRevision,
-		"job_id", tag.JobID, "job_kind", receipt.JobKind, "job_attempt_id", receipt.JobAttemptID, "operation_id", tag.OperationID, "tool_call_id", tag.ToolCallID}
+		"job_id", tag.JobID, "job_kind", receipt.JobKind, "job_attempt_id", receipt.JobAttemptID, "operation_id", tag.OperationID, "tool_call_id", tag.ToolCallID, "actor", tagActor(tag)}
 	var typed seam.TypedError
 	switch {
 	case err == nil:
 		log.Info("goal job tagged", append(attrs, "receipt", true, "outcome", receipt.Outcome, "effect", receipt.Effect)...)
 	case errors.As(err, &typed):
-		log.Info("goal job tag refused", append(attrs, "receipt", true, "refusal", true, "cause", err.Error(), "effect", "the job was not added; the refusal went back to the agent")...)
+		log.Info("goal job tag refused", append(attrs, "receipt", true, "refusal", true, "cause", err.Error(), "effect", "the job was not added; the refusal went back to the caller")...)
 	default:
 		log.Warn("goal job tag failed", append(attrs, "cause", err.Error(), "effect", "the job was not added to the goal")...)
 	}
@@ -153,3 +153,23 @@ func tagRefusal(format string, args ...any) error {
 }
 
 var _ seam.GoalJobTagger = (*Runtime)(nil)
+
+// ActiveGoalChoices lists the principal's active goals for the operator's
+// add-to-goal picker.
+func (r *Runtime) ActiveGoalChoices(ctx context.Context, principal seam.OpaqueID) ([]seam.JobGoalChoice, error) {
+	if r == nil || r.store == nil {
+		return nil, fmt.Errorf("goal runtime is unavailable")
+	}
+	return r.store.ActiveGoalChoices(ctx, principal)
+}
+
+var _ seam.GoalChoiceLister = (*Runtime)(nil)
+
+// tagActor names who asked for a tag: the operator from the Jobs surface, or
+// the agent through its goal_tag tool.
+func tagActor(tag seam.GoalJobTag) string {
+	if tag.Actor == seam.GoalActorOperator {
+		return "operator"
+	}
+	return "agent"
+}

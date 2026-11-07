@@ -91,3 +91,15 @@ type ChildResultEvent struct {
 	WakeOperationID      OpaqueID               `json:"wake_operation_id"`
 	Observation          ChildResultObservation `json:"observation"`
 }
+
+// ChildResultDisposition tells an owner's publication hook what the fan-in rule
+// did with the result: Quiet is a no-text turn recorded without a wake because
+// the child's own subagents, jobs or queued turns are still outstanding. The
+// counts are those the rule read when it decided.
+type ChildResultDisposition struct {
+	Quiet       bool
+	Reason      string
+	Outstanding int
+	Children    int
+	Jobs        int
+}

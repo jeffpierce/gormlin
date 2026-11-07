@@ -3,6 +3,7 @@ import { subscribePushedRead } from '../bridge/stateTopic';
 import type { HostClient } from '../bridge/client';
 import { newJobCommandId } from '../bridge/jobsClient';
 import type { JobAction, JobOutputCoverage, JobOutputPage, JobRecord, JobStatus, JobTarget } from '../bridge/generated/jobs.gen';
+import { JobGoalTag } from './JobGoalTag';
 import { StatusIndicator } from '../primitives/status-indicator/StatusIndicator';
 import { stateFor, type PresentationState } from '../state-vocab';
 import { reasonText } from '../control-plane/reasonText';
@@ -129,6 +130,7 @@ export function useJobsPanel(client: HostClient | undefined): ReactElement {
           <dl className="jobs__facts jobs__facts--essential"><div><dt>State</dt><dd>{shownJob.state}</dd></div><div><dt>Revision</dt><dd>{shownJob.control_revision}</dd></div><div><dt>Outcome</dt><dd>{shownJob.outcome || 'not observed'}</dd></div><div><dt>Reason</dt><dd title={shownJob.reason_code || undefined}>{shownJob.reason_code ? reasonText(shownJob.reason_code) : 'not observed'}</dd></div>{status?.owner_observation ? <div><dt>Owner hold</dt><dd>{textValue(status.owner_observation.state)}: {textValue(status.owner_observation.reason)}</dd></div> : null}</dl>
           {latestAction ? <p className="jobs__action-state" role="status">{actionHeading(latestAction)}: {actionMessage(latestAction)}</p> : null}
           {canCancel ? <button type="button" className="jobs__cancel" disabled={pendingCurrent} onClick={() => void cancel()}>{pendingCurrent ? 'Requesting cancellation…' : 'Cancel command'}</button> : null}
+          <JobGoalTag client={client} jobId={shownJob.job_id} running={shownJob.state !== 'terminal'} />
           <JobsOutput page={output} coverage={coverage} sourceText={sourceText} clipped={outputClipped} busy={busy} canQuery={status !== null && !status.output_unavailable} hasMore={outputHasMore} onMore={() => void loadOutput(false)} onReload={() => void loadOutput(true)} />
           <details className="jobs__execution"><summary>Execution and provenance</summary><dl className="jobs__facts"><div><dt>Arguments</dt><dd>{shownJob.command?.args?.length ? shownJob.command.args.join(' ') : 'not observed'}</dd></div><div><dt>Requested runtime</dt><dd>{textValue(shownJob.command?.runtime)}</dd></div><div><dt>Resolved runtime</dt><dd>{textValue(shownJob.command?.resolved_runtime)}</dd></div><div><dt>Requested workdir</dt><dd>{textValue(shownJob.command?.workdir)}</dd></div><div><dt>Resolved workdir</dt><dd>{textValue(shownJob.command?.resolved_workdir)}</dd></div><div><dt>Producer principal</dt><dd>{producerValue(shownJob, 'principal_id')}</dd></div><div><dt>Producer host</dt><dd>{producerValue(shownJob, 'host_id')}</dd></div><div><dt>Conversation</dt><dd>{producerValue(shownJob, 'conversation_id')}</dd></div><div><dt>Operation</dt><dd>{producerValue(shownJob, 'operation_id')}</dd></div></dl></details>
         </> : <p className="jobs__muted">Select a command job to inspect its status.</p>}

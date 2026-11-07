@@ -17,12 +17,14 @@ const (
 )
 
 func init() {
-	for _, schema := range []string{SchemaJobsList, SchemaJobsStatus, SchemaJobsOutput} {
+	for _, schema := range []string{SchemaJobsList, SchemaJobsStatus, SchemaJobsOutput, seam.SchemaJobsGoalChoices} {
 		schemaTable[KindQuery][schema] = struct{}{}
 		schemaTable[KindReply][schema] = struct{}{}
 	}
 	schemaTable[KindCommand][SchemaJobsCancel] = struct{}{}
 	schemaTable[KindReply][SchemaJobsCancel] = struct{}{}
+	schemaTable[KindCommand][seam.SchemaJobsGoalTag] = struct{}{}
+	schemaTable[KindReply][seam.SchemaJobsGoalTag] = struct{}{}
 }
 
 func (r *Router) routeJobs(env Envelope, deps Deps, log *slog.Logger) {
@@ -31,7 +33,7 @@ func (r *Router) routeJobs(env Envelope, deps Deps, log *slog.Logger) {
 		return
 	}
 	lane := seam.LaneDiagnostic
-	if env.SchemaVersion == SchemaJobsCancel {
+	if env.SchemaVersion == SchemaJobsCancel || env.SchemaVersion == seam.SchemaJobsGoalTag {
 		lane = seam.LaneCancel
 	}
 	log.Info("bridge: job route", "lane", lane)
@@ -78,6 +80,14 @@ func jobsRequest(ctx context.Context, env Envelope, deps Deps) (any, error) {
 			return nil, err
 		}
 		return deps.Jobs.Output(ctx, actor, q)
+	case seam.SchemaJobsGoalChoices:
+		return goalChoices(ctx, deps)
+	case seam.SchemaJobsGoalTag:
+		var q seam.JobGoalTagRequest
+		if err := decode(&q); err != nil {
+			return nil, err
+		}
+		return operatorGoalTag(ctx, deps, q)
 	case SchemaJobsCancel:
 		var command seam.JobCancelCommand
 		if err := decode(&command); err != nil {

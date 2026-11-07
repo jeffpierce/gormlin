@@ -25,7 +25,7 @@ type childQuietResult struct {
 
 // recordQuietChildResult keeps the no-wake disposition of a result. The hook
 // (goal accounting) still runs, exactly as it would after a wake.
-func (s *Store) recordQuietChildResult(ctx context.Context, st *childState, obs seam.ChildResultObservation, decision childWakeDecision, hook func(context.Context) error) (seam.ChildResultPublication, error) {
+func (s *Store) recordQuietChildResult(ctx context.Context, st *childState, obs seam.ChildResultObservation, decision childWakeDecision, hook func(context.Context, seam.ChildResultDisposition) error) (seam.ChildResultPublication, error) {
 	rec := childQuietResult{ChildWorkOriginID: obs.ChildWorkOriginID, ResultID: obs.ResultID, ReceiptID: seam.NewOpaqueID(),
 		Reason: decision.Reason, Outstanding: decision.Outstanding, CreatedAt: time.Now().UTC()}
 	if err := s.updateChildJobBody(obs.ChildWorkOriginID, func(r *childOriginRecord) { r.Quiet = append(r.Quiet, rec) }); err != nil {
@@ -37,7 +37,7 @@ func (s *Store) recordQuietChildResult(ctx context.Context, st *childState, obs 
 	st.quiet[obs.ResultID] = rec
 	st.mu.Unlock()
 	if hook != nil {
-		if err := hook(ctx); err != nil {
+		if err := hook(ctx, rec.disposition()); err != nil {
 			return seam.ChildResultPublication{}, err
 		}
 	}
@@ -117,4 +117,10 @@ func (st *childState) adoptQuietRecords(rec *childOriginRecord) int {
 	n := len(rec.Quiet)
 	rec.Quiet = nil
 	return n
+}
+
+// disposition words a quiet record for a publication hook.
+func (q childQuietResult) disposition() seam.ChildResultDisposition {
+	o := q.Outstanding
+	return seam.ChildResultDisposition{Quiet: true, Reason: q.Reason, Outstanding: o.total(), Children: o.Children + o.QuietChildren, Jobs: o.Jobs}
 }
