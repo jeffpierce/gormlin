@@ -60,10 +60,10 @@ func readVia(ctx context.Context, tool string) (string, error) {
 
 func setVia(ctx context.Context, tool string) error {
 	if tool == toolSettings {
-		_, err := run(ctx, toolSettings, "set", "default-web-browser", desktopID())
+		_, err := runWithin(ctx, setDeadline, toolSettings, "set", "default-web-browser", desktopID())
 		return err
 	}
-	_, err := run(ctx, toolMime, append([]string{"default", desktopID()}, browserMIME...)...)
+	_, err := runWithin(ctx, setDeadline, toolMime, append([]string{"default", desktopID()}, browserMIME...)...)
 	return err
 }
 

@@ -28,6 +28,11 @@ import (
 
 const toolDeadline = 8 * time.Second
 
+// setDeadline bounds a change: xdg-settings on GNOME-family desktops sleeps 4 s
+// after each local .desktop MimeType it has to add (about and unknown, which
+// Gormlin does not declare), so a first set legitimately takes over 8 s.
+const setDeadline = 30 * time.Second
+
 var browserMIME = []string{"x-scheme-handler/http", "x-scheme-handler/https", "text/html"}
 
 func desktopID() string { return strings.ToLower(identity()) + ".desktop" }
@@ -198,10 +203,14 @@ func MakeDefault(ctx context.Context) (string, error) {
 }
 
 func run(ctx context.Context, tool string, args ...string) (string, error) {
+	return runWithin(ctx, toolDeadline, tool, args...)
+}
+
+func runWithin(ctx context.Context, deadline time.Duration, tool string, args ...string) (string, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	ctx, cancel := context.WithTimeout(ctx, toolDeadline)
+	ctx, cancel := context.WithTimeout(ctx, deadline)
 	defer cancel()
 	var stdout, stderr bytes.Buffer
 	cmd := exec.CommandContext(ctx, tool, args...)
