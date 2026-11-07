@@ -48,13 +48,7 @@ int shim_linux_page_input(int handle, int enabled) {
   shim_linux_native_t* state = shim_linux_native(handle);
   if (!dpy || !state || !state->browser) return -1;
   if (state->active) return 0;
-  if (enabled) {
-    XShapeCombineMask(dpy, state->browser, ShapeInput, 0, 0, None, ShapeSet);
-  } else {
-    Region empty = XCreateRegion();
-    XShapeCombineRegion(dpy, state->browser, ShapeInput, 0, 0, empty, ShapeSet);
-    XDestroyRegion(empty);
-  }
-  XSync(dpy, False);
+  state->input_off = !enabled;
+  if (!shim_linux_apply_region(state)) return -1;
   return 1;
 }
