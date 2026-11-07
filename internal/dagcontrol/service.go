@@ -148,13 +148,13 @@ func (s *Service) tick() {
 		}
 		cancel()
 		if err != nil {
-			s.hold(run.RunID, stage, err)
+			s.hold(run.RunID, string(run.State), stage, err)
 		} else if !time.Now().Before(state.until) {
 			delete(s.holds, run.RunID)
 		}
 	}
 }
-func (s *Service) hold(run seam.OpaqueID, stage string, err error) {
+func (s *Service) hold(run seam.OpaqueID, state, stage string, err error) {
 	if errors.Is(err, context.Canceled) {
 		return
 	}
@@ -167,7 +167,17 @@ func (s *Service) hold(run seam.OpaqueID, stage string, err error) {
 	if delay > time.Minute {
 		delay = time.Minute
 	}
-	if prior.reason != reason {
+	var typed seam.TypedError
+	if prior.reason != reason && errors.As(err, &typed) && typed.Code == seam.CodeConversationMissing {
+		// The run's conversation is gone (deleted). A finished run owes nothing; an unfinished one cannot
+		// advance. Either way this is a state to report once, not a degradation to warn about.
+		level := slog.LevelInfo
+		if terminalRunState(state) {
+			level = slog.LevelDebug
+		}
+		s.cfg.Logger.Log(context.Background(), level, "DAG run parked: its parent conversation no longer exists", "receipt", true, "run_id", run, "run_state", state, "cause", reason,
+			"effect", "the run is not advanced or reconciled")
+	} else if prior.reason != reason {
 		s.cfg.Logger.Warn("DAG reconciliation held", "run_id", run, "cause", reason, "effect", "run not advanced; retrying")
 	}
 	if len(s.holds) >= 4096 {
@@ -221,3 +231,11 @@ func (s *Service) cancelPending(ctx context.Context, run seam.OpaqueID) error {
 }
 
 var _ seam.DAGControl = (*Service)(nil)
+
+func terminalRunState(state string) bool {
+	switch state {
+	case "completed", "failed", "cancelled", "interrupted":
+		return true
+	}
+	return false
+}
