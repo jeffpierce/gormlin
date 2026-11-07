@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/jeffpierce/gormlin/internal/contextplan"
+	"github.com/jeffpierce/gormlin/internal/provider"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/toolload"
 )
@@ -53,5 +54,15 @@ func (a *Authority) EstimateNextRequest(ctx context.Context, conversationID seam
 	req := seam.DispatchRequest{AgentDefinition: definition, History: transcript}
 	a.nextRequestHostBlocks(ctx, revision, cmd, definition, transcript, &req)
 	body := contextplan.Estimate(req)
+	a.logWith("", "").Debug("message: next-request estimate parts", "decision_point", "next_request_estimate", "conversation_id", conversationID,
+		"body_tokens", body, "tool_tokens", tools, "history_entries", len(transcript.Entries), "instructions_bytes", instructionBytes(definition),
+		"keyframe_bytes", len(req.Keyframe), "skills_index_bytes", len(req.SkillsIndex))
 	return seam.ContextRequestEstimate{InputTokens: body + tools, ToolTokens: tools, HistoryEntries: len(transcript.Entries)}, nil
+}
+
+func instructionBytes(definition *seam.StandingAgentDefinition) int {
+	if definition == nil {
+		return 0
+	}
+	return len(provider.ComposeStandingAgentInstructions(definition.EffectiveInstructions()))
 }
