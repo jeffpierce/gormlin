@@ -143,6 +143,7 @@ type Event struct {
 	Kind              EventKind
 	Title             string
 	Address           string
+	PostReached       bool // EventAddress: reached with post data, so a GET would not reproduce it
 	FaviconURL        string
 	FaviconUnreadable bool // the shim could not read CEF's icon list
 	Console           ConsoleMessage
@@ -186,7 +187,7 @@ func decodeEvent(handle Handle, kind int, str string, aux int64) Event {
 	case EventFavicon:
 		ev.FaviconURL, ev.FaviconUnreadable = str, aux == 1
 	case EventAddress:
-		ev.Address = str
+		ev.Address, ev.PostReached = str, aux == 1
 	case EventConsole:
 		source, message := "", str
 		for i, r := range str {

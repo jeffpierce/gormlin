@@ -86,7 +86,7 @@ static void CEF_CALLBACK on_address_change(cef_display_handler_t* self,
   if (frame == NULL || !frame->is_main(frame)) return;
   int h = shim_table_find_by_browser_id(browser->get_identifier(browser));
   if (h == 0) shim_popup_address(browser, url);
-  if (h != 0) shim_emit_event(h, SHIM_EV_ADDRESS, url, 0);
+  if (h != 0) shim_emit_event(h, SHIM_EV_ADDRESS, url, shim_address_entry_has_post_data(browser));
   if (h != 0) shim_native_address_change(h, browser, frame, url);
 }
 

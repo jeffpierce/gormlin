@@ -24,7 +24,7 @@ func tabsToLayout(tabs []seam.BrowserTab, limit int) []layoutfile.Tab {
 		if limit > 0 && len(out) == limit {
 			break
 		}
-		out = append(out, layoutfile.Tab{ID: t.ID, URL: t.URL, Title: t.Title, Pinned: t.Pinned})
+		out = append(out, layoutfile.Tab{ID: t.ID, URL: t.URL, Title: t.Title, Pinned: t.Pinned, RestoreBasis: t.RestoreBasis})
 	}
 	return out
 }
@@ -32,7 +32,7 @@ func tabsToLayout(tabs []seam.BrowserTab, limit int) []layoutfile.Tab {
 func tabsFromLayout(in []layoutfile.Tab) []seam.BrowserTab {
 	out := make([]seam.BrowserTab, 0, len(in))
 	for _, t := range in {
-		out = append(out, seam.BrowserTab{ID: t.ID, URL: t.URL, Title: t.Title, Pinned: t.Pinned})
+		out = append(out, seam.BrowserTab{ID: t.ID, URL: t.URL, Title: t.Title, Pinned: t.Pinned, RestoreBasis: t.RestoreBasis})
 	}
 	return out
 }

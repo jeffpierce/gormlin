@@ -26,6 +26,10 @@ type browserTabState struct {
 	pendingHistoryNavigation           bool
 	lastHistoryAddress                 string
 	openerHandle                       cef.Handle // the tab a page opened this one from
+	// postReached: the current entry was reached with post data, so a GET of URL
+	// would not reproduce it. lastGetURL is the newest address a GET reproduces.
+	postReached bool
+	lastGetURL  string
 }
 
 func (b *browserWiring) activeTabLocked() *browserTabState { return b.tabs[b.activeHandle] }

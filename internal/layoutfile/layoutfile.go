@@ -29,6 +29,10 @@ type Tab struct {
 	URL    string `json:"url"`
 	Title  string `json:"title"`
 	Pinned bool   `json:"pinned,omitempty"`
+	// RestoreBasis says where URL came from: "current" (the page itself),
+	// "last_get" (the tab's last GET-reached page, because the current entry was
+	// reached by POST) or "homepage". Empty in files older than the field.
+	RestoreBasis string `json:"restore_basis,omitempty"`
 }
 
 // Layout is the whole file. Width/Height of zero mean no geometry was saved yet.
