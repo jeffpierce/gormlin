@@ -22,6 +22,7 @@ import { TranscriptMessageActions, type TranscriptBranchRequest } from './Transc
 import { TranscriptWaitingRow } from './TranscriptWaitingRow';
 import type { WaitingReply } from './conversationWaitingReply';
 import { markdownText, transcriptSendAgainSource } from './transcriptSendAgainSource';
+import { TranscriptHandoffCard, isRolloverHandoff } from './TranscriptHandoffCard';
 
 /*
  * Design anchors:
