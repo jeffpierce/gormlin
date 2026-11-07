@@ -40,6 +40,11 @@ void shim_mac_page_receipt(const char* action, int handle, int browser_id,
                            const char* detail);
 void shim_mac_page_receipt_record(const char* action, shim_mac_content_t* r,
                                   const char* detail);
+#ifdef __OBJC__
+#import <AppKit/AppKit.h>
+/* Brings CEF's window bounds and browser view size to the AppKit frame (shim_mac_page_cef_size_darwin.m). */
+void shim_mac_page_cef_bounds_sync(shim_mac_content_t* r, NSRect frame);
+#endif
 
 
 #endif

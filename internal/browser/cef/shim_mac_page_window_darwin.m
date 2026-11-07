@@ -109,6 +109,7 @@ int shim_mac_page_window_sync(shim_mac_content_t* r) {
     [nw setStyleMask:NSWindowStyleMaskBorderless];
   if (!NSEqualRects([nw frame], screen)) [nw setFrame:screen display:NO];
   if (!NSEqualRects([nw frame], screen)) { r->failure = "content_frame_not_stage_rect"; return 0; }
+  shim_mac_page_cef_bounds_sync(r, screen);
   if ([nw isOpaque]) [nw setOpaque:NO];
   if (![[nw backgroundColor] isEqual:[NSColor clearColor]])
     [nw setBackgroundColor:[NSColor clearColor]];
