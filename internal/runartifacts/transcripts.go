@@ -27,7 +27,14 @@ func (s *Store) CaptureRunTranscripts(ctx context.Context, run seam.OpaqueID) er
 			continue
 		}
 		seen[target.ConversationID] = true
-		transcript, loadErr := s.transcripts.LoadTranscript(ctx, target.ConversationID)
+		load := s.transcripts.LoadTranscript
+		// An archived conversation still exists; its retained transcript is exported like a live one.
+		if historical, ok := s.transcripts.(interface {
+			LoadHistoricalTranscript(context.Context, seam.OpaqueID) (seam.Transcript, error)
+		}); ok {
+			load = historical.LoadHistoricalTranscript
+		}
+		transcript, loadErr := load(ctx, target.ConversationID)
 		if loadErr != nil {
 			return loadErr
 		}

@@ -85,3 +85,12 @@ func (s *Store) ReadConversationCoordinate(ctx context.Context, id seam.OpaqueID
 	}
 	return readCoordinate(ctx, id)
 }
+
+// ReadHistoricalConversationCoordinate is ReadConversationCoordinate that also resolves an archived
+// conversation, for retained records (a Jobs run's parent) that must keep resolving after an archive.
+func (s *Store) ReadHistoricalConversationCoordinate(ctx context.Context, id seam.OpaqueID) (seam.ConversationCoordinate, error) {
+	if !boundedIdentity(string(id), 512) {
+		return seam.ConversationCoordinate{}, admissionProtocol("coordinate_identity", "The conversation identity is invalid.")
+	}
+	return readHistoricalCoordinate(ctx, id)
+}
