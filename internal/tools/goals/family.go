@@ -16,6 +16,7 @@ import (
 )
 
 const FamilyName = "goals"
+
 // schema is the tool input schema; the budget basis enum is filled from the one
 // list of selectable bases.
 var schema = strings.Replace(schemaTemplate, "%BASES%", basisEnumJSON(), 1)
