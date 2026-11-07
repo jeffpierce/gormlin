@@ -1,7 +1,6 @@
 import { type FocusEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactElement, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { BrowserControlAction, BrowserControlOptions } from './browserSchemas';
-import type { BrowserViewState } from './browserControl';
-import type { BrowserAskTarget, BrowserAnswerState } from './useBrowserAnswer';
+import type { BrowserAskTarget } from './useBrowserAnswer';
 import { ADDRESS_SCHEME, BrowserOneFieldSuggestions, intentLabel, navigateURL, nextIntent, searchURL, type BrowserIntent, type BrowserOneFieldSuggestion } from './BrowserOneField';
 import { BrowserTrail } from './BrowserTrail';
 import { BrowserAnswerPage } from './BrowserAnswerPage';
@@ -26,21 +25,9 @@ import { buildTabItems } from './browserTabItems';
 import { BrowserNewTabButtons } from './BrowserNewTabButtons';
 import { BrowserSecureBadge, BrowserSecureNotice, BrowserSecureStatusLine } from './BrowserSecureStatusLine';
 import { reportFocusAfterSubmit } from './browserFocusReceipt';
+import type { BrowserChromeProps } from './BrowserChromeProps';
 import './BrowserChrome.css';
-
-export interface BrowserChromeProps {
-  readonly state: BrowserViewState; readonly draft: string; readonly onDraftChange: (value: string) => void;
-  readonly searchURLPrefix: string | null;
-  readonly onEditingChange?: (editing: boolean) => void;
-  readonly onSubmit: (event: FormEvent<HTMLFormElement>) => void;
-  readonly onAction: (action: BrowserControlAction, url?: string, options?: BrowserControlOptions) => void;
-  readonly navigationDisabled: boolean; readonly navigationBusy: boolean; readonly busyActions: ReadonlySet<BrowserControlAction>;
-  readonly onAsk?: (prompt: string, observedURL: string, conversationId?: string) => string | null;
-  readonly askTargets?: readonly BrowserAskTarget[]; readonly askTargetId?: string | null;
-  readonly answer?: BrowserAnswerState | null;
-  readonly trailCollapsed: boolean; readonly trailWidth: number; readonly trailMaxWidth: number;
-  readonly onToggleTrail: () => void; readonly onTrailWidthChange: (width: number) => void; readonly onTrailWidthCommit: (width: number) => void;
-}
+export type { BrowserChromeProps };
 
 function isHTTPS(url?: string): boolean { return url?.startsWith('https://') === true; }
 
