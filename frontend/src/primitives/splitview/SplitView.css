@@ -179,3 +179,12 @@
     box-shadow: none;
   }
 }
+
+/* The visible divider stays thin (its width is layout math), but the grab area
+ * reaches 5px into each pane (18px in all) so a drag that is a little off still
+ * moves the split instead of selecting text. While dragging nothing selects. */
+.split-view__divider { position: relative; z-index: 2; }
+.split-view__divider::before { content: ''; position: absolute; inset-block: 0; inset-inline: -5px; }
+.split-view[data-split-layout='stacked'] .split-view__divider::before { inset-block: -5px; inset-inline: 0; }
+.split-view:has(.split-view__divider--dragging) { user-select: none; cursor: col-resize; }
+.split-view[data-split-layout='stacked']:has(.split-view__divider--dragging) { cursor: row-resize; }
