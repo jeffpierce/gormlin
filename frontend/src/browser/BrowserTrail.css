@@ -50,3 +50,12 @@
 .browser-trail__hide { margin-inline-start: 0; }
 .browser-trail__list:focus { outline: none; }
 @media (hover: none) { .browser-trail__remove { opacity: 1; } }
+
+/* Narrow surface (< 660px): the trail and a usable page cannot share the width, so
+ * an opened trail takes the whole surface (useBrowserTrailLayout sets its width) and
+ * the page column behind it is hidden, which also keeps it out of the tab order.
+ * "Hide history" brings the page back. */
+@container browser-surface (max-width: 659px) {
+  .browser-trail__resize { display: none; }
+  .browser-surface:has(.browser-trail:not(.browser-trail--collapsed)) :is(.browser-chrome__main, .browser-surface__owner, .browser-surface__request-status, .browser-surface__status, .browser-surface__evidence, .browser-surface__host, .browser-answer-page) { visibility: hidden; overflow: hidden; }
+}

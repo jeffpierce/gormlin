@@ -126,3 +126,7 @@
 .adminView .setup__question h2 { margin: 0 0 6px; font-size: var(--font-size-15); font-weight: var(--font-weight-semibold); line-height: var(--line-height-heading-tight); }
 .adminView .setup__question > p { margin: 0 0 8px; font-size: var(--font-size-13); }
 .adminView .adminView__nav .adminView__navButton:focus-visible { outline-offset: -3px; box-shadow: none; }
+
+/* A narrow Admin gives the settings column more of the width: the section rail
+ * shrinks (labels ellipsize, the full label is its tooltip). */
+@container stage-panel (max-width: 600px) { .adminView__rail { width: 160px; flex-basis: 160px; } .adminView__search { padding-inline: 8px; } .adminView__searchBox { gap: 6px; padding-inline: 8px; } .adminView__searchBox input { text-overflow: ellipsis; } .adminView__navButton { padding-right: 8px; gap: 6px; } }

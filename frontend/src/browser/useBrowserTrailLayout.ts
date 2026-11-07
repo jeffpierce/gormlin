@@ -7,6 +7,9 @@ const COLLAPSE_BELOW = 980;
 // Four 44px navigation targets plus gaps, the address control, bookmark,
 // menu and toolbar padding need more room than a 180px page remnant.
 const MIN_PAGE_WIDTH = 480;
+// Below this surface width the trail and a usable page cannot sit side by side: an
+// unsaved layout starts collapsed, and an open trail takes the whole surface.
+const NARROW_BELOW = MIN_WIDTH + MIN_PAGE_WIDTH;
 
 interface SavedLayout { readonly collapsed: boolean; readonly width: number }
 
@@ -61,7 +64,7 @@ export function useBrowserTrailLayout(defaultCollapsed?: boolean, defaultWidth?:
     if (saved.current !== null || surfaceWidth <= 0) return;
     // Defaults seed a layout with no saved operator choice. A default read
     // arriving after mount must never overwrite that saved choice.
-    setCollapsedState(defaultCollapsed ?? surfaceWidth < COLLAPSE_BELOW);
+    setCollapsedState(surfaceWidth < NARROW_BELOW ? true : defaultCollapsed ?? surfaceWidth < COLLAPSE_BELOW);
   }, [defaultCollapsed, surfaceWidth]);
   useEffect(() => {
     if (saved.current !== null || defaultWidth === null || defaultWidth === undefined) return;
@@ -83,7 +86,8 @@ export function useBrowserTrailLayout(defaultCollapsed?: boolean, defaultWidth?:
     saved.current = { collapsed, width: bounded };
   }, [collapsed, maxWidth]);
 
-  return { surfaceRef, collapsed, width: Math.min(width, maxWidth), maxWidth, setCollapsed, setWidth, commitWidth };
+  const narrow = surfaceWidth > 0 && surfaceWidth < NARROW_BELOW;
+  return { surfaceRef, collapsed, width: narrow ? surfaceWidth : Math.min(width, maxWidth), maxWidth, setCollapsed, setWidth, commitWidth };
 }
 
 export default useBrowserTrailLayout;

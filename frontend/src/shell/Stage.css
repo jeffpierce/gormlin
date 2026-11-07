@@ -282,3 +282,12 @@
 .stage-tab-bar__density { margin-inline-start: auto; padding-inline: 10px; color: var(--color-compact-text); font: var(--font-size-11) var(--font-mono); white-space: nowrap; }
 
 .layout[data-shell-mode='compact'][data-density='compact'] .stage-tab-bar[data-variant='surface'] .stage-tab__label { line-height: normal; }
+
+/* Narrow windows (always the compact shell): only the selected surface tab keeps its
+ * word; the others show their glyph (name stays accessible and is the tooltip) so the
+ * board's layout controls and Goals fit beside the tabs down to 480px. */
+@media (max-width: 640px) {
+  .stage-tab-bar[data-variant='surface'] .stage-tab[aria-selected='false'] .stage-tab__label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .stage-tab-bar[data-variant='surface'] .stage-tab { padding-inline: 10px; }
+}
+@media (max-width: 560px) { .stage-tab-bar__density { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); } }
