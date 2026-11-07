@@ -38,29 +38,18 @@ func readCoordinate(ctx context.Context, id seam.OpaqueID) (seam.ConversationCoo
 // runs and other retained records name. A conversation in neither folder is still missing.
 func readHistoricalCoordinate(ctx context.Context, id seam.OpaqueID) (seam.ConversationCoordinate, error) {
 	c, err := readCoordinate(ctx, id)
-	var typed seam.TypedError
-	if err == nil || !errors.As(err, &typed) || typed.Code != seam.CodeConversationMissing {
-		return c, err
+	files := func() (*TranscriptFiles, error) {
+		f, _, ferr := transcriptFilesForAuthority(ctx, hub.boundHomes())
+		return f, ferr
 	}
-	l := hub.boundHomes()
-	files, _, ferr := transcriptFilesForAuthority(ctx, l)
-	if ferr != nil {
-		return c, err
-	}
-	view, verr := files.archiveView()
-	if verr != nil {
-		return c, err
-	}
-	headID, generation, standingAgentID, lerr := loadCoordinateFrom(ctx, view, string(id))
-	var missing *NotFoundError
-	if errors.As(lerr, &missing) {
-		return c, err
-	}
-	if lerr != nil {
-		return c, lerr
-	}
-	return seam.ConversationCoordinate{ConversationID: id, StandingAgentID: seam.OpaqueID(standingAgentID),
-		HeadID: seam.OpaqueID(headID), Generation: int(generation)}, nil
+	return fromArchive(c, err, files, func(view *TranscriptFiles) (seam.ConversationCoordinate, error) {
+		headID, generation, standingAgentID, lerr := loadCoordinateFrom(ctx, view, string(id))
+		if lerr != nil {
+			return seam.ConversationCoordinate{}, lerr
+		}
+		return seam.ConversationCoordinate{ConversationID: id, StandingAgentID: seam.OpaqueID(standingAgentID),
+			HeadID: seam.OpaqueID(headID), Generation: int(generation)}, nil
+	})
 }
 
 func standingRouteOf(ctx context.Context, key string) (seam.StandingRoute, error) {

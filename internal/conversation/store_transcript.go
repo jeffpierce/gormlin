@@ -6,7 +6,6 @@ package conversation
 
 import (
 	"context"
-	"errors"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -37,26 +36,12 @@ func (s *Store) LoadTranscript(ctx context.Context, conversationID seam.OpaqueID
 // (a Jobs run's transcript evidence) that must keep working after the operator archives the conversation.
 func (s *Store) LoadHistoricalTranscript(ctx context.Context, conversationID seam.OpaqueID) (seam.Transcript, error) {
 	out, err := s.LoadTranscript(ctx, conversationID)
-	var missing *NotFoundError
-	var typed seam.TypedError
-	if err == nil || !(errors.As(err, &missing) || (errors.As(err, &typed) && typed.Code == seam.CodeConversationMissing)) {
-		return out, err
-	}
-	files, ferr := settledFiles(s.transcriptFiles)
-	if ferr != nil {
-		return out, err
-	}
-	view, verr := files.archiveView()
-	if verr != nil {
-		return out, err
-	}
-	t, lerr := loadTranscriptWithFiles(ctx, string(conversationID), view)
-	if lerr != nil {
-		var stillMissing *NotFoundError
-		if errors.As(lerr, &stillMissing) {
-			return out, err
+	files := func() (*TranscriptFiles, error) { return settledFiles(s.transcriptFiles) }
+	return fromArchive(out, err, files, func(view *TranscriptFiles) (seam.Transcript, error) {
+		t, lerr := loadTranscriptWithFiles(ctx, string(conversationID), view)
+		if lerr != nil {
+			return seam.Transcript{}, lerr
 		}
-		return out, lerr
-	}
-	return transcriptToSeam(t)
+		return transcriptToSeam(t)
+	})
 }
