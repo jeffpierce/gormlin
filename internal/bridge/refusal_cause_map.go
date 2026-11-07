@@ -27,6 +27,7 @@ var refusalByCode = map[seam.Code]seam.RefusalCause{
 	seam.CodeRequestLimit:          seam.RefusalQueueFull,
 	seam.CodeDispatchJournalFailed: seam.RefusalDependencyUnavailable,
 	seam.CodeConversationBusy:      seam.RefusalBusy,
+	seam.CodeConversationCurrent:   seam.RefusalRevisionConflict,
 
 	// Identity and ordering. A stale caller generation and a lost commit race
 	// are distinct refusals and stay distinct here.
