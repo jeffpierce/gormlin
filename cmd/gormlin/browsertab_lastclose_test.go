@@ -1,0 +1,33 @@
+package main
+
+import (
+	"io"
+	"log/slog"
+	"testing"
+
+	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
+)
+
+// Closing the only tab keeps its native child for Home, but the closed page
+// must still be in the reopen history, and the child that stays is a new tab.
+func TestLastTabCloseIsRecordedForReopen(t *testing.T) {
+	only := &browserTabState{ID: "only", Handle: cef.Handle(7), URL: "https://result.test/post", Title: "Result", Pinned: true,
+		postReached: true, lastGetURL: "https://form.test/"}
+	b := &browserWiring{
+		log:          slog.New(slog.NewTextHandler(io.Discard, nil)),
+		tabs:         map[cef.Handle]*browserTabState{only.Handle: only},
+		tabOrder:     []cef.Handle{only.Handle},
+		activeHandle: only.Handle, activeTabID: only.ID, attached: true,
+	}
+	snapshot := *only
+	b.recordLastTabClosed(only.Handle, snapshot, only.ID)
+	if len(b.closedTabs) != 1 || b.closedTabs[0].ID != "only" || !b.closedTabs[0].Pinned {
+		t.Fatalf("closed tab not recorded: %+v", b.closedTabs)
+	}
+	if url, basis, _ := b.closedTabs[0].replayTarget(""); url != "https://form.test/" || basis != replayLastGet {
+		t.Fatalf("reopen target = %q (%s), want the last GET url", url, basis)
+	}
+	if only.ID == "only" || b.activeTabID != only.ID || only.Pinned || only.postReached || only.lastGetURL != "" {
+		t.Fatalf("remaining tab is not a fresh tab: id=%q active=%q pinned=%v", only.ID, b.activeTabID, only.Pinned)
+	}
+}

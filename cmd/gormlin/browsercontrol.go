@@ -94,7 +94,7 @@ func (b *browserWiring) BrowserControl(ctx context.Context, cmd bridge.BrowserCo
 	ctx = withBrowserTarget(cef.WithInputGuard(ctx, b.ownership.HumanGuard(owner.Revision)), binding)
 	switch cmd.Action {
 	case bridge.BrowserActionNewTab, bridge.BrowserActionNewSecureTab:
-		_, err := b.createTabWith(ctx, cmd.URL, false, tabCreateOptions{secure: cmd.Action == bridge.BrowserActionNewSecureTab})
+		_, err := b.createTabWith(ctx, b.newTabURL(cmd.URL, "control_"+string(cmd.Action), true), false, tabCreateOptions{secure: cmd.Action == bridge.BrowserActionNewSecureTab})
 		if err != nil {
 			result.Outcome, result.ErrorCode, result.Error = "rejected", "tab_create_failed", err.Error()
 			b.logNewTabRefused(result.ErrorCode, err.Error())
