@@ -3,6 +3,7 @@ import type { HostClient } from '../bridge/client';
 import type { ProviderTopology } from '../bridge/generated/providers.gen';
 import { AUTO_POOL_ID, autoRouteChoice, poolRouteChoice } from '../bridge/routeModelChoiceClient';
 import { subscribeRouteModelInventory } from '../bridge/routeModelInventoryEvents';
+import { modelDisplayName } from './modelDisplayName';
 import type { RouteAutoView, RouteDeciderStatus } from '../bridge/routePoolsClient';
 import type { ComposerModelOption, ComposerModelRowAction } from './composerModelOptionTypes';
 import { autoPickerKey } from './modelPickerOrder';
@@ -69,7 +70,7 @@ function downloadAction(decider: RouteDeciderStatus, start: () => void): Compose
 }
 
 function levelText(view: RouteAutoView): string {
-  return view.pool.members.map((member) => `${member.level ?? '?'} ${member.route_model.vendor_model_id}`).join(' · ');
+  return view.pool.members.map((member) => `${member.level ?? '?'} ${modelDisplayName(member.route_model.vendor_model_id)}`).join(' · ');
 }
 
 function autoOption(base: AutoBase | null, read: AutoRead | undefined, view: ProviderTopology | null, download: () => void, downloadError: string): ComposerModelOption {
@@ -94,8 +95,9 @@ function autoOption(base: AutoBase | null, read: AutoRead | undefined, view: Pro
       rowAction: downloadAction(auto.decider, download) };
   }
   const poolEffort = auto.pool.members.map((member) => member.effort ?? '');
-  const why = auto.decider.selection_why ? `${auto.decider.selection_why} ` : '';
-  return { ...row, poolEffort, modelNote: `Chooses a model for each message: a level (0 to 3) is decided, then the cheapest model at or above it runs, cache counted. Levels: ${levelText(auto)}. Decision model: ${auto.decider.model}. ${why}${residencyText(auto.decider)}` };
+  // The host's sentence names the decision model and why it is the active one; without it, name the model here.
+  const decision = auto.decider.selection_why ? `${auto.decider.selection_why} ` : `Decision model: ${auto.decider.model}. `;
+  return { ...row, poolEffort, modelNote: `Chooses a model for each message: a level (0 to 3) is decided, then the cheapest model at or above it runs, cache counted. Levels: ${levelText(auto)}. ${decision}${residencyText(auto.decider)}` };
 }
 
 /** The chat menu's Auto rows, one per account route (autoBases). The host builds each (routing.Pools.Auto) from that

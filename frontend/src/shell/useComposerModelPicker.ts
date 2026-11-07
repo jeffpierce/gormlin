@@ -3,6 +3,7 @@ import type { HostClient } from '../bridge/client';
 import type { ProviderTopologyObservation } from '../admin/providerTopologyObservation';
 import { AUTO_POOL_ID, poolRouteChoice } from '../bridge/routeModelChoiceClient';
 import { ROUTE_POOLS_CHANGED, type RoutePool } from '../bridge/routePoolsClient';
+import { modelDisplayName } from './modelDisplayName';
 import type { RouteModelChoice } from './routeModelChoice';
 import type { ComposerModelOption } from './composerModelOptionTypes';
 import { autoBases, useAutoRouteOptions, type AutoBase } from './useAutoRouteOptions';
@@ -12,7 +13,7 @@ export const poolOptionKey = (poolId: string) => `pool:${poolId}`;
 
 /** A pool as a model-menu row. Selecting it stores a pool reference where a model would go. */
 export function poolModelOption(pool: RoutePool): ComposerModelOption {
-  const members = pool.members.map((member) => `${member.level ?? '?'} ${member.route_model.vendor_model_id}`).join(' · ');
+  const members = pool.members.map((member) => `${member.level ?? '?'} ${modelDisplayName(member.route_model.vendor_model_id)}`).join(' · ');
   return { key: poolOptionKey(pool.pool_id), accountId: 'route-pools', shortname: 'Pool', routeId: 'route-pools',
     routeLabel: 'Route pools', modelId: pool.name, label: pool.name, mode: 'ordinary', routeModel: poolRouteChoice(pool.pool_id),
     modelNote: `Picks a level per message: ${members}`, poolEffort: pool.members.map((member) => member.effort ?? '') };
