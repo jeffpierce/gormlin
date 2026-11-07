@@ -29,7 +29,8 @@ func (s *Store) ReadDAGGoalSource(ctx context.Context, id seam.DAGWorkerIdentity
 	out = seam.DAGGoalSource{RunID: target.RunID, TaskID: target.TaskID, AttemptID: target.AttemptID,
 		WorkOriginID: target.WorkOriginID, OperationID: target.OperationID, PrincipalID: target.PrincipalID,
 		CallerOperationID: seam.OpaqueID(caller), CallerToolCallID: seam.OpaqueID(callerTool),
-		ParentConversationID: seam.OpaqueID(parentConversation), ParentStandingAgentID: seam.OpaqueID(parentStanding)}
+		ParentConversationID: seam.OpaqueID(parentConversation), ParentStandingAgentID: seam.OpaqueID(parentStanding),
+		RunGoalID: run.GoalID, RunGoalRevision: run.GoalRevision}
 	return out, nil
 }
 
