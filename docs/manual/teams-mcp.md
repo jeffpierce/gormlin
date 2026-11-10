@@ -1,13 +1,15 @@
-# Microsoft Teams in Gormlin (read-only, over MCP)
+# Microsoft 365 in Gormlin (over MCP)
 
-Gormlin reads your Teams chats, teams and channels through a pinned release of
+Gormlin works with your Microsoft 365 work account (mail, calendar, files, Teams
+and the rest of the suite, reading and writing) through a pinned release of
 the open-source [ms-365-mcp-server](https://github.com/Softeria/ms-365-mcp-server)
 (MIT, version 0.179.1). Gormlin runs it as an ordinary sandboxed stdio MCP
-server named `teams` with `--org-mode --read-only` and only the read tools for
-chats, chat messages, teams, channels and channel messages. Built-in Teams
-tools replace this after 1.0.
+server named `ms365` with `--org-mode`, which serves the server's whole
+work-account tool set. Nothing is filtered out and nothing is read-only: an
+agent with this server can send mail and Teams messages and change calendar
+entries and files as you.
 
-Agents see only the 14 read tools. The server's own account tools are hidden from them, so an agent cannot sign you in or out. Signing in and out happens only in Admin, under Integrations, Microsoft Teams. The six account tools (login, logout, verify-login, list-accounts, select-account and remove-account) are dropped from the catalog by the server's `hidden_tools` setting, and a call to one is refused with `tool_hidden`. Admin shows the server with 14 tools.
+The server's own account tools are hidden from agents, so an agent cannot sign you in or out. Signing in and out happens only in Admin, under Integrations, Microsoft 365. The six account tools (login, logout, verify-login, list-accounts, select-account and remove-account) are dropped from the catalog by the server's `hidden_tools` setting, and a call to one is refused with `tool_hidden`.
 
 ## What you need
 
@@ -28,12 +30,12 @@ Graph permissions, one admin consent, then access limited to an Entra group.
    Under Advanced settings set **Allow public client flows** to **Yes**. There is
    no client secret.
 3. **API permissions**, **Add a permission**, **Microsoft Graph**, **Delegated
-   permissions**. The exact list is shown in Admin under Integrations, Microsoft
-   Teams (it is what the pinned server requests with the read tools enabled):
-   `Channel.ReadBasic.All`, `ChannelMessage.Read.All`, `Chat.ReadBasic`,
-   `ChatMember.Read`, `ChatMessage.Read`, `Team.ReadBasic.All` and `User.Read`
-   (plus the default `offline_access`). Then **Grant admin consent for
-   your tenant**.
+   permissions**. Add every permission listed in Admin under Integrations,
+   Microsoft 365: that list is read from the pinned server itself, so it is
+   exactly what the sign-in will ask for (mail, calendar, files, Teams and
+   more, with write permissions). Then **Grant admin consent for your
+   tenant**. A tenant that consented only to the earlier Teams read
+   permissions must consent again.
 4. **Enterprise applications**, Gormlin, **Properties**: set **Assignment
    required** to **Yes**. Then **Users and groups**: assign the same Entra group
    that the ChatGPT Teams connector uses. Only members can sign in.
@@ -42,7 +44,7 @@ Graph permissions, one admin consent, then access limited to an Entra group.
 
 ## In Gormlin
 
-1. Admin, Integrations, **Microsoft Teams (read-only)**. Paste the client ID and
+1. Admin, Integrations, **Microsoft 365**. Paste the client ID and
    the tenant ID (a GUID, a verified domain, or `organizations`).
 2. **Install and configure**. Gormlin runs `npm ci --ignore-scripts` from an
    embedded lockfile (every package's sha512 is verified), saves the `teams`

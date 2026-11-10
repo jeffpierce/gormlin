@@ -22,7 +22,7 @@ export function Ms365TeamsPanel({ client }: { readonly client: HostClient }) {
     setStatus(next);
     if (!filled.current && next.client_id) { filled.current = true; setClientId(next.client_id); setTenantId(next.tenant_id); }
   };
-  const fail = (cause: unknown) => { if (mounted.current) setError(adminErrorText(cause, 'Teams MCP operation failed.')); };
+  const fail = (cause: unknown) => { if (mounted.current) setError(adminErrorText(cause, 'Microsoft 365 MCP operation failed.')); };
   const refresh = async () => { try { const next = await client.ms365Status(); if (mounted.current) adopt(next); } catch (cause) { fail(cause); } };
   useEffect(() => { mounted.current = true; void refresh(); return () => { mounted.current = false; }; }, [client]);
   useEffect(() => {
@@ -44,25 +44,25 @@ export function Ms365TeamsPanel({ client }: { readonly client: HostClient }) {
     const next = await client.ms365Action({ action: 'configure', client_id: clientId.trim(), tenant_id: tenantId.trim() });
     adopt(next);
     await saveServer(next.server);
-    setNote('Installed and saved as the "teams" MCP server. Sign in next.');
+    setNote('Installed and saved as the "ms365" MCP server. Sign in next.');
   });
   const act = (action: 'sign_in' | 'sign_out' | 'verify', label: string) => run(label, async () => {
     const next = await client.ms365Action({ action });
     adopt(next);
-    if (action === 'verify' && next.state === 'signed_in') { await client.mcpControl({ action: 'reconnect', server_name: 'teams' }); }
+    if (action === 'verify' && next.state === 'signed_in') { await client.mcpControl({ action: 'reconnect', server_name: 'ms365' }); }
     setNote(action === 'sign_in' ? 'Your system browser opens for the Microsoft sign-in; finish it there.' : null);
   });
   const state = status?.state ?? 'not_installed';
   const ready = Boolean(status?.installed && status.client_id);
   const scopes = [...(status?.scopes ?? []), ...GRAPH_EXTRA];
   return <section className="mcpServers" aria-labelledby="ms365-heading">
-    <header><h2 id="ms365-heading">Microsoft Teams (read-only)</h2>
-      <p>Runs a pinned release of the open-source ms-365-mcp-server as a sandboxed MCP server named "teams", limited to reading chats, teams and channels. You sign in once in your system browser. The server keeps its own encrypted token cache next to the Gormlin data folder; Gormlin never reads or logs tokens.</p></header>
+    <header><h2 id="ms365-heading">Microsoft 365</h2>
+      <p>Runs a pinned release of the open-source ms-365-mcp-server as a sandboxed MCP server named "ms365" with its whole work-account tool set: mail, calendar, files, Teams and the rest of Microsoft 365, reading and writing. You sign in once in your system browser. The server keeps its own encrypted token cache next to the Gormlin data folder; Gormlin never reads or logs tokens.</p></header>
     <details><summary>Tenant admin checklist (one time)</summary>
       <ol className="mcpServers__help">
         <li>Microsoft Entra admin center, App registrations, New registration: name it Gormlin, accounts in this organizational directory only.</li>
         <li>Authentication, Add a platform, Mobile and desktop applications: add the redirect URI http://localhost, and turn on Allow public client flows.</li>
-        <li>API permissions, Microsoft Graph, Delegated permissions: {scopes.join(', ')}. Then Grant admin consent for the tenant. Read-only: nothing here sends or changes anything.</li>
+        <li>API permissions, Microsoft Graph, Delegated permissions: {scopes.join(', ')}. Then Grant admin consent for the tenant. These permissions let your agents read and change mail, calendar, files and Teams messages as you.</li>
         <li>Enterprise applications, Gormlin, Properties: set Assignment required to Yes. Users and groups: assign the same Entra group that the ChatGPT Teams connector uses.</li>
         <li>Copy the Application (client) ID and the Directory (tenant) ID into the fields below. Neither is a secret.</li>
       </ol></details>

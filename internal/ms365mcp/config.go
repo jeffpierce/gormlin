@@ -7,13 +7,16 @@ import (
 )
 
 // ServerName is the stable MCP server name the preset uses.
-const ServerName = "teams"
+const ServerName = "ms365"
 
 // scopeArgs are the flags that decide which Graph scopes the server asks for.
+// The server runs with its whole work-account tool set, read and write: mail,
+// calendar, files, Teams and the rest (Jeff, 2026-11-10: "we use the whole M365
+// suite"; it was cut to 14 read-only Teams tools, which nobody asked for).
 // User.Read is added because the server's sign-in check reads /me.
 // Sign-in must use the same ones as the running server so the cache matches.
 func scopeArgs() []string {
-	return []string{"--org-mode", "--read-only", "--enabled-tools", ToolsRegex, "--extra-scopes", "User.Read"}
+	return []string{"--org-mode", "--extra-scopes", "User.Read"}
 }
 
 // serverEnv is the non-secret environment of both the running server and the
@@ -45,7 +48,7 @@ func (l Layout) ServerConfig(s Settings) (seam.MCPServerConfig, error) {
 		return seam.MCPServerConfig{}, err
 	}
 	return seam.MCPServerConfig{
-		Name: ServerName, Enabled: true, ReadOnly: true, Transport: seam.MCPTransportStdio,
+		Name: ServerName, Enabled: true, Transport: seam.MCPTransportStdio,
 		Command: node, Arguments: append([]string{l.Entry()}, scopeArgs()...),
 		WorkingDirectory: l.Root, Environment: l.serverEnv(s), HiddenTools: accountTools,
 	}, nil

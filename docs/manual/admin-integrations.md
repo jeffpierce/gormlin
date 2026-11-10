@@ -84,9 +84,9 @@ Each saved server shows its runtime state (enabled or disabled, generation, when
 
 Which tools an agent may call, and whether it must ask first, is set by permission rules (see [Tools and Security](admin-tools.md#security)).
 
-## Microsoft Teams (read-only)
+## Microsoft 365
 
-A read-only Microsoft Teams connection runs as a sandboxed MCP server named "teams". Setup, sign-in, and the checklist your Microsoft 365 tenant administrator must complete are in [Microsoft Teams in Gormlin](teams-mcp.md).
+A Microsoft 365 connection (mail, calendar, files, Teams and the rest of the suite, reading and writing) runs as a sandboxed MCP server named "ms365". Setup, sign-in, and the checklist your Microsoft 365 tenant administrator must complete are in [Microsoft Teams in Gormlin](teams-mcp.md).
 
 ## Discord operator DM
 

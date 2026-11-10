@@ -19,7 +19,3 @@ var lockPackageJSON []byte
 
 //go:embed lock/package-lock.json
 var lockFile []byte
-
-// ToolsRegex enables only the read tools for chats, teams and channels. The
-// server's --read-only flag stays on as the second gate.
-const ToolsRegex = "^(list-chats|get-chat|list-chat-messages|get-chat-message|list-chat-members|list-chat-message-replies|list-joined-teams|get-team|list-team-channels|get-team-channel|list-channel-messages|get-channel-message|list-channel-message-replies|parse-teams-url)$"
