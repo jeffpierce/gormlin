@@ -79,12 +79,15 @@ export function useConversationControllers(options: UseConversationControllersOp
     tabs: [], active_tab_id: '', history: [], history_status: null, history_error: '', bookmarks: [], answers: [],
   }, options.announce);
   const openMutation = tabs.openMutation;
-  const create = useCallback(async (title?: string) => {
-    if (route === null) return;
+  const create = useCallback(async (title?: string): Promise<string | undefined> => {
+    if (route === null) return undefined;
     const mutation = await client.conversationNew({ standing_route_id: route.standing_route_id,
       ...(title === undefined ? {} : { title }) });
     setRoute(mutation.standing_route); await openMutation(mutation, title ?? 'New conversation'); await refresh();
+    return mutation.conversation.conversation_id;
   }, [client, openMutation, refresh, route]);
+  // The model picker's callback is memoized; it reaches the current create through this ref, not a stale one.
+  const createRef = useRef(create); createRef.current = create;
   const createForAgent = useCallback(async (definition: StandingAgentDefinition, commandId?: string) => {
     const mutation = await client.agentConversationNew({ standing_agent_id: definition.standing_agent_id,
       command_id: commandId });
@@ -160,7 +163,7 @@ export function useConversationControllers(options: UseConversationControllersOp
     await run;
   }, [client, current, mutate, write]);
   const setDraft = useCallback((draft: string) => { if (activeID.current !== null) mutate(activeID.current, (item) => ({ ...item, draft })); }, [mutate]);
-  const { selectRouteModel, setConversationEffort } = useConversationModelChoiceMutations(client, current, activeID, mutate, announceRef, () => create());
+  const { selectRouteModel, setConversationEffort } = useConversationModelChoiceMutations(client, current, activeID, mutate, announceRef, () => createRef.current());
   const refreshTranscript = useCallback(async (requestedID?: string) => {
     const refreshID = requestedID ?? activeID.current;
     if (refreshID !== null && refreshID !== undefined) { const id = refreshID;

@@ -11,7 +11,7 @@ type AnnounceRef = MutableRefObject<((level: 'polite' | 'assertive', text: strin
 
 /** Route and effort preferences share the conversation model-choice host readback. */
 export function useConversationModelChoiceMutations(client: HostClient, current: ConversationRef, activeID: MutableRefObject<string | null>, mutate: Mutate, announceRef: AnnounceRef,
-  startConversation: () => Promise<void>) {
+  startConversation: () => Promise<string | undefined>) {
   const tails = useRef(new Map<string, Promise<void>>());
   const enqueue = useCallback(<T,>(id: string, action: () => Promise<T>): Promise<T> => {
     const previous = tails.current.get(id) ?? Promise.resolve();
@@ -26,8 +26,12 @@ export function useConversationModelChoiceMutations(client: HostClient, current:
   const selectRouteModel = useCallback(async (choice: RouteModelChoice): Promise<string | null> => {
     // With no conversation open, picking a model starts one and the choice lands on it (Jeff,
     // 2026-11-10: it was refused with "open or start a conversation and choose again").
-    if (activeID.current === null) await startConversation().catch(() => undefined);
-    const id = activeID.current;
+    let id: string | null = activeID.current;
+    if (id === null) {
+      id = (await startConversation().catch(() => undefined)) ?? activeID.current;
+      // The new conversation's controller arrives with the next render: wait for it, at most 3 s.
+      for (let tries = 0; id !== null && current.current[id]?.attachment == null && tries < 30; tries++) await new Promise((resolve) => window.setTimeout(resolve, 100));
+    }
     const item = id === null ? undefined : current.current[id];
     const refused = (text: string, cause: string, conversationId: string | null) => {
       announceRef.current?.('assertive', text);
