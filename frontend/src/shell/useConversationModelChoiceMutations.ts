@@ -10,7 +10,8 @@ type Mutate = (id: string, update: (item: ConversationController) => Conversatio
 type AnnounceRef = MutableRefObject<((level: 'polite' | 'assertive', text: string) => void) | undefined>;
 
 /** Route and effort preferences share the conversation model-choice host readback. */
-export function useConversationModelChoiceMutations(client: HostClient, current: ConversationRef, activeID: MutableRefObject<string | null>, mutate: Mutate, announceRef: AnnounceRef) {
+export function useConversationModelChoiceMutations(client: HostClient, current: ConversationRef, activeID: MutableRefObject<string | null>, mutate: Mutate, announceRef: AnnounceRef,
+  startConversation: () => Promise<void>) {
   const tails = useRef(new Map<string, Promise<void>>());
   const enqueue = useCallback(<T,>(id: string, action: () => Promise<T>): Promise<T> => {
     const previous = tails.current.get(id) ?? Promise.resolve();
@@ -22,7 +23,10 @@ export function useConversationModelChoiceMutations(client: HostClient, current:
   }, []);
 
   // Resolves to the refusal text for the picker's notice (null once saved, or once the operator moved to another conversation).
-  const selectRouteModel = useCallback((choice: RouteModelChoice): Promise<string | null> => {
+  const selectRouteModel = useCallback(async (choice: RouteModelChoice): Promise<string | null> => {
+    // With no conversation open, picking a model starts one and the choice lands on it (Jeff,
+    // 2026-11-10: it was refused with "open or start a conversation and choose again").
+    if (activeID.current === null) await startConversation().catch(() => undefined);
     const id = activeID.current;
     const item = id === null ? undefined : current.current[id];
     const refused = (text: string, cause: string, conversationId: string | null) => {
@@ -31,8 +35,8 @@ export function useConversationModelChoiceMutations(client: HostClient, current:
         surface: 'chat', ...(conversationId ? { conversation_id: conversationId } : {}), cause }).catch(() => undefined);
       return activeID.current === conversationId ? text : null;
     };
-    if (id === null) return Promise.resolve(refused('No conversation is open, so the model was not changed. Open or start a conversation and choose again.', 'no_active_conversation', id));
-    if (item?.attachment == null) return Promise.resolve(refused('This conversation is not attached to Chat yet, so the model was not changed. Open it in Chat and choose again.', 'conversation_detached', id));
+    if (id === null) return refused('A new conversation could not be started, so the model was not changed.', 'no_active_conversation', id);
+    if (item?.attachment == null) return refused('This conversation is not attached to Chat yet, so the model was not changed. Open it in Chat and choose again.', 'conversation_detached', id);
     const attachment = item.attachment;
     mutate(id, markModelChoiceEditing);
     return enqueue(id, () => client.conversationModelChoiceSet({ attachment_id: attachment.attachment_id,

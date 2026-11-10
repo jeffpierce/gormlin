@@ -160,7 +160,7 @@ export function useConversationControllers(options: UseConversationControllersOp
     await run;
   }, [client, current, mutate, write]);
   const setDraft = useCallback((draft: string) => { if (activeID.current !== null) mutate(activeID.current, (item) => ({ ...item, draft })); }, [mutate]);
-  const { selectRouteModel, setConversationEffort } = useConversationModelChoiceMutations(client, current, activeID, mutate, announceRef);
+  const { selectRouteModel, setConversationEffort } = useConversationModelChoiceMutations(client, current, activeID, mutate, announceRef, () => create());
   const refreshTranscript = useCallback(async (requestedID?: string) => {
     const refreshID = requestedID ?? activeID.current;
     if (refreshID !== null && refreshID !== undefined) { const id = refreshID;

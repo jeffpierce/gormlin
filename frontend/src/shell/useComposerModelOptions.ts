@@ -24,6 +24,8 @@ export function useComposerModelOptions(client: HostClient, topology: ProviderTo
     const [inventories, setInventories] = useState<ReadonlyMap<string, Inventory>>(new Map());
     const [listedScope, setListedScope] = useState('');
     const [loading, setLoading] = useState(false), [error, setError] = useState('');
+    // A refused pick is kept apart from a failed listing: only a listing failure is helped by Refresh models.
+    const [choiceError, setChoiceError] = useState('');
     const inventoryRef = useRef<ReadonlyMap<string, Inventory>>(new Map());
     const observer = useRef<ComposerModelObserver>();
     const observerClient = useRef<HostClient | null>(null);
@@ -34,7 +36,7 @@ export function useComposerModelOptions(client: HostClient, topology: ProviderTo
     const lastPickerDigest = useRef('');
     const view = topology.view;
     const currentScope = view ? inventoryScope(view) : '';
-    useEffect(() => { setError(''); if (listedScope && currentScope && listedScope !== currentScope) void observer.current?.refresh(false); }, [activeConversationId, currentScope, listedScope]);
+    useEffect(() => { setError(''); setChoiceError(''); if (listedScope && currentScope && listedScope !== currentScope) void observer.current?.refresh(false); }, [activeConversationId, currentScope, listedScope]);
     useEffect(() => subscribeProviderModelInvalidation(() => { void observer.current?.refresh(false); }), [client]);
     useEffect(() => subscribeRouteModelInventory((reply) => {
         if (!view || listedScope !== currentScope)
@@ -265,12 +267,12 @@ export function useComposerModelOptions(client: HostClient, topology: ProviderTo
         : failedRoutes.length ? `${failedRoutes.join(', ')} model list could not be read. Refresh models to try again.` : '';
     // Every pick either reaches the host or leaves its cause in the chat notice; none is dropped silently.
     const commit = useCallback((choice: RouteModelChoice) => {
-        setError('');
-        void selectRouteModel(choice).then((refusal) => { if (refusal) setError(refusal); });
+        setChoiceError('');
+        void selectRouteModel(choice).then((refusal) => { if (refusal) setChoiceError(refusal); });
     }, [selectRouteModel]);
     const choose = useCallback((key: string) => {
         const option = options.find((item) => item.key === key);
-        const refuse = (text: string, cause: string) => { setError(text); void client.uiEvent(pickerRefusalEvent(activeConversationId, key, cause, options.length)).catch(() => undefined); };
+        const refuse = (text: string, cause: string) => { setChoiceError(text); void client.uiEvent(pickerRefusalEvent(activeConversationId, key, cause, options.length)).catch(() => undefined); };
         if (!option) refuse('That choice is no longer in the model list (the list changed while the menu was open). Choose again.', 'option_not_listed');
         else if (!activateComposerModelOption(option, commit)) refuse(`${option.label}: ${option.unavailableReason ?? 'Model provenance is unavailable.'}`, 'option_unavailable');
     }, [activeConversationId, client, commit, options]);
@@ -280,7 +282,7 @@ export function useComposerModelOptions(client: HostClient, topology: ProviderTo
         const id = modelId.trim();
         if (!route || !view || !route.execution_modes.includes(mode)
             || id.length === 0 || id.length > 1024 || /[\u0000-\u001f]/.test(id)) {
-            setError('Enter a valid model ID for the selected route.');
+            setChoiceError('Enter a valid model ID for the selected route.');
             return false;
         }
         const choice = unverifiedRouteChoiceFor(id, route, view, mode, reply);
@@ -292,7 +294,7 @@ export function useComposerModelOptions(client: HostClient, topology: ProviderTo
         return true;
     }, [commit, currentScope, inventories, listedScope, manualRoutes, view]);
     return {
-        options, manualRoutes, load, choose, chooseManual, loading, busy: loading, error, selectedReady,
+        options, manualRoutes, load, choose, chooseManual, loading, busy: loading, error, choiceError, selectedReady,
         inventoryNotice, inventoryRefreshNotice,
         debug: pickerDebug, preferredChoice: preferred.choice, preferenceReason: preferred.reason, usageRouteChoice
     };

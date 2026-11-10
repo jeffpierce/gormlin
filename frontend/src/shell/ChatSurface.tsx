@@ -179,6 +179,7 @@ export function ChatSurface({
             onBranch={conversationId ? (request) => runConversationAction(host.branch(conversationId, request)) : undefined} localNotices={<>
             {host.active?.branchNotice && <TranscriptLocalNotice message={host.active.branchNotice} kind="success" action="Dismiss" onAction={host.dismissBranchNotice} />}
             {(workflowError || host.active?.stale) && <TranscriptLocalNotice message={workflowError || host.active!.stale!} action="Refresh saved state" onAction={() => runConversationAction(host.refreshTranscript())} />}{pasteError && <TranscriptLocalNotice message={pasteError} />}
+            {modelPicker.choiceError && <TranscriptLocalNotice message={modelPicker.choiceError} />}
             {modelPicker.error && <TranscriptLocalNotice message={modelPicker.error} action="Refresh models" onAction={() => { void modelPicker.load(); }} busy={modelPicker.busy} />}
             {modelPicker.inventoryNotice && <TranscriptLocalNotice message={modelPicker.inventoryNotice} />}
             {modelPicker.inventoryRefreshNotice && <TranscriptLocalNotice message={modelPicker.inventoryRefreshNotice} action="Refresh models" onAction={() => { void modelPicker.load(); }} busy={modelPicker.busy} />}
