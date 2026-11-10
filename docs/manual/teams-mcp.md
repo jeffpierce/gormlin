@@ -19,6 +19,12 @@ server's own built-in application, the same one this server uses under a
 Microsoft 365 plugin or Codex. There is no application ID or tenant ID to
 enter.
 
+An organization that approved its own application for this server saves that
+application's ID once, as `client_id` in `<data root>-mcp/ms365/settings.json`.
+Gormlin then signs in with it; users still type nothing. The tenant ID comes
+from the same file, else from a Microsoft 365 entry in the user's Codex config,
+else the general work-account address is used.
+
 ## In Gormlin
 
 1. Admin, Integrations, **Microsoft 365**, **Sign in to Microsoft 365**. On
