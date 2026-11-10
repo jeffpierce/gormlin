@@ -52,7 +52,7 @@ func parseOpenAIMarkdown(body []byte) (openAIMarkdown, error) {
 			}
 			out.boundary = edge
 			continue
-		case !strings.HasPrefix(line, "|") || !strings.Contains(strings.ToLower(line), "short context"):
+		case !markdownBandHeader(line):
 			continue
 		}
 		header := markdownCells(line)
@@ -104,6 +104,27 @@ func markdownBoundary(line string) *int64 {
 	}
 	edge := *short + 1
 	return &edge
+}
+
+// markdownBandHeader reports a banded table's header row: first cell "Model"
+// and a "Short context ..." column. A data row that only mentions "short
+// context" (the specialised-models table has "gpt-6-cyber (short context)")
+// is not one; reading it as a header failed the whole page on 2026-11-10 and
+// left every long-context request unpriced.
+func markdownBandHeader(line string) bool {
+	if !strings.HasPrefix(line, "|") {
+		return false
+	}
+	cells := markdownCells(line)
+	if len(cells) < 2 || !strings.EqualFold(cells[0], "Model") {
+		return false
+	}
+	for _, cell := range cells[1:] {
+		if strings.HasPrefix(strings.ToLower(cell), "short context ") {
+			return true
+		}
+	}
+	return false
 }
 
 func markdownCells(line string) []string {
