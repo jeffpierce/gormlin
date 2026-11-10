@@ -139,7 +139,7 @@ func TestGeneratedImageWitnessOpenAIHostedToolThroughHost(t *testing.T) {
 	waitTerminal(t, done)
 	_, stream, results, _ := sink.snapshot()
 
-	// 1. The request offered the hosted tool pinned to gpt-image-2, and the
+	// 1. The request offered the hosted tool pinned to gpt-image-2.6-sunburst, and the
 	// host told the model images are available.
 	var sent struct {
 		Tools []map[string]any `json:"tools"`
@@ -150,7 +150,7 @@ func TestGeneratedImageWitnessOpenAIHostedToolThroughHost(t *testing.T) {
 	}
 	offered := false
 	for _, tool := range sent.Tools {
-		offered = offered || (tool["type"] == "image_generation" && tool["model"] == "gpt-image-2")
+		offered = offered || (tool["type"] == "image_generation" && tool["model"] == "gpt-image-2.6-sunburst")
 	}
 	if !offered || !strings.Contains(string(transport.bodies[0]), "Gormlin image output: images you generate are saved") {
 		t.Fatalf("hosted tool or host truth missing from request: %s", transport.bodies[0])
@@ -187,7 +187,7 @@ func TestGeneratedImageWitnessOpenAIHostedToolThroughHost(t *testing.T) {
 	}
 	committed := results[0].Response.Blocks
 	g := committed[0].Generated
-	if committed[0].Type != seam.ContentBlockImage || committed[0].URI != shown.URI || g == nil || g.Generator != "gpt-image-2" ||
+	if committed[0].Type != seam.ContentBlockImage || committed[0].URI != shown.URI || g == nil || g.Generator != "gpt-image-2.6-sunburst" ||
 		g.Tool != seam.GeneratedToolOpenAIImageGeneration || g.AccountID != binding.AccountID || g.Width != 64 || g.Height != 48 ||
 		g.RevisedPrompt != "A small gradient tile in teal and violet" || committed[0].ProviderItemID != "ig_witness1" ||
 		committed[1].Text != "Here is your tile." {

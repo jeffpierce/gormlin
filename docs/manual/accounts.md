@@ -145,7 +145,7 @@ Two settings live on OpenAI API accounts only.
 
 **Use the model's full input window.** Off by default. A model with a long-context price tier compacts its conversation before input reaches that tier. Turn this on and conversations run to the model's documented limit; OpenAI then bills the whole request at its long-context rate (2x input, 1.5x output) once input passes the tier. See [Chat](chat.md) for compaction.
 
-**Let models generate images.** Off by default, per account, because OpenAI bills generated images separately from the chat model's tokens. Turn it on and GPT-5.4 and newer models on that account can use OpenAI's image generation tool (Gormlin pins `gpt-image-2`). About $0.006 (low), $0.053 (medium) or $0.211 (high) per 1024x1024 image, plus the image model's prompt tokens, which OpenAI does not report, so Usage shows such turns as partially priced. A change applies to new messages.
+**Let models generate images.** Off by default, per account, because OpenAI bills generated images separately from the chat model's tokens. Turn it on and GPT-5.4 and newer models on that account can use OpenAI's image generation tool (Gormlin pins `gpt-image-2.6-sunburst`). OpenAI bills that model by the token ($30 per million image output tokens) and publishes no per-image price, so Usage shows such turns as partially priced and names each image as unpriced. A change applies to new messages.
 
 While it is off, an **Images off** chip sits beside the composer's model chip. Click it to open Admin. If you ask for an image, the model answers "Image generation is off for this account - enable it in Admin -> Providers."
 

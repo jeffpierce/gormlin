@@ -47,7 +47,7 @@ Opened, an account row shows these controls.
 
 **Full input window** (OpenAI API accounts). A switch labelled `Use the full input window for <account>`. On: conversations run to the model's documented limit, and OpenAI bills the whole request at its long-context rate (2x input, 1.5x output) once input passes the tier. Off (the default): Gormlin compacts before input reaches OpenAI's long-context price tier.
 
-**Image generation** (OpenAI API accounts). A switch labelled `Let models generate images on <account>`. On: GPT-5.4 and newer models on this account can use OpenAI's image generation tool (`gpt-image-2`). Each image is billed separately (about $0.006 to $0.21 at 1024x1024, depending on quality) and shows in the chat. Off (the default): models on this account are told image generation is off and point you here.
+**Image generation** (OpenAI API accounts). A switch labelled `Let models generate images on <account>`. On: GPT-5.4 and newer models on this account can use OpenAI's image generation tool (`gpt-image-2.6-sunburst`). Each image is billed separately, by the token ($30 per million image output tokens), and shows in the chat. Off (the default): models on this account are told image generation is off and point you here.
 
 **Ollama plan** (Ollama Cloud accounts). **Billing day** (1 to 31) and **Monthly credit (USD)** (a positive dollar amount, for a custom credit), then **Save plan credit**. When a plan is set the row shows a plan-credit meter; with a free plan it says `Free plan - no published dollar credit; no meter is shown.` If the billing day is not set it says `Billing day not set; period spend is unavailable.`
 

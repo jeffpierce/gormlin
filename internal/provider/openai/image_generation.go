@@ -6,18 +6,27 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// ImageGenerationModel is the one image model Gormlin's hosted tool runs.
-// Pinning it keeps every image priced from OpenAI's published per-image table
-// and names the generator in provenance. Read 2026-10-21: the image generation
-// guide's "Calculating costs" section publishes gpt-image-2 per-image prices
-// (low/medium/high x 1024x1024, 1024x1536, 1536x1024) under "Older-model
-// pricing examples", says cached input pricing "applies only to the image
-// generation tool in the Responses API" for GPT Image 2 and 2.5, and now
-// suggests gpt-image-2.5-sunburst or gpt-image-2.5-flare for the tool's model
-// field, which it prices per token only. The guide states no default model.
+// ImageGenerationModel is the one image model Gormlin's hosted tool runs; it
+// names the generator in provenance. Jeff, 2026-11-10: gpt-image-2 is being
+// deprecated, use the GPT-Image-2.6 family. Read the same day:
+//   - deprecations page: gpt-image-2 and gpt-image-2-2026-04-21 are removed
+//     from the API on February 10, 2027; replacement gpt-image-2.6-sunburst or
+//     gpt-image-2.6-flare.
+//   - Responses API reference, image_generation tool, model: accepts
+//     gpt-image-2.6-sunburst and gpt-image-2.6-flare; its default is still
+//     gpt-image-2, so the field must be sent.
+//   - model pages: Sunburst is "for detailed visual work", Flare "for fast
+//     iteration"; both bill the same token rates ($30 per 1M image output).
+//
+// Sunburst is pinned because the hosted tool's use here is images made and
+// then edited over several turns, and OpenAI's tool guide uses Sunburst in
+// every example. The cost: Flare is the faster of the two.
+// OpenAI publishes no per-image price for the 2.6 models, only token rates,
+// so pricing names each such image as unpriced until Gormlin reads the
+// response's tool_usage.image_gen token counts.
 // A rejection of this model would fail every turn on an opted-in account (the
 // tool rides every request) until the opt-in is turned off.
-const ImageGenerationModel = "gpt-image-2"
+const ImageGenerationModel = "gpt-image-2.6-sunburst"
 
 // HostsImageGeneration reports a model this route can offer the hosted
 // image_generation tool to once its account opts in: the models Gormlin sends

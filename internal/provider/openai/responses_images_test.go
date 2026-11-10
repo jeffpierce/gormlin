@@ -64,7 +64,7 @@ func TestResponsesImageCallFactsAndFailureRow(t *testing.T) {
 	}
 	usage := obs.imageUsage(out.Usage)
 	var facts map[string]int64
-	if err := json.Unmarshal(usage.Facts, &facts); err != nil || facts["image_generation_images:gpt-image-2:high:1024x1536"] != 1 ||
+	if err := json.Unmarshal(usage.Facts, &facts); err != nil || facts["image_generation_images:gpt-image-2.6-sunburst:high:1024x1536"] != 1 ||
 		facts["image_generation_failed"] != 1 || facts["prompt_tokens"] != 10 {
 		t.Fatalf("usage facts: %s err=%v", usage.Facts, err)
 	}
@@ -75,7 +75,7 @@ func TestGeneratedImageReplayFollowsOfferAndAccount(t *testing.T) {
 	image := seam.ContentBlock{Type: seam.ContentBlockImage, ProviderItemID: "ig_1", MediaType: "image/png", Size: 4, Data: hydrated,
 		URI: "gormlin-objects://sha256/aa/bb/aabb" + strings.Repeat("0", 60),
 		Generated: &seam.GeneratedMedia{Tool: seam.GeneratedToolOpenAIImageGeneration, AccountID: "account", RouteTypeID: RouteType,
-			Model: "gpt-6-luna", Generator: "gpt-image-2", RevisedPrompt: "a cat"}}
+			Model: "gpt-6-luna", Generator: "gpt-image-2.6-sunburst", RevisedPrompt: "a cat"}}
 	history := seam.Transcript{Entries: []seam.TranscriptEntry{{Input: seam.TextContent("draw a cat"),
 		Response: &seam.Content{Blocks: []seam.ContentBlock{image, {Type: seam.ContentBlockText, Text: "Here."}}}}}}
 	encode := func(optIn bool, account seam.OpaqueID, model ...string) string {
@@ -101,7 +101,7 @@ func TestGeneratedImageReplayFollowsOfferAndAccount(t *testing.T) {
 	}
 	on := encode(true, "account")
 	if !strings.Contains(on, `"type":"image_generation_call"`) || !strings.Contains(on, `"id":"ig_1"`) ||
-		!strings.Contains(on, `"result":"cG5nIQ=="`) || !strings.Contains(on, `{"model":"gpt-image-2","type":"image_generation"}`) {
+		!strings.Contains(on, `"result":"cG5nIQ=="`) || !strings.Contains(on, `{"model":"gpt-image-2.6-sunburst","type":"image_generation"}`) {
 		t.Fatalf("opted-in replay lost the image call: %s", on)
 	}
 	// Off for the account, another account, or another chat model on the same
@@ -148,7 +148,7 @@ func TestStoppedResponseSettlesStartedImageCalls(t *testing.T) {
 	if shown != 1 || named != 1 || closed != 2 {
 		t.Fatalf("shown=%d named=%d closed cards=%d events=%+v", shown, named, closed, sink.events)
 	}
-	if usage := obs.imageUsage(nil); usage == nil || !strings.Contains(string(usage.Facts), "image_generation_images:gpt-image-2:low:1024x1024") {
+	if usage := obs.imageUsage(nil); usage == nil || !strings.Contains(string(usage.Facts), "image_generation_images:gpt-image-2.6-sunburst:low:1024x1024") {
 		t.Fatalf("the billed image must reach the usage facts: %+v", usage)
 	}
 }
