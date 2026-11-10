@@ -19,6 +19,12 @@ type Owner struct {
 	HumanInput     func() string `json:"-"`
 }
 
+// maxInspectNodes bounds one inspect. With no max_nodes an inspect returns the
+// whole accessibility tree (Jeff, 2026-11-10: a tree cut at 300 nodes hides
+// the rest of the app from the agent, and from the person relying on it);
+// this bound only stops a runaway tree and is reported as truncated.
+const maxInspectNodes = 50000
+
 type Rect struct {
 	X      int `json:"x"`
 	Y      int `json:"y"`

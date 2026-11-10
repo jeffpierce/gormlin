@@ -16,7 +16,7 @@ const actionValues = `"start","status","stop","windows","inspect","screenshot","
 
 const batchActionValues = `"windows","inspect","screenshot","invoke","set_value","toggle","select","expand","collapse","scroll_into_view","scroll","focus","activate","move","click","double_click","right_click","drag","type_text","key"`
 
-const requestProperties = `"window_id":{"type":"string","maxLength":256},"element_id":{"type":"string","maxLength":1024},"observation_id":{"type":"string","maxLength":128},"text":{"type":"string","maxLength":8192},"key":{"type":"string","maxLength":128},"button":{"type":"string","enum":["left","middle","right"]},"x":{"type":"integer"},"y":{"type":"integer"},"to_x":{"type":"integer"},"to_y":{"type":"integer"},"delta_x":{"type":"integer"},"delta_y":{"type":"integer"},"max_nodes":{"type":"integer","minimum":1,"maximum":600},"width":{"type":"integer","minimum":1,"maximum":32767},"height":{"type":"integer","minimum":1,"maximum":32767}`
+const requestProperties = `"window_id":{"type":"string","maxLength":256},"element_id":{"type":"string","maxLength":1024},"observation_id":{"type":"string","maxLength":128},"text":{"type":"string","maxLength":8192},"key":{"type":"string","maxLength":128},"button":{"type":"string","enum":["left","middle","right"]},"x":{"type":"integer"},"y":{"type":"integer"},"to_x":{"type":"integer"},"to_y":{"type":"integer"},"delta_x":{"type":"integer"},"delta_y":{"type":"integer"},"max_nodes":{"type":"integer","minimum":1,"maximum":50000},"width":{"type":"integer","minimum":1,"maximum":32767},"height":{"type":"integer","minimum":1,"maximum":32767}`
 
 const schema = `{"type":"object","additionalProperties":false,"required":["action"],"properties":{` +
 	`"action":{"type":"string","enum":[` + actionValues + `,"batch"]},` +

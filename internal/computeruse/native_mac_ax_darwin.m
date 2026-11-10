@@ -140,14 +140,18 @@ static NSDictionary *elementRecord(AXUIElementRef e, NSString *windowID, NSArray
 }
 
 static void walk(AXUIElementRef e, NSString *wid, NSArray<NSNumber *> *path, NSString *parent,
-                 NSMutableArray *out, int max, BOOL *truncated) {
+                 NSMutableArray *out, int max, BOOL *truncated, NSMutableSet *seen) {
+    // An element is recorded once. Some apps report an element among its own descendants (a search
+    // field whose child is the same search field); without this the walk nested it again and again
+    // (Jeff, 2026-11-10: the same Search Bar, repeatedly). AXUIElements compare by CFEqual.
+    id identity=(__bridge id)e; if([seen containsObject:identity]) return; [seen addObject:identity];
     if (out.count >= max) { *truncated=YES; return; }
     NSDictionary *record=elementRecord(e,wid,path,parent,truncated); [out addObject:record];
     CFIndex total=0;NSArray *children=axChildren(e,0,max-(CFIndex)out.count,&total);if(total>(CFIndex)children.count)*truncated=YES;
     int index=0;
     for(id child in children){ if(out.count>=max){*truncated=YES;break;}if(CFGetTypeID((__bridge CFTypeRef)child)!=AXUIElementGetTypeID()){*truncated=YES;index++;continue;}
         NSMutableArray *next=[path mutableCopy];[next addObject:@(index++)];
-        walk((__bridge AXUIElementRef)child,wid,next,record[@"id"],out,max,truncated);
+        walk((__bridge AXUIElementRef)child,wid,next,record[@"id"],out,max,truncated,seen);
     }
 }
 
@@ -160,7 +164,7 @@ NSDictionary *cu_mac_inspect(NSDictionary *request) {
     // 300 nodes hides the rest of the app from the agent). CU_MAX_TREE_NODES bounds a runaway tree
     // and is reported as truncated if it is ever reached.
     int max=[request[@"max_nodes"] intValue];if(max==0)max=CU_MAX_TREE_NODES;if(max<1||max>CU_MAX_TREE_NODES){CFRelease(root);return @{@"ok":@NO,@"cause":@"max_nodes_out_of_range"};}
-    NSMutableArray *elements=[NSMutableArray array];BOOL truncated=NO;walk(root,window[@"id"],@[],nil,elements,max,&truncated);CFRelease(root);
+    NSMutableArray *elements=[NSMutableArray array];BOOL truncated=NO;walk(root,window[@"id"],@[],nil,elements,max,&truncated,[NSMutableSet set]);CFRelease(root);
     NSMutableDictionary *out=[@{@"ok":@YES,@"window":window,@"elements":elements} mutableCopy];if(truncated)out[@"truncated"]=@YES;
     return out;
 }

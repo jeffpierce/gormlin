@@ -100,20 +100,34 @@ func nativeListWindows() Response {
 }
 
 func nativeInspect(req Request) Response {
-	limit := req.MaxNodes
-	if limit == 0 {
-		limit = 300
+	// The native call fills a fixed-size record per element, so the whole tree
+	// is read by growing the buffer until it fits, within maxInspectNodes and
+	// 256 MiB of records.
+	most := maxInspectNodes
+	if fit := int((256 << 20) / unsafe.Sizeof(C.CUElement{})); fit < most {
+		most = fit
 	}
-	if limit < 1 || limit > 600 {
+	limit, whole := req.MaxNodes, req.MaxNodes == 0
+	if whole {
+		limit = 600
+	}
+	if limit < 1 || limit > most {
 		return Response{Cause: "max_nodes_out_of_range"}
 	}
-	buf := make([]C.CUElement, limit)
+	var buf []C.CUElement
 	var count, truncated C.int
 	cause := make([]C.char, 256)
 	id, freeID := nativeCString(req.WindowID)
 	defer freeID()
-	if C.cu_inspect(id, C.int(limit), &buf[0], &count, &truncated, &cause[0], C.size_t(len(cause))) == 0 {
-		return Response{Cause: goString(&cause[0], "uia_inspect_failed")}
+	for {
+		buf = make([]C.CUElement, limit)
+		if C.cu_inspect(id, C.int(limit), &buf[0], &count, &truncated, &cause[0], C.size_t(len(cause))) == 0 {
+			return Response{Cause: goString(&cause[0], "uia_inspect_failed")}
+		}
+		if !whole || int(count) < limit || limit >= most {
+			break
+		}
+		limit = min(limit*4, most)
 	}
 	elements := make([]Element, 0, int(count))
 	textTruncated := false

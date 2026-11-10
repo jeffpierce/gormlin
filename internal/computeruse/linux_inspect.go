@@ -10,7 +10,6 @@ import (
 
 const (
 	maxElementText = 2048
-	defaultNodes   = 300
 )
 
 var atspiRegistryRoot = atspiRef{"org.a11y.atspi.Registry", "/org/a11y/atspi/accessible/root"}
@@ -86,9 +85,9 @@ func (a *atspi) findWindow(win Window) (atspiRef, *linuxFail) {
 func linuxInspect(req Request) Response {
 	limit := req.MaxNodes
 	if limit == 0 {
-		limit = defaultNodes
+		limit = maxInspectNodes
 	}
-	if limit < 1 || limit > 600 {
+	if limit < 1 || limit > maxInspectNodes {
 		return Response{Cause: "max_nodes_out_of_range"}
 	}
 	x, f := openX11()
