@@ -68,6 +68,9 @@ func (s *Store) Reconcile(ctx context.Context, runID seam.OpaqueID) error {
 		if refreshReadyTasks(r) {
 			changed = true
 		}
+		if settleStoppedTasks(r) {
+			changed = true
+		}
 		if refreshRunState(r) {
 			changed = true
 		}

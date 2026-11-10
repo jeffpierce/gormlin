@@ -50,6 +50,7 @@ func (s *Store) stopRun(_ context.Context, cmd seam.DAGTaskCommand) (seam.DAGMut
 			}
 		}
 		queueRunStopCancels(r)
+		settleStoppedTasks(r)
 		refreshRunState(r)
 		l := r.appendLog("run_stop_requested", "", "", "run_stop_fence", "")
 		l.CommandID, l.ReceiptID = string(cmd.CommandID), string(receiptID)
@@ -68,7 +69,7 @@ func (s *Store) stopRun(_ context.Context, cmd seam.DAGTaskCommand) (seam.DAGMut
 func queueRunStopCancels(r *runDoc) {
 	for _, t := range r.Tasks {
 		a := r.currentAttempt(t)
-		if a == nil || a.State == "completed" || a.State == "failed" || a.State == "cancelled" {
+		if a == nil || a.State == "completed" || a.State == "failed" || a.State == "cancelled" || a.State == string(seam.OutcomeInterrupted) {
 			continue
 		}
 		a.CancelRequested = true
@@ -82,4 +83,25 @@ func queueRunStopCancels(r *runDoc) {
 			r.Cancels = append(r.Cancels, &cancelDoc{CommandID: seam.NewOpaqueID(), TaskID: t.ID, AttemptID: a.ID, WorkOriginID: a.WorkOriginID, CreatedAt: now()})
 		}
 	}
+}
+
+// settleStoppedTasks cancels, on a stopped run, every task that was
+// interrupted: its worker ended without finishing (a Gormlin restart, a lost
+// child), so no worker is left to answer the Stop and the run would stay held
+// with its board warning forever (Jeff, 2026-11-10). Reconcile applies it too,
+// which ends runs stopped before this rule existed.
+func settleStoppedTasks(r *runDoc) bool {
+	if !r.StopRequested {
+		return false
+	}
+	changed := false
+	for _, t := range r.Tasks {
+		if t.State != string(seam.OutcomeInterrupted) {
+			continue
+		}
+		t.State, t.Reason = "cancelled", "run_stopped_after_interruption"
+		r.appendLog("task_cancelled", string(t.ID), string(t.Current), "run_stopped_after_interruption", "")
+		changed = true
+	}
+	return changed
 }
