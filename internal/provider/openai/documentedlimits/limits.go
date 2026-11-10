@@ -101,6 +101,46 @@ var limits = map[string]entry{
 	// Derived: "400,000 context window", "128,000 max output tokens".
 	"gpt-5.2":            derived(272_000, "gpt-5.2"),
 	"gpt-5.2-2025-12-11": derived(272_000, "gpt-5.2"),
+
+	// Read 2026-11-10 (Jeff: gpt-6.1-terra ran at the 200,000 default): every
+	// model of Jeff's API inventory whose page states a window, all derived.
+	// A dated ID uses its alias's page, as above. gpt-live-1,
+	// gpt-5-search-api and chat-latest state no window and have no entry.
+	// "1,050,000 context window", "128,000 max output tokens"; the
+	// gpt-6.1-terra and gpt-5.4-pro pages state the 272K price footnote, the
+	// gpt-5.5-pro page does not.
+	"gpt-6.1-terra":          tiered(derived(922_000, "gpt-6.1-terra")),
+	"gpt-5.4-pro":            tiered(derived(922_000, "gpt-5.4-pro")),
+	"gpt-5.4-pro-2026-03-05": tiered(derived(922_000, "gpt-5.4-pro")),
+	"gpt-5.5-pro":            derived(922_000, "gpt-5.5-pro"),
+	"gpt-5.5-pro-2026-04-23": derived(922_000, "gpt-5.5-pro"),
+	// "400,000 context window", "128,000 max output tokens".
+	"gpt-5.4-nano":            derived(272_000, "gpt-5.4-nano"),
+	"gpt-5.4-nano-2026-03-17": derived(272_000, "gpt-5.4-nano"),
+	"gpt-5.3-codex":           derived(272_000, "gpt-5.3-codex"),
+	"gpt-5.2-pro":             derived(272_000, "gpt-5.2-pro"),
+	"gpt-5.2-pro-2025-12-11":  derived(272_000, "gpt-5.2-pro"),
+	"gpt-5.1":                 derived(272_000, "gpt-5.1"),
+	"gpt-5.1-2025-11-13":      derived(272_000, "gpt-5.1"),
+	// "400,000 context window", "272,000 max output tokens".
+	"gpt-5-pro":            derived(128_000, "gpt-5-pro"),
+	"gpt-5-pro-2025-10-06": derived(128_000, "gpt-5-pro"),
+	// "1,047,576 context window", "32,768 max output tokens".
+	"gpt-4.1":                 derived(1_014_808, "gpt-4.1"),
+	"gpt-4.1-2025-04-14":      derived(1_014_808, "gpt-4.1"),
+	"gpt-4.1-mini":            derived(1_014_808, "gpt-4.1-mini"),
+	"gpt-4.1-mini-2025-04-14": derived(1_014_808, "gpt-4.1-mini"),
+	// "128,000 context window", "16,384 max output tokens".
+	"gpt-4o":                 derived(111_616, "gpt-4o"),
+	"gpt-4o-2024-08-06":      derived(111_616, "gpt-4o"),
+	"gpt-4o-2024-11-20":      derived(111_616, "gpt-4o"),
+	"gpt-4o-mini":            derived(111_616, "gpt-4o-mini"),
+	"gpt-4o-mini-2024-07-18": derived(111_616, "gpt-4o-mini"),
+	// "200,000 context window", "100,000 max output tokens".
+	"o3":                derived(100_000, "o3"),
+	"o3-2025-04-16":     derived(100_000, "o3"),
+	"o3-pro":            derived(100_000, "o3-pro"),
+	"o3-pro-2025-06-10": derived(100_000, "o3-pro"),
 }
 
 // InputTokenLimit returns OpenAI's documented maximum input tokens for the
