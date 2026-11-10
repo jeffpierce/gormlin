@@ -268,9 +268,17 @@ func (r *Runtime) faceLog() *slog.Logger {
 }
 
 // cloneFace detaches the slices and maps a FaceConfig carries.
+// cloneFace is the boundary every face passes on its way into the runtime. A
+// face stored before faces named an agent (2026-11-01) has no role; it serves
+// prime, which admits every tool of the face's families, as it did before the
+// rule. Refusing it instead put an error on every start of an old profile
+// (Jeff, 2026-11-10).
 func cloneFace(face seam.FaceConfig) seam.FaceConfig {
 	face.Families = append([]string(nil), face.Families...)
 	face.Access = face.Access.Clone()
+	if face.Role == "" {
+		face.Role = string(seam.StandingAgentID)
+	}
 	return face
 }
 
