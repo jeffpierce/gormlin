@@ -11,34 +11,26 @@ import (
 	"github.com/jeffpierce/gormlin/internal/diag"
 )
 
-func TestWorkerDiagnosticCaptureFollowsLiveComputerModuleSelection(t *testing.T) {
+// What the helper wrote before it failed always reaches the caller, whatever
+// debug modules are selected: on 2026-11-10 a failed screenshot said only
+// "exited with code 2" because this output was withheld unless debug was on.
+func TestWorkerFailureAlwaysCarriesTheHelpersOutput(t *testing.T) {
 	handler := diag.New()
 	log := slog.New(handler)
 	ctx := context.Background()
 	backend := &workerBackend{dataRoot: t.TempDir(), log: log}
-	// diag.Handler.Enabled intentionally defers filtering until Handle. It
-	// cannot decide whether retaining a private payload is authorized.
-	if !log.Enabled(ctx, slog.LevelDebug) {
-		t.Fatal("fixture no longer exercises deferred module filtering")
-	}
-	handler.SetModules([]string{"bridge"})
-	if message := backend.debugDiagnostic(ctx, []byte("private native stack")); message != "" {
-		t.Fatalf("unselected computer diagnostics captured: %q", message)
-	}
 	directory := filepath.Join(backend.dataRoot, "computer-use", "diagnostics")
-	if _, err := os.Stat(directory); !os.IsNotExist(err) {
-		t.Fatalf("unselected diagnostic directory exists: %v", err)
+	for _, modules := range [][]string{{"bridge"}, {"computer"}, nil} {
+		handler.SetModules(modules)
+		message := backend.debugDiagnostic(ctx, []byte("native stack  line two"))
+		if !strings.Contains(message, "native stack line two") || !strings.Contains(message, directory) {
+			t.Fatalf("with modules %v the failure message lacks the helper output or its file: %q", modules, message)
+		}
 	}
-	handler.SetModules([]string{"computer"})
-	if message := backend.debugDiagnostic(ctx, []byte("private native stack")); !strings.Contains(message, directory) {
-		t.Fatalf("selected module did not return its private diagnostic path: %q", message)
+	if message := backend.debugDiagnostic(ctx, nil); message != "" {
+		t.Fatalf("no helper output gave a message: %q", message)
 	}
-	entries, err := os.ReadDir(directory)
-	if err != nil || len(entries) != 1 {
-		t.Fatalf("selected diagnostic files: %v, %v", entries, err)
-	}
-	handler.SetModules(nil)
-	if message := backend.debugDiagnostic(ctx, []byte("second private stack")); message != "" {
-		t.Fatalf("live disable did not stop diagnostic capture: %q", message)
+	if entries, err := os.ReadDir(directory); err != nil || len(entries) != 3 {
+		t.Fatalf("diagnostic files: %v, %v", entries, err)
 	}
 }
