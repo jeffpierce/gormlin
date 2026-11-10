@@ -40,11 +40,6 @@
 
 .layout[data-shell-mode='compact'] .gormlinTranscriptMarkdown { gap: 9px; }
 
-.gormlinTranscript__text.gormlinTranscriptPlain {
-  white-space: pre-wrap;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
 
 /* The markdown column is a flex container, so a bare <hr> with auto margins collapsed to a dot. */
 .gormlinTranscriptMarkdown hr { align-self: stretch; width: 100%; margin: 0; border: 0; border-top: 1px solid var(--color-border-subtle); }

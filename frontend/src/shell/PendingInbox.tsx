@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { PendingInboxChip } from './useConversationInbox';
 import { ChildResultCard } from './ChildResultInput';
 import { TranscriptMarkdown } from './TranscriptMarkdown';
-import { TranscriptPlainText } from './TranscriptPlainText';
+import { TranscriptOperatorText } from './TranscriptPlainText';
 import { reviewFeedbackText } from './reviewFeedbackInput';
 import { StatusIndicator } from '../primitives/status-indicator';
 import { stateFor } from '../state-vocab';
@@ -89,7 +89,7 @@ export function PendingInbox({ control }: { control?: InboxComposerControl }) {
       data-context-menu-message-id={chip.item.item_id} data-context-menu-markdown={text}
       data-context-menu-failed={chip.item.state === 'failed' ? 'true' : 'false'}>
       <div className="gormlinTranscript__heading"><span className="gormlinTranscript__roleLabel">{chip.item.origin === 'operator' ? 'You' : chip.item.origin === 'agent' ? 'Worker result' : chip.item.origin === 'job' ? 'Job result' : 'Automated input'}</span><PendingInboxStatus chip={chip} control={control} /></div>
-      <div className="gormlinTranscript__segments" data-context-menu-message-content="">{child ?? (chip.item.origin === 'operator' ? <TranscriptPlainText text={text} /> : <TranscriptMarkdown text={text} />)}{images > 0 && <span className="pendingInbox__images">{images} attached image{images === 1 ? '' : 's'}</span>}{files > 0 && <span className="pendingInbox__images">{files} attached file{files === 1 ? '' : 's'}</span>}</div>
+      <div className="gormlinTranscript__segments" data-context-menu-message-content="">{child ?? (chip.item.origin === 'operator' ? <TranscriptOperatorText text={text} /> : <TranscriptMarkdown text={text} />)}{images > 0 && <span className="pendingInbox__images">{images} attached image{images === 1 ? '' : 's'}</span>}{files > 0 && <span className="pendingInbox__images">{files} attached file{files === 1 ? '' : 's'}</span>}</div>
     </article>;
   })}</>;
 }

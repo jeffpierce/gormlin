@@ -10,7 +10,7 @@ import { AppliedAgentInstructions, type AppliedAgentDefinition } from './Applied
 import { DiscordMark } from './DiscordMark';
 import { onMessageNavKeyDown } from './transcriptMessageNav';
 import { TranscriptMarkdown } from './TranscriptMarkdown';
-import { TranscriptPlainText, isOperatorTyped } from './TranscriptPlainText';
+import { TranscriptOperatorText, isOperatorTyped } from './TranscriptPlainText';
 import { ThinkingDisclosure } from './ThinkingDisclosure';
 import { compactStoppedMessages } from './transcriptPresentation';
 import { StatusIndicator } from '../primitives/status-indicator';
@@ -205,7 +205,7 @@ function TranscriptSegmentView<TToolCall>({ segment, renderToolCall, parentConve
   }
 
   if (segment.kind === 'text') {
-    return plain ? <TranscriptPlainText text={segment.text} /> : <TranscriptMarkdown text={segment.text} onOpenLink={onOpenLink} />;
+    return plain ? <TranscriptOperatorText text={segment.text} onOpenLink={onOpenLink} /> : <TranscriptMarkdown text={segment.text} onOpenLink={onOpenLink} />;
   }
 
   if (segment.kind === 'thinking') {
@@ -229,7 +229,7 @@ function TranscriptSegmentView<TToolCall>({ segment, renderToolCall, parentConve
       {segment.origin !== 'operator' && <strong className="gormlinTranscript__roleLabel gormlinTranscript__inboxLabel">{segment.origin === 'agent' ? 'Worker result' : segment.origin === 'job' ? 'Job result' : 'Automated input'}{segment.editedBy ? ' · edited by you' : ''}</strong>}
       {segment.childResult !== undefined ? <ChildResultCard declaration={segment.childResult} itemID={segment.itemIDs[0] ?? segment.id} content={segment.text}
         onOpen={onOpenChildResult} parentConversationId={parentConversationId} parentMessageId={parentMessageId} onOpenLink={onOpenLink} />
-        : segment.origin === 'operator' ? <TranscriptPlainText text={segment.text} /> : <TranscriptMarkdown text={segment.text} onOpenLink={onOpenLink} />}
+        : segment.origin === 'operator' ? <TranscriptOperatorText text={segment.text} onOpenLink={onOpenLink} /> : <TranscriptMarkdown text={segment.text} onOpenLink={onOpenLink} />}
       {segment.images.map((image) => <VerifiedImageView key={image.uri} image={image} alt={image.filename || 'Attached image'} />)}
       {(segment.files ?? []).map((file) => <TranscriptFileChip key={file.uri ?? file.filename} block={file} />)}
     </aside>;
