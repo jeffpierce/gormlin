@@ -3,8 +3,6 @@ package palacememory
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -16,7 +14,7 @@ import (
 
 const FamilyName = "palace_memory"
 
-const schema = `{"type":"object","additionalProperties":false,"required":["action"],"properties":{"action":{"type":"string","enum":["query","get","save","delete","databases"]},"database":{"type":"string"},"text":{"type":"string"},"archive":{"type":"string","enum":["active","archived","all"]},"offset":{"type":"integer"},"limit":{"type":"integer"},"memory_id":{"type":"integer","minimum":0},"offset_bytes":{"type":"integer","minimum":0},"max_bytes":{"type":"integer","minimum":1,"maximum":65536},"command_id":{"type":"string"},"expected_updated_at":{"type":"string"},"memory":{"type":"object","additionalProperties":false,"properties":{"memory_id":{"type":"integer","minimum":0},"created_at":{"type":"string"},"updated_at":{"type":"string"},"memory_type":{"type":"string"},"subject":{"type":"string"},"content":{"type":"string"},"keywords":{"type":"array","items":{"type":"string"}},"tags":{"type":"array","items":{"type":"string"}},"foundational":{"type":"boolean"},"archived":{"type":"boolean"}}}}}`
+const schema = `{"type":"object","additionalProperties":false,"required":["action"],"properties":{"action":{"type":"string","enum":["query","get","save","delete","databases"]},"database":{"type":"string"},"text":{"type":"string"},"archive":{"type":"string","enum":["active","archived","all"]},"offset":{"type":"integer"},"limit":{"type":"integer"},"memory_id":{"type":"integer","minimum":0},"offset_bytes":{"type":"integer","minimum":0},"max_bytes":{"type":"integer","minimum":1,"maximum":65536},"memory":{"type":"object","additionalProperties":false,"properties":{"memory_id":{"type":"integer","minimum":0},"memory_type":{"type":"string"},"subject":{"type":"string"},"content":{"type":"string"},"keywords":{"type":"array","items":{"type":"string"}},"tags":{"type":"array","items":{"type":"string"}},"foundational":{"type":"boolean"},"archived":{"type":"boolean"}}}}}`
 
 type Error struct {
 	Code    seam.Code
@@ -41,7 +39,7 @@ type Config struct{ Service seam.PalaceMemoryService }
 func Definition() tools.ToolDefinition {
 	return tools.ToolDefinition{
 		Name:        FamilyName,
-		Description: "Find and manage Palace memories. An omitted database in standing-agent calls uses the captured personal Palace database; outside an agent call, name the database. Databases lists the catalogued databases with their description and creation time, the global configured default, and the effective database and source for this call; it takes no database argument; every other action names its database explicitly. Query uses the top-level text field as the search string; archive selects active, archived, or all records. Save with no memory_id creates an entry. To change an entry, save with its memory_id and the new content inside memory; subject and memory_type you leave out stay as they are. memory_id may be top-level or inside memory. Get returns an exact UTF-8-safe content range (offset_bytes, max_bytes, total, next offset, complete, EOF, and SHA-256 of the full content); max_bytes defaults to 65536. command_id and expected_updated_at are optional: expected_updated_at, when given at the request level, refuses the save if the entry changed since; a command_id repeats a save safely (the same command_id with a different payload is refused). Save accepts content up to 8 MiB and returns receipt metadata plus content byte count and full-content SHA-256 without echoing the body. Save durably queues embedding; embedding_state distinguishes queued from indexed or failed, and save does not wait for vector generation.",
+		Description: "Find and manage Palace memories. Actions: databases lists the databases and which one this call uses by default (it takes no database argument); query searches a database with the top-level text field (archive selects active, archived, or all); get reads one memory by memory_id; save writes one; delete removes one by memory_id. Name the database on every action but databases; a standing agent that omits it uses its personal database. Saving a new memory to a database name that does not exist creates that database (1-64 letters, digits, _ or -, starting with a letter or digit). Save with no memory_id creates a memory and returns its memory_id; save with a memory_id changes that memory, and subject and memory_type you leave out stay as they are. Content may be up to 8 MiB. Get returns up to max_bytes (default 65536) of content from offset_bytes, with the total size and the next offset.",
 		InputSchema: []byte(schema),
 	}
 }
@@ -82,7 +80,7 @@ func Handler(service seam.PalaceMemoryService) tools.RichHandler {
 			if callErr != nil {
 				return tools.ToolResult{}, serviceError(callErr)
 			}
-			return boundedJSON(queryResult{Database: page.Database, Memories: page.Memories, Total: page.Total, Offset: page.Offset, Limit: page.Limit, Provenance: provenance{Database: page.Database}})
+			return boundedJSON(queryResult{Database: page.Database, Memories: page.Memories, Total: page.Total, Offset: page.Offset, Limit: page.Limit})
 		case "get":
 			memory, callErr := service.ReadMemory(ctx, p.Database, *p.MemoryID)
 			if callErr != nil {
@@ -96,13 +94,13 @@ func Handler(service seam.PalaceMemoryService) tools.RichHandler {
 			if err != nil {
 				return tools.ToolResult{}, err
 			}
-			return boundedJSON(getResult{Database: p.Database, Memory: memory, ContentRange: contentRange, Provenance: provenance{Database: p.Database, MemoryID: memory.ID, UpdatedAt: memory.UpdatedAt}})
+			return boundedJSON(getResult{Database: p.Database, Memory: memory, ContentRange: contentRange})
 		case "save", "delete":
 			receipt, callErr := service.MutateMemory(ctx, p.Mutation())
 			if callErr != nil {
 				return tools.ToolResult{}, serviceError(callErr)
 			}
-			return boundedJSON(mutationResult{Receipt: mutationReceipt{CommandID: receipt.CommandID, Database: receipt.Database, Action: string(receipt.Action), Memory: projectMutationMemory(receipt.Memory), WrittenBy: outputWriter(receipt.WrittenBy), SavedAt: receipt.SavedAt, EmbeddingState: string(receipt.EmbeddingState), EmbeddingCause: receipt.EmbeddingCause}, Provenance: provenance{Database: receipt.Database, MemoryID: receipt.Memory.ID, UpdatedAt: receipt.Memory.UpdatedAt, CommandID: receipt.CommandID, SavedAt: receipt.SavedAt}})
+			return boundedJSON(mutationResult{Database: receipt.Database, MemoryID: receipt.Memory.ID})
 		default:
 			return tools.ToolResult{}, &Error{Code: seam.CodeProtocolUnqualified, Message: "unknown Palace memory action"}
 		}
@@ -110,75 +108,33 @@ func Handler(service seam.PalaceMemoryService) tools.RichHandler {
 }
 
 type queryResult struct {
-	Database   string                     `json:"database"`
-	Memories   []seam.PalaceMemorySummary `json:"memories"`
-	Total      int                        `json:"total"`
-	Offset     int                        `json:"offset"`
-	Limit      int                        `json:"limit"`
-	Provenance provenance                 `json:"provenance"`
+	Database string                     `json:"database"`
+	Memories []seam.PalaceMemorySummary `json:"memories"`
+	Total    int                        `json:"total"`
+	Offset   int                        `json:"offset"`
+	Limit    int                        `json:"limit"`
 }
 
 type getResult struct {
 	Database     string            `json:"database"`
 	Memory       seam.PalaceMemory `json:"memory"`
 	ContentRange contentRange      `json:"content_range"`
-	Provenance   provenance        `json:"provenance"`
 }
 
+// mutationResult is all a save or delete tells the caller: where it landed
+// and which memory it is.
 type mutationResult struct {
-	Receipt    mutationReceipt `json:"receipt"`
-	Provenance provenance      `json:"provenance"`
+	Database string `json:"database"`
+	MemoryID int64  `json:"memory_id"`
 }
 
 type contentRange struct {
-	OffsetBytes     int    `json:"offset_bytes"`
-	ReturnedBytes   int    `json:"returned_bytes"`
-	TotalBytes      int    `json:"total_bytes"`
-	NextOffsetBytes int    `json:"next_offset_bytes"`
-	Complete        bool   `json:"complete"`
-	EOF             bool   `json:"eof"`
-	SHA256          string `json:"sha256"`
-}
-
-type mutationReceipt struct {
-	CommandID      string         `json:"command_id"`
-	Database       string         `json:"database"`
-	Action         string         `json:"action"`
-	Memory         mutationMemory `json:"memory"`
-	WrittenBy      seam.WrittenBy `json:"written_by"`
-	SavedAt        string         `json:"saved_at"`
-	EmbeddingState string         `json:"embedding_state"`
-	EmbeddingCause string         `json:"embedding_cause,omitempty"`
-}
-
-type mutationMemory struct {
-	ID             int64          `json:"id"`
-	CreatedAt      string         `json:"created_at"`
-	UpdatedAt      string         `json:"updated_at"`
-	MemoryType     string         `json:"memory_type"`
-	Subject        string         `json:"subject"`
-	Keywords       []string       `json:"keywords,omitempty"`
-	Tags           []string       `json:"tags,omitempty"`
-	Foundational   bool           `json:"foundational"`
-	Archived       bool           `json:"archived"`
-	ContentOmitted bool           `json:"content_omitted"`
-	ContentBytes   int            `json:"content_bytes"`
-	ContentSHA256  string         `json:"content_sha256"`
-	WrittenBy      seam.WrittenBy `json:"written_by"`
-}
-
-func projectMutationMemory(memory seam.PalaceMemory) mutationMemory {
-	sum := sha256.Sum256([]byte(memory.Content))
-	return mutationMemory{ID: memory.ID, CreatedAt: memory.CreatedAt, UpdatedAt: memory.UpdatedAt, MemoryType: memory.MemoryType,
-		Subject: memory.Subject, Keywords: memory.Keywords, Tags: memory.Tags, Foundational: memory.Foundational, Archived: memory.Archived, ContentOmitted: true,
-		ContentBytes: len([]byte(memory.Content)), ContentSHA256: hex.EncodeToString(sum[:]), WrittenBy: outputWriter(memory.WrittenBy)}
-}
-
-func outputWriter(writer *seam.WrittenBy) seam.WrittenBy {
-	if writer == nil {
-		return seam.NewWrittenBy(nil, "")
-	}
-	return *writer
+	OffsetBytes     int  `json:"offset_bytes"`
+	ReturnedBytes   int  `json:"returned_bytes"`
+	TotalBytes      int  `json:"total_bytes"`
+	NextOffsetBytes int  `json:"next_offset_bytes"`
+	Complete        bool `json:"complete"`
+	EOF             bool `json:"eof"`
 }
 
 func rangeMemory(memory seam.PalaceMemory, offset, max int) (seam.PalaceMemory, contentRange, error) {
@@ -203,18 +159,9 @@ func rangeMemory(memory seam.PalaceMemory, offset, max int) (seam.PalaceMemory, 
 	if rawEnd > offset && end == offset {
 		return seam.PalaceMemory{}, contentRange{}, invalid("max_bytes is smaller than the next UTF-8 rune")
 	}
-	sum := sha256.Sum256(content)
 	memory.Content = string(content[offset:end])
 	return memory, contentRange{OffsetBytes: offset, ReturnedBytes: end - offset, TotalBytes: len(content), NextOffsetBytes: end,
-		Complete: offset == 0 && end == len(content), EOF: end == len(content), SHA256: hex.EncodeToString(sum[:])}, nil
-}
-
-type provenance struct {
-	Database  string `json:"database"`
-	MemoryID  int64  `json:"memory_id,omitempty"`
-	UpdatedAt string `json:"updated_at,omitempty"`
-	CommandID string `json:"command_id,omitempty"`
-	SavedAt   string `json:"saved_at,omitempty"`
+		Complete: offset == 0 && end == len(content), EOF: end == len(content)}, nil
 }
 
 func boundedJSON(value any) (tools.ToolResult, error) {

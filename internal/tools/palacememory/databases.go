@@ -56,7 +56,6 @@ type databasesResult struct {
 	EffectiveDatabaseSource    string                `json:"effective_database_source"`
 	EffectiveDatabaseAvailable bool                  `json:"effective_database_available"`
 	Total                      int                   `json:"total"`
-	Provenance                 provenance            `json:"provenance"`
 }
 
 // listDatabases answers the catalog read. An unreadable catalog is
@@ -99,5 +98,5 @@ func listDatabases(ctx context.Context, service seam.PalaceMemoryService) (tools
 	entries = visible
 	return boundedJSON(databasesResult{Databases: entries, DefaultDatabase: defaultDatabase,
 		EffectiveDatabase: effective, EffectiveDatabaseSource: source, EffectiveDatabaseAvailable: available,
-		Total: len(entries), Provenance: provenance{Database: effective}})
+		Total: len(entries)})
 }

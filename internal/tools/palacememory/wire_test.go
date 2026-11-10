@@ -2,8 +2,6 @@ package palacememory
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -74,29 +72,15 @@ func TestPalaceMemoryGetUTF8RangesAndVersionPin(t *testing.T) {
 	}
 }
 
-func TestPalaceMemoryMutationProjectionOmitsContent(t *testing.T) {
-	content := strings.Repeat("x", 1024)
-	sum := sha256.Sum256([]byte(content))
-	service := memoryServiceStub{receipt: seam.PalaceMemoryReceipt{CommandID: "save-1", Database: "main", Action: "save", SavedAt: "now", Memory: seam.PalaceMemory{
-		ID: 9, UpdatedAt: "v2", MemoryType: "note", Subject: "large", Content: content, Foundational: true,
-		WrittenBy: &seam.WrittenBy{Label: "face codex", WriterStamp: seam.WriterStamp{Kind: seam.WriterKindToolFace, Principal: "face:codex", OperationID: "op-memory"}},
-	}, WrittenBy: &seam.WrittenBy{Label: "face codex", WriterStamp: seam.WriterStamp{Kind: seam.WriterKindToolFace, Principal: "face:codex", OperationID: "op-memory"}}}}
-	result := callTool(t, Handler(service), `{"action":"save","database":"main","command_id":"save-1","memory":{"id":0,"memory_type":"note","subject":"large","content":"x"}}`)
-	var wire struct {
-		Receipt struct {
-			Memory    map[string]any `json:"memory"`
-			WrittenBy seam.WrittenBy `json:"written_by"`
-		} `json:"receipt"`
-	}
+// A save tells the caller where the memory landed and its id, nothing else.
+func TestPalaceMemorySaveResultIsDatabaseAndID(t *testing.T) {
+	service := memoryServiceStub{receipt: seam.PalaceMemoryReceipt{CommandID: "save-1", Database: "main", Action: "save", SavedAt: "now",
+		Memory: seam.PalaceMemory{ID: 9, UpdatedAt: "v2", Subject: "s", Content: "body"}}}
+	result := callTool(t, Handler(service), `{"action":"save","database":"main","memory":{"subject":"s","content":"body"}}`)
+	var wire map[string]any
 	decodeJSONBlock(t, result, &wire)
-	memory := wire.Receipt.Memory
-	if memory["content"] != nil || memory["content_omitted"] != true || memory["content_bytes"] != float64(len([]byte(content))) || memory["content_sha256"] != hex.EncodeToString(sum[:]) {
-		t.Fatalf("mutation projection = %#v", memory)
-	}
-	var memoryWriter seam.WrittenBy
-	rawWriter, _ := json.Marshal(memory["written_by"])
-	if err := json.Unmarshal(rawWriter, &memoryWriter); err != nil || memoryWriter.Principal != "face:codex" || memoryWriter.OperationID != "op-memory" || wire.Receipt.WrittenBy.Principal != "face:codex" {
-		t.Fatalf("mutation writer projections = memory:%+v receipt:%+v err:%v", memoryWriter, wire.Receipt.WrittenBy, err)
+	if len(wire) != 2 || wire["database"] != "main" || wire["memory_id"] != float64(9) {
+		t.Fatalf("save result = %#v", wire)
 	}
 }
 

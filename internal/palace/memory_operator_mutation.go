@@ -19,6 +19,9 @@ func (s *Store) MutateMemory(ctx context.Context, in seam.PalaceMemoryMutation) 
 	if err := validateMemoryRequest(in); err != nil {
 		return seam.PalaceMemoryReceipt{}, memoryError(seam.CodeProtocolUnqualified, seam.PhaseValidation, seam.RetryNever, "The memory mutation is invalid.", err.Error())
 	}
+	if err := s.ensureWritableDatabase(ctx, in); err != nil {
+		return seam.PalaceMemoryReceipt{}, err
+	}
 	writer := s.writerStamp(ctx, "MutateMemory")
 	s.mu.Lock()
 	wake := false
