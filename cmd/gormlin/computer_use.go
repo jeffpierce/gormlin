@@ -45,6 +45,9 @@ func newComputerUse(dataRoot string, log *slog.Logger) (*computeruse.Service, er
 	service, err := computeruse.New(backend, computeruse.NewIndicator(), log)
 	if err != nil {
 		_ = backend.Close()
+		return nil, err
 	}
-	return service, err
+	// Off the boot path: a macOS permission request must never hold up the window.
+	go computeruse.RequestOSPermissions(log)
+	return service, nil
 }

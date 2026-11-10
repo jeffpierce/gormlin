@@ -34,8 +34,12 @@ NSDictionary *cu_mac_screenshot(NSDictionary *request) {
     NSDictionary *window=cu_mac_window_for_id(request[@"window_id"]);if(!window)return captureFailure(@"window_stale_or_invalid");
     uint32_t target=(uint32_t)[[[window[@"id"] componentsSeparatedByString:@":"] lastObject] intValue];
     dispatch_semaphore_t listed=dispatch_semaphore_create(0);__block SCShareableContent *content=nil;__block NSError *listError=nil;
-    [SCShareableContent getShareableContentExcludingDesktopWindows:NO onScreenWindowsOnly:YES completionHandler:^(SCShareableContent *value,NSError *error){content=value;listError=error;dispatch_semaphore_signal(listed);}];
+    // This package is compiled without ARC, so a handler must retain what it hands out: macOS frees
+    // the content when the handler returns. Reading it unretained crashed the helper (exit code 2)
+    // 4 ms after the window list arrived, on every screenshot (Jeff, 2026-11-10).
+    [SCShareableContent getShareableContentExcludingDesktopWindows:NO onScreenWindowsOnly:YES completionHandler:^(SCShareableContent *value,NSError *error){content=[value retain];listError=[error retain];dispatch_semaphore_signal(listed);}];
     if(dispatch_semaphore_wait(listed,dispatch_time(DISPATCH_TIME_NOW,5*NSEC_PER_SEC))!=0)return captureFailure(@"screen_content_timeout");
+    [content autorelease];[listError autorelease];
     if(!content)return captureFailure(listError?@"screen_content_unavailable":@"screen_content_unavailable");
     SCWindow *selected=nil;for(SCWindow *candidate in content.windows){if(candidate.windowID==target&&candidate.owningApplication.processID==[window[@"process_id"] intValue]){selected=candidate;break;}}
     if(!selected)return captureFailure(@"screen_window_mapping_unavailable");
@@ -47,8 +51,9 @@ NSDictionary *cu_mac_screenshot(NSDictionary *request) {
     SCStream *stream=[[SCStream alloc]initWithFilter:filter configuration:config delegate:receiver];NSError *error=nil;
     if(![stream addStreamOutput:receiver type:SCStreamOutputTypeScreen sampleHandlerQueue:dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0) error:&error])return captureFailure(@"screen_stream_output_unavailable");
     dispatch_semaphore_t started=dispatch_semaphore_create(0);__block NSError *startError=nil;
-    [stream startCaptureWithCompletionHandler:^(NSError *e){startError=e;dispatch_semaphore_signal(started);}];
-    if(dispatch_semaphore_wait(started,dispatch_time(DISPATCH_TIME_NOW,5*NSEC_PER_SEC))!=0||startError){return captureFailure(@"screen_capture_start_failed");}
+    [stream startCaptureWithCompletionHandler:^(NSError *e){startError=[e retain];dispatch_semaphore_signal(started);}];
+    if(dispatch_semaphore_wait(started,dispatch_time(DISPATCH_TIME_NOW,5*NSEC_PER_SEC))!=0)return captureFailure(@"screen_capture_start_timeout");
+    if(startError){NSLog(@"gormlin screenshot: capture did not start: %@",[startError autorelease]);return captureFailure(@"screen_capture_start_failed");}
     long frame=dispatch_semaphore_wait(receiver.ready,dispatch_time(DISPATCH_TIME_NOW,5*NSEC_PER_SEC));
     dispatch_semaphore_t stopped=dispatch_semaphore_create(0);[stream stopCaptureWithCompletionHandler:^(NSError *e){dispatch_semaphore_signal(stopped);}];
     dispatch_semaphore_wait(stopped,dispatch_time(DISPATCH_TIME_NOW,2*NSEC_PER_SEC));
