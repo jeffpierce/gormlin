@@ -202,9 +202,10 @@ func (s *Service) begin(owner Owner, done <-chan struct{}) error {
 		return err
 	}
 	if err := s.indicator.Show(state, func(reason string) { go s.stopFromIndicator(reason) }); err != nil {
-		s.log.Warn("computer use indicator could not be shown", "effect", "session_not_started", "module", "computeruse", "operation_id", owner.OperationID, "cause", err)
-		s.failStart("indicator_unavailable")
-		return errors.New("indicator_unavailable")
+		// The session runs without its indicator (Jeff, 2026-11-10: computer use never started on
+		// macOS, where the indicator's Escape listener needs a permission nobody had been asked
+		// for). Stop in Gormlin still ends it; only the on-screen indicator and its Escape key are missing.
+		s.log.Info("computer use runs without its indicator", "effect", "session_started_without_indicator", "module", "computeruse", "receipt", true, "operation_id", owner.OperationID, "cause", err)
 	}
 	go func(id string) {
 		select {

@@ -127,6 +127,7 @@ static void *cuEscapeListener(void *unused) {
 
 static int cuStartEscapeListener(const char **cause) {
   if (!CGPreflightListenEventAccess()) {
+    CGRequestListenEventAccess(); // ask macOS to show its Input Monitoring prompt; this start goes on without Escape
     *cause = "escape_listener_permission_missing";
     return 0;
   }
