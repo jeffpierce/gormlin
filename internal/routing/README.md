@@ -271,6 +271,13 @@ labelled by Jeff's rule that coding with minor judgment calls is high even on
 a cheap model): 18-19/34 exact and 30-31/34 within one step, against 17/34
 and 24/34 for the fixed table it replaced (levels 0-1 low, 2 medium, 3 high).
 
+**Chat floor** (Jeff, 2026-11-09 20:23): a chat message decided at level 0
+never runs below medium (`ChatEffort`, rule `chat_level0_min_medium`): Haiku
+at low never used the persona, and at medium or higher it did. A judged low
+becomes medium, with a `routing: chat effort floor applied` receipt beside
+`routing.choice` (which then shows `effort=medium effort_judged=low`). DAG
+tasks keep the judged effort.
+
 ## When the chosen member cannot run
 
 Default: the turn fails right there with a typed error naming the pool, the

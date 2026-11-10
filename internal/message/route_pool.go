@@ -85,7 +85,12 @@ func (a *Authority) selectRouteForSend(ctx context.Context, cmd *seam.SendComman
 		return a.decisionFailed(cmd, pool, state, verdict, err, revision, settings, log)
 	}
 	noImage := func(i int) bool { return a.memberReportsNoImage(ctx, revision, pool, i, log) }
-	decision, err := routing.Pick(pool, verdict.Level, verdict.Effort, state.ImageCount, noImage)
+	chatEffort := routing.ChatEffort(verdict.Level, verdict.Effort)
+	if chatEffort != verdict.Effort {
+		log.Info("routing: chat effort floor applied", "receipt", true, "decision_point", "route_choice", "pool_id", pool.ID,
+			"level", verdict.Level, "effort_judged", verdict.Effort, "effort", chatEffort, "rule", routing.ChatEffortFloorRule)
+	}
+	decision, err := routing.Pick(pool, verdict.Level, chatEffort, state.ImageCount, noImage)
 	if err != nil {
 		return fail("route_pool_empty", "The selected route pool has no members.")
 	}

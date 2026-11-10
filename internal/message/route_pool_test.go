@@ -214,7 +214,8 @@ func TestPoolDispatchCarriesChosenMemberAccountAndEffort(t *testing.T) {
 		t.Fatalf("short message not accepted: %+v", accepted)
 	}
 	req := rig.takeDispatch(t)
-	if req.Binding.AccountID != "a" || req.Binding.VendorModelID != "m-quick" || req.ReasoningEffort != "low" {
+	// The decider judged "low"; a chat message at level 0 runs at medium (routing.ChatEffort).
+	if req.Binding.AccountID != "a" || req.Binding.VendorModelID != "m-quick" || req.ReasoningEffort != "medium" {
 		t.Fatalf("quick member did not reach the provider request: binding=%+v effort=%q", req.Binding, req.ReasoningEffort)
 	}
 	accepted = rig.send(t, "think about this")
