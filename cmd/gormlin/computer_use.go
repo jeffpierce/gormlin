@@ -27,6 +27,16 @@ func computerUseWorkerMain(args []string, stdout, stderr io.Writer) (bool, int) 
 	return true, exitOK
 }
 
+// computerUsePermissionsMain is the helper mode behind the macOS permissions window: a fresh
+// process prints the permission bits it holds and exits, before CEF, config and the homes.
+func computerUsePermissionsMain(args []string, stdout io.Writer) (bool, int) {
+	if len(args) != 1 || args[0] != computeruse.PermissionsFlag {
+		return false, 0
+	}
+	fmt.Fprintln(stdout, computeruse.OSPermissions())
+	return true, exitOK
+}
+
 // computerUseHolders reads the live holder list from the config authority at
 // every decision, so an edit applies to the next call without a restart.
 func computerUseHolders(authority *config.Authority) func() []string {

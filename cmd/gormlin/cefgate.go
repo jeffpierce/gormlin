@@ -90,6 +90,9 @@ func RunCEFGateOrExit() (Gate, error) {
 	if handled, code := computerUseWorkerMain(os.Args[1:], os.Stdout, os.Stderr); handled {
 		os.Exit(code)
 	}
+	if handled, code := computerUsePermissionsMain(os.Args[1:], os.Stdout); handled {
+		os.Exit(code)
+	}
 	// Explicit capture-only process mode: no CEF/config/homes/shell startup.
 	// All normal host and CEF child arguments continue through the usual gate.
 	if handled, code := capture.WorkerMain(os.Args[1:], os.Stdin, os.Stdout, os.Stderr); handled {

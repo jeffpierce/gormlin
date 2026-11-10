@@ -1,12 +1,21 @@
 #ifndef GORMLIN_COMPUTER_USE_PERMISSIONS_MAC_H
 #define GORMLIN_COMPUTER_USE_PERMISSIONS_MAC_H
 
+// One bit per row of the permissions window, in row order.
 #define CU_PERM_SCREEN_RECORDING 1
 #define CU_PERM_ACCESSIBILITY 2
 #define CU_PERM_INPUT_MONITORING 4
-#define CU_PERM_POST_EVENTS 8
+#define CU_PERM_ALL 7
 
-// Asks macOS for each computer-use permission Gormlin lacks and returns the set granted now.
-int cu_mac_request_permissions(void);
+// The permissions this process holds now. macOS answers a long-running process from what it
+// held at its start, so Gormlin asks from a fresh child (--computer-use-permissions).
+int cu_mac_permissions(void);
+
+// Gormlin's own permissions window: one row per permission with its state and a button that
+// opens that list in System Settings. All three calls may come from any thread.
+void cu_mac_permission_window_show(int granted);
+void cu_mac_permission_window_update(int granted);
+void cu_mac_permission_window_close(void);
+int cu_mac_permission_window_open(void);
 
 #endif

@@ -7,17 +7,90 @@ package computeruse
 */
 import "C"
 
-import "log/slog"
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"os"
+	"strconv"
+	"strings"
+	"time"
 
-// RequestOSPermissions asks macOS for every computer-use permission Gormlin lacks and logs which
-// are granted. Gormlin calls it once at launch, from the app's own process, so macOS names
-// Gormlin in each prompt and no computer-use action has to fail first.
+	"github.com/jeffpierce/gormlin/internal/procspawn"
+)
+
+const (
+	permissionPollEvery = 2 * time.Second
+	// permissionPollLimit bounds the watch of an open permissions window: 900 polls, 30 minutes.
+	permissionPollLimit = 900
+	permissionReadLimit = 10 * time.Second
+)
+
+// OSPermissions reports the permission bits this process holds.
+func OSPermissions() int { return int(C.cu_mac_permissions()) }
+
+// RequestOSPermissions runs once at launch. When a permission computer use needs is missing it
+// opens Gormlin's permissions window and keeps the rows current until every one is granted,
+// the operator closes the window, or the poll limit is reached.
 func RequestOSPermissions(log *slog.Logger) {
-	granted := int(C.cu_mac_request_permissions())
-	has := func(bit int) bool { return granted&bit != 0 }
-	all := C.CU_PERM_SCREEN_RECORDING | C.CU_PERM_ACCESSIBILITY | C.CU_PERM_INPUT_MONITORING | C.CU_PERM_POST_EVENTS
-	log.Info("computer use permissions at launch", "module", "computer",
-		"screen_recording", has(C.CU_PERM_SCREEN_RECORDING), "accessibility", has(C.CU_PERM_ACCESSIBILITY),
-		"input_monitoring", has(C.CU_PERM_INPUT_MONITORING), "post_events", has(C.CU_PERM_POST_EVENTS),
-		"asked_for_missing", granted != all)
+	exe, err := os.Executable()
+	if err != nil {
+		log.Warn("computer use permissions not checked", "module", "computer", "cause", err.Error())
+		return
+	}
+	granted, err := freshPermissions(exe)
+	if err != nil {
+		log.Warn("computer use permissions not checked", "module", "computer", "cause", err.Error())
+		return
+	}
+	logPermissions(log, "launch", granted)
+	if granted == permAll {
+		return
+	}
+	C.cu_mac_permission_window_show(C.int(granted))
+	for poll := 0; poll < permissionPollLimit; poll++ {
+		time.Sleep(permissionPollEvery)
+		if C.cu_mac_permission_window_open() == 0 {
+			log.Info("computer use permissions window closed by the operator", "module", "computer", "receipt", true)
+			return
+		}
+		next, err := freshPermissions(exe)
+		if err != nil {
+			log.Warn("computer use permissions not re-read", "module", "computer", "cause", err.Error())
+			continue
+		}
+		if next == granted {
+			continue
+		}
+		granted = next
+		logPermissions(log, "changed", granted)
+		C.cu_mac_permission_window_update(C.int(granted))
+		if granted == permAll {
+			time.Sleep(3 * time.Second) // leave "All three are on" readable before the window goes
+			C.cu_mac_permission_window_close()
+			return
+		}
+	}
+	log.Warn("computer use permissions window closed: poll limit reached", "module", "computer", "polls", permissionPollLimit)
+	C.cu_mac_permission_window_close()
+}
+
+func freshPermissions(exe string) (int, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), permissionReadLimit)
+	defer cancel()
+	out, err := procspawn.CommandContext(ctx, exe, PermissionsFlag).Output()
+	if err != nil {
+		return 0, fmt.Errorf("permissions helper: %w", err)
+	}
+	granted, err := strconv.Atoi(strings.TrimSpace(string(out)))
+	if err != nil || granted < 0 || granted > permAll {
+		return 0, fmt.Errorf("permissions helper printed %q", strings.TrimSpace(string(out)))
+	}
+	return granted, nil
+}
+
+func logPermissions(log *slog.Logger, when string, granted int) {
+	log.Info("computer use permissions", "module", "computer", "receipt", true, "when", when,
+		"screen_recording", granted&PermScreenRecording != 0, "accessibility", granted&PermAccessibility != 0,
+		"input_monitoring", granted&PermInputMonitoring != 0)
 }
