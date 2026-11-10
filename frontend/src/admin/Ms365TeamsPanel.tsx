@@ -58,13 +58,11 @@ export function Ms365TeamsPanel({ client }: { readonly client: HostClient }) {
   return <section className="mcpServers" aria-labelledby="ms365-heading">
     <header><h2 id="ms365-heading">Microsoft 365</h2>
       <p>Runs a pinned release of the open-source ms-365-mcp-server as a sandboxed MCP server named "ms365" with its whole work-account tool set: mail, calendar, files, Teams and the rest of Microsoft 365, reading and writing. You sign in once in your system browser. The server keeps its own encrypted token cache next to the Gormlin data folder; Gormlin never reads or logs tokens.</p></header>
-    <details><summary>Tenant admin checklist (one time)</summary>
+    <details><summary>Which application to use</summary>
       <ol className="mcpServers__help">
-        <li>Microsoft Entra admin center, App registrations, New registration: name it Gormlin, accounts in this organizational directory only.</li>
-        <li>Authentication, Add a platform, Mobile and desktop applications: add the redirect URI http://localhost, and turn on Allow public client flows.</li>
-        <li>API permissions, Microsoft Graph, Delegated permissions: {scopes.join(', ')}. Then Grant admin consent for the tenant. These permissions let your agents read and change mail, calendar, files and Teams messages as you.</li>
-        <li>Enterprise applications, Gormlin, Properties: set Assignment required to Yes. Users and groups: assign the same Entra group that the ChatGPT Teams connector uses.</li>
-        <li>Copy the Application (client) ID and the Directory (tenant) ID into the fields below. Neither is a secret.</li>
+        <li>Use the application your tenant already approved for Microsoft 365: the one your Microsoft 365 plugin and Codex sign in with. Do not create a new app registration, group or consent for Gormlin.</li>
+        <li>Copy that application's Application (client) ID and your Directory (tenant) ID into the fields below. Both are shown in the Microsoft Entra admin center under Enterprise applications. Neither is a secret.</li>
+        <li>Gormlin signs in as you through that application and uses the permissions it already has. The pinned server asks for: {scopes.join(', ')}.</li>
       </ol></details>
     <div className="mcpServers__fields">
       <label>Application (client) ID<input disabled={busy} value={clientId} placeholder="00000000-0000-0000-0000-000000000000" onChange={(event) => setClientId(event.target.value)} /></label>

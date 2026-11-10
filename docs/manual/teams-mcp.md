@@ -13,34 +13,17 @@ The server's own account tools are hidden from agents, so an agent cannot sign y
 
 ## What you need
 
-- Node.js 18 or newer on the machine (it brings npm). Nothing is installed
-  globally and no administrator rights are used.
-- A Microsoft Entra app registration for Gormlin (below), consented by a tenant
-  admin. You cannot use OpenAI's registration; Gormlin's is its own.
+Use the application your tenant already approved for Microsoft 365: the one
+your Microsoft 365 plugin and Codex sign in with. Do not create a new app
+registration, group or admin consent for Gormlin.
 
-## One-time tenant admin checklist
+1. Find that application in the Microsoft Entra admin center under
+   **Enterprise applications** and copy its **Application (client) ID**.
+2. Copy your **Directory (tenant) ID**. Neither ID is a secret.
 
-This mirrors how the ChatGPT Teams connector is set up: delegated Microsoft
-Graph permissions, one admin consent, then access limited to an Entra group.
-
-1. Entra admin center, **App registrations**, **New registration**. Name it
-   Gormlin. Supported account types: this organizational directory only (single tenant).
-2. **Authentication**, **Add a platform**, **Mobile and desktop applications**.
-   Add the redirect URI `http://localhost` (Entra ignores the loopback port).
-   Under Advanced settings set **Allow public client flows** to **Yes**. There is
-   no client secret.
-3. **API permissions**, **Add a permission**, **Microsoft Graph**, **Delegated
-   permissions**. Add every permission listed in Admin under Integrations,
-   Microsoft 365: that list is read from the pinned server itself, so it is
-   exactly what the sign-in will ask for (mail, calendar, files, Teams and
-   more, with write permissions). Then **Grant admin consent for your
-   tenant**. A tenant that consented only to the earlier Teams read
-   permissions must consent again.
-4. **Enterprise applications**, Gormlin, **Properties**: set **Assignment
-   required** to **Yes**. Then **Users and groups**: assign the same Entra group
-   that the ChatGPT Teams connector uses. Only members can sign in.
-5. Copy the **Application (client) ID** and the **Directory (tenant) ID**. Neither
-   is a secret.
+Gormlin signs in as you through that application, in your system browser, and
+uses the permissions it already has. Admin under Integrations, Microsoft 365
+lists the permissions the pinned server asks for at sign-in.
 
 ## In Gormlin
 
