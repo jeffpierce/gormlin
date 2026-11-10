@@ -68,12 +68,13 @@ func (a *Adapter) sendFailed(ctx context.Context, log *slog.Logger, sent sendRes
 func httpFailed(ctx context.Context, log *slog.Logger, req seam.DispatchRequest, sent sendResult) (seam.DispatchOutcome, error) {
 	ev, perr := sent.ev, sent.perr
 	status := 0
-	errorType, fields, toolPath := "unparsed", "unparsed", "absent"
+	errorType, fields, toolPath, messagePath := "unparsed", "unparsed", "absent", "absent"
 	toolName, toolSchemaCause := "absent", "tool_definition_rejected"
 	if providerErr, ok := perr.(*providerError); ok {
 		status = providerErr.status
 		errorType, fields = providerErr.diagnosticShape()
 		toolPath, toolName, toolSchemaCause = providerErr.diagnosticToolFailure(sent.wire)
+		messagePath = providerErr.diagnosticMessagePath()
 	}
 	out := seam.DispatchOutcome{Evidence: []seam.Evidence{ev}}
 	causeReason := ""
@@ -87,7 +88,7 @@ func httpFailed(ctx context.Context, log *slog.Logger, req seam.DispatchRequest,
 		}
 	}
 	log.Log(context.Background(), level, "anthropic: error response", "status", status, "request_id", ev.ProviderRequestID,
-		"error_type", errorType, "request_fields", fields, "tool_path", toolPath,
+		"error_type", errorType, "request_fields", fields, "message_path", messagePath, "tool_path", toolPath,
 		"tool_name", toolName, "tool_schema_cause", toolSchemaCause, "cause_reason", causeReason,
 		"receipt", level == slog.LevelInfo, "cause", "provider_rejected_request", "effect", "reply_not_produced")
 	if req.UsageObserver != nil {
