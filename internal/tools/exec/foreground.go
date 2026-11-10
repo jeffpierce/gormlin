@@ -6,7 +6,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
 	jobtools "github.com/jeffpierce/gormlin/internal/tools/jobs"
@@ -82,15 +81,9 @@ func runForeground(ctx context.Context, service seam.CommandJobs, policyService 
 			result.OutputState = "unavailable"
 			result.OutputError = outputErr.Error()
 		} else {
-			// Redact first, then bound and retain: the spill copy holds the same
-			// redacted text the transcript shows.
-			stdout, stdoutCount := diag.RedactText(preview.Stdout.String())
-			stderr, stderrCount := diag.RedactText(preview.Stderr.String())
-			redactions := stdoutCount + stderrCount
-			recordExecOutputRedaction(ctx, redactions)
-			if redactions > 0 {
-				stderr += fmt.Sprintf("\n[Gormlin redacted %d credential-shaped value(s) from command output.]\n", redactions)
-			}
+			// The agent's view first, then bound and retain: the spill copy holds
+			// the same text the transcript shows.
+			stdout, stderr := commandOutput(ctx, preview.Stdout.String(), preview.Stderr.String())
 			result.Stdout, result.Stderr = truncateOutput(stdout), truncateOutput(stderr)
 			retained := retainOutputStreams(ctx, retainer, stdout, stderr, preview.StdoutLimited, preview.StderrLimited)
 			result.StdoutOriginalResult, result.StderrOriginalResult = retained.Stdout, retained.Stderr

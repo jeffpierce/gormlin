@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/procspawn"
 	"github.com/jeffpierce/gormlin/internal/sandbox"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -207,13 +206,7 @@ func (t *Tool) runPrepared(ctx context.Context, p Params, prepared Prepared) (Re
 			exitCode = cmd.ProcessState.ExitCode()
 		}
 	}
-	stdoutText, stdoutRedactions := diag.RedactText(stdout.String())
-	stderrText, stderrRedactions := diag.RedactText(stderr.String())
-	redactions := stdoutRedactions + stderrRedactions
-	recordExecOutputRedaction(ctx, redactions)
-	if redactions > 0 {
-		stderrText += fmt.Sprintf("\n[Gormlin redacted %d credential-shaped value(s) from command output.]\n", redactions)
-	}
+	stdoutText, stderrText := commandOutput(ctx, stdout.String(), stderr.String())
 	result := Result{
 		Command: p.Command, Runtime: prepared.Runtime, CWD: prepared.CWD,
 		Stdout: truncateOutput(stdoutText), Stderr: truncateOutput(stderrText),
