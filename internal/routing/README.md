@@ -50,11 +50,13 @@ the machine for this decision.
     two-option build misrouted a one-line rename).
 - **Model:** Tev1 (https://ollama.com/library/tev1) fine-tuned for these three
   questions, two pinned builds (Apache-2.0, requires Ollama 0.40.4), both
-  checked by manifest digest (`decision_model.go`): `gormlin-router:4b-q4_k_m`
-  (2.8 GB, `sha256:1ce7bfc69705…`) where Ollama runs it on a GPU or Metal, and
-  `gormlin-router:0.8b-q8_0` (834 MB, `sha256:9224c89845b2…`) where Ollama runs
-  on the CPU only. Not yet published: the tags get a registry namespace when
-  Jeff pushes them; until then Download works only on his machine. Fine-tune
+  checked by manifest digest (`decision_model.go`): `jeffrpierce/gormlin-router:4b-q4_k_m`
+  (2.8 GB, `sha256:4d344df00d1d…`) where Ollama runs it on a GPU or Metal, and
+  `jeffrpierce/gormlin-router:0.8b-q8_0` (834 MB, `sha256:00324534504c…`) where Ollama runs
+  on the CPU only. Published 2026-11-10 at
+  https://ollama.com/jeffrpierce/gormlin-router; each pinned digest is the
+  sha256 of the manifest the registry serves (what a pulled copy reports), not
+  of a locally built copy. Fine-tune
   evidence: `.local-history/spikes/2026-11-08-tev1-finetune.md` (level exact on
   Jeff's traffic 88.8% and 88.9%, against 64.6% and 63.1% for stock
   `tev1:4b-q4_K_M` and `tev1:0.8b`). Which one is

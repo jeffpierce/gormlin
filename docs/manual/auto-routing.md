@@ -9,7 +9,7 @@ Auto has no rules to write and no fallback. If Tev1 cannot decide, the message i
 ## What you need
 
 - **Ollama 0.40.4 or newer**, running on this machine. Gormlin only talks to the Ollama address set in Admin > General > Memory palace > "Embedding ollama URL" (default `http://localhost:11434`). An address that is not this machine is refused.
-- **The decision model** (Tev1, fine-tuned for Gormlin's routing), in one of two builds: `gormlin-router:4b-q4_k_m` (2.8 GB download), used when your Ollama runs it on a GPU, and `gormlin-router:0.8b-q8_0` (834 MB), used when your Ollama runs on the CPU only. You do not choose; see [GPU or CPU](#the-decision-model-gpu-or-cpu). Gormlin checks that your copy is exactly the build it expects (a pinned digest). A copy of the same tag with a different digest is not used.
+- **The decision model** (Tev1, fine-tuned for Gormlin's routing), in one of two builds: `jeffrpierce/gormlin-router:4b-q4_k_m` (2.8 GB download), used when your Ollama runs it on a GPU, and `jeffrpierce/gormlin-router:0.8b-q8_0` (834 MB), used when your Ollama runs on the CPU only. You do not choose; see [GPU or CPU](#the-decision-model-gpu-or-cpu). Gormlin checks that your copy is exactly the build it expects (a pinned digest). A copy of the same tag with a different digest is not used.
 - **At least one provider account** in Admin > Providers, with its model list read.
 
 Memory: Tev1 asks Ollama to keep it loaded, so it holds its memory (more than its download size) for as long as Ollama runs. The first Auto message after a fresh start is slower while it loads.
@@ -32,9 +32,9 @@ A greyed-out Auto row always shows its reason. Sending on Auto while it is unava
 | "Auto needs a provider account: add one in Admin > Providers." | No provider account exists. | Add one. |
 | "Auto needs this account route's model list, which has not been read yet" | The account's models have not loaded. | Wait a moment and reopen the menu; the row rereads when the account's models arrive. |
 | "...could not be reached... Start Ollama to use Auto." | Ollama is not running at the configured address. | Start Ollama. |
-| "This machine runs Ollama X; gormlin-router:4b-q4_k_m needs Ollama 0.40.4 or newer. Update Ollama to use Auto." | Ollama is too old. | Update Ollama. |
-| "The decision model gormlin-router:4b-q4_k_m is not in this machine's Ollama. Download it (2.8 GB) to use Auto." | Model missing. | Use the Download action (below). |
-| "Ollama's gormlin-router:4b-q4_k_m is <digest>, not the pinned <digest>..." | You have the tag, but not the expected build. | Use the Download action to fetch the pinned one. |
+| "This machine runs Ollama X; jeffrpierce/gormlin-router:4b-q4_k_m needs Ollama 0.40.4 or newer. Update Ollama to use Auto." | Ollama is too old. | Update Ollama. |
+| "The decision model jeffrpierce/gormlin-router:4b-q4_k_m is not in this machine's Ollama. Download it (2.8 GB) to use Auto." | Model missing. | Use the Download action (below). |
+| "Ollama's jeffrpierce/gormlin-router:4b-q4_k_m is <digest>, not the pinned <digest>..." | You have the tag, but not the expected build. | Use the Download action to fetch the pinned one. |
 | "Auto stays on one account..." / "Auto's account route is no longer usable..." | The account route was removed, disabled or changed. | Choose Auto again on an available account. |
 | "...lists no chat models..." or a message about no current model of a mapped family | The account has no model Auto can place on a level. | Pick a model yourself, or add a different account. |
 | "Auto asks only this machine's Ollama; the configured Ollama URL ... is not this machine." | The URL points off-machine. | Point it at localhost. |
@@ -46,7 +46,7 @@ While Auto is the selected choice and Tev1 is not ready, the menu rechecks about
 
 ## The Download action
 
-When the model is missing or is the wrong build, the greyed row has one action button: **Download <model> (<size>)**, for example **Download gormlin-router:4b-q4_k_m (2.8 GB)** or **Download gormlin-router:0.8b-q8_0 (834 MB)**. It names the build Auto would use now.
+When the model is missing or is the wrong build, the greyed row has one action button: **Download <model> (<size>)**, for example **Download jeffrpierce/gormlin-router:4b-q4_k_m (2.8 GB)** or **Download jeffrpierce/gormlin-router:0.8b-q8_0 (834 MB)**. It names the build Auto would use now.
 
 1. Click it. The button changes to `Downloading <model>… <Ollama's status> <percent>%` and updates about once a second.
 2. When Ollama finishes, Gormlin checks that the pulled model has the expected digest. If it does, the row turns on.
@@ -102,11 +102,11 @@ Tev1 runs wherever your Ollama runs it.
 
 Gormlin pins two builds of Tev1, each by digest. It does no hardware detection of its own. It asks Ollama where it runs a loaded decision model (Ollama's `/api/ps` reports the model's size and how much of it is in GPU memory):
 
-- **Fully in GPU or Apple-silicon memory:** Auto decides with `gormlin-router:4b-q4_k_m`. A decision then takes well under a second (measured 0.14 s median, 0.34 s at the 95th percentile on one test GPU).
-- **Anything less (CPU-only):** Auto decides with the smaller `gormlin-router:0.8b-q8_0`, and unloads the 4B from Ollama. On one 8-thread desktop CPU the 0.8B measured a median of 1.4 s and a 99th percentile of 4.6 s.
+- **Fully in GPU or Apple-silicon memory:** Auto decides with `jeffrpierce/gormlin-router:4b-q4_k_m`. A decision then takes well under a second (measured 0.14 s median, 0.34 s at the 95th percentile on one test GPU).
+- **Anything less (CPU-only):** Auto decides with the smaller `jeffrpierce/gormlin-router:0.8b-q8_0`, and unloads the 4B from Ollama. On one 8-thread desktop CPU the 0.8B measured a median of 1.4 s and a 99th percentile of 4.6 s.
 - **Nothing loaded yet:** Ollama has declared nothing, so Auto starts with the 4B (or with the 0.8B if only the 0.8B is installed) and reads where Ollama runs it after the first decision. A CPU-only Ollama then switches to the 0.8B.
 
-The Auto row in the chat model menu says which build is active and why (for example "Ollama runs gormlin-router:4b-q4_k_m on the GPU (... of its ... are in GPU memory), so Auto decides with it."). The log receipt `routing: decision model selected` names the evidence, and `routing: decision model unloaded` records the 4B being unloaded.
+The Auto row in the chat model menu says which build is active and why (for example "Ollama runs jeffrpierce/gormlin-router:4b-q4_k_m on the GPU (... of its ... are in GPU memory), so Auto decides with it."). The log receipt `routing: decision model selected` names the evidence, and `routing: decision model unloaded` records the 4B being unloaded.
 
 <!-- recheck: cpu-decision -->
 How long Gormlin waits: the three questions are sent in parallel and must all answer within a bound that depends on the build, taken from its measured latency: **3 seconds** for the 4B on a GPU, **7 seconds** for the 0.8B on the CPU, and **15 seconds** for the very first decision, while it is still unknown whether Ollama runs the 4B on a GPU. When Ollama does not list the model as loaded, Gormlin adds 10 more seconds so the model can load. The timeouts are not a setting.

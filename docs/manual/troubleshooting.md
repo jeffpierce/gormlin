@@ -204,11 +204,11 @@ Auto asks a small decision model (Tev1, in a 4B build for a GPU or a 0.8B build 
 <!-- recheck: cpu-decision -->
 | `cause` | What the message says | What to do |
 | --- | --- | --- |
-| `decider_ollama_too_old` | "This machine runs Ollama X; gormlin-router:4b-q4_k_m needs Ollama 0.40.4 or newer. Update Ollama to use Auto." | Update Ollama |
+| `decider_ollama_too_old` | "This machine runs Ollama X; jeffrpierce/gormlin-router:4b-q4_k_m needs Ollama 0.40.4 or newer. Update Ollama to use Auto." | Update Ollama |
 | `decider_unreachable` | "...which could not be reached (...). Start Ollama to use Auto." | Start Ollama |
 | `decider_ollama_not_local` | "Auto asks only this machine's Ollama; the configured Ollama URL ... is not this machine. Point it at localhost to use Auto." | Set the Ollama URL (Admin, General, Memory palace, "Embedding ollama URL") to localhost |
-| `decider_model_absent` | "The decision model gormlin-router:4b-q4_k_m is not in this machine's Ollama. Download it (...) to use Auto." | Download the decision model (Gormlin offers the download; `ollama pull` of the tag named in the message also fetches it: `gormlin-router:4b-q4_k_m` on a GPU, `gormlin-router:0.8b-q8_0` on a CPU-only Ollama) |
-| `decider_digest_mismatch` | "Ollama's gormlin-router:4b-q4_k_m is ..., not the pinned ..., so Gormlin does not ask it. Download the pinned model to use Auto." | Download the pinned model again |
+| `decider_model_absent` | "The decision model jeffrpierce/gormlin-router:4b-q4_k_m is not in this machine's Ollama. Download it (...) to use Auto." | Download the decision model (Gormlin offers the download; `ollama pull` of the tag named in the message also fetches it: `jeffrpierce/gormlin-router:4b-q4_k_m` on a GPU, `jeffrpierce/gormlin-router:0.8b-q8_0` on a CPU-only Ollama) |
+| `decider_digest_mismatch` | "Ollama's jeffrpierce/gormlin-router:4b-q4_k_m is ..., not the pinned ..., so Gormlin does not ask it. Download the pinned model to use Auto." | Download the pinned model again |
 | `decider_status_unreadable` | "Ollama's model list could not be read (...)." | Check Ollama is healthy, then retry |
 | `decider_timeout`, `decider_http_status`, `decider_bad_reply`, `decider_request_failed` | The decision request timed out, returned an error status or an unreadable reply, or could not be made | Read the message in the chat; it names the question and the cause |
 

@@ -15,15 +15,15 @@ const (
 	// model" and is never asked.
 	// Both pins are Tev1 fine-tuned for these three questions (spike
 	// 2026-11-08-tev1-finetune), packaged with tev1's license and its Ollama
-	// 0.40.4 requirement. NOT YET PULLABLE: the tags have no registry namespace
-	// until Jeff publishes them, so Download fails on every machine but his;
-	// the namespace and DecisionModelURL change together when he does.
-	DecisionModel       = "gormlin-router:4b-q4_k_m"
-	DecisionModelDigest = "sha256:1ce7bfc697050d46a35bc70d107b22e6e243328d8242e0d7f0360ddb71ade041"
+	// 0.40.4 requirement. Each digest is the sha256 of the manifest the
+	// registry serves, which is what a pulled copy reports; `ollama create`
+	// writes other manifest bytes, so a locally built copy has another digest.
+	DecisionModel       = "jeffrpierce/gormlin-router:4b-q4_k_m"
+	DecisionModelDigest = "sha256:4d344df00d1db104bc64962e6ef11fdb2218491aa993931dc93b622634a680d5"
 	DecisionModelBytes  = 2783461503
 	// DecisionModelURL is the model's library page.
-	DecisionModelURL = "https://ollama.com/library/tev1"
-	// MinOllamaVersion is the version gormlin-router:4b-q4_k_m declares it requires
+	DecisionModelURL = "https://ollama.com/jeffrpierce/gormlin-router"
+	// MinOllamaVersion is the version jeffrpierce/gormlin-router:4b-q4_k_m declares it requires
 	// (Ollama /api/show "requires").
 	MinOllamaVersion = "0.40.4"
 

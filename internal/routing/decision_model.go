@@ -40,8 +40,8 @@ var (
 		Timeout: 3 * time.Second, LoadAllowance: 10 * time.Second}
 	// DecisionCPU is the 0.8B, used when Ollama runs on the CPU only. 7 s is
 	// about 1.5x its CPU p99 at the 1 KB bound.
-	DecisionCPU = DecisionSpec{Model: "gormlin-router:0.8b-q8_0",
-		Digest: "sha256:9224c89845b2b4c76aba3bc8634a0bad58495eaf100213db87f379c72668fdc8", Bytes: 833606848,
+	DecisionCPU = DecisionSpec{Model: "jeffrpierce/gormlin-router:0.8b-q8_0",
+		Digest: "sha256:00324534504ca553d26a27ca96a846554454cabd0ee63b43fc655d434b4163fe", Bytes: 833606848,
 		Timeout: 7 * time.Second, LoadAllowance: 10 * time.Second}
 )
 
