@@ -70,7 +70,7 @@ func List(ctx context.Context, params map[string]interface{}) (tools.ToolResult,
 		}
 	}
 
-	slog.DebugContext(ctx, "fs.list starting", "pattern", pattern, "directory", dir, "root", walkRoot)
+	slog.DebugContext(ctx, "fs.list starting", "module", fsModule, "pattern", pattern, "directory", dir, "root", walkRoot)
 	var omissions Omissions
 	ignorer := newIgnoreState(walkRoot)
 	newest := newestFiles{limit: limit}
@@ -152,7 +152,7 @@ func List(ctx context.Context, params map[string]interface{}) (tools.ToolResult,
 	}
 	result := map[string]interface{}{"pattern": globExpr, "count": len(results), "files": results}
 	omissions.Report(result)
-	slog.InfoContext(ctx, "fs.list complete", "count", len(results), "examined", omissions.Examined, "complete", omissions.Complete())
+	slog.InfoContext(ctx, "fs.list complete", "module", fsModule, "count", len(results), "examined", omissions.Examined, "complete", omissions.Complete())
 	return marshalResult(result)
 }
 

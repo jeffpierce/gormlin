@@ -53,7 +53,7 @@ func Search(ctx context.Context, params map[string]interface{}) (tools.ToolResul
 	var matches []match
 	var omissions Omissions
 	ignorer := newIgnoreState(dir)
-	slog.DebugContext(ctx, "fs.search starting", "pattern", pattern, "directory", dir, "glob", glob)
+	slog.DebugContext(ctx, "fs.search starting", "module", fsModule, "pattern", pattern, "directory", dir, "glob", glob)
 	walkErr := filepath.WalkDir(dir, func(filePath string, entry os.DirEntry, walkErr error) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -132,7 +132,7 @@ func Search(ctx context.Context, params map[string]interface{}) (tools.ToolResul
 	}
 	result := map[string]interface{}{"pattern": pattern, "count": len(matches), "matches": matches}
 	omissions.Report(result)
-	slog.InfoContext(ctx, "fs.search complete", "count", len(matches), "examined", omissions.Examined, "complete", omissions.Complete())
+	slog.InfoContext(ctx, "fs.search complete", "module", fsModule, "count", len(matches), "examined", omissions.Examined, "complete", omissions.Complete())
 	return marshalResult(result)
 }
 
