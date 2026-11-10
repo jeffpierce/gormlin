@@ -181,7 +181,7 @@ Flags go after the program name, for example `gormlin --data-root D:\trial`. `--
 | `--autorun-stage <name>` | Diagnostics only. Open the named Stage tab at boot. The only valid name is `browser`. |
 | `--exit-after-seconds <n>` | Diagnostics only. Shut down `n` seconds after boot; `0` means immediately. Left unset, Gormlin runs until you quit. |
 | `--dump-goroutines-after-seconds <n>` | Diagnostics only. Write every goroutine's stack to `<data-root>/logs/goroutines-<unix time>.txt` after `n` seconds; `0` means never. |
-| `--test-decision-model-digest <sha256:...>` | Test and witness use only. Pin the 4B decision model (`tev1:4b-q4_K_M`, the GPU build) to this manifest digest, written as `sha256:` followed by 64 lowercase hex digits, instead of the built-in one. |
+| `--test-decision-model-digest <sha256:...>` | Test and witness use only. Pin the 4B decision model (`gormlin-router:4b-q4_k_m`, the GPU build) to this manifest digest, written as `sha256:` followed by 64 lowercase hex digits, instead of the built-in one. |
 
 <!-- recheck: cpu-decision -->
 The decision model named in the last flag is the small local model used by [Auto routing](auto-routing.md).

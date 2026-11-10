@@ -48,11 +48,16 @@ the machine for this decision.
     efforts, low first (see Effort below). It sets the effort, never the level.
     Option order changes Tev1's answers, so it is fixed (a capable-first
     two-option build misrouted a one-line rename).
-- **Model:** Tev1, two pinned builds (https://ollama.com/library/tev1;
-  Apache-2.0, requires Ollama 0.40.4), both checked by manifest digest
-  (`decision_model.go`): `tev1:4b-q4_K_M` (2.8 GB, `sha256:608e3a13eec3…`) where
-  Ollama runs it on a GPU or Metal, and `tev1:0.8b-q8_0` (834 MB,
-  `sha256:abc31fdb0bf5…`) where Ollama runs on the CPU only. Which one is
+- **Model:** Tev1 (https://ollama.com/library/tev1) fine-tuned for these three
+  questions, two pinned builds (Apache-2.0, requires Ollama 0.40.4), both
+  checked by manifest digest (`decision_model.go`): `gormlin-router:4b-q4_k_m`
+  (2.8 GB, `sha256:1ce7bfc69705…`) where Ollama runs it on a GPU or Metal, and
+  `gormlin-router:0.8b-q8_0` (834 MB, `sha256:9224c89845b2…`) where Ollama runs
+  on the CPU only. Not yet published: the tags get a registry namespace when
+  Jeff pushes them; until then Download works only on his machine. Fine-tune
+  evidence: `.local-history/spikes/2026-11-08-tev1-finetune.md` (level exact on
+  Jeff's traffic 88.8% and 88.9%, against 64.6% and 63.1% for stock
+  `tev1:4b-q4_K_M` and `tev1:0.8b`). Which one is
   active comes from what Ollama itself declares: once a decision model is loaded,
   `/api/ps` gives its `size` and `size_vram`; fully in GPU memory is the 4B,
   anything less is the CPU and the 0.8B (the 4B is then unloaded). Before a

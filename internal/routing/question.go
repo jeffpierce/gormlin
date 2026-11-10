@@ -13,16 +13,17 @@ const (
 	// variant on Apple Silicon. Ollama cannot pull or run a model by digest, so
 	// each pin is checked: a tag with any other digest is "not the pinned
 	// model" and is never asked.
-	// TRIAL (branch tev1ft-trial, Jeff 2026-11-09): the pin is the 4B fine-tuned
-	// on Jeff's transcripts (spike 2026-11-08-tev1-finetune), a local-only tag in
-	// Jeff's Ollama; the Download action cannot pull it. The shipped pin was
-	// tev1:4b-q4_K_M, sha256:608e3a13eec3…93da, 2783461248 bytes.
-	DecisionModel       = "tev1ft:4b-all-q4_k_m"
-	DecisionModelDigest = "sha256:a8055b0011b1d207412655b6337f7efc4804c898ce457b80fead7d253f6f3b33"
-	DecisionModelBytes  = 2783448819
+	// Both pins are Tev1 fine-tuned for these three questions (spike
+	// 2026-11-08-tev1-finetune), packaged with tev1's license and its Ollama
+	// 0.40.4 requirement. NOT YET PULLABLE: the tags have no registry namespace
+	// until Jeff publishes them, so Download fails on every machine but his;
+	// the namespace and DecisionModelURL change together when he does.
+	DecisionModel       = "gormlin-router:4b-q4_k_m"
+	DecisionModelDigest = "sha256:1ce7bfc697050d46a35bc70d107b22e6e243328d8242e0d7f0360ddb71ade041"
+	DecisionModelBytes  = 2783461503
 	// DecisionModelURL is the model's library page.
 	DecisionModelURL = "https://ollama.com/library/tev1"
-	// MinOllamaVersion is the version tev1:4b-q4_K_M declares it requires
+	// MinOllamaVersion is the version gormlin-router:4b-q4_k_m declares it requires
 	// (Ollama /api/show "requires").
 	MinOllamaVersion = "0.40.4"
 

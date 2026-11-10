@@ -56,10 +56,10 @@ func (f *fakeOllama) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			vram = fakeBigSize
 		}
 		if f.digest != "" {
-			list = append(list, `{"name":"tev1ft:4b-all-q4_k_m","model":"tev1ft:4b-all-q4_k_m","digest":"`+f.digest+`","size":`+strconv.Itoa(fakeBigSize)+`,"size_vram":`+strconv.FormatInt(vram, 10)+`}`)
+			list = append(list, `{"name":"gormlin-router:4b-q4_k_m","model":"gormlin-router:4b-q4_k_m","digest":"`+f.digest+`","size":`+strconv.Itoa(fakeBigSize)+`,"size_vram":`+strconv.FormatInt(vram, 10)+`}`)
 		}
 		if f.smallDigest != "" && (!ps || f.smallLoaded) {
-			list = append(list, `{"name":"tev1:0.8b-q8_0","model":"tev1:0.8b-q8_0","digest":"`+f.smallDigest+`","size":`+strconv.Itoa(fakeSmallSize)+`,"size_vram":`+strconv.FormatInt(f.smallVRAM, 10)+`}`)
+			list = append(list, `{"name":"gormlin-router:0.8b-q8_0","model":"gormlin-router:0.8b-q8_0","digest":"`+f.smallDigest+`","size":`+strconv.Itoa(fakeSmallSize)+`,"size_vram":`+strconv.FormatInt(f.smallVRAM, 10)+`}`)
 		}
 		if ps && f.other != "" {
 			list = append(list, `{"name":"`+f.other+`","model":"`+f.other+`","digest":"e5e5","size":639150858,"size_vram":`+strconv.FormatInt(f.otherVRAM, 10)+`}`)
@@ -99,7 +99,7 @@ func (f *fakeOllama) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-const pinnedHex = "a8055b0011b1d207412655b6337f7efc4804c898ce457b80fead7d253f6f3b33"
+const pinnedHex = "1ce7bfc697050d46a35bc70d107b22e6e243328d8242e0d7f0360ddb71ade041"
 
 func clientFor(t *testing.T, f *fakeOllama) *Client {
 	t.Helper()
@@ -110,13 +110,13 @@ func clientFor(t *testing.T, f *fakeOllama) *Client {
 
 // The tier reply below is Tev1's live answer to Jeff's remark "This will either
 // blow up spectacularly, or be AMAZING." (2026-11-05 20:49): level 2 alone.
-const remarkTier = `{"model":"tev1ft:4b-all-q4_k_m","answers":{"tier":{"type":"score","score":2.2,"legend":{},"probabilities":{"0":0.018,"1":0.05,"2":0.644,"3":0.288},"confidence":0.64}}}`
+const remarkTier = `{"model":"gormlin-router:4b-q4_k_m","answers":{"tier":{"type":"score","score":2.2,"legend":{},"probabilities":{"0":0.018,"1":0.05,"2":0.644,"3":0.288},"confidence":0.64}}}`
 
 // effortReply is a score answer over the four efforts, high the most likely.
-const effortReply = `{"model":"tev1ft:4b-all-q4_k_m","answers":{"effort":{"type":"score","score":2.1,"probabilities":{"0":0.07,"1":0.37,"2":0.4,"3":0.16},"confidence":0.4}}}`
+const effortReply = `{"model":"gormlin-router:4b-q4_k_m","answers":{"effort":{"type":"score","score":2.1,"probabilities":{"0":0.07,"1":0.37,"2":0.4,"3":0.16},"confidence":0.4}}}`
 
 func workReply(p string) string {
-	return `{"model":"tev1ft:4b-all-q4_k_m","answers":{"work":{"type":"noul","noul":` + p + `}},"usage":{"input_tokens":148,"output_tokens":0}}`
+	return `{"model":"gormlin-router:4b-q4_k_m","answers":{"work":{"type":"noul","noul":` + p + `}},"usage":{"input_tokens":148,"output_tokens":0}}`
 }
 
 func TestDecideAsksTheWorkGateTheScoreAndTheEffortInThreeRequests(t *testing.T) {
@@ -218,7 +218,7 @@ func TestConfiguredURLMustBeThisMachine(t *testing.T) {
 	}
 }
 
-const smallHex = "abc31fdb0bf52506cc47091145ac19c4cfb509b73a6841789324f9e32200c099"
+const smallHex = "9224c89845b2b4c76aba3bc8634a0bad58495eaf100213db87f379c72668fdc8"
 
 // Which build decides follows what Ollama declares about the processor.
 func TestSelectionFollowsTheProcessorOllamaDeclares(t *testing.T) {

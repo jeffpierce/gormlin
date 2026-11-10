@@ -24,7 +24,7 @@ export interface ComposerModelOption {
     readonly poolEffort?: readonly string[];
     /** Set only when the current route inventory does NOT confirm this choice. */
     readonly inventoryStatus?: 'reading' | 'absent' | 'unavailable';
-    /** One operator action shown beside the row, for example Auto's "Download tev1:4b-q4_K_M (2.8 GB)". */
+    /** One operator action shown beside the row, for example Auto's "Download gormlin-router:4b-q4_k_m (2.8 GB)". */
     readonly rowAction?: ComposerModelRowAction;
 }
 
