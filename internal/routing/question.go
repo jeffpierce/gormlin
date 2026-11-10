@@ -13,9 +13,13 @@ const (
 	// variant on Apple Silicon. Ollama cannot pull or run a model by digest, so
 	// each pin is checked: a tag with any other digest is "not the pinned
 	// model" and is never asked.
-	DecisionModel       = "tev1:4b-q4_K_M"
-	DecisionModelDigest = "sha256:608e3a13eec386ad34b657b1dcefe89e98c489f0cd6a3287ac2bb613db2f93da"
-	DecisionModelBytes  = 2783461248
+	// TRIAL (branch tev1ft-trial, Jeff 2026-11-09): the pin is the 4B fine-tuned
+	// on Jeff's transcripts (spike 2026-11-08-tev1-finetune), a local-only tag in
+	// Jeff's Ollama; the Download action cannot pull it. The shipped pin was
+	// tev1:4b-q4_K_M, sha256:608e3a13eec3…93da, 2783461248 bytes.
+	DecisionModel       = "tev1ft:4b-all-q4_k_m"
+	DecisionModelDigest = "sha256:a8055b0011b1d207412655b6337f7efc4804c898ce457b80fead7d253f6f3b33"
+	DecisionModelBytes  = 2783448819
 	// DecisionModelURL is the model's library page.
 	DecisionModelURL = "https://ollama.com/library/tev1"
 	// MinOllamaVersion is the version tev1:4b-q4_K_M declares it requires
