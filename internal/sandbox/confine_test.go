@@ -80,8 +80,11 @@ func TestConfinedChildCannotReadProtectedPaths(t *testing.T) {
 			t.Fatalf("child read %s: err=%v out=%q", path, err, out)
 		}
 	}
-	if out, err := f.run(t, true, `cat "`+f.secret+`"`); err == nil || strings.Contains(out, "secret") {
-		t.Fatalf("full tier child read the data root: err=%v out=%q", err, out)
+	// Full access blocks nothing (Jeff, 2026-11-10): the same reads succeed.
+	for _, path := range []string{f.secret, f.keychain} {
+		if out, err := f.run(t, true, `cat "`+path+`"`); err != nil || !strings.Contains(out, "secret") {
+			t.Fatalf("full access child could not read %s: err=%v out=%q", path, err, out)
+		}
 	}
 }
 
