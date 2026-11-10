@@ -97,6 +97,7 @@ func NewStore(l *homes.Homes, log *slog.Logger) *Store {
 		log = slog.Default()
 	}
 	hub.bind(l, log)
+	loadContextCheckpoints(l, log)
 	return &Store{homes: l, log: log}
 }
 

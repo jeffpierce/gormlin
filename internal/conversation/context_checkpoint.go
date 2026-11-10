@@ -12,10 +12,10 @@ import (
 
 const maxContextCheckpointSummary = 256 << 10
 
-// SaveContextCheckpoint adds an immutable prompt projection to this process's
-// context state. It never updates transcript, dispatch, or working-turn state.
-// Checkpoints end with the process: after a restart the prompt is rebuilt
-// from the transcript.
+// SaveContextCheckpoint adds an immutable prompt projection to the context
+// state and appends it to context/checkpoints.jsonl, so it is still in force
+// after a restart (loadContextCheckpoints). It never updates transcript,
+// dispatch, or working-turn state.
 func (s *Store) SaveContextCheckpoint(ctx context.Context, target seam.ContextCheckpointTarget, checkpoint seam.ContextCheckpoint) error {
 	if s == nil || s.homes == nil {
 		return errors.New("conversation: context checkpoint store is unavailable")
@@ -37,6 +37,9 @@ func (s *Store) SaveContextCheckpoint(ctx context.Context, target seam.ContextCh
 	}
 	if err = validateCheckpointTarget(ctx, target, true); err != nil {
 		return err
+	}
+	if err = s.homes.Files.AppendJSONL(contextCheckpointFile, checkpoint); err != nil {
+		return fmt.Errorf("conversation: save context checkpoint: %w", err)
 	}
 	hub.mu.Lock()
 	hub.checkpoints = append(hub.checkpoints, checkpoint)
