@@ -6,6 +6,10 @@
 #import <CommonCrypto/CommonDigest.h>
 #import <unistd.h>
 
+// Bounds of one inspect: nodes in the tree and characters of one element value.
+#define CU_MAX_TREE_NODES 50000
+#define CU_MAX_VALUE_CHARS 65536
+
 // cuAXTrustedOrAsk reports Accessibility trust; when it is missing it asks macOS to show its
 // prompt, so the operator is asked once and is not left to find the setting alone.
 static BOOL cuAXTrustedOrAsk(void){
@@ -131,7 +135,7 @@ static NSDictionary *elementRecord(AXUIElementRef e, NSString *windowID, NSArray
         @"patterns":patterns, @"bounds":@{@"x":@((int)floor(r.origin.x)), @"y":@((int)floor(r.origin.y)), @"width":@((int)ceil(r.size.width)), @"height":@((int)ceil(r.size.height))},
         @"enabled":@(axFlag(e,kAXEnabledAttribute,YES)), @"focused":@(axFlag(e,kAXFocusedAttribute,NO)),
         @"offscreen":((r.size.width<=0 || r.size.height<=0)?@YES:@NO), @"password":@(password)} mutableCopy];
-    if (!password && [patterns containsObject:@"value"]) { NSString *value=axString(e,kAXValueAttribute); if(value.length>2048){value=[value substringToIndex:2048];*truncated=YES;} out[@"value"]=value; out[@"read_only"]=settable?@NO:@YES; }
+    if (!password && [patterns containsObject:@"value"]) { NSString *value=axString(e,kAXValueAttribute); if(value.length>CU_MAX_VALUE_CHARS){value=[value substringToIndex:CU_MAX_VALUE_CHARS];*truncated=YES;} out[@"value"]=value; out[@"read_only"]=settable?@NO:@YES; }
     return out;
 }
 
@@ -152,7 +156,10 @@ NSDictionary *cu_mac_inspect(NSDictionary *request) {
     NSString *cause=nil; NSDictionary *window=cu_mac_window_for_id(request[@"window_id"]);
     if(!window)return @{@"ok":@NO,@"cause":@"window_stale_or_invalid"};
     AXUIElementRef root=axWindow(window,&cause);if(!root)return @{@"ok":@NO,@"cause":cu_mac_cause(cause)};
-    int max=[request[@"max_nodes"] intValue];if(max==0)max=300;if(max<1||max>600){CFRelease(root);return @{@"ok":@NO,@"cause":@"max_nodes_out_of_range"};}
+    // With no max_nodes the whole tree is returned (Jeff, 2026-11-10: an accessibility tree cut at
+    // 300 nodes hides the rest of the app from the agent). CU_MAX_TREE_NODES bounds a runaway tree
+    // and is reported as truncated if it is ever reached.
+    int max=[request[@"max_nodes"] intValue];if(max==0)max=CU_MAX_TREE_NODES;if(max<1||max>CU_MAX_TREE_NODES){CFRelease(root);return @{@"ok":@NO,@"cause":@"max_nodes_out_of_range"};}
     NSMutableArray *elements=[NSMutableArray array];BOOL truncated=NO;walk(root,window[@"id"],@[],nil,elements,max,&truncated);CFRelease(root);
     NSMutableDictionary *out=[@{@"ok":@YES,@"window":window,@"elements":elements} mutableCopy];if(truncated)out[@"truncated"]=@YES;
     return out;
