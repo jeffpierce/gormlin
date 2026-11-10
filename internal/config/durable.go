@@ -143,6 +143,7 @@ func decodeStoredConfig(raw []byte) (Config, string, bool, error) {
 	if err != nil {
 		return Config{}, "", false, configError(seam.CodePolicyUnavailable, "snapshot_invalid", "The saved configuration cannot be read.")
 	}
+	cfg.DebugModules = knownDebugModules(cfg.DebugModules)
 	cfg, err = validateSnapshot(cfg)
 	if err != nil {
 		return Config{}, "", false, err
