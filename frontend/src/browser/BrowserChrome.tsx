@@ -197,9 +197,11 @@ export function BrowserChrome({
       onDraftChange(state.url ?? ''); setHighlightedSuggestionId(null); markEditing(false); event.currentTarget.blur();
       return;
     }
-    if (event.key === 'Tab') {
-      if (sendRef.current?.disabled) { cycleIntent(event.shiftKey); return; }
-      event.preventDefault(); cycleIntent(event.shiftKey); sendRef.current?.focus();
+    // The intent button shows a Tab key cap, so Tab does exactly that: it changes the intent and the
+    // caret stays in the field (Jeff, 2026-11-10: it moved focus away instead). Shift+Tab and Escape
+    // leave the field, so the keyboard is never trapped here.
+    if (event.key === 'Tab' && !event.shiftKey) {
+      event.preventDefault(); cycleIntent(false);
       return;
     }
     if (event.key === 'ArrowDown' && suggestionOpen) { event.preventDefault(); moveSuggestion(1); return; }
