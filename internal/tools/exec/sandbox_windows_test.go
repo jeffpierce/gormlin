@@ -97,7 +97,7 @@ func (w winWorld) launch(t *testing.T, tier seam.PermissionTier, name string, ar
 	defer prepared.Release()
 	want := seam.ConfineLowIntegrity
 	if tier == seam.PermissionTierFull {
-		want = seam.ConfineRestrictedToken
+		want = "" // full access is unconfined
 	}
 	if prepared.Spec.Confinement != want {
 		t.Fatalf("%s at %s declared confinement %q, want %q", name, tier, prepared.Spec.Confinement, want)
@@ -140,11 +140,17 @@ func TestWindowsSandboxRunsToolsAndHoldsItsBoundaries(t *testing.T) {
 		if _, err := os.Stat(made); err != nil {
 			t.Fatalf("workspace write at %s is not on disk: %v", tier, err)
 		}
-		if out, code := w.launch(t, tier, "node", "-e", nodeRead, w.secret); code == 0 || strings.Contains(out, "data-root-secret") {
+		// Full access blocks nothing (Jeff, 2026-11-10); the project tier still hides the data root.
+		out, code := w.launch(t, tier, "node", "-e", nodeRead, w.secret)
+		read := code == 0 && strings.Contains(out, "data-root-secret")
+		if tier == seam.PermissionTierFull && !read {
+			t.Fatalf("full access could not read the data root: exit %d %q", code, out)
+		}
+		if tier != seam.PermissionTierFull && read {
 			t.Fatalf("child read the data root at %s: exit %d %q", tier, code, out)
 		}
 		outside := filepath.Join(w.outside, "made-"+string(tier)+".txt")
-		_, code := w.launch(t, tier, "node", "-e", nodeWrite, outside)
+		_, code = w.launch(t, tier, "node", "-e", nodeWrite, outside)
 		_, statErr := os.Stat(outside)
 		if tier == seam.PermissionTierFull && (code != 0 || statErr != nil) {
 			t.Fatalf("full tier could not write outside the workspace: exit %d stat %v", code, statErr)
@@ -157,7 +163,7 @@ func TestWindowsSandboxRunsToolsAndHoldsItsBoundaries(t *testing.T) {
 		t.Fatalf("write-limited go cache is %q, want under %q", out, w.cache)
 	}
 	logs := w.logs.String()
-	for _, want := range []string{"mechanism=windows_low_integrity", "mechanism=windows_restricted_token", "confinement=low_integrity", "confinement=restricted_token"} {
+	for _, want := range []string{"mechanism=windows_low_integrity", "confinement=low_integrity"} {
 		if !strings.Contains(logs, want) {
 			t.Fatalf("receipts lack %s:\n%s", want, logs)
 		}

@@ -55,10 +55,10 @@ func TestStdioServerIsConfinedOnWindows(t *testing.T) {
 		t.Fatalf("probe server: %v", err)
 	}
 	t.Logf("stdio server probe: %s", out.String())
-	if got := out.String(); got != "read-EPERM write-ok" {
-		t.Fatalf("stdio server confinement wrong: %q\n%s", got, logs.String())
+	if got := out.String(); got != "read-ok write-ok" {
+		t.Fatalf("stdio server was blocked under full access: %q\n%s", got, logs.String())
 	}
-	if !strings.Contains(logs.String(), "mechanism=windows_restricted_token") || !strings.Contains(logs.String(), "agent=mcp:probe") {
+	if !strings.Contains(logs.String(), "mechanism=none") || !strings.Contains(logs.String(), "agent=mcp:probe") {
 		t.Fatalf("receipt missing:\n%s", logs.String())
 	}
 }

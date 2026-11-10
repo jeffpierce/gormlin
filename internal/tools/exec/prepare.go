@@ -68,11 +68,16 @@ func (t *Tool) Prepare(ctx context.Context, p Params) (Prepared, error) {
 		}
 	}
 
+	execution := tools.ExecutionContextFrom(ctx)
+	full := execution.PermissionTier.Tier == seam.PermissionTierFull
 	requestedRuntime := p.Runtime
 	runtimeID := ""
 	executable := p.Command
 	args := append([]string(nil), p.Args...)
-	if len(p.Args) == 0 {
+	if shell := operatorShell(); len(p.Args) == 0 && full && requestedRuntime == "" && shell != "" {
+		// Full access with no runtime named: the operator's own login shell.
+		runtimeID, executable, args = filepath.Base(shell), shell, []string{"-lc", p.Command}
+	} else if len(p.Args) == 0 {
 		table, err := t.tableFor(ctx)
 		if err != nil {
 			return Prepared{}, fmt.Errorf("exec: resolve runtime table: %w", err)
@@ -89,16 +94,18 @@ func (t *Tool) Prepare(ctx context.Context, p Params) (Prepared, error) {
 		args = r.Argv(p.Command)
 	}
 
-	execution := tools.ExecutionContextFrom(ctx)
 	spec := seam.JobProcessSpec{Executable: executable, Args: args, Env: nil, Workdir: cwd}
 	var release func()
-	if t.confiner == nil {
+	if full {
+		spec.Env, release = os.Environ(), func() {}
+		logFullTierLaunch(ctx, string(execution.StandingAgentID), executable, cwd)
+	} else if t.confiner == nil {
 		spec.Env, _ = filterEnvironment(os.Environ())
 	} else {
 		if root == "" {
 			root = cwd
 		}
-		policy := t.confiner.PolicyFor(string(execution.StandingAgentID), execution.PermissionTier.Tier == seam.PermissionTierFull, root)
+		policy := t.confiner.PolicyFor(string(execution.StandingAgentID), false, root)
 		confined, err := t.confiner.Confine(policy, sandbox.Request{Executable: executable, Args: args})
 		if err != nil {
 			return Prepared{}, fmt.Errorf("exec: %w", err)

@@ -7,12 +7,16 @@ import (
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/egress"
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
 // newEgressGuard reads each agent's egress row live from the config authority,
 // so an Admin edit applies to the next agent call.
 func newEgressGuard(authority *config.Authority, log *slog.Logger) *egress.Guard {
-	return &egress.Guard{Log: log, Security: func() seam.SecurityConfig { return authority.Current().Config.Security }}
+	return &egress.Guard{Log: log, Security: func() seam.SecurityConfig { return authority.Current().Config.Security },
+		FullAccess: func(ctx context.Context) bool {
+			return tools.ExecutionContextFrom(ctx).PermissionTier.Tier == seam.PermissionTierFull
+		}}
 }
 
 // agentRoleTools reads an agent's role tool list as it is now. A nil list

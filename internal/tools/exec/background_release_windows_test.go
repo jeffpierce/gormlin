@@ -36,7 +36,7 @@ func TestBackgroundJobReleasesSandboxTempFolder(t *testing.T) {
 	}
 	defer authority.Close(context.Background())
 
-	ctx := agentCtx(context.Background(), w.ws, seam.PermissionTierFull)
+	ctx := agentCtx(context.Background(), w.ws, seam.PermissionTierProject) // full access has no sandbox temp folder
 	p := Params{Command: "node", Args: []string{"-e", "console.log(1)"}, Workdir: w.ws, Background: true}
 	prepared, err := w.tool.Prepare(ctx, p)
 	if err != nil {

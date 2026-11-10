@@ -51,7 +51,7 @@ func ToolListAllows(list *[]string, subject string) bool {
 // tool. tools returns the agent's role tool list (nil: no list).
 func (g *Guard) CheckInternalPage(ctx context.Context, agent, raw string, tools func(context.Context, string) (*[]string, error)) error {
 	scheme, internal := InternalPageScheme(raw)
-	if !internal || agent == string(seam.StandingAgentID) {
+	if !internal || agent == string(seam.StandingAgentID) || g.full(ctx) {
 		return nil
 	}
 	if tools == nil {

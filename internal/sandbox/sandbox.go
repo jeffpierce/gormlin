@@ -123,6 +123,15 @@ func (c *Confiner) confine(p Policy, r Request) (Confined, launchSpec, wrapped, 
 	default:
 		return Confined{}, launchSpec{}, wrapped{}, fmt.Errorf("sandbox: agent %q has unknown sandbox mode %q", p.AgentID, p.Mode)
 	}
+	// Full access is unconfined (Jeff, 2026-11-10: nothing is blocked under full
+	// access). The child runs as the operator would run it: no OS sandbox, no
+	// hidden data root or credential store, the whole environment. Cost: the
+	// child can read and change anything the operator can. The lower tiers and
+	// an operator-chosen container keep their confinement.
+	if p.Full {
+		return Confined{Executable: r.Executable, Args: r.Args, Env: append(os.Environ(), r.ExtraEnv...), Release: func() {}},
+			launchSpec{full: true, workspace: p.Workspace}, wrapped{mechanism: "none"}, nil
+	}
 	if !filepath.IsAbs(p.Workspace) {
 		return Confined{}, launchSpec{}, wrapped{}, fmt.Errorf("sandbox: workspace %q is not an absolute path", p.Workspace)
 	}
