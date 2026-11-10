@@ -11,7 +11,6 @@ import "C"
 
 import (
 	"encoding/json"
-	"errors"
 	"unsafe"
 )
 
@@ -31,7 +30,7 @@ func ExecuteNative(req Request) Response {
 	defer C.cu_mac_free(unsafe.Pointer(output))
 	var response Response
 	if err := json.Unmarshal([]byte(C.GoString(output)), &response); err != nil {
-		return Response{Cause: "native_response_invalid", Message: errors.New("macOS native helper returned an invalid response").Error()}
+		return Response{Cause: "native_response_invalid", Message: "macOS native helper returned a response Gormlin could not decode: " + err.Error()}
 	}
 	if isWindowManagement(req.Action) {
 		return FinishWindowAction(req, response)

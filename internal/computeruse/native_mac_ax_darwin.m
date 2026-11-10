@@ -130,8 +130,8 @@ static NSDictionary *elementRecord(AXUIElementRef e, NSString *windowID, NSArray
         @"role":roleOf(e), @"automation_id":axString(e,kAXIdentifierAttribute), @"class_name":axString(e,kAXSubroleAttribute),
         @"patterns":patterns, @"bounds":@{@"x":@((int)floor(r.origin.x)), @"y":@((int)floor(r.origin.y)), @"width":@((int)ceil(r.size.width)), @"height":@((int)ceil(r.size.height))},
         @"enabled":@(axFlag(e,kAXEnabledAttribute,YES)), @"focused":@(axFlag(e,kAXFocusedAttribute,NO)),
-        @"offscreen":@(r.size.width<=0 || r.size.height<=0), @"password":@(password)} mutableCopy];
-    if (!password && [patterns containsObject:@"value"]) { NSString *value=axString(e,kAXValueAttribute); if(value.length>2048){value=[value substringToIndex:2048];*truncated=YES;} out[@"value"]=value; out[@"read_only"]=@(!settable); }
+        @"offscreen":((r.size.width<=0 || r.size.height<=0)?@YES:@NO), @"password":@(password)} mutableCopy];
+    if (!password && [patterns containsObject:@"value"]) { NSString *value=axString(e,kAXValueAttribute); if(value.length>2048){value=[value substringToIndex:2048];*truncated=YES;} out[@"value"]=value; out[@"read_only"]=settable?@NO:@YES; }
     return out;
 }
 
@@ -188,7 +188,7 @@ NSDictionary *cu_mac_ax_action(NSDictionary *request, NSDictionary *window) {
     if(native)err=AXUIElementPerformAction(e,(__bridge CFStringRef)native);
     if([action isEqualToString:@"scroll"]){int dx=[request[@"delta_x"] intValue],dy=[request[@"delta_y"] intValue];if(dx==0&&dy==0)err=kAXErrorSuccess;else {native=(dy<0||dx<0)?@"AXIncrement":@"AXDecrement";err=AXUIElementPerformAction(e,(__bridge CFStringRef)native);}}
     if(err==kAXErrorSuccess)effect=YES;else if(err==kAXErrorActionUnsupported||err==kAXErrorAttributeUnsupported||err==kAXErrorNotImplemented)cause=@"uia_pattern_unavailable";else cause=@"uia_action_failed";
-    CFRelease(e);if(err==kAXErrorAPIDisabled)cause=@"accessibility_permission_required";NSMutableDictionary *out=[@{@"ok":@(err==kAXErrorSuccess),@"effect_possible":@(err!=kAXErrorActionUnsupported&&err!=kAXErrorAttributeUnsupported)} mutableCopy];if(cause)out[@"cause"]=cause;if(!effect)out[@"effect_possible"]=@NO;return out;
+    CFRelease(e);if(err==kAXErrorAPIDisabled)cause=@"accessibility_permission_required";NSMutableDictionary *out=[@{@"ok":(err==kAXErrorSuccess?@YES:@NO),@"effect_possible":((err!=kAXErrorActionUnsupported&&err!=kAXErrorAttributeUnsupported)?@YES:@NO)} mutableCopy];if(cause)out[@"cause"]=cause;if(!effect)out[@"effect_possible"]=@NO;return out;
 }
 
 AXUIElementRef cu_mac_ax_window(NSDictionary *window, NSString **cause) { return axWindow(window, cause); }

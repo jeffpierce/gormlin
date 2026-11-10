@@ -102,6 +102,8 @@ char *cu_mac_execute_json(const char *request_json) {
                 result = cu_mac_ax_action(request, window);
             else result = cu_mac_input(request);
         }
+        // A reply that is not JSON (raw NSData, for one) makes NSJSONSerialization raise; say so instead.
+        if (result && ![NSJSONSerialization isValidJSONObject:result]) return strdup("{\"ok\":false,\"cause\":\"native_response_not_json\"}");
         NSData *encoded = [NSJSONSerialization dataWithJSONObject:result ?: response(NO, @"native_operation_failed") options:NSJSONWritingFragmentsAllowed error:&error];
         if (!encoded) return strdup("{\"ok\":false,\"cause\":\"native_response_encode_failed\"}");
         char *out = malloc(encoded.length + 1);
