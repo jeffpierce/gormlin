@@ -3,7 +3,7 @@
 Gormlin works with your Microsoft 365 work account (mail, calendar, files, Teams
 and the rest of the suite, reading and writing) through a pinned release of
 the open-source [ms-365-mcp-server](https://github.com/Softeria/ms-365-mcp-server)
-(MIT, version 0.179.1). Gormlin runs it as an ordinary sandboxed stdio MCP
+(MIT, version 0.148.2). Gormlin runs it as an ordinary sandboxed stdio MCP
 server named `ms365` with `--org-mode`, which serves the server's whole
 work-account tool set. Nothing is filtered out and nothing is read-only: an
 agent with this server can send mail and Teams messages and change calendar
