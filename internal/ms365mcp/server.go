@@ -55,7 +55,7 @@ func parseReport(stdout string) (loginReport, bool) {
 // refreshLocked asks the server whether its cache holds a usable sign-in. With
 // no cache file there is nothing to ask, so no process starts.
 func (m *Manager) refreshLocked(ctx context.Context, op string) {
-	if _, ok := m.layout.installedVersion(); !ok || m.settings.ClientID == "" {
+	if _, ok := m.layout.installedVersion(); !ok || !m.settings.configured() {
 		return
 	}
 	if len(m.scopes) == 0 {
@@ -111,7 +111,7 @@ func (m *Manager) loadScopesLocked(ctx context.Context) {
 // signInLocked starts the helper that opens the system browser and returns
 // at once; the browser step can take minutes, longer than a bridge request.
 func (m *Manager) signInLocked(op string) (seam.MS365Status, error) {
-	if _, ok := m.layout.installedVersion(); !ok || m.settings.ClientID == "" {
+	if _, ok := m.layout.installedVersion(); !ok || !m.settings.configured() {
 		return seam.MS365Status{}, errors.New("not_configured: install the server and save the client ID first")
 	}
 	if m.cancelIn != nil {

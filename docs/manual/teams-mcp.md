@@ -13,28 +13,21 @@ The server's own account tools are hidden from agents, so an agent cannot sign y
 
 ## What you need
 
-Use the application your tenant already approved for Microsoft 365: the one
-your Microsoft 365 plugin and Codex sign in with. Do not create a new app
-registration, group or admin consent for Gormlin.
-
-1. Find that application in the Microsoft Entra admin center under
-   **Enterprise applications** and copy its **Application (client) ID**.
-2. Copy your **Directory (tenant) ID**. Neither ID is a secret.
-
-Gormlin signs in as you through that application, in your system browser, and
-uses the permissions it already has. Admin under Integrations, Microsoft 365
-lists the permissions the pinned server asks for at sign-in.
+A Microsoft 365 work account, and Node.js with npm on this computer. Nothing is
+registered or configured in your tenant for Gormlin: it signs in with the
+server's own built-in application, the same one this server uses under a
+Microsoft 365 plugin or Codex. There is no application ID or tenant ID to
+enter.
 
 ## In Gormlin
 
-1. Admin, Integrations, **Microsoft 365**. Paste the client ID and
-   the tenant ID (a GUID, a verified domain, or `organizations`).
-2. **Install and configure**. Gormlin runs `npm ci --ignore-scripts` from an
-   embedded lockfile (every package's sha512 is verified), saves the `teams`
-   MCP server, and shows the permission list the server needs.
-3. **Sign in**. Your system browser opens the Microsoft sign-in. Finish it
-   there; the page redirects to a loopback address and says it can be closed.
-4. Admin shows **Signed in as** your sign-in name. **Check sign-in** re-verifies,
+1. Admin, Integrations, **Microsoft 365**, **Sign in to Microsoft 365**. On
+   first use Gormlin installs the pinned server (`npm ci --ignore-scripts` from
+   an embedded lockfile; every package's sha512 is verified) and saves the
+   `ms365` MCP server. Then your system browser opens the Microsoft sign-in.
+2. Finish the sign-in in the browser; the page redirects to a loopback address
+   and says it can be closed.
+3. Admin shows **Signed in as** your sign-in name. **Check sign-in** re-verifies,
    **Sign out** clears the server's cache.
 
 ## Where the tokens are
@@ -55,7 +48,6 @@ logs a token or authorization code.
 
 - `npm_not_found` or `node_not_found`: Install could not find Node.js or npm. The panel says which PATH source it searched. On macOS Gormlin looks only after it has captured your login shell's environment, so a Homebrew Node is found. The Install receipt names the npm and node paths and where the PATH came from.
 
-- `AADSTS700016`: the client ID is not registered in that tenant.
 - `AADSTS65001`: admin consent is missing.
 - `AADSTS50105`: you are not assigned to the app (check Assignment required and
   the group).

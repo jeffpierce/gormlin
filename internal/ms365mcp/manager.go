@@ -125,7 +125,7 @@ func (m *Manager) signOutLocked(ctx context.Context, op string) (seam.MS365Statu
 		m.cancelIn()
 		m.cancelIn = nil
 	}
-	if _, ok := m.layout.installedVersion(); !ok || m.settings.ClientID == "" {
+	if _, ok := m.layout.installedVersion(); !ok || !m.settings.configured() {
 		m.state, m.account = "", ""
 		return m.snapshotLocked(), nil
 	}
@@ -153,7 +153,7 @@ func (m *Manager) snapshotLocked() seam.MS365Status {
 	switch {
 	case !installed:
 		state = "not_installed"
-	case m.settings.ClientID == "":
+	case !m.settings.configured():
 		state = "not_configured"
 	case state == "":
 		state = "signed_out"
@@ -163,7 +163,7 @@ func (m *Manager) snapshotLocked() seam.MS365Status {
 	status := seam.MS365Status{Installed: installed, Version: Version, ClientID: m.settings.ClientID, TenantID: m.settings.TenantID,
 		State: state, Account: m.account, Cause: m.cause, Scopes: scopes, CacheDir: m.layout.AuthDir,
 		ObservedAt: time.Now().UTC().Format(time.RFC3339Nano), OperationID: m.op}
-	if installed && m.settings.ClientID != "" {
+	if installed && m.settings.configured() {
 		if cfg, err := m.layout.ServerConfig(m.settings); err == nil {
 			status.Server = cfg
 		}

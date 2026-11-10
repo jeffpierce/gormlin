@@ -19,10 +19,13 @@ var (
 	tenantPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.-]{0,127}$`)
 )
 
-// Validate checks both ids; an empty tenant means "organizations".
+// Validate checks both ids. An empty client ID means the pinned server's own
+// built-in application, which a tenant that already uses this server (through
+// a Microsoft 365 plugin or Codex) has approved; an empty tenant means
+// "organizations".
 func (s Settings) Validate() (Settings, error) {
-	if !guidPattern.MatchString(s.ClientID) {
-		return s, errors.New("client_id_invalid: the application (client) ID is a GUID like 00000000-0000-0000-0000-000000000000")
+	if s.ClientID != "" && !guidPattern.MatchString(s.ClientID) {
+		return s, errors.New("client_id_invalid: leave the application (client) ID blank, or give a GUID like 00000000-0000-0000-0000-000000000000")
 	}
 	if s.TenantID == "" {
 		s.TenantID = "organizations"
@@ -32,6 +35,9 @@ func (s Settings) Validate() (Settings, error) {
 	}
 	return s, nil
 }
+
+// configured reports saved settings: Validate always leaves a tenant.
+func (s Settings) configured() bool { return s.TenantID != "" }
 
 func (l Layout) readSettings() (Settings, error) {
 	raw, err := os.ReadFile(l.Settings)
