@@ -52,6 +52,19 @@ int wgc_geometry_align(wgc_state* s,wgc_geometry* g,int width,int height) {
  else if(g->window.right-g->window.left==width && g->window.bottom-g->window.top==height) {g->frame=g->window;g->frame_kind=2;}
  else return wgc_fail(s,"frame_origin_unresolved",HRESULT_FROM_WIN32(ERROR_RETRY));
  g->crop=(wgc_rect){g->child.left-g->frame.left,g->child.top-g->frame.top,g->child.right-g->frame.left,g->child.bottom-g->frame.top};
- if(g->crop.left<0 || g->crop.top<0 || g->crop.right>width || g->crop.bottom>height) return wgc_fail(s,"crop_outside_frame",E_INVALIDARG);
+ /* The shell captured as its own target (harness_screenshot) has no system
+  * border, so its client area is its whole window. Maximized, Windows places
+  * that window 8 px past each screen edge (x=-8 y=-8) while the frame holds
+  * only the visible part, so the crop is clipped to the frame and the image is
+  * the visible window (2026-11-09: three maximized captures failed here). A
+  * browser child keeps the strict check: its image must match its page for
+  * input coordinates. */
+ if(s->child==s->shell) {
+  if(g->crop.left<0) g->crop.left=0;
+  if(g->crop.top<0) g->crop.top=0;
+  if(g->crop.right>width) g->crop.right=width;
+  if(g->crop.bottom>height) g->crop.bottom=height;
+ }
+ if(g->crop.left<0 || g->crop.top<0 || g->crop.right>width || g->crop.bottom>height || g->crop.right<=g->crop.left || g->crop.bottom<=g->crop.top) return wgc_fail(s,"crop_outside_frame",E_INVALIDARG);
  return 1;
 }
