@@ -87,6 +87,13 @@ func (m *Manager) configureLocked(ctx context.Context, req seam.MS365ActionReque
 	if m.cancelIn != nil {
 		return seam.MS365Status{}, errors.New("sign_in_pending: a sign-in is waiting in the browser; sign out to cancel it")
 	}
+	tenantSource := "request"
+	if req.TenantID == "" {
+		tenantSource = "organizations (no Codex Microsoft 365 entry on this computer)"
+		if tenant := tenantFromCodex(); tenant != "" {
+			req.TenantID, tenantSource = tenant, "codex_config"
+		}
+	}
 	settings, err := (Settings{ClientID: req.ClientID, TenantID: req.TenantID}).Validate()
 	if err != nil {
 		m.log.Info("ms365 configure refused", "module", "mcp.ms365", "operation_id", op, "cause", err.Error())
@@ -115,7 +122,7 @@ func (m *Manager) configureLocked(ctx context.Context, req seam.MS365ActionReque
 	}
 	m.settings, m.scopes, m.cause = settings, nil, ""
 	m.log.Info("ms365 configured", "module", "mcp.ms365", "receipt", true, "operation_id", op, "client_id", settings.ClientID,
-		"tenant_id", settings.TenantID, "auth_dir", m.layout.AuthDir)
+		"tenant_id", settings.TenantID, "tenant_source", tenantSource, "auth_dir", m.layout.AuthDir)
 	m.refreshLocked(ctx, op)
 	return m.snapshotLocked(), nil
 }

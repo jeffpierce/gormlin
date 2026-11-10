@@ -42,11 +42,10 @@ export function Ms365TeamsPanel({ client }: { readonly client: HostClient }) {
   const state = status?.state ?? 'not_installed';
   const connected = Boolean(status?.installed) && state !== 'not_configured';
   const signIn = () => run(connected ? 'Starting the browser sign-in...' : 'Installing the Microsoft 365 server, then starting the browser sign-in...', async () => {
-    if (!connected) {
-      const installed = await client.ms365Action({ action: 'configure', client_id: '', tenant_id: '' });
-      setStatus(installed);
-      await saveServer(installed.server);
-    }
+    // Every sign-in configures first: it installs on first use and takes the tenant the host resolves.
+    const configured = await client.ms365Action({ action: 'configure', client_id: '', tenant_id: '' });
+    setStatus(configured);
+    await saveServer(configured.server);
     setStatus(await client.ms365Action({ action: 'sign_in' }));
     setNote('Your system browser opens for the Microsoft sign-in; finish it there.');
   });
