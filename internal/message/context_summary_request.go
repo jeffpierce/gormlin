@@ -42,7 +42,9 @@ func nextContextSummaryChunk(base seam.DispatchRequest, previous, remaining stri
 	if limit <= 0 || remaining == "" {
 		return seam.DispatchRequest{}, 0, 0, errContextSummaryNoSpace
 	}
-	low, high, best := 1, min(len(remaining), 192<<10), 0
+	// No fixed size cap: a chunk is as large as the window allows, so a
+	// conversation that fits one request is summarised in one.
+	low, high, best := 1, len(remaining), 0
 	for low <= high {
 		middle := low + (high-low)/2
 		cut := middle

@@ -198,10 +198,14 @@ func (a *Authority) prepareBudgetedContext(ctx context.Context, job *dispatchJob
 	a.log.Info("message: context summary output reserve selected", "module", "message", "receipt", true,
 		"operation_id", job.op.operationID, "decision", "reserve_summary_output", "cause", "minimum_2048_or_quarter_window",
 		"window_tokens", window, "output_reserve_tokens", outputTokens, "input_budget_tokens", window-outputTokens)
+	summaryWindow, estimateScale := contextSummaryWindow(window, outputTokens, before, measurement)
+	a.log.Info("message: context summary request window selected", "module", "message", "receipt", true,
+		"operation_id", job.op.operationID, "window_tokens", window, "summary_window_estimate_units", summaryWindow,
+		"estimate_per_provider_token", estimateScale, "estimated_tokens_before", before, "source_bytes", len(plan.Source))
 	var attempts []seam.OpaqueID
 	defer func() { job.policySummary = nil }()
 	summary, attempts, err := a.summarizeContextSource(ctx, job, adapter, projected, plan, checkpoint,
-		window, outputTokens, before, observed, attempts, manual)
+		summaryWindow, outputTokens, before, observed, attempts, manual)
 	if err != nil {
 		return req, prepStep(prepStepSummarizeSource, err)
 	}
