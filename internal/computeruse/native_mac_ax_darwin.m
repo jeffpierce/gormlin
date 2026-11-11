@@ -97,7 +97,13 @@ NSDictionary *cu_mac_focus_window(NSDictionary *window) {
 }
 
 static NSString *fingerprint(AXUIElementRef element) {
-    NSString *identity=[NSString stringWithFormat:@"%@\n%@\n%@\n%@",axString(element,kAXRoleAttribute),axString(element,kAXSubroleAttribute),axString(element,kAXIdentifierAttribute),axString(element,kAXTitleAttribute)];
+    // An element is told apart by its role, subrole, identifier, title and description. One with
+    // none of the last three (a table row) is told apart by its first child's title and
+    // description, so a path that now leads to another message's row is not taken for the same row.
+    NSString *identifier=axString(element,kAXIdentifierAttribute),*title=axString(element,kAXTitleAttribute),*description=axString(element,kAXDescriptionAttribute),*child=@"";
+    if(!identifier.length&&!title.length&&!description.length){NSArray *first=axChildren(element,0,1,NULL);
+        if(first.count==1&&CFGetTypeID((__bridge CFTypeRef)first[0])==AXUIElementGetTypeID()){AXUIElementRef c=(__bridge AXUIElementRef)first[0];child=[NSString stringWithFormat:@"%@\n%@",axString(c,kAXTitleAttribute),axString(c,kAXDescriptionAttribute)];}}
+    NSString *identity=[NSString stringWithFormat:@"%@\n%@\n%@\n%@\n%@\n%@",axString(element,kAXRoleAttribute),axString(element,kAXSubroleAttribute),identifier,title,description,child];
     unsigned char digest[CC_SHA256_DIGEST_LENGTH];CC_SHA256(identity.UTF8String,(CC_LONG)strlen(identity.UTF8String),digest);
     NSMutableString *hex=[NSMutableString stringWithCapacity:CC_SHA256_DIGEST_LENGTH*2];for(int i=0;i<CC_SHA256_DIGEST_LENGTH;i++)[hex appendFormat:@"%02x",digest[i]];return hex;
 }
@@ -126,7 +132,9 @@ static NSDictionary *elementRecord(AXUIElementRef e, NSString *windowID, NSArray
     BOOL password = [axString(e, kAXSubroleAttribute) isEqualToString:@"AXSecureTextField"];
     NSMutableArray *patterns = [NSMutableArray array]; NSArray *actions = axActions(e);
     if ([actions containsObject:@"AXPress"]) { [patterns addObject:@"invoke"]; if([roleOf(e) isEqualToString:@"checkbox"]||[roleOf(e) isEqualToString:@"radio"]) [patterns addObject:@"toggle"]; }
-    if ([actions containsObject:@"AXSelect"]) [patterns addObject:@"select"];
+    // A table row or list item is selected by setting its AXSelected attribute; few offer an AXSelect action.
+    Boolean selectable=0;AXUIElementIsAttributeSettable(e,kAXSelectedAttribute,&selectable);
+    if ([actions containsObject:@"AXSelect"] || selectable) [patterns addObject:@"select"];
     Boolean expandedSettable=0;AXUIElementIsAttributeSettable(e,kAXExpandedAttribute,&expandedSettable);if(expandedSettable)[patterns addObject:@"expand_collapse"];
     if ([actions containsObject:@"AXScrollToVisible"]) [patterns addObject:@"scroll_into_view"];
     if ([actions containsObject:@"AXIncrement"] || [actions containsObject:@"AXDecrement"]) [patterns addObject:@"scroll"];
@@ -148,6 +156,12 @@ static NSDictionary *elementRecord(AXUIElementRef e, NSString *windowID, NSArray
         if(value.length>CU_MAX_VALUE_CHARS){value=[value substringToIndex:CU_MAX_VALUE_CHARS];*truncated=YES;}
         if (settable || value.length) { out[@"value"]=value; out[@"read_only"]=settable?@NO:@YES; }
     }
+    // The state an element is in, for the elements that have one: which row is selected, whether
+    // an outline row is open, whether a checkbox is on.
+    id selected=axValue(e,kAXSelectedAttribute); if([selected respondsToSelector:@selector(boolValue)]) out[@"selected"]=@([selected boolValue]);
+    id expanded=axValue(e,kAXExpandedAttribute); if([expanded respondsToSelector:@selector(boolValue)]) out[@"expand_state"]=[expanded boolValue]?@"expanded":@"collapsed";
+    if([out[@"role"] isEqualToString:@"checkbox"]||[out[@"role"] isEqualToString:@"radio"]){id checked=axValue(e,kAXValueAttribute);
+        if([checked isKindOfClass:NSNumber.class])out[@"toggle_state"]=[checked intValue]==1?@"on":([checked intValue]==0?@"off":@"indeterminate");}
     return out;
 }
 
@@ -197,22 +211,53 @@ static AXUIElementRef elementForLocator(NSDictionary *request, NSDictionary *win
     return current;
 }
 
+static NSString *axErrorName(AXError err) {
+    switch(err){case kAXErrorFailure:return @"kAXErrorFailure";case kAXErrorIllegalArgument:return @"kAXErrorIllegalArgument";
+        case kAXErrorInvalidUIElement:return @"kAXErrorInvalidUIElement";case kAXErrorCannotComplete:return @"kAXErrorCannotComplete";
+        case kAXErrorAttributeUnsupported:return @"kAXErrorAttributeUnsupported";case kAXErrorActionUnsupported:return @"kAXErrorActionUnsupported";
+        case kAXErrorNotImplemented:return @"kAXErrorNotImplemented";case kAXErrorAPIDisabled:return @"kAXErrorAPIDisabled";
+        case kAXErrorNoValue:return @"kAXErrorNoValue";default:return @"AXError";}
+}
+
+// What an action can change, as the accessibility API shows it: how many windows the app has on
+// screen (an open menu is one), which element has the focus, the target's own selected, value
+// and expanded state, and the selected rows of the table or outline the target is in.
+static NSArray *axEffectSnapshot(pid_t pid, AXUIElementRef element) {
+    NSUInteger windows=0;CFArrayRef list=CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly,kCGNullWindowID);
+    if(list){for(NSDictionary *w in (__bridge NSArray *)list)if([w[(__bridge id)kCGWindowOwnerPID] intValue]==pid)windows++;CFRelease(list);}
+    AXUIElementRef app=AXUIElementCreateApplication(pid);id focus=app?axValue(app,kAXFocusedUIElementAttribute):nil;if(app)CFRelease(app);
+    id rows=nil;AXUIElementRef at=element;
+    for(int depth=0;depth<8&&!rows;depth++){id chosen=axValue(at,kAXSelectedRowsAttribute);if([chosen isKindOfClass:NSArray.class]){rows=chosen;break;}
+        id parent=axValue(at,kAXParentAttribute);if(!parent||CFGetTypeID((__bridge CFTypeRef)parent)!=AXUIElementGetTypeID())break;at=(__bridge AXUIElementRef)parent;}
+    id none=[NSNull null];
+    return @[@(windows),focus?:none,axValue(element,kAXSelectedAttribute)?:none,axValue(element,kAXValueAttribute)?:none,axValue(element,kAXExpandedAttribute)?:none,rows?:none];
+}
+
 NSDictionary *cu_mac_ax_action(NSDictionary *request, NSDictionary *window) {
     if(!cuAXTrustedOrAsk())return @{@"ok":@NO,@"cause":@"accessibility_permission_required"};
     NSDictionary *expected=request[@"expected_bounds"];if(expected&&![expected isEqual:window[@"bounds"]])return @{@"ok":@NO,@"cause":@"window_geometry_changed"};
     NSString *cause=nil;AXUIElementRef e=elementForLocator(request,window,&cause);if(!e)return @{@"ok":@NO,@"cause":cu_mac_cause(cause)};
     NSDictionary *latest=cu_mac_window_for_id(window[@"id"]);if(!latest||![latest[@"bounds"] isEqual:window[@"bounds"]]){CFRelease(e);return @{@"ok":@NO,@"cause":@"window_geometry_changed"};}
     NSString *action=request[@"action"];NSString *native=nil;BOOL effect=YES;AXError err=kAXErrorActionUnsupported;
+    pid_t pid=[window[@"process_id"] intValue];NSArray *before=axEffectSnapshot(pid,e);
     if([action isEqualToString:@"focus"])err=AXUIElementSetAttributeValue(e,kAXFocusedAttribute,kCFBooleanTrue);
-    else if([action isEqualToString:@"set_value"]){Boolean settable=0;if(AXUIElementIsAttributeSettable(e,kAXValueAttribute,&settable)==kAXErrorSuccess&&settable){CFStringRef val=CFStringCreateWithCString(NULL,[request[@"text"] UTF8String],kCFStringEncodingUTF8);err=AXUIElementSetAttributeValue(e,kAXValueAttribute,val);if(val)CFRelease(val);}else native=@"uia_pattern_unavailable";}
+    else if([action isEqualToString:@"set_value"]){Boolean settable=0;if(AXUIElementIsAttributeSettable(e,kAXValueAttribute,&settable)==kAXErrorSuccess&&settable){CFStringRef val=CFStringCreateWithCString(NULL,[request[@"text"] UTF8String],kCFStringEncodingUTF8);err=AXUIElementSetAttributeValue(e,kAXValueAttribute,val);if(val)CFRelease(val);}}
     else if([action isEqualToString:@"invoke"]||[action isEqualToString:@"toggle"])native=@"AXPress";
-    else if([action isEqualToString:@"select"])native=@"AXSelect";
+    else if([action isEqualToString:@"select"]){if([axActions(e) containsObject:@"AXSelect"])native=@"AXSelect";else err=AXUIElementSetAttributeValue(e,kAXSelectedAttribute,kCFBooleanTrue);}
     else if([action isEqualToString:@"expand"]||[action isEqualToString:@"collapse"]){CFBooleanRef value=[action isEqualToString:@"expand"]?kCFBooleanTrue:kCFBooleanFalse;Boolean settable=0;AXUIElementIsAttributeSettable(e,kAXExpandedAttribute,&settable);if(settable)err=AXUIElementSetAttributeValue(e,kAXExpandedAttribute,value);}
     else if([action isEqualToString:@"scroll_into_view"])native=@"AXScrollToVisible";
     if(native)err=AXUIElementPerformAction(e,(__bridge CFStringRef)native);
     if([action isEqualToString:@"scroll"]){int dx=[request[@"delta_x"] intValue],dy=[request[@"delta_y"] intValue];if(dx==0&&dy==0)err=kAXErrorSuccess;else {native=(dy<0||dx<0)?@"AXIncrement":@"AXDecrement";err=AXUIElementPerformAction(e,(__bridge CFStringRef)native);}}
+    // The app's answer is not the last word: an app can act and still answer with an error (a press
+    // that opens a menu, a cell that selects its row). After an error the window is read again for
+    // up to half a second, and a change in it is the action having happened.
+    NSString *message=nil;
+    if(err!=kAXErrorSuccess){BOOL acted=NO;for(int i=0;i<10&&!acted;i++){usleep(50000);acted=![axEffectSnapshot(pid,e) isEqual:before];}
+        NSString *answer=[NSString stringWithFormat:@"%@ answered %@ (%d)",native?:action,axErrorName(err),(int)err];
+        if(acted){message=[answer stringByAppendingString:@", and the window changed after it, so the action is reported as done. Check the screenshot."];err=kAXErrorSuccess;}
+        else message=[NSString stringWithFormat:@"%@ and nothing in the window changed. This element offers: %@.",answer,[axActions(e) componentsJoinedByString:@", "]];}
     if(err==kAXErrorSuccess)effect=YES;else if(err==kAXErrorActionUnsupported||err==kAXErrorAttributeUnsupported||err==kAXErrorNotImplemented)cause=@"uia_pattern_unavailable";else cause=@"uia_action_failed";
-    CFRelease(e);if(err==kAXErrorAPIDisabled)cause=@"accessibility_permission_required";NSMutableDictionary *out=[@{@"ok":(err==kAXErrorSuccess?@YES:@NO),@"effect_possible":((err!=kAXErrorActionUnsupported&&err!=kAXErrorAttributeUnsupported)?@YES:@NO)} mutableCopy];if(cause)out[@"cause"]=cause;if(!effect)out[@"effect_possible"]=@NO;return out;
+    CFRelease(e);if(err==kAXErrorAPIDisabled)cause=@"accessibility_permission_required";NSMutableDictionary *out=[@{@"ok":(err==kAXErrorSuccess?@YES:@NO),@"effect_possible":((err!=kAXErrorActionUnsupported&&err!=kAXErrorAttributeUnsupported)?@YES:@NO)} mutableCopy];if(cause)out[@"cause"]=cause;if(message)out[@"message"]=message;if(!effect)out[@"effect_possible"]=@NO;return out;
 }
 
 AXUIElementRef cu_mac_ax_window(NSDictionary *window, NSString **cause) { return axWindow(window, cause); }
