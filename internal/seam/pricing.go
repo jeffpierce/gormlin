@@ -148,6 +148,10 @@ type PricingGeneratedImages struct {
 	PartialImages map[string]int64 `json:"partial_images,omitempty"`
 	// ImageOutputTokens is provider-reported image-modality output (Gemini).
 	ImageOutputTokens *int64 `json:"image_output_tokens,omitempty"`
+	// ToolTokens are a hosted image tool's reported token counts by
+	// "generator:kind" (OpenAI tool_usage.image_gen); kind is text_input,
+	// image_input, cached_text_input, cached_image_input or image_output.
+	ToolTokens map[string]int64 `json:"tool_tokens,omitempty"`
 }
 
 type PricingComponent struct {

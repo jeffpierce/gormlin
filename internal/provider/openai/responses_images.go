@@ -206,6 +206,36 @@ func factToken(value string) string {
 	return strings.ReplaceAll(value, ":", "_")
 }
 
+// toolUsage records the image tool's token counts as OpenAI reported them
+// (tool_usage.image_gen), under image_generation_tool_tokens:<generator>:<kind>.
+// OpenAI bills the 2.6 image models by these tokens and publishes no
+// per-image price, so without them every such image was named unpriced.
+// A count OpenAI left out is not recorded; nothing is estimated.
+func (r *responsesImages) toolUsage(usage *responsesImageGenUsage) {
+	if r == nil || usage == nil {
+		return
+	}
+	record := func(kind string, tokens *int64) {
+		if tokens != nil && *tokens > 0 {
+			r.facts["image_generation_tool_tokens:"+ImageGenerationModel+":"+kind] += *tokens
+		}
+	}
+	if d := usage.InputDetails; d != nil {
+		record("text_input", d.TextTokens)
+		record("image_input", d.ImageTokens)
+	}
+	if d := usage.CachedDetails; d != nil {
+		record("cached_text_input", d.CachedTextTokens)
+		record("cached_image_input", d.CachedImageTokens)
+	}
+	if d := usage.OutputDetails; d != nil && d.ImageTokens != nil {
+		record("image_output", d.ImageTokens)
+	} else {
+		// An image model's output is image tokens; the detail can be omitted.
+		record("image_output", usage.OutputTokens)
+	}
+}
+
 // usageFacts merges this dispatch's image counts into the provider usage, so
 // the attempt's estimate prices them (internal/pricing/openai_images.go).
 func (r *responsesImages) usageFacts(usage *seam.Usage) *seam.Usage {

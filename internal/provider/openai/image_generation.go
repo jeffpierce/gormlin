@@ -22,8 +22,8 @@ import (
 // then edited over several turns, and OpenAI's tool guide uses Sunburst in
 // every example. The cost: Flare is the faster of the two.
 // OpenAI publishes no per-image price for the 2.6 models, only token rates,
-// so pricing names each such image as unpriced until Gormlin reads the
-// response's tool_usage.image_gen token counts.
+// so each image is priced from the response's tool_usage.image_gen token
+// counts (responses_images.go toolUsage) at the pricing page's rates.
 // A rejection of this model would fail every turn on an opted-in account (the
 // tool rides every request) until the opt-in is turned off.
 const ImageGenerationModel = "gpt-image-2.6-sunburst"

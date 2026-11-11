@@ -41,6 +41,19 @@ func (s *Store) refresh(ctx context.Context, vendor string) (seam.PricingRefresh
 	for _, item := range page.rates {
 		snapshot.Rates = append(snapshot.Rates, item.rate)
 	}
+	if vendor == "openai" {
+		// The image models' token rates ride in the same snapshot under their
+		// own model IDs; a failure here leaves only those images unpriced.
+		imageRates, cause := openAIImageToolRates(supplement)
+		snapshot.Rates = append(snapshot.Rates, imageRates...)
+		if cause != "" {
+			s.log.Warn("published image-token rates unavailable", "module", "pricing", "operation_id", string(observationID),
+				"vendor_id", vendor, "effect", "images made by OpenAI's hosted image tool are shown unpriced", "cause", cause)
+		} else {
+			s.log.Info("published image-token rates read", "receipt", true, "module", "pricing", "operation_id", string(observationID),
+				"vendor_id", vendor, "rate_count", len(imageRates))
+		}
+	}
 	status := seam.PricingStatus{ObservationID: observationID, VendorID: vendor, SourceURL: source, State: "available",
 		LastObservedAt: &observed, LastSuccessAt: &observed, EffectiveDate: page.effectiveDate,
 		ContentSHA256: hash, ParserVersion: parserVersion, SnapshotID: snapshot.SnapshotID}

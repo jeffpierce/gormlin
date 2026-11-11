@@ -38,6 +38,31 @@ type responsesWire struct {
 	} `json:"incomplete_details"`
 	Output []responsesOutputItem `json:"output"`
 	Usage  *responsesUsage       `json:"usage"`
+	// ToolUsage is "usage reported by hosted tools, separate from base model
+	// usage" (Responses API reference, read 2026-11-10).
+	ToolUsage *struct {
+		ImageGen *responsesImageGenUsage `json:"image_gen"`
+	} `json:"tool_usage"`
+}
+
+// responsesImageGenUsage is tool_usage.image_gen: token counts summed across
+// the response's image generation calls. The reference says output details
+// and cached input counts can be omitted, and an omitted cache count means
+// cache usage is unknown.
+type responsesImageGenUsage struct {
+	InputTokens  *int64 `json:"input_tokens"`
+	InputDetails *struct {
+		ImageTokens *int64 `json:"image_tokens"`
+		TextTokens  *int64 `json:"text_tokens"`
+	} `json:"input_tokens_details"`
+	CachedDetails *struct {
+		CachedImageTokens *int64 `json:"cached_image_tokens"`
+		CachedTextTokens  *int64 `json:"cached_text_tokens"`
+	} `json:"cached_tokens_details"`
+	OutputTokens  *int64 `json:"output_tokens"`
+	OutputDetails *struct {
+		ImageTokens *int64 `json:"image_tokens"`
+	} `json:"output_tokens_details"`
 }
 
 type responsesOutputItem struct {

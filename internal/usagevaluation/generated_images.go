@@ -46,12 +46,17 @@ func generatedImagesFromFacts(facts map[string]int64) *seam.PricingGeneratedImag
 				out.PartialImages = map[string]int64{}
 			}
 			out.PartialImages[strings.TrimPrefix(key, "image_generation_partial_images:")] += value
+		case strings.HasPrefix(key, "image_generation_tool_tokens:") && value > 0:
+			if out.ToolTokens == nil {
+				out.ToolTokens = map[string]int64{}
+			}
+			out.ToolTokens[strings.TrimPrefix(key, "image_generation_tool_tokens:")] += value
 		case key == "candidates_image_token_count" && value > 0:
 			tokens := value
 			out.ImageOutputTokens = &tokens
 		}
 	}
-	if out.Images == nil && out.PartialImages == nil && out.ImageOutputTokens == nil {
+	if out.Images == nil && out.PartialImages == nil && out.ImageOutputTokens == nil && out.ToolTokens == nil {
 		return nil
 	}
 	return out

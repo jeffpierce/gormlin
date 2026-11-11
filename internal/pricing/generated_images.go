@@ -81,6 +81,11 @@ func (c *calculated) addGeneratedImages(request seam.PricingEstimateRequest, sna
 		if len(parts) == 3 {
 			price = publishedImagePrices[parts[0]][parts[1]][parts[2]]
 		}
+		if price == "" && len(parts) == 3 && g.ToolTokens[parts[0]+":image_output"] > 0 {
+			// No per-image price is published for this model; its reported
+			// output tokens price these images (addImageToolTokens).
+			continue
+		}
 		if price == "" || count <= 0 {
 			component.Reason = "image_price_unpublished:" + key
 			c.missing = append(c.missing, "image_generation_output_unpriced")
@@ -111,7 +116,8 @@ func (c *calculated) addGeneratedImages(request seam.PricingEstimateRequest, sna
 		component.PricePerMillion = stringPtr(rate)
 		c.value(component, rate, tokens)
 	}
-	if len(keys) > 0 {
+	inputReported := c.addImageToolTokens(g, snapshot)
+	if len(keys) > 0 && !inputReported {
 		c.components = append(c.components, seam.PricingComponent{Category: "image_generation_prompt", Coverage: "unpriced",
 			Reason: "image_model_prompt_tokens_not_reported_by_openai", RateSource: imagePriceSource, RateSourceURL: imagePriceSourceURL})
 		c.missing = append(c.missing, "image_generation_prompt_tokens_unreported")
@@ -123,6 +129,56 @@ func (c *calculated) addGeneratedImages(request seam.PricingEstimateRequest, sna
 		// named unpriced component when the snapshot has none.
 		c.add(request, snapshot, "image_output", g.ImageOutputTokens)
 	}
+}
+
+// addImageToolTokens prices the token counts OpenAI reported for its hosted
+// image tool (tool_usage.image_gen) at the image model's published Standard
+// token rates (openai_image_rates.go). It reports whether input tokens were
+// among them. Cached input is a part of input: it is priced at the cached
+// rate and taken out of the input priced at the full rate. When OpenAI
+// reports no cached count, all input is priced at the full rate and the
+// component says so. A kind with no published rate is named unpriced.
+func (c *calculated) addImageToolTokens(g *seam.PricingGeneratedImages, snapshot *seam.PricingSnapshot) bool {
+	keys := make([]string, 0, len(g.ToolTokens))
+	for key := range g.ToolTokens {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	inputReported := false
+	for _, key := range keys {
+		generator, kind, ok := strings.Cut(key, ":")
+		category, known := imageToolTokenCategory[kind]
+		tokens := g.ToolTokens[key]
+		if !ok || !known || tokens <= 0 {
+			continue
+		}
+		reason := "reported_tool_tokens " + generator
+		if kind == "text_input" || kind == "image_input" {
+			inputReported = true
+			cached, reported := g.ToolTokens[generator+":cached_"+kind]
+			switch {
+			case !reported:
+				reason += ";cached_input_not_reported_priced_at_input_rate"
+			case cached <= tokens:
+				tokens -= cached
+			}
+			if tokens == 0 {
+				continue
+			}
+		}
+		component := seam.PricingComponent{Category: "image_generation_" + kind, ObservedTokens: intPtr(tokens), Coverage: "unpriced",
+			Reason: reason, RateSource: rateSourceMarkdown, RateSourceURL: openAIMarkdownURL}
+		rate := imageToolRate(snapshot, generator, category)
+		if rate == nil {
+			component.Reason = "image_token_rate_unpublished:" + key
+			c.missing = append(c.missing, "image_generation_tool_tokens_unpriced")
+			c.components = append(c.components, component)
+			continue
+		}
+		component.PricePerMillion = stringPtr(*rate.PricePerMillion)
+		c.value(component, *rate.PricePerMillion, tokens)
+	}
+	return inputReported
 }
 
 // textOutput is the output quantity priced at the model's text rate. A

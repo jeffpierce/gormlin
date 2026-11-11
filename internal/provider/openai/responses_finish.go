@@ -13,6 +13,9 @@ func finishResponses(ctx context.Context, req seam.DispatchRequest, sink seam.St
 	images *responsesImages) (seam.DispatchOutcome, error) {
 	obs := obsFrom(ctx)
 	obs.completion(ctx, response)
+	if response.ToolUsage != nil {
+		images.toolUsage(response.ToolUsage.ImageGen)
+	}
 	usageErr := keepTerminalUsage(ctx, response, &out)
 	if stop := responsesStopReason(response); stop != "" {
 		if err := text.final(ctx, req, sink, &seq, response.Output); err != nil {
