@@ -64,8 +64,11 @@ static void collect(NSView* view, Class cls, NSView** found, int* count, int dep
 /* Chromium adds every widget view of the WebContents under the same
  * WebContentsViewCocoa (back-forward cache, prerender, teardown). Exactly one
  * connected view, or exactly one unhidden connected view, is the target.
- * Anything else refuses rather than guessing which document gets the wheel. */
-static int select_view(NSView* page, NSView** chosen, shim_wheel_report_t* out) {
+ * Anything else refuses rather than guessing which document gets the input.
+ * Shared with the key path (shim_content_key_darwin.m). */
+int shim_mac_widget_view(void* page_view, void** chosen_view, shim_wheel_report_t* out) {
+  NSView* page = (NSView*)page_view;
+  NSView** chosen = (NSView**)chosen_view;
   Class cls = NSClassFromString(@"RenderWidgetHostViewCocoa");
   if (!cls) return fail(out, SHIM_WHEEL_VIEW_NOT_FOUND, "rwhv_class_missing");
   NSView* found[kMaxCandidates];
@@ -182,7 +185,7 @@ int shim_mac_content_wheel(int handle, int x, int y, int delta_x, int delta_y,
   @autoreleasepool {
     NSView* view = nil;
     NSEvent* event = nil;
-    status = select_view((NSView*)r->page, &view, out);
+    status = shim_mac_widget_view(r->page, (void**)&view, out);
     if (status == SHIM_WHEEL_OK)
       status = build_event(view, x, y, delta_x, delta_y, &event, out);
     if (status == SHIM_WHEEL_OK) {

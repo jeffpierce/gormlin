@@ -116,7 +116,10 @@ int shim_mouse_wheel(int handle, int x, int y, int delta_x, int delta_y,
  * expected to build that value from MapVirtualKeyW(vk, MAPVK_VK_TO_VSC),
  * shifted into bits 16-23, exactly as documented in cef_shim.h; this shim
  * does not recompute it, so a caller-supplied 0 will reproduce D8's known
- * e.code-empty caveat rather than silently "fixing" it. */
+ * e.code-empty caveat rather than silently "fixing" it.
+ *
+ * Not for a macOS page: CEF drops send_key_event there with no error. Mac
+ * keys go through shim_mac_content_key (shim_content_key_darwin.m). */
 void shim_key_event(int handle, int type, int windows_key_code,
                      int native_key_code, int modifiers,
                      unsigned short character,

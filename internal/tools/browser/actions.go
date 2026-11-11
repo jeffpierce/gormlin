@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
@@ -175,10 +176,17 @@ func (f *Family) typeIntoSelector(ctx context.Context, params map[string]any) (t
 	}
 	f.readInputValue(ctx, target, selector, &result)
 	result.ElapsedMS = time.Since(start).Milliseconds()
+	// Counts only, never the text: the field holding as many characters as were
+	// typed is how the log shows the keys landed. -1 is no readback.
+	readbackChars := -1
+	if result.Readback != nil {
+		readbackChars = utf8.RuneCountInString(*result.Readback)
+	}
 	slog.InfoContext(ctx, "browser input issued", "module", FamilyModule, "action", "type_into_selector",
 		"dispatch_id", dispatchID, "input_path", "host-injected", "cursor_delta", *delta, "submit", submit,
 		"input_delivery", result.InputDelivery, "target_context_id", target.Context.ContextID,
-		"readback_status", result.ReadbackStatus, "read_error_code", result.ReadbackErrorCode)
+		"readback_status", result.ReadbackStatus, "read_error_code", result.ReadbackErrorCode,
+		"typed_chars", utf8.RuneCountInString(text), "readback_chars", readbackChars)
 	encoded, err := tools.JSONResult(result)
 	if err != nil {
 		return tools.ToolResult{}, err

@@ -4,7 +4,7 @@ package cef
 
 /*
 #cgo CFLAGS: -std=c11 -fblocks -DCEF_API_VERSION=CEF_API_VERSION_LAST
-#cgo LDFLAGS: -framework Cocoa -framework QuartzCore -framework CoreGraphics
+#cgo LDFLAGS: -framework Cocoa -framework QuartzCore -framework CoreGraphics -framework Carbon
 #include "shim.h"
 */
 import "C"

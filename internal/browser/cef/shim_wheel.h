@@ -43,6 +43,14 @@ typedef struct shim_wheel_report_t {
 /* macOS windowed content wheel (shim_content_wheel_darwin.m). Main thread. */
 int shim_mac_content_wheel(int handle, int x, int y, int delta_x, int delta_y,
                            shim_wheel_report_t* out);
+/* The one connected RenderWidgetHostViewCocoa under a page's NSView, or a
+ * SHIM_WHEEL_* refusal with out->detail naming the check. Main thread. */
+int shim_mac_widget_view(void* page_view, void** chosen_view, shim_wheel_report_t* out);
+/* macOS windowed content key stroke (shim_content_key_darwin.m): one key down
+ * and up carrying 1-2 UTF-16 units of text, or Return. NULL when Chromium took
+ * the stroke; otherwise a static ASCII name of the refusal, nothing typed. */
+const char* shim_mac_content_key(int handle, const unsigned short* units, int len,
+                                 int is_return);
 #endif
 
 #endif
