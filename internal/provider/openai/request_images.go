@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strconv"
 
+	"github.com/jeffpierce/gormlin/internal/provider"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -70,6 +71,37 @@ func imageDataURL(block seam.ContentBlock) (string, error) {
 		return "", refuseDetail("image_data_invalid", fmt.Sprintf("decoded size %d does not match declared size %d", len(decoded), block.Size))
 	}
 	return "data:" + block.MediaType + ";base64," + payload.Data, nil
+}
+
+// toolResultParts renders a tool result that carries at least one hydrated
+// image as ordered text and image parts, for a Responses function_call_output.
+// It returns nil when the result has no hydrated image; the caller then sends
+// the text form. An image the authority did not hydrate (trimmed, or over the
+// request budget) keeps its text reference.
+func toolResultParts(result seam.ToolResult) ([]wirePart, error) {
+	parts := make([]wirePart, 0, len(result.Content.Blocks)+1)
+	images := 0
+	for _, block := range result.Content.Blocks {
+		if block.Type == seam.ContentBlockImage && len(block.Data) > 0 && string(block.Data) != "null" {
+			url, err := imageDataURL(block)
+			if err != nil {
+				return nil, err
+			}
+			parts = append(parts, wirePart{Type: "image", ImageURL: url})
+			images++
+			continue
+		}
+		if text := provider.ToolBlockText(block, result.OriginalResult); text != "" {
+			parts = append(parts, wirePart{Type: "text", Text: text})
+		}
+	}
+	if images == 0 {
+		return nil, nil
+	}
+	if supplement := provider.ToolResultSupplement(result.StructuredContent, result.Metadata, result.OriginalResult); supplement != "" {
+		parts = append(parts, wirePart{Type: "text", Text: supplement})
+	}
+	return parts, nil
 }
 
 func hasImagePart(parts []wirePart) bool {

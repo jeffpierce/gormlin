@@ -285,7 +285,17 @@ func (b *requestBuilder) turn(role string, content seam.Content) error {
 			}
 			b.answered[result.ToolCallID] = true
 			flush()
-			b.messages = append(b.messages, wireMessage{Role: "tool", ToolCallID: string(result.ToolCallID), Content: provider.ToolResultText(*result)})
+			message := wireMessage{Role: "tool", ToolCallID: string(result.ToolCallID), Content: provider.ToolResultText(*result)}
+			if b.responses {
+				// A hydrated image in the result goes as an image part
+				// (toolResultParts); Chat Completions tool messages are text only.
+				parts, err := toolResultParts(*result)
+				if err != nil {
+					return err
+				}
+				message.Parts = parts
+			}
+			b.messages = append(b.messages, message)
 		default:
 			return refuse("unsupported_content_block")
 		}

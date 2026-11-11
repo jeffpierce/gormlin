@@ -58,7 +58,11 @@ func encodeResponsesRequestWith(chatRaw []byte, hosted []map[string]any) ([]byte
 					"name": call.Function.Name, "arguments": call.Function.Arguments})
 			}
 		case "tool":
-			input = append(input, map[string]any{"type": "function_call_output", "call_id": message.ToolCallID, "output": message.Content})
+			var output any = message.Content
+			if hasImagePart(message.Parts) {
+				output = responsesContent(message.Parts)
+			}
+			input = append(input, map[string]any{"type": "function_call_output", "call_id": message.ToolCallID, "output": output})
 		default:
 			return nil, refuseDetail("unsupported_turn_role", "prepared role "+strconv.Quote(message.Role))
 		}

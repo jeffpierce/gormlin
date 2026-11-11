@@ -114,12 +114,17 @@ func countImages(items []json.RawMessage) (parts, bytes int) {
 	for _, raw := range items {
 		var it struct {
 			Content json.RawMessage `json:"content"`
+			// Output is a Responses function_call_output: a tool result's parts.
+			Output json.RawMessage `json:"output"`
 		}
 		var content []struct {
 			Type     string          `json:"type"`
 			ImageURL json.RawMessage `json:"image_url"`
 		}
-		if json.Unmarshal(raw, &it) != nil || json.Unmarshal(it.Content, &content) != nil {
+		if json.Unmarshal(raw, &it) != nil {
+			continue
+		}
+		if json.Unmarshal(it.Content, &content) != nil && json.Unmarshal(it.Output, &content) != nil {
 			continue
 		}
 		for _, c := range content {
