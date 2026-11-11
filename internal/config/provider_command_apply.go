@@ -67,8 +67,14 @@ func validateProviderHandoff(h ProviderCommandHandoff) error {
 	if !boundedCommandID(h.AttemptID) {
 		return configError(seam.CodeConfigInvalid, "provider_handoff_bounds", "The provider handoff attempt identity is invalid.")
 	}
-	if len(h.NewRoutes)+len(h.Unavailable) > 0 && !boundedCommandID(h.ReservationReceiptID) {
-		return configError(seam.CodeConfigInvalid, "provider_handoff_reservation", "A provider replacement handoff requires its reservation receipt.")
+	// A handoff carries a reservation receipt only when a route needed a new
+	// generation. Since caafd6f8 a command that changes no route reuses every
+	// generation and reserves nothing, and requiring a receipt whenever routes
+	// were listed refused every such command: Jeff could not switch image
+	// generation on for an account (ERR-CONFIG-INVALID, 2026-11-10). A receipt
+	// that is present must still be a well-formed identity.
+	if h.ReservationReceiptID != "" && !boundedCommandID(h.ReservationReceiptID) {
+		return configError(seam.CodeConfigInvalid, "provider_handoff_reservation", "The provider handoff reservation receipt identity is invalid.")
 	}
 	if h.Category != "provider_replacement" && h.Category != "provider_bootstrap" {
 		return configError(seam.CodeConfigInvalid, "provider_handoff_category", "The provider handoff category is unsupported.")
