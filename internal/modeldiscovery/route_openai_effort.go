@@ -52,6 +52,13 @@ func (a *Authority) reresolveOpenAIModels(routeType, routeInstance, observation 
 		if model.Capabilities != nil {
 			stored = model.Capabilities.Effort
 		}
+		// A retained published effort is what the model's own page stated when
+		// discovery read it (openai/published_facts.go). The catalog is a copy
+		// of those pages and must not replace the page: on 2026-11-10 it listed
+		// gpt-6.1-terra as low/medium/high while the page stated six levels.
+		if stored != nil && stored.Basis != nil && stored.Basis.Kind == seam.EffortBasisPublished {
+			continue
+		}
 		if reflect.DeepEqual(stored, match.Capability) {
 			continue
 		}

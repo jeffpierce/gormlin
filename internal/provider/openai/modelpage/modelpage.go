@@ -1,7 +1,7 @@
 // Package modelpage reads the facts OpenAI publishes on a model's own
 // documentation page (https://developers.openai.com/api/docs/models/<id>.md).
 // OpenAI's /v1/models reports no capabilities, and the page is OpenAI's
-// statement of them; Gormlin reads it instead of keeping a copied table
+// statement of them; Gormlin reads it instead of trusting a copied table
 // (Jeff, 2026-11-10: Gormlin said it did not know whether gpt-6.1-sol accepts
 // images, while the page says "Input modalities: text, image").
 package modelpage
@@ -13,6 +13,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -28,15 +29,61 @@ const (
 	readDeadline = 20 * time.Second
 )
 
-// Facts is what a model page states. It holds only what Gormlin reads today.
+// Facts is what a model page states. A zero field is a fact the page does not
+// state in the form read here. It holds only what Gormlin reads today.
 type Facts struct {
 	InputModalities []string
+	// EffortLevels are the values of the sentence "reasoning.effort supports
+	// ...", in the page's order; EffortDefault is the one marked "(default)".
+	EffortLevels  []string
+	EffortDefault string
+	// "N context window", "Maximum input tokens: N", "N max output tokens".
+	ContextWindow   int64
+	MaxInputTokens  int64
+	MaxOutputTokens int64
+	// LongContextTier is the input size past which the page says the whole
+	// request is priced at the long-context rate ("more than 272K input tokens
+	// are priced at 2x ..."), in tokens: K is 1,000, as on the pricing page.
+	LongContextTier int64
+}
+
+// URL is the address of a model page, as shown to the operator.
+func URL(page string) string { return pageBase + page }
+
+// InputLimit is the largest input the page allows and whether it is derived:
+// the stated maximum input tokens, or, on a page that states only a context
+// window and a maximum output, the window less that output (the relation the
+// stated pages show: 1,050,000 - 128,000 = 922,000).
+func (f Facts) InputLimit() (tokens int64, derived bool) {
+	if f.MaxInputTokens > 0 {
+		return f.MaxInputTokens, false
+	}
+	if f.ContextWindow > 0 && f.MaxOutputTokens > 0 && f.ContextWindow > f.MaxOutputTokens {
+		return f.ContextWindow - f.MaxOutputTokens, true
+	}
+	return 0, false
 }
 
 var (
 	snapshotDate = regexp.MustCompile(`-\d{4}-\d{2}-\d{2}$`)
 	pageIDShape  = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{0,95}$`)
 	modalityWord = regexp.MustCompile(`^[a-z]{1,16}$`)
+	// The ways the pages state effort levels (all 107 pages read 2026-11-10):
+	//   "`reasoning.effort` supports `low`, `medium` (default), and `max`."
+	//   "Reasoning.effort supports: none, low, medium (default), high and xhigh."
+	//   "GPT-5.2 Pro supports reasoning.effort: medium, high, xhigh."
+	//   "defaults to (and only supports) `reasoning.effort: high`."
+	//   "supports `low`, `medium`, `high`, and `xhigh` reasoning effort settings."
+	effortSentences = []*regexp.Regexp{
+		regexp.MustCompile("(?is)reasoning\\.effort`?\\s+supports:?\\s+([^.]*)\\."),
+		regexp.MustCompile("(?is)supports\\)?\\s+`?reasoning\\.effort:\\s*([^.]*)\\."),
+		regexp.MustCompile("(?is)supports\\s+([^.]*?)\\s+reasoning effort settings\\."),
+	}
+	effortLevel   = regexp.MustCompile(`^([a-z]{1,16})( \(default\))?$`)
+	contextWindow = regexp.MustCompile(`^- ([0-9][0-9,]*) context window$`)
+	maxInput      = regexp.MustCompile(`^- Maximum input tokens: ([0-9][0-9,]*)$`)
+	maxOutput     = regexp.MustCompile(`^- ([0-9][0-9,]*) max output tokens$`)
+	longContext   = regexp.MustCompile(`(?i)(?:more than |>)\s*([0-9]{1,5})K input tokens are priced`)
 )
 
 // PageID names the page that covers a listed model: a fine-tune is covered by
@@ -54,24 +101,84 @@ func PageID(modelID string) string {
 	return id
 }
 
-// Parse reads the "Model details" list of a model page.
+// Parse reads a model page: its "Model details" list, its reasoning-effort
+// sentence and its long-context price note. It fails when the page states
+// none of the model details read here.
 func Parse(page []byte) (Facts, error) {
-	for _, line := range strings.Split(string(page), "\n") {
-		rest, ok := strings.CutPrefix(strings.TrimSpace(line), "- Input modalities:")
-		if !ok {
+	var facts Facts
+	text := string(page)
+	counts := []struct {
+		pattern *regexp.Regexp
+		field   *int64
+	}{{contextWindow, &facts.ContextWindow}, {maxInput, &facts.MaxInputTokens}, {maxOutput, &facts.MaxOutputTokens}}
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(line)
+		if rest, ok := strings.CutPrefix(line, "- Input modalities:"); ok {
+			for _, word := range strings.Split(rest, ",") {
+				word = strings.ToLower(strings.TrimSpace(word))
+				if !modalityWord.MatchString(word) {
+					return Facts{}, fmt.Errorf("input modality %q is not a single word", word)
+				}
+				facts.InputModalities = append(facts.InputModalities, word)
+			}
 			continue
 		}
-		var modalities []string
-		for _, word := range strings.Split(rest, ",") {
-			word = strings.ToLower(strings.TrimSpace(word))
-			if !modalityWord.MatchString(word) {
-				return Facts{}, fmt.Errorf("input modality %q is not a single word", word)
+		for _, count := range counts {
+			found := count.pattern.FindStringSubmatch(line)
+			if found == nil {
+				continue
 			}
-			modalities = append(modalities, word)
+			tokens, err := strconv.ParseInt(strings.ReplaceAll(found[1], ",", ""), 10, 64)
+			if err != nil || tokens <= 0 {
+				return Facts{}, fmt.Errorf("token count %q is not a positive number", found[1])
+			}
+			*count.field = tokens
 		}
-		return Facts{InputModalities: modalities}, nil
 	}
-	return Facts{}, errors.New("the page states no input modalities")
+	facts.EffortLevels, facts.EffortDefault = parseEffort(text)
+	if found := longContext.FindStringSubmatch(text); found != nil {
+		thousands, _ := strconv.ParseInt(found[1], 10, 64)
+		facts.LongContextTier = thousands * 1000
+	}
+	if len(facts.InputModalities) == 0 && len(facts.EffortLevels) == 0 && facts.ContextWindow == 0 && facts.MaxOutputTokens == 0 {
+		return Facts{}, errors.New("the page states no model details")
+	}
+	return facts, nil
+}
+
+// parseEffort reads the levels of the effort sentence. A sentence with a word
+// that is not a plain level is not read at all: half a list would be wrong.
+func parseEffort(text string) ([]string, string) {
+	var found []string
+	for _, sentence := range effortSentences {
+		if found = sentence.FindStringSubmatch(text); found != nil {
+			break
+		}
+	}
+	if found == nil {
+		return nil, ""
+	}
+	// One line first (the sentence wraps before its last level on some pages),
+	// then "x and y" and "x, and y" both become comma-separated.
+	list := strings.Join(strings.Fields(strings.ReplaceAll(found[1], "`", "")), " ")
+	list = strings.ReplaceAll(" "+list, " and ", ", ")
+	var levels []string
+	stated := ""
+	for _, item := range strings.Split(list, ",") {
+		item = strings.Join(strings.Fields(strings.ToLower(item)), " ")
+		if item == "" {
+			continue
+		}
+		level := effortLevel.FindStringSubmatch(item)
+		if level == nil {
+			return nil, ""
+		}
+		levels = append(levels, level[1])
+		if level[2] != "" {
+			stated = level[1]
+		}
+	}
+	return levels, stated
 }
 
 // Read fetches the page of every listed model, each distinct page once. It

@@ -17,6 +17,8 @@
 // consult it without pulling in the HTTP adapter.
 package documentedlimits
 
+import "sync"
+
 // Vendor names the documentation source in operator-facing text.
 const Vendor = "OpenAI"
 
@@ -143,11 +145,38 @@ var limits = map[string]entry{
 	"o3-pro-2025-06-10": derived(100_000, "o3-pro"),
 }
 
+// observed holds what each model's own page stated when model discovery last
+// read it in this run (Observe). It is consulted before the table above, so
+// the vendor's page is the source and the table covers only a model whose
+// page has not been read since Gormlin started.
+var observed = struct {
+	sync.RWMutex
+	byModel map[string]entry
+}{byModel: map[string]entry{}}
+
+// Observe records the input limit a model's page states: the tokens, the page
+// address, whether the limit was derived from the window and maximum output,
+// and the long-context price tier when the page states one (else zero).
+func Observe(modelID, pageURL string, inputTokens int64, derived bool, priceTier int64) {
+	if modelID == "" || inputTokens <= 0 {
+		return
+	}
+	observed.Lock()
+	observed.byModel[modelID] = entry{inputTokens, pageURL, derived, priceTier}
+	observed.Unlock()
+}
+
 // InputTokenLimit returns OpenAI's documented maximum input tokens for the
 // exact model ID, the page that documents it, whether it was derived, and the
-// long-context price tier when the model has one.
+// long-context price tier when the model has one. What the model's page stated
+// in this run comes first; the table answers until the page has been read.
 func InputTokenLimit(modelID string) (Limit, bool) {
-	e, ok := limits[modelID]
+	observed.RLock()
+	e, ok := observed.byModel[modelID]
+	observed.RUnlock()
+	if !ok {
+		e, ok = limits[modelID]
+	}
 	if !ok || e.inputTokens <= 0 {
 		return Limit{}, false
 	}
