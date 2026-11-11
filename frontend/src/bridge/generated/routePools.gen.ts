@@ -76,7 +76,7 @@ export interface Pool {
   readonly members: readonly Member[];
 }
 
-export type PoolsAction = 'list' | 'save' | 'delete' | 'auto' | 'pull_decision_model' | 'save_vendor_order';
+export type PoolsAction = 'list' | 'save' | 'delete' | 'auto' | 'decider' | 'pull_decision_model' | 'save_vendor_order';
 
 export interface PoolsReply {
   readonly schema_version: string;

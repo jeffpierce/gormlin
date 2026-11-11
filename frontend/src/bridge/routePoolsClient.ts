@@ -48,6 +48,12 @@ export function routePoolsRequests(request: Request) {
       if (!reply.vendor_order) throw new Error('the host reply carried no vendor preference');
       return reply.vendor_order;
     },
+    /** The decision model's status alone (Admin's Auto setup row): ready, or the cause, and the latest download. */
+    routeDeciderStatus: async (): Promise<RouteDeciderStatus> => {
+      const reply = await ask('query', { action: 'decider' });
+      if (!reply.decider) throw new Error('the host reply carried no decision model status');
+      return reply.decider;
+    },
     /** The operator's Download action: the host starts pulling the pinned decision model through the local Ollama. */
     routePoolPullDecisionModel: async (): Promise<RouteDeciderStatus> => {
       const reply = await ask('command', { action: 'pull_decision_model', command_id: crypto.randomUUID() });

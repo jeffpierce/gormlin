@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { arrangeModels, DEFAULT_PICKER_FILTERS, formatContext, formatPrice, MODEL_PICKER_ORDER_RULE, NO_TOOL_CALLING_REASON, pinKey } from './modelPickerOrder.ts';
+import { arrangeModels, DEFAULT_PICKER_FILTERS, formatContext, formatPrice, MODEL_PICKER_ORDER_RULE, pinKey } from './modelPickerOrder.ts';
 import { EMPTY_PICKER_PREFS, fromWire, recordUse, toWire, togglePin } from './modelPickerPrefs.ts';
 
 const m = (modelId, extra = {}) => ({ key: `acct|${modelId}`, accountId: 'acct', shortname: 'Acme', modelId, label: extra.label ?? modelId, ...extra });
@@ -50,15 +50,14 @@ test('output is identical for every input permutation', () => {
   assert.deepEqual(ids(arrangeModels([...catalog].reverse(), context)), expected);
 });
 
-test('tool calling chip: known-false is shown disabled with the reason, unknown and true stay enabled', () => {
+test('tool calling chip: known-false is hidden and counted, unknown and true are listed', () => {
   const models = [m('v/no', { capabilities: { tool_calling: false } }), m('v/yes', { capabilities: { tool_calling: true } }), m('v/unknown')];
   const out = arrangeModels(models, ctx({ filters: { ...DEFAULT_PICKER_FILTERS } }));
-  assert.equal(out.hiddenByFilters, 0);
-  assert.deepEqual(out.entries.map((e) => [e.model.modelId, e.disabledReason]),
-    [['v/no', NO_TOOL_CALLING_REASON], ['v/unknown', undefined], ['v/yes', undefined]]);
-  assert.equal(NO_TOOL_CALLING_REASON, 'No tool calling - agents need tools');
+  assert.equal(out.hiddenByFilters, 1);
+  assert.deepEqual(ids(out), ['v/unknown', 'v/yes']);
   const off = arrangeModels(models, ctx());
-  assert.ok(off.entries.every((e) => e.disabledReason === undefined));
+  assert.equal(off.hiddenByFilters, 0);
+  assert.deepEqual(ids(off), ['v/no', 'v/unknown', 'v/yes']);
 });
 
 test('reasoning, vision and min-context exclude only known failures and are counted', () => {
@@ -91,6 +90,7 @@ test('context and price formatting', () => {
   assert.equal(formatContext(undefined), 'context unknown');
   assert.equal(formatPrice({ input_per_million: '0.15', output_per_million: '0.60' }), '$0.15 in / $0.60 out per 1M');
   assert.equal(formatPrice(undefined), 'unpriced');
+  assert.equal(formatPrice({ input_per_million: '0', output_per_million: '0' }), 'Free');
 });
 
 test('prefs: pin toggle, bounded recents, host wire round trip', () => {

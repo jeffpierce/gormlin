@@ -2,6 +2,7 @@ import { CodedMessage } from './CodedMessage';
 import { ChipChevron } from './ChipChevron';
 import type { ComposerBinding } from './composerTypes';
 import type { ComposerModelOption } from './useComposerModelOptions';
+import { canSelectComposerModel } from './composerModelOption';
 import { sameRouteModelSelection, type RouteModelChoice } from './routeModelChoice';
 import './ComposerBindingDetails.css';
 import './ComposerModelChoice.css';
@@ -108,7 +109,7 @@ export function EffortChipSelect({ level, effective, source, options, disabled, 
   );
 }
 
-export function BindingChipSelect({ bindings, options = [], selectedRouteModel, preferredSelection = false, preferenceReason = '', disabled, loading = false, onFocus, onChange, onSetDefault, onOpenAdmin, prefs: hostPrefs }: {
+export function BindingChipSelect({ bindings, options = [], selectedRouteModel, preferredSelection = false, preferenceReason = '', disabled, loading = false, onFocus, onChange, onSetDefault, onOpenAdmin, onSetUpAuto, prefs: hostPrefs }: {
   readonly bindings: readonly ComposerBinding[];
   readonly options?: readonly ComposerModelOption[];
   readonly selectedRouteModel?: RouteModelChoice | null;
@@ -120,6 +121,8 @@ export function BindingChipSelect({ bindings, options = [], selectedRouteModel, 
   readonly onChange?: (optionKey: string) => void;
   readonly onSetDefault?: () => void;
   readonly onOpenAdmin?: () => void;
+  /** Present only while an account could run Auto and its decision model is missing: opens Auto's setup in Admin. */
+  readonly onSetUpAuto?: () => void;
   /** Host-held pins and recents; absent only where no host is connected. */
   readonly prefs?: ModelPickerPrefsController;
 }) {
@@ -149,11 +152,14 @@ export function BindingChipSelect({ bindings, options = [], selectedRouteModel, 
   const optionRefs = useRef(new Map<string, HTMLButtonElement>());
   const menuFocus = useRef(new ComposerModelMenuFocus());
   const selectedKey = selectedOption?.key;
-  const arranged = useMemo(() => arrangeModels(options, { pins: prefs.pins, recents: prefs.recents, filters, query }), [options, prefs.pins, prefs.recents, filters, query]);
+  // The menu lists what can be picked now. A route with nothing to pick, a model its route cannot run and an Auto that
+  // cannot run are not rows. The chat's current choice stays listed when it has stopped being pickable, so it is still named.
+  const choices = useMemo(() => options.filter((option) => canSelectComposerModel(option) || option.key === selectedKey), [options, selectedKey]);
+  const arranged = useMemo(() => arrangeModels(choices, { pins: prefs.pins, recents: prefs.recents, filters, query }), [choices, prefs.pins, prefs.recents, filters, query]);
   const shown = useMemo(() => arranged.entries.slice(0, visibleCount), [arranged, visibleCount]);
-  // Auto is always offered; the menu is still empty when no provider model or pool sits beside it.
-  const noModels = options.every((option) => isAutoPickerKey(option.key));
-  const navigableChoices = useMemo(() => shown.filter((entry) => !entry.disabledReason).map((entry) => entry.model), [shown]);
+  // The menu is empty when no provider model or pool is listed (an Auto row alone means its models are still being read).
+  const noModels = choices.every((option) => isAutoPickerKey(option.key));
+  const navigableChoices = useMemo(() => shown.map((entry) => entry.model), [shown]);
   const requestOptionFocus = (key: string | undefined) => { menuFocus.current.request(key ?? ''); setFocusRequest((value) => value + 1); };
   const begin = (edge: 'first' | 'last' | 'selected' = 'selected') => {
     // Opening from the chip focuses the search box (see the effect below); End/ArrowUp land on the last row.
@@ -221,10 +227,13 @@ export function BindingChipSelect({ bindings, options = [], selectedRouteModel, 
           }} />
         {arranged.entries.length > shown.length && <button type="button" className="gormlinComposer__modelAdmin target-size"
           onClick={() => setVisibleCount((value) => value + MODEL_PAGE)}>Show more models ({arranged.entries.length - shown.length})</button>}
-        {onSetDefault && selectedRouteModel && <div className="gormlinComposer__modelFooter"><button type="button" className="gormlinComposer__modelDefault target-size gormlin-focus-ring"
-          onClick={() => { onSetDefault(); close(true); }}>Use as default for new chats</button></div>}
+        {((onSetDefault && selectedRouteModel) || onSetUpAuto) && <div className="gormlinComposer__modelFooter">
+          {onSetUpAuto && <button type="button" className="gormlinComposer__modelDefault target-size gormlin-focus-ring"
+            title="Auto picks a model for each message. It needs one download first." onClick={() => { close(); onSetUpAuto(); }}>Set up Auto</button>}
+          {onSetDefault && selectedRouteModel && <button type="button" className="gormlinComposer__modelDefault target-size gormlin-focus-ring"
+            onClick={() => { onSetDefault(); close(true); }}>Use as default for new chats</button>}</div>}
         {/* Typed model IDs are not offered (AMENDMENTS: Model picker, L09). */}
-        {noModels && <div className="gormlinComposer__modelEmpty" role="status">{loading ? 'Looking for models…' : 'No models observed'}</div>}
+        {noModels && <div className="gormlinComposer__modelEmpty" role="status">{loading ? 'Looking for models…' : 'No models yet.'}</div>}
         {onOpenAdmin && noModels && !loading && <button type="button" className="gormlinComposer__modelAdmin target-size" onClick={onOpenAdmin}>Set up a provider in Admin</button>}
       </div>}
     </div>

@@ -1,7 +1,6 @@
 /** Deterministic ordering and filtering for the composer model picker. Pure: no React, no storage. */
 
 export const MODEL_PICKER_ORDER_RULE = 'Auto first, then pinned, then recently used, then A-Z by vendor with the newest releases first.';
-export const NO_TOOL_CALLING_REASON = 'No tool calling - agents need tools';
 
 export interface PickerPrice { readonly input_per_million: string; readonly output_per_million: string }
 export interface PickerModel {
@@ -33,8 +32,8 @@ export const MIN_CONTEXT_PRESETS: readonly { readonly value: number; readonly la
   { value: 0, label: 'Any' }, { value: 32000, label: '32K' }, { value: 128000, label: '128K' },
   { value: 200000, label: '200K' }, { value: 1000000, label: '1M' },
 ];
-/** The chat menu's Auto rows (useAutoRouteOptions), one per account route: always first, never hidden by a capability
- * filter. Each key is "auto" plus its account route. */
+/** The chat menu's Auto rows (useAutoRouteOptions), one per account route Auto can run on: always first, never hidden
+ * by a capability filter. Each key is "auto" plus its account route. */
 export const AUTO_PICKER_KEY = 'auto';
 export const autoPickerKey = (route: string) => route ? `${AUTO_PICKER_KEY}:${route}` : AUTO_PICKER_KEY;
 export const isAutoPickerKey = (key: string) => key === AUTO_PICKER_KEY || key.startsWith(`${AUTO_PICKER_KEY}:`);
@@ -44,7 +43,6 @@ export interface PickerEntry<M extends PickerModel = PickerModel> {
   readonly tier: PickerTier;
   /** Vendor group label, set on every entry (only the rest tier is grouped by it). */
   readonly vendor: string;
-  readonly disabledReason?: string;
 }
 export interface PickerArrangement<M extends PickerModel = PickerModel> {
   readonly entries: readonly PickerEntry<M>[];
@@ -87,9 +85,11 @@ function compareRest(a: PickerEntry, b: PickerEntry): number {
   return cmp(fold(a.model.modelId), fold(b.model.modelId)) || cmp(a.model.modelId, b.model.modelId) || cmp(a.model.key, b.model.key);
 }
 
-/** True when a KNOWN capability fails an active chip other than tool calling. Unknown never gates. */
+/** True when a KNOWN capability fails an active chip. Unknown never gates. A model a chip rules out is hidden and
+ * counted, never listed greyed: the menu lists what can be picked. */
 function failsKnownFilter(model: PickerModel, filters: PickerFilters): boolean {
   const caps = model.capabilities;
+  if (filters.toolCalling && caps?.tool_calling === false) return true;
   if (filters.reasoning && caps?.reasoning === false) return true;
   if (filters.vision && caps?.input_modalities?.length && !caps.input_modalities.includes('image')) return true;
   if (filters.minContext > 0 && model.inputTokenLimit !== undefined && model.inputTokenLimit < filters.minContext) return true;
@@ -114,9 +114,7 @@ export function arrangeModels<M extends PickerModel>(models: readonly M[], conte
     if (failsKnownFilter(model, context.filters)) { hiddenByFilters += 1; continue; }
     const id = pinKey(model.accountId, model.modelId);
     const tier: PickerTier = context.pins.has(id) ? 'pinned' : context.recents.has(id) ? 'recent' : 'rest';
-    const blocked = context.filters.toolCalling && model.capabilities?.tool_calling === false;
-    const entry: PickerEntry<M> = { model, tier, vendor: vendorOf(model), ...(blocked ? { disabledReason: NO_TOOL_CALLING_REASON } : {}) };
-    (tier === 'pinned' ? pinned : tier === 'recent' ? recent : rest).push(entry);
+    (tier === 'pinned' ? pinned : tier === 'recent' ? recent : rest).push({ model, tier, vendor: vendorOf(model) });
   }
   const used = (entry: PickerEntry<M>) => context.recents.get(pinKey(entry.model.accountId, entry.model.modelId)) ?? 0;
   pinned.sort((a, b) => cmp(fold(a.model.label), fold(b.model.label)) || cmp(a.model.key, b.model.key));
@@ -136,5 +134,7 @@ export function formatContext(tokens: number | undefined): string {
 
 export function formatPrice(price: PickerPrice | undefined): string {
   if (!price || !price.input_per_million || !price.output_per_million) return 'unpriced';
+  // A route on this computer charges nothing (the host prices its models at zero).
+  if (Number(price.input_per_million) === 0 && Number(price.output_per_million) === 0) return 'Free';
   return `$${price.input_per_million} in / $${price.output_per_million} out per 1M`;
 }

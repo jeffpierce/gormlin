@@ -5,7 +5,7 @@ import { useConversationControllers } from './useConversationControllers';
 import { useConversationWorkspaceDialog } from './useConversationWorkspaceDialog';
 import { useChildResultNavigation } from './useChildResultNavigation';
 import { useWorkspacePanels } from './useWorkspacePanels';
-import { useComposerModelOptions } from './useComposerModelOptions';
+import type { useComposerModelPicker } from './useComposerModelPicker';
 import { useEffortChipMutation } from './useEffortChipMutation';
 import { useAccessTierMutation } from './useAccessTierMutation';
 import { useLayoutToolCalls } from './useLayoutToolCalls';
@@ -48,9 +48,10 @@ import { PlanSurfaceContext } from './planSurface';
 import { GoalPanel } from './GoalPanel';
 import { useActiveGoal } from './useActiveGoal';
 import { useModelPriceRefresh } from './useModelPriceRefresh';
+import { landOnAutoSetup } from '../admin/RoutePoolsDecisionModel';
 
 type Controller = ReturnType<typeof useConversationControllers>;
-type ModelPicker = ReturnType<typeof useComposerModelOptions>;
+type ModelPicker = ReturnType<typeof useComposerModelPicker>;
 
 export interface ChatSurfaceProps {
   compact: boolean;
@@ -132,6 +133,13 @@ export function ChatSurface({
     level: 'debug', event: 'shell.focus.observe', surface: 'shell', fields: { ...observation },
   });
   const refreshModelPrices = useModelPriceRefresh(modelPicker.options, modelPicker.load);
+  // Opening the model menu reads Auto again: an Auto that could not run has no row, so nothing else would notice it can now.
+  const openModelPicker = (): void => { refreshModelPrices(); modelPicker.refreshAuto(); };
+  const setUpAuto = (): void => {
+    controlPanels.onOpenAdmin('integrations');
+    // Registered after Admin's own focus move for the same frame, so focus ends on Auto's setup.
+    requestAnimationFrame(() => landOnAutoSetup());
+  };
   const setModelDefault = (): void => {
     if (!effectiveRouteChoice) return;
     const choice = effectiveRouteChoice;
@@ -223,7 +231,7 @@ export function ChatSurface({
         noHost={host.hostState === 'no-host'}
         selectedRouteModel={effectiveRouteChoice} preferredSelection={host.modelChoiceSource === 'agent_preference'} preferenceReason={modelPicker.preferenceReason} modelSelectionReady={modelPicker.selectedReady}
         onSetModelDefault={effectiveRouteChoice ? setModelDefault : undefined}
-        onModelChange={modelPicker.choose} onModelPickerFocus={refreshModelPrices} modelOptions={modelPicker.options} manualRoutes={modelPicker.manualRoutes} onManualModelChoice={modelPicker.chooseManual} modelPickerBusy={modelPicker.busy} modelPickerLoading={modelPicker.loading} onOpenProviderAdmin={() => openStage('admin')} pickerPrefs={pickerPrefs}
+        onModelChange={modelPicker.choose} onModelPickerFocus={openModelPicker} onSetUpAuto={modelPicker.autoNeedsSetup ? setUpAuto : undefined} modelOptions={modelPicker.options} manualRoutes={modelPicker.manualRoutes} onManualModelChoice={modelPicker.chooseManual} modelPickerBusy={modelPicker.busy} modelPickerLoading={modelPicker.loading} onOpenProviderAdmin={() => openStage('admin')} pickerPrefs={pickerPrefs}
         imageOutputNotice={imageNotice}
         value={host.active?.draft ?? ''}
         onValueChange={host.setDraft}

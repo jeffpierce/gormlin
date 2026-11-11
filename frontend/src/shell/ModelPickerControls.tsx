@@ -19,7 +19,7 @@ export function ModelPickerControls({ query, onQuery, filters, onFilters, hidden
       aria-label="Search models by name or id" placeholder="Search models" autoComplete="off" spellCheck={false}
       onChange={(event) => onQuery(event.target.value)} onKeyDown={onSearchKeyDown} />
     <div className="gormlinComposer__modelFilters" role="group" aria-label="Model filters">
-      {toggle('toolCalling', 'Tool calling', 'Models known not to support tool calling are shown disabled. Unknown support is not filtered.')}
+      {toggle('toolCalling', 'Tool calling', 'Hide models known not to support tool calling (agents need tools). Unknown is not hidden.')}
       {toggle('reasoning', 'Reasoning', 'Hide models known not to reason. Unknown is not hidden.')}
       {toggle('vision', 'Vision', 'Hide models known not to accept images. Unknown is not hidden.')}
       <label className="gormlinComposer__modelMinContext">Min context{' '}

@@ -28,12 +28,13 @@ type RoutePoolAdmin interface {
 	Delete(context.Context, string) error
 	Auto(context.Context, seam.RouteModelIntent) (routing.AutoView, error)
 	Members(context.Context, seam.RouteModelIntent) (routing.Pool, []routing.MemberRoute, error)
+	DeciderStatus(context.Context) routing.DeciderStatus
 	PullDecisionModel(context.Context) routing.DeciderStatus
 	VendorOrder(context.Context) routing.VendorOrder
 	SaveVendorOrder(context.Context, []string) error
 }
 
-// routeRoutePools serves Admin and the Chat menu: "list" and "auto" queries,
+// routeRoutePools serves Admin and the Chat menu: "list", "auto" and "decider" queries,
 // and "save", "delete", "save_vendor_order" or "pull_decision_model" commands. A validation failure replies with its exact
 // cause; nothing is saved.
 func (r *Router) routeRoutePools(env Envelope, deps Deps, log *slog.Logger) {
@@ -45,12 +46,12 @@ func (r *Router) routeRoutePools(env Envelope, deps Deps, log *slog.Logger) {
 	decoder := json.NewDecoder(bytes.NewReader(env.Payload))
 	decoder.DisallowUnknownFields()
 	if decoder.Decode(&request) != nil || decoder.Decode(&struct{}{}) != io.EOF {
-		r.replyError(env, seam.CodeProtocolUnqualified, "Route pools require a list, auto, save, delete, save_vendor_order or pull_decision_model action.", log)
+		r.replyError(env, seam.CodeProtocolUnqualified, "Route pools require a list, auto, decider, save, delete, save_vendor_order or pull_decision_model action.", log)
 		return
 	}
 	write := request.Action == routing.PoolsSave || request.Action == routing.PoolsDelete || request.Action == routing.PoolsPullDecisionModel ||
 		request.Action == routing.PoolsSaveVendorOrder
-	read := request.Action == routing.PoolsList || request.Action == routing.PoolsAuto
+	read := request.Action == routing.PoolsList || request.Action == routing.PoolsAuto || request.Action == routing.PoolsDecider
 	if !read && !write || env.Kind == KindQuery && write || env.Kind == KindCommand && !write {
 		r.replyError(env, seam.CodeProtocolUnqualified, "The route-pool action does not match its request kind.", log)
 		return
@@ -79,13 +80,16 @@ func (r *Router) routeRoutePools(env Envelope, deps Deps, log *slog.Logger) {
 			_, err = deps.RoutePools.Save(ctx, pool)
 		case routing.PoolsDelete:
 			err = deps.RoutePools.Delete(ctx, request.PoolID)
+		case routing.PoolsDecider:
+			status := deps.RoutePools.DeciderStatus(ctx)
+			reply.Decider = &status
 		case routing.PoolsPullDecisionModel:
 			status := deps.RoutePools.PullDecisionModel(ctx)
 			reply.Decider = &status
 		case routing.PoolsSaveVendorOrder:
 			err = deps.RoutePools.SaveVendorOrder(ctx, request.VendorOrder)
 		}
-		if err == nil && request.Action != routing.PoolsAuto && request.Action != routing.PoolsPullDecisionModel {
+		if err == nil && request.Action != routing.PoolsAuto && request.Action != routing.PoolsDecider && request.Action != routing.PoolsPullDecisionModel {
 			reply.Pools, err = deps.RoutePools.List(ctx)
 		}
 		if err == nil && (request.Action == routing.PoolsList || request.Action == routing.PoolsSaveVendorOrder) {

@@ -64,6 +64,8 @@ export interface ComposerProps {
   readonly modelPickerBusy?: boolean;
   readonly modelPickerLoading?: boolean;
   readonly onOpenProviderAdmin?: () => void;
+  /** Present only while an account could run Auto and its decision model is missing: opens Auto's setup in Admin. */
+  readonly onSetUpAuto?: () => void;
   /** Gormlin's sentence when the selected model's image generation is off for its account (imageOutputNotice.ts). */
   readonly imageOutputNotice?: string;
   readonly value?: string;

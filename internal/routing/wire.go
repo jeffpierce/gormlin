@@ -2,14 +2,14 @@ package routing
 
 import "github.com/jeffpierce/gormlin/internal/seam"
 
-// SchemaPools is the route-pool surface: one schema for the list and auto
-// queries, the save, delete, vendor-preference and decision-model download
-// commands, and their replies.
+// SchemaPools is the route-pool surface: one schema for the list, auto and
+// decider queries, the save, delete, vendor-preference and decision-model
+// download commands, and their replies.
 const SchemaPools = "gormlin.routing.pools.v1"
 
-// PoolsAction names what a route-pool request does. The page sends "list" and
-// "auto" as queries and "save", "delete", "save_vendor_order" or
-// "pull_decision_model" as commands.
+// PoolsAction names what a route-pool request does. The page sends "list",
+// "auto" and "decider" as queries and "save", "delete", "save_vendor_order"
+// or "pull_decision_model" as commands.
 type PoolsAction string
 
 const (
@@ -18,6 +18,9 @@ const (
 	PoolsDelete PoolsAction = "delete"
 	// PoolsAuto reads Auto for the account route of RouteModel (an Auto choice).
 	PoolsAuto PoolsAction = "auto"
+	// PoolsDecider reads the decision model's status alone, for Admin's
+	// setup row: ready, or the cause, and the latest download's progress.
+	PoolsDecider PoolsAction = "decider"
 	// PoolsPullDecisionModel is the operator's Download action: it starts
 	// pulling the pinned decision model through the local Ollama and replies
 	// at once with the decider status; Auto reads report the progress.
@@ -40,7 +43,7 @@ type PoolsRequest struct {
 }
 
 // PoolsReply carries the full pool list after list, save and delete, Auto
-// after auto, and the decider status after pull_decision_model.
+// after auto, and the decider status after decider and pull_decision_model.
 type PoolsReply struct {
 	SchemaVersion string         `json:"schema_version"`
 	CommandID     seam.OpaqueID  `json:"command_id"`

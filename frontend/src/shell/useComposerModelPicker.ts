@@ -29,7 +29,8 @@ function savedPoolOption(poolId: string, read: PoolRead | null): ComposerModelOp
 
 type PoolRead = { readonly pools: readonly RoutePool[]; readonly cause: string };
 
-/** The composer's model options plus Auto (always offered) and the operator's route pools (Admin › Route pools). */
+/** The composer's model options plus Auto (where it can run) and the operator's route pools (Admin › Route pools).
+ * autoNeedsSetup says an account has models for Auto and only the decision model is missing; refreshAuto reads Auto again. */
 export function useComposerModelPicker(client: HostClient, topology: ProviderTopologyObservation, refreshTopology: () => Promise<unknown>,
   selectedChoice: RouteModelChoice | null, selectRouteModel: SelectRouteModel,
   activeConversationId: string | null, activeAgentId: string | null, allowPreference: boolean) {
@@ -44,23 +45,23 @@ export function useComposerModelPicker(client: HostClient, topology: ProviderTop
   }, [client]);
   // The account routes the menu lists models on (from the last option list) and the observations of those lists:
   // when either changes, the Auto rows are rebuilt and read again, so an Auto read that raced the first listing after
-  // start does not stay "not read yet".
+  // start does not leave Auto out of the menu.
   const [bases, setBases] = useState<readonly AutoBase[]>([]);
   const [routeObservation, setRouteObservation] = useState('');
   const auto = useAutoRouteOptions(client, topology.view, bases, selectedChoice, routeObservation);
   const savedPoolId = selectedChoice?.pool_id === AUTO_POOL_ID ? undefined : selectedChoice?.pool_id;
   // Auto and the pool rows join the route rows inside the one option list, so the menu, the chip and choose() all see the same rows.
   const poolRows = useMemo(() => {
-    const rows = [...auto, ...(read?.pools ?? []).map(poolModelOption)];
+    const rows = [...auto.options, ...(read?.pools ?? []).map(poolModelOption)];
     return savedPoolId && !rows.some((row) => row.routeModel?.pool_id === savedPoolId) ? [...rows, savedPoolOption(savedPoolId, read)] : rows;
-  }, [auto, read, savedPoolId]);
+  }, [auto.options, read, savedPoolId]);
   const picker = useComposerModelOptions(client, topology, refreshTopology, selectedChoice, selectRouteModel, activeConversationId, activeAgentId, allowPreference, poolRows);
   const listed = picker.options.filter((option) => option.routeModel && !option.routeModel.pool_id && !option.unavailableReason);
   const observed = [...new Set(listed.map((option) => option.routeModel?.observation_id ?? ''))].sort().join(',');
-  const nextBases = autoBases(listed, selectedChoice, topology.view);
+  const nextBases = autoBases(listed, selectedChoice);
   const basesKey = JSON.stringify(nextBases);
   useEffect(() => { setRouteObservation(observed); }, [observed]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { setBases(nextBases); }, [basesKey]);
-  return picker;
+  return { ...picker, autoNeedsSetup: auto.needsSetup, refreshAuto: auto.refresh };
 }
