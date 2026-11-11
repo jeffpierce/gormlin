@@ -11,6 +11,10 @@
 // held at its start, so Gormlin asks from a fresh child (--computer-use-permissions).
 int cu_mac_permissions(void);
 
+// The bundle identifier macOS files this app's permissions under, for the caller to free;
+// NULL when the process does not run from an app bundle.
+char *cu_mac_bundle_identifier(void);
+
 // Gormlin's own permissions window: one row per permission with its state and a button that
 // opens that list in System Settings. All three calls may come from any thread.
 void cu_mac_permission_window_show(int granted);

@@ -37,6 +37,13 @@ int cu_mac_permissions(void) {
   return granted;
 }
 
+char *cu_mac_bundle_identifier(void) {
+  @autoreleasepool {
+    NSString *identifier = [[NSBundle mainBundle] bundleIdentifier];
+    return identifier.length ? strdup(identifier.UTF8String) : NULL;
+  }
+}
+
 @interface CUPermissionTarget : NSObject <NSWindowDelegate>
 - (void)grant:(NSButton *)sender;
 - (void)later:(id)sender;

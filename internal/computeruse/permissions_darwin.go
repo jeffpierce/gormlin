@@ -47,6 +47,7 @@ func RequestOSPermissions(log *slog.Logger) {
 	if granted == permAll {
 		return
 	}
+	resetMissingPermissions(log, granted)
 	C.cu_mac_permission_window_show(C.int(granted))
 	for poll := 0; poll < permissionPollLimit; poll++ {
 		time.Sleep(permissionPollEvery)
