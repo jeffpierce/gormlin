@@ -1,6 +1,5 @@
 import type { ConversationController } from './conversationControllerState';
 import { mergeChronologyGroups } from './conversationFrameChronology';
-import { routeChoiceText } from './modelDisplayName';
 import { outcomeRow, typedErrorRow, type ShellMessage } from './transcriptModel';
 import type { ConversationNotice } from '../bridge/generated/conversationNotice.gen';
 
@@ -20,11 +19,10 @@ export function noticeFromRow(item: ConversationController, row: ShellMessage): 
 // "Earlier error" once the turn commits.
 const CONTEXT_COMPACTED = new Set(['context_compacted_to_fit', 'context_compacted_retry_stopped',
   'context_compacted_retry_paused', 'context_compacted_retry_failed',
-  // Route-pool lines (internal/message/route_pool_report.go): the turn's route label and each fallback use.
-  'route_pool_choice', 'route_pool_fallback']);
+  // A route pool's fallback use (internal/message/route_pool_report.go). Its choice line is not shown (mergeNoticeHistory).
+  'route_pool_fallback']);
 function hostContextNoticeRow(notice: ConversationNotice): ShellMessage | null {
   if (notice.code === 'context_window_reached') return outcomeRow('failed', notice.message);
-  if (notice.code === 'route_pool_choice') return outcomeRow('completed', routeChoiceText(notice.message));
   return CONTEXT_COMPACTED.has(notice.code) ? outcomeRow('completed', notice.message) : null;
 }
 export function noticeRow(notice: ConversationNotice): ShellMessage {
@@ -42,7 +40,9 @@ export function mergeNoticeHistory(item: ConversationController, durable: readon
     const occurrences = new Map([...(prior?.occurrences ?? []), ...notice.occurrences].map((event) => [event.event_id, event]));
     conditions.set(key, { ...notice, occurrences: [...occurrences.values()] });
   }
-  return [...conditions.values()].map(noticeRow);
+  // Auto's model choice is not a row in the chat (Jeff, 2026-11-10: it showed as "completed", out of order, and read as
+  // the model having stopped when it had only been picked). The host still logs the choice; a fallback keeps its row.
+  return [...conditions.values()].filter((notice) => notice.code !== 'route_pool_choice').map(noticeRow);
 }
 
 export function mergeLocalNotices(item: ConversationController, messages: readonly ShellMessage[], busy: boolean): ShellMessage[] {
