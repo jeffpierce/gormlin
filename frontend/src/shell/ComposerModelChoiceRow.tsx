@@ -29,7 +29,7 @@ export function ComposerModelChoiceRow({ option, selected, duplicateDisplayLabel
     composerModelReason(option.unavailableReason) ?? composerModelNote(option.modelNote)].filter(Boolean).join(' · ');
   return <button type="button" className="gormlinComposer__modelChoice" tabIndex={0}
     aria-pressed={selected} aria-disabled={!canSelectComposerModel(option) || extraReason !== undefined}
-    title={extraReason}
+    title={extraReason ?? option.detail}
     ref={optionRef} onClick={choose} onKeyDown={(event) => onNavigate(event, option)}>
     <span className="gormlinComposer__modelOptionName">
       {option.modelId && <><span className="gormlinComposer__modelPrefix">{option.shortname} ·</span>{' '}<wbr /></>}

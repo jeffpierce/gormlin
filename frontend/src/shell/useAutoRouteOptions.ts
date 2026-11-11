@@ -91,15 +91,16 @@ function autoOption(base: AutoBase | null, read: AutoRead | undefined, view: Pro
   if (auto.unavailable || auto.pool.members.length === 0) {
     const failed = downloadError ? ` The Download request failed: ${downloadError}.`
       : auto.decider.pull?.state === 'failed' ? ` The last download failed: ${auto.decider.pull.cause ?? 'no cause given'}.` : '';
-    return { ...row, unavailableReason: (auto.unavailable || 'Auto has no model to choose from on this account.') + failed + (auto.decider.selection_why ? ` ${auto.decider.selection_why}` : ''),
-      rowAction: downloadAction(auto.decider, download) };
+    return { ...row, unavailableReason: (auto.unavailable || 'Auto has no model to choose from on this account.') + failed,
+      detail: auto.decider.selection_why || undefined, rowAction: downloadAction(auto.decider, download) };
   }
   const poolEffort = auto.pool.members.map((member) => member.effort ?? '');
-  // The host's sentence names the decision model and why it is the active one; without it, name the model here.
-  // Loaded, the host's sentence already gives the memory it holds, so only say that it stays loaded.
+  // The row says what Auto does in a few words (Jeff, 2026-11-10: the menu showed a paragraph here). How it does it
+  // is the row's tooltip: the levels, the decision model and why it is the active one, and the memory it holds.
   const decision = auto.decider.selection_why ? `${auto.decider.selection_why} ` : `Decision model: ${auto.decider.model}. `;
   const residency = auto.decider.selection_why && auto.decider.resident_bytes ? 'It stays loaded in Ollama.' : residencyText(auto.decider);
-  return { ...row, poolEffort, modelNote: `Chooses a model for each message: a level (0 to 3) is decided, then the cheapest model at or above it runs, cache counted. Levels: ${levelText(auto)}. ${decision}${residency}` };
+  return { ...row, poolEffort, modelNote: 'Picks a model for each message',
+    detail: `A level (0 to 3) is decided for each message, then the cheapest model at or above it runs, cache counted. Levels: ${levelText(auto)}. ${decision}${residency}` };
 }
 
 /** The chat menu's Auto rows, one per account route (autoBases). The host builds each (routing.Pools.Auto) from that

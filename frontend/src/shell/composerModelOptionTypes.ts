@@ -13,6 +13,8 @@ export interface ComposerModelOption {
     readonly routeModel?: RouteModelChoice;
     readonly unavailableReason?: string;
     readonly modelNote?: string;
+    /** A longer explanation, shown as the row's tooltip and never in the row itself. */
+    readonly detail?: string;
     readonly capabilities?: ModelCapabilities;
     readonly line?: string;
     readonly releasedAt?: string;
