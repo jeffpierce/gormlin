@@ -78,7 +78,9 @@ export function providerRouteReadinessText(row: ProviderRouteRow): string {
     if (route.readiness === 'not_checked')
         return 'Not checked yet';
     const signIn = credential?.source_class === 'sign_in_file';
-    const credentialText = signIn ? 'signed in' : credential?.source_class === 'local_endpoint' ? 'local route' : 'credential resolved';
+    // One Ollama account holds a local route and a cloud route on the same local endpoint: each says which it is.
+    const ollamaCloud = route.route_type_id === 'RT-OLLAMA-SUBSCRIPTION-LOCAL-RELAY';
+    const credentialText = signIn ? 'signed in' : ollamaCloud ? 'cloud models' : credential?.source_class === 'local_endpoint' ? 'local models' : 'credential resolved';
     const listingAt = route.evidence.last_listing_ok ? route.evidence.last_listing_at : undefined;
     const replyAt = route.evidence.last_reply_ok ? route.evidence.last_reply_at : undefined;
     if (replyAt && (!listingAt || Date.parse(replyAt) > Date.parse(listingAt)))
