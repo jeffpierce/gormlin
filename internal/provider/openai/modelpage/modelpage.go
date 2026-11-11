@@ -22,11 +22,12 @@ import (
 const (
 	pageBase = "https://developers.openai.com/api/docs/models/"
 	// Bounds of one Read: distinct pages, bytes of one page, concurrent fetches,
-	// and the time for all of them together.
+	// and the time for all of them together. Model discovery allows 30 s for the
+	// listing and these pages; 12 s leaves the listing its share.
 	maxPages     = 256
 	maxPageBytes = 256 << 10
 	workers      = 8
-	readDeadline = 20 * time.Second
+	readDeadline = 12 * time.Second
 )
 
 // Facts is what a model page states. A zero field is a fact the page does not
