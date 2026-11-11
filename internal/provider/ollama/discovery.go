@@ -59,8 +59,14 @@ func (a *Adapter) DiscoverModels(ctx context.Context, c seam.CredentialHandle) (
 	for _, m := range models {
 		id := m.ID()
 		unavailable := reason
-		if a.local && (m.RemoteHost != "" || m.RemoteModel != "") {
-			unavailable = "ollama: remote_model_prohibited_on_local_route"
+		// One Ollama is one account with a local route and a cloud relay route
+		// (Jeff, 2026-11-10). Each route lists the models it serves: the local
+		// route the ones held on this computer, the relay the ones the daemon
+		// forwards. Listing all of them on both, with the other route's marked
+		// unavailable, showed every model twice in the one account.
+		remote := m.RemoteHost != "" || m.RemoteModel != ""
+		if (a.local && remote) || (a.relay && !remote) {
+			continue
 		}
 		if a.relay && m.RemoteHost != "" && !exactCloudOrigin(m.RemoteHost) {
 			unavailable = "ollama: model_destination_mismatch"

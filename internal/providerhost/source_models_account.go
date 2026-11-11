@@ -130,7 +130,18 @@ func (c *SourceModelsCommand) listAccountArm(ctx context.Context, request seam.S
 		}
 		route.ListingAttempted = true
 		models, cause := c.listOllama(ctx, route.BaseURL, "", cloud)
-		return models, cause, "ollama_route_endpoint"
+		// One Ollama is one account with a local route and a cloud relay route.
+		// Each route lists the models it serves: the relay the ones the daemon
+		// forwards, the local route the ones held on this computer. Both used to
+		// list the daemon's whole inventory with the other route's models marked
+		// unavailable, which showed every model twice in the one account.
+		served := models[:0]
+		for _, model := range models {
+			if remote := model.RemoteHost != "" || model.RemoteModel != ""; remote == cloud {
+				served = append(served, model)
+			}
+		}
+		return served, cause, "ollama_route_endpoint"
 	case sourceModelsArmAccountCredential:
 		if c.accountCredential == nil {
 			return nil, seam.SourceModelsCauseUnsupported, "account_credential_unwired"
