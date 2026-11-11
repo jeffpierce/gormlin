@@ -39,7 +39,10 @@ func appendEnrollmentEntitiesWithBinding(desired *providerconfig.Desired, route 
 	if !vendorFound {
 		desired.Vendors = append(desired.Vendors, providerconfig.Vendor{ID: route.descriptor.VendorID, Label: enrollmentRouteLabel(route), Enabled: true})
 	}
-	desired.Accounts = append(desired.Accounts, providerconfig.Account{ID: request.AccountID, VendorID: route.descriptor.VendorID, Label: request.AccountLabel, Purpose: request.AccountPurpose, Enabled: true})
+	// The other route of an Ollama already registered joins that account (enrollment_ollama_companion.go).
+	if !joinsOllamaAccount(*desired, route, request) {
+		desired.Accounts = append(desired.Accounts, providerconfig.Account{ID: request.AccountID, VendorID: route.descriptor.VendorID, Label: request.AccountLabel, Purpose: request.AccountPurpose, Enabled: true})
+	}
 	desired.BillingLanes = append(desired.BillingLanes, providerconfig.BillingLane{ID: request.BillingLaneID, Label: request.BillingLaneLabel, IntendedClass: route.descriptor.IntendedBillingClass})
 	var settings []byte
 	if route.descriptor.Settings == providerconfig.SettingsProcess {
@@ -104,13 +107,22 @@ func enrollmentActivationPlan(desired providerconfig.Desired, route enrollmentRo
 	return plan, nil
 }
 
-func checkEnrollmentIDs(_ context.Context, desired providerconfig.Desired, request seam.ProviderEnrollment) error {
+// checkEnrollmentIDs refuses an identity the saved graph already holds. The
+// account is the one exception: joinsAccount is true when the request adds a
+// route to an account that exists (joinsOllamaAccount).
+func checkEnrollmentIDs(_ context.Context, desired providerconfig.Desired, request seam.ProviderEnrollment, joinsAccount bool) error {
 	checks := []struct {
 		id     string
 		values []string
 	}{
-		{request.AccountID, accountIDs(desired)}, {request.BillingLaneID, laneIDs(desired)}, {request.RouteInstanceID, routeIDs(desired)},
+		{request.BillingLaneID, laneIDs(desired)}, {request.RouteInstanceID, routeIDs(desired)},
 		{request.ModelBindingID, bindingIDs(desired)}, {request.CredentialReferenceID, referenceIDs(desired)}, {request.CredentialSourceID, sourceIDs(desired)},
+	}
+	if !joinsAccount {
+		checks = append(checks, struct {
+			id     string
+			values []string
+		}{request.AccountID, accountIDs(desired)})
 	}
 	for _, check := range checks {
 		for _, value := range check.values {

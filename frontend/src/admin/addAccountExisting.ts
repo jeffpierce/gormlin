@@ -31,6 +31,36 @@ export function sourceInUse(view: ProviderTopology | null | undefined, source: D
   return holder ? accountName(view, holder.account_id) : undefined;
 }
 
+const OLLAMA_LOCAL_ROUTES = new Set(['RT-OLLAMA-LOCAL-PROXY', 'ollama.local.proxy']);
+const OLLAMA_RELAY_ROUTES = new Set(['RT-OLLAMA-SUBSCRIPTION-LOCAL-RELAY', 'ollama.subscription.local-relay']);
+
+/**
+ * One Ollama on this computer is one account (Jeff, 2026-11-10): its local models and, when it
+ * is signed in to an Ollama account, Ollama's cloud models through the same daemon. This is the
+ * found sign-in of the very daemon the local row names, or nothing.
+ */
+export function ollamaCloudSource(sources: readonly DiscoveredCredentialSource[] | null, local: DiscoveredCredentialSource | undefined): DiscoveredCredentialSource | undefined {
+  if (!sources || local?.kind !== 'ollama-local' || !local.endpoint) return undefined;
+  return sources.find((row) => row.provider === 'ollama' && row.kind === 'ollama-signed-in' && row.state === 'found' && row.endpoint === local.endpoint);
+}
+
+/** The one existing account that holds this computer's Ollama without its cloud route, if there is exactly one. */
+export function ollamaLocalOnlyAccount(view: ProviderTopology | null | undefined): { readonly account_id: string; readonly label: string } | undefined {
+  if (!view) return undefined;
+  const candidates = view.accounts.filter((account) => {
+    const routes = view.routes.filter((route) => route.account_id === account.account_id);
+    return routes.length === 1 && OLLAMA_LOCAL_ROUTES.has(routes[0].route_type_id) && !routes.some((route) => OLLAMA_RELAY_ROUTES.has(route.route_type_id));
+  });
+  return candidates.length === 1 ? { account_id: candidates[0].account_id, label: candidates[0].label } : undefined;
+}
+
+/** What the Ollama row says about cloud models, under its state line. */
+export function ollamaCloudLine(cloud: DiscoveredCredentialSource | undefined, joins: { readonly label: string } | undefined): string {
+  if (cloud && joins) return `Ollama is signed in. Connect adds its cloud models to ${joins.label}; they use your Ollama plan.`;
+  if (cloud) return 'Ollama is signed in: its cloud models are included and use your Ollama plan. Local models are free.';
+  return 'Ollama is not signed in: local models only. To add cloud models later, sign in with Ollama and choose Ollama here again.';
+}
+
 export const codexAccountCount = (view: ProviderTopology | null | undefined): number =>
   view ? view.routes.filter((route) => CODEX_ROUTES.has(route.route_type_id)).length : 0;
 

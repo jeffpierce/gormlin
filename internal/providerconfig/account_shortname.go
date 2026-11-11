@@ -86,6 +86,18 @@ func AccountShortnames(d Desired) map[string]string {
 // derivedShortname builds one account's default from machine facts: the kind of
 // route it is enrolled on, else its vendor's label, else its vendor id.
 func derivedShortname(d Desired, account Account) string {
+	// One Ollama on this computer holds a local route and, when signed in, a
+	// cloud relay route on the same account: its name is the word alone, since
+	// neither route kind describes the whole account.
+	kinds := map[string]bool{}
+	for _, route := range d.Routes {
+		if route.AccountID == account.ID {
+			kinds[route.TypeID] = true
+		}
+	}
+	if kinds[RouteTypeOllamaLocalProxy] && kinds[RouteTypeOllamaSubscriptionLocalRelay] {
+		return accountRouteKind[RouteTypeOllamaLocalProxy][0]
+	}
 	for _, route := range d.Routes {
 		if route.AccountID != account.ID {
 			continue

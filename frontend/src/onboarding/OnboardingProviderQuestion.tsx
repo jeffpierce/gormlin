@@ -17,7 +17,7 @@ import { ClaudeCodeConsentPanel } from './ClaudeCodeConsentPanel';
 import { OnboardingAPIKeyField } from './OnboardingAPIKeyField';
 import { OnboardingStateRow } from './OnboardingStateRow';
 import { KeySourceChoice } from './KeySourceChoice';
-import { PROVIDER_ROUTES, type ProviderRouteId } from '../providers/providerRoutes';
+import { PROVIDER_ROUTE_CHOICES, type ProviderRouteId } from '../providers/providerRoutes';
 import { CompatHostForm } from '../admin/CompatHostForm';
 import type { CompatHostKind } from '../bridge/compatConnect';
 import type { CompatConnectController } from '../admin/useCompatConnect';
@@ -61,7 +61,7 @@ export function OnboardingProviderQuestion({ account, compat, busy, heading, sel
           if (value.startsWith(COMPAT_PREFIX)) compat.choose(value.slice(COMPAT_PREFIX.length) as CompatHostKind);
           else account.setRoute(value as ProviderRouteId);
         }}>
-        {PROVIDER_ROUTES.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+        {PROVIDER_ROUTE_CHOICES.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
         {hosts && <optgroup label="OpenAI-compatible hosts">
           {hosts.map((host) => <option key={host.kind} value={`${COMPAT_PREFIX}${host.kind}`}>{host.label}</option>)}
         </optgroup>}
@@ -97,6 +97,7 @@ function OnboardingRouteBody({ account, busy }: { readonly account: AddAccountCo
   const panelOpen = setup.panel !== 'none' || account.codexInstall.panelOpen;
   return <>
     <OnboardingStateRow state={screen.state} line={screen.line} cause={screen.cause} />
+    {account.ollamaLine && <p>{account.ollamaLine}</p>}
     {account.keyChoiceOffered && <KeySourceChoice value={account.keyChoice} onChange={account.setKeyChoice}
       disabled={busy} className="setup__field" />}
     {account.route.id === 'openai-codex' && screen.source && <p>{account.codexSignInLine}</p>}

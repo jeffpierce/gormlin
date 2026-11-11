@@ -3,7 +3,7 @@ import { useId } from 'react';
 import { StatusIndicator } from '../primitives/status-indicator/StatusIndicator';
 import { stateFor } from '../state-vocab';
 import { providerKeyGuidance } from '../providers/providerKeyGuidance';
-import { PROVIDER_ROUTES, type ProviderRouteId } from '../providers/providerRoutes';
+import { PROVIDER_ROUTE_CHOICES, type ProviderRouteId } from '../providers/providerRoutes';
 import { ClaudeCodeConsentPanel } from '../onboarding/ClaudeCodeConsentPanel';
 import { OnboardingStateRow } from '../onboarding/OnboardingStateRow';
 import { KeySourceChoice } from '../onboarding/KeySourceChoice';
@@ -51,7 +51,7 @@ export function ProviderAddAccountForm({ account, onDone }: { readonly account: 
       <label htmlFor={`${id}-route`}>Provider</label>
       <select id={`${id}-route`} value={account.route.id} disabled={account.connecting || setup.busy || panelOpen}
         onChange={(event) => account.setRoute(event.target.value as ProviderRouteId)}>
-        {PROVIDER_ROUTES.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+        {PROVIDER_ROUTE_CHOICES.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
       </select>
     </div>
 
@@ -62,6 +62,7 @@ export function ProviderAddAccountForm({ account, onDone }: { readonly account: 
         disabled={account.connecting} value={account.ollamaEndpoint} onChange={(event) => account.setOllamaEndpoint(event.target.value)} />
     </div>}
     <OnboardingStateRow state={screen.state} line={screen.line} cause={screen.cause} />
+    {account.ollamaLine && <p className="providerAccounts__keyGuidance">{account.ollamaLine}</p>}
     {account.keyChoiceOffered && <KeySourceChoice value={account.keyChoice} onChange={account.setKeyChoice}
       disabled={account.connecting} className="providerAccounts__keyChoice" />}
     {account.route.id === 'openai-codex' && screen.source && <p>{account.codexSignInLine}</p>}

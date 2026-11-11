@@ -16,8 +16,7 @@ Every account is enrolled on one route. The **Provider** list in setup and in Ad
 | OpenAI API | Billed per token | An OpenAI API key |
 | Gemini API | Billed per token | A Google Gemini API key |
 | Ollama Cloud | Uses your Ollama plan | An Ollama API key |
-| Ollama Cloud (signed in) | Uses your Ollama plan | Ollama running on this computer, signed in to an Ollama account |
-| Ollama (local) | Free, runs on this computer | A running local Ollama |
+| Ollama | Local models are free; cloud models use your Ollama plan | Ollama running on this computer. Signed in to an Ollama account, it also offers Ollama's cloud models |
 
 OpenAI-compatible hosts (OpenRouter, Fireworks, or a host of your own) are added separately; see [OpenAI-compatible hosts](#openai-compatible-hosts).
 
@@ -68,10 +67,11 @@ Sign-in works per account. The first Codex account uses the ChatGPT login Codex 
 
 Gormlin tells you when a Codex account cannot bill the plan you meant. The account row and the chat will say if it is not signed in yet, if its sign-in is not a ChatGPT login (it may be an API key, which has no subscription), if its sign-in cannot be read, if it shares a sign-in folder or a ChatGPT login with another account, or if its login moved to another ChatGPT account outside Gormlin's **Sign in**. The account row shows only a short fingerprint of the login (for example "Codex sign-in - login ab12cd"), never your identity.
 
-### Ollama (local) and Ollama Cloud (signed in)
+### Ollama
 
-- **Ollama (local)** needs Ollama running on this computer ("Ollama is running"; otherwise "Ollama isn't running" with a **Get Ollama** link). An optional **Endpoint** field lets you use a second Ollama on another port, for example `http://127.0.0.1:11435`. Leave it empty to use the one Gormlin found. The endpoint must be `http://`, point to this computer (`localhost`, `127.0.0.1` or `[::1]`), and have no path; a host on another machine is refused on this route.
-- **Ollama Cloud (signed in)** needs the Ollama on this computer to be signed in to an Ollama account ("Signed in with Ollama"; otherwise "Ollama sign-in not found"). Its models run in Ollama's cloud and use that account's plan.
+The Ollama on this computer is one account. It lists the models that Ollama holds, which are free, and, when that Ollama is signed in to an Ollama account, Ollama's cloud models, which use that account's plan. The form says which: "Ollama is signed in: its cloud models are included" or "Ollama is not signed in: local models only". If you sign in to Ollama later, choose **Ollama** in Add account again and **Connect** adds the cloud models to the account you already have.
+
+- **Ollama** needs Ollama running on this computer ("Ollama is running"; otherwise "Ollama isn't running" with a **Get Ollama** link). An optional **Endpoint** field lets you use a second Ollama on another port, for example `http://127.0.0.1:11435`. Leave it empty to use the one Gormlin found. The endpoint must be `http://`, point to this computer (`localhost`, `127.0.0.1` or `[::1]`), and have no path; a host on another machine is refused on this route.
 
 On a local account, the model list has a **Pull a model** field and a **Pull** button to download a model through Ollama, with **Cancel pull**. It downloads onto the Ollama set under **General**, **Embedding ollama URL**.
 

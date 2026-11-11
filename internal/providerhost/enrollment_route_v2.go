@@ -6,7 +6,6 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/credentialsource"
-	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/provideractivation"
 	"github.com/jeffpierce/gormlin/internal/providerconfig"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -138,7 +137,7 @@ func (a *EnrollmentAdmin) prepareRouteEnrollmentCommand(ctx context.Context, sna
 		return provideractivation.ProviderCommand{}, enrollmentError(seam.CodeProtocolUnqualified, "enrollment_route_invalid")
 	}
 	desired := snapshot.Config.Providers.Desired.DeepCopy()
-	if err := checkRouteEnrollmentIDs(ctx, a.db, desired, request); err != nil {
+	if err := checkEnrollmentIDs(ctx, desired, legacy, joinsOllamaAccount(desired, routeInfo, legacy)); err != nil {
 		return provideractivation.ProviderCommand{}, err
 	}
 	installation, executable, err := a.enrollmentNativeInstallation(ctx, routeInfo, legacy)
@@ -179,8 +178,4 @@ func (a *EnrollmentAdmin) prepareRouteEnrollmentCommand(ctx context.Context, sna
 		return provideractivation.ProviderCommand{}, enrollmentError(seam.CodeConfigInvalid, "enrollment_candidate_invalid")
 	}
 	return command, nil
-}
-
-func checkRouteEnrollmentIDs(ctx context.Context, db *homes.Homes, desired providerconfig.Desired, request seam.ProviderRouteEnrollment) error {
-	return checkEnrollmentIDs(ctx, desired, routeEnrollmentLegacy(request))
 }

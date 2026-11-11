@@ -16,7 +16,7 @@ Each account is one row you can open. The collapsed row shows the account name, 
 ### Add account
 
 1. Press **Add account**.
-2. Choose a **Provider** from the list: `Claude subscription`, `Claude API`, `OpenAI Codex`, `OpenAI API`, `Gemini API`, `Ollama Cloud`, `Ollama Cloud (signed in)` or `Ollama (local)`.
+2. Choose a **Provider** from the list: `Claude subscription`, `Claude API`, `OpenAI Codex`, `OpenAI API`, `Gemini API`, `Ollama Cloud` or `Ollama`.
 3. A line under the list tells you what Gormlin found on this machine for that route. What you see next depends on the route:
    - **Install Claude Code** or **Install Codex** appears when the program is missing. It opens a consent panel showing the exact install command; **Run the install** runs it. Nothing runs until you press that button.
    - **Sign in** opens the program's own sign-in. Finish there, then **Check again**.

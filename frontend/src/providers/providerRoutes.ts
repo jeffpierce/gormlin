@@ -146,14 +146,23 @@ export const PROVIDER_ROUTES: readonly ProviderRoute[] = [
     missing: 'Ollama sign-in not found',
   },
   {
-    cost: { kind: 'local', text: 'Free, runs on this computer' },
-    id: 'ollama-local', label: 'Ollama (local)', discoveryProvider: 'ollama',
+    cost: { kind: 'local', text: 'Local models are free; cloud models use your Ollama plan' },
+    id: 'ollama-local', label: 'Ollama', discoveryProvider: 'ollama',
     kinds: ['ollama-local'], enrollment: 'discovered-source',
     found: 'Ollama is running',
     missing: "Ollama isn't running",
     link: { label: 'Get Ollama', url: 'https://ollama.com/download' },
   },
 ];
+
+/**
+ * The routes a person chooses between when adding an account. The Ollama on this computer is one
+ * choice (Jeff, 2026-11-10): it used to be two, "Ollama (local)" and "Ollama Cloud (signed in)",
+ * which registered the same service twice. The signed-in route stays in PROVIDER_ROUTES because
+ * accounts made before this still carry it; choosing Ollama enrolls it with the local route when
+ * the daemon is signed in (useAddAccount).
+ */
+export const PROVIDER_ROUTE_CHOICES: readonly ProviderRoute[] = PROVIDER_ROUTES.filter((route) => route.id !== 'ollama-signed-in');
 
 export const DEFAULT_PROVIDER_ROUTE: ProviderRouteId = 'claude-subscription';
 
