@@ -138,7 +138,7 @@ export function AlertsCeilingsSurface({ client, active, notifications, activatio
     } finally { saveInFlight.current = false; setSaving(false); }
   };
   return <section className="alertsCeilings" aria-labelledby="alerts-ceilings-heading">
-    <header className="adminView__pageHeader"><h1 id="alerts-ceilings-heading">Alerts &amp; Ceilings</h1><p>Choose which events reach you when the window isn’t focused, and review the ceiling for each lane.</p></header>
+    <header className="adminView__pageHeader"><h1 id="alerts-ceilings-heading">Alerts &amp; Ceilings</h1><p title="Choose which events reach you when the window isn’t focused, and review the ceiling for each lane.">Pick which events reach you and review each lane's ceiling.</p></header>
     {error && <p className="alertsCeilings__error" role="alert"><CodedMessage text={error} /></p>}
     <AlertBadgePreview badge={badge} capability={channels.get('badge')} stale={notifications?.stale ?? !view} />
     {onOpenEvent && <AlertActivity view={view} loading={!view && !error} stale={notifications?.stale} activation={activation} onOpenEvent={onOpenEvent} />}

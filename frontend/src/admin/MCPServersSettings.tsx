@@ -118,7 +118,7 @@ export function MCPServersSettings({ client }: { readonly client: HostClient }) 
   const locked = busy || refreshing;
   const anyServerBusy = Object.values(serverBusy).some(Boolean);
   return <section className="mcpServers" aria-labelledby="mcp-servers-heading">
-    <header><h2 id="mcp-servers-heading">External MCP servers</h2><p>Connections use host-managed MCP sessions. Secret values come from named host environment variables.</p></header>
+    <header><h2 id="mcp-servers-heading">External MCP servers</h2><p title="Connections use host-managed MCP sessions. Secret values come from named host environment variables.">Connections use host-managed MCP sessions.</p></header>
     {runtimeError && <p role="alert" className="mcpServers__error">Live MCP status could not be read: {runtimeError}</p>}
     <div className="mcpServers__list">{draft.map((row) => {
       const observed = runtime.find((item) => item.name === row.name); const catalog = catalogs[row.name];
@@ -137,12 +137,12 @@ export function MCPServersSettings({ client }: { readonly client: HostClient }) 
             <label>Working directory<input disabled={rowLocked} value={row.working_directory ?? ''} onChange={(event) => change({ working_directory: event.target.value })} /></label>
             <label>Sandbox<select disabled={rowLocked} value={row.sandbox?.mode ?? 'os'} onChange={(event) => change({ sandbox: event.target.value === 'container' ? { mode: 'container', image: row.sandbox?.image ?? '' } : { mode: 'os' } })}><option value="os">OS sandbox</option><option value="container">Container</option></select></label>
             {row.sandbox?.mode === 'container' && <label>Container image<input disabled={rowLocked} value={row.sandbox.image ?? ''} onChange={(event) => change({ sandbox: { mode: 'container', image: event.target.value } })} placeholder="node:22-alpine" /></label>}
-            <p className="mcpServers__help">{row.sandbox?.mode === 'container' ? 'Runs in the image you name (pull it first) with the working directory mounted.' : 'The server may write where it keeps its own state; Gormlin’s data folder stays unreadable to it.'}</p>
+            <p className="mcpServers__help" title={row.sandbox?.mode === 'container' ? 'Runs in the image you name (pull it first) with the working directory mounted.' : 'The server may write where it keeps its own state; Gormlin’s data folder stays unreadable to it.'}>{row.sandbox?.mode === 'container' ? 'Runs in your named image, with the folder mounted.' : 'Can write its own state; Gormlin data stays unreadable.'}</p>
             <label className="mcpServers__wide">Arguments, one argv entry per line<textarea disabled={rowLocked} rows={3} value={row.argumentsText} onChange={(event) => change({ argumentsText: event.target.value })} /></label>
             <label className="mcpServers__wide">Environment source, target variable=host variable<textarea disabled={rowLocked} rows={3} value={row.environmentFromText} onChange={(event) => change({ environmentFromText: event.target.value })} placeholder="NODE_ENV=NODE_ENV" /></label>
             <p className="mcpServers__help">Literal environment keys preserved: {(row.environment_keys ?? []).length ? (row.environment_keys ?? []).join(', ') : 'none'}. Values are never returned to this editor.</p>
           </> : <>
-            <label className="mcpServers__wide">HTTP URL<input disabled={rowLocked} value={row.url ?? ''} onChange={(event) => change({ url: event.target.value, urlEdited: true })} />{row.url_redacted && <span className="mcpServers__help">Credentials, query, and fragment are hidden. The saved URL stays unchanged until you edit this field.</span>}</label>
+            <label className="mcpServers__wide">HTTP URL<input disabled={rowLocked} value={row.url ?? ''} onChange={(event) => change({ url: event.target.value, urlEdited: true })} />{row.url_redacted && <span className="mcpServers__help" title="Credentials, query, and fragment are hidden. The saved URL stays unchanged until you edit this field.">Hidden parts stay saved until you edit this field.</span>}</label>
             <label className="mcpServers__wide">Header source, header name=host variable<textarea disabled={rowLocked} rows={3} value={row.headersText} onChange={(event) => change({ headersText: event.target.value })} placeholder="Authorization=REMOTE_AUTH" /></label>
             <label>Bearer token host variable<input disabled={rowLocked} value={row.bearer_token_environment ?? ''} onChange={(event) => change({ bearer_token_environment: event.target.value })} /></label>
           </>}

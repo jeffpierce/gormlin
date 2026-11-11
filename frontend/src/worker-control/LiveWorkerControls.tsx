@@ -191,7 +191,7 @@ export function LiveWorkerControls({ client, operationId, label = 'Worker contro
       <button type="button" onClick={() => void send('stop')} disabled={!canStop}>Request Stop</button>
       <button type="button" onClick={() => void send('detach')} disabled={!canDetach}>Detach selected foreground job</button>
     </div>
-    <p id={helpId}>Detach releases one selected foreground job to continue after this worker view ends. Even a single waiter must be selected explicitly. Stop requests cancellation; it does not prove the worker has stopped.</p>
+    <p id={helpId} title="Detach releases one selected foreground job to continue after this worker view ends. Even a single waiter must be selected explicitly. Stop requests cancellation; it does not prove the worker has stopped.">Detach lets one selected job keep running after this view.</p>
     <label htmlFor={`${headingId}-waiter`}>Foreground job to detach</label>
     <select id={`${headingId}-waiter`} value={selectedWaiterId} onChange={(event) => setSelectedWaiterId(event.target.value)} disabled={visible.refreshing || waiters.length === 0} aria-describedby={helpId}>
       <option value="">Select a foreground job</option>

@@ -33,9 +33,11 @@ export function ProviderAccountImageGeneration({ client, accountId, accountLabel
     <label><input type="checkbox" checked={value} disabled={busy || revision <= 0}
       aria-label={`Let models generate images on ${accountLabel}`} onChange={(event) => void save(event.target.checked)} />
       Let models generate images</label>
-    <span className="providerAccounts__meta">{value
+    <span className="providerAccounts__meta" title={value
       ? 'On: GPT-5.4 and newer models on this account can use OpenAI’s image generation tool (GPT-Image-2.6 Sunburst). Each image bills separately, by the token ($30 per million image output tokens), and is shown in the chat.'
-      : 'Off (default): models on this account are told image generation is off and point you here.'}</span>
+      : 'Off (default): models on this account are told image generation is off and point you here.'}>{value
+      ? 'On: models here can make images, billed separately.'
+      : 'Off (default): models here are told images are off.'}</span>
     {message && <span role="status">{message}</span>}
   </span>;
 }

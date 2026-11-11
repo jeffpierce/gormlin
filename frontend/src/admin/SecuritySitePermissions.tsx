@@ -27,7 +27,7 @@ export function SecuritySitePermissions({ client, rules, revision, reload }: Pro
   };
   return <div className="adminRuntime__card securityPanel__card">
     <h2>Site permissions</h2>
-    <p className="adminRuntime__help">Decisions saved from browser prompts ("Always allow" or "Block"), per site and permission. Forgetting one makes the site ask again.</p>
+    <p className="adminRuntime__help" title={'Decisions saved from browser prompts ("Always allow" or "Block"), per site and permission. Forgetting one makes the site ask again.'}>Saved site choices. Forgetting one makes the site ask again.</p>
     {rules.length === 0 ? <p className="adminRuntime__help">No saved site permissions.</p> : <table className="securityPanel__table"><thead><tr><th>Site</th><th>Permission</th><th>Decision</th><th><span className="securityPanel__sr">Forget</span></th></tr></thead><tbody>
       {rules.map((rule) => <tr key={`${rule.origin}|${rule.permission}`}><td><code>{rule.origin}</code></td><td><code>{rule.permission}</code></td><td>{decisionText(rule.decision)}</td>
         <td><button type="button" disabled={busy} aria-label={`Forget ${rule.permission} for ${rule.origin}`} onClick={() => void forget(rule)}>Forget</button></td></tr>)}

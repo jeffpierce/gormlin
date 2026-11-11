@@ -71,7 +71,7 @@ export function ExecRuntimesSettings({ client }: { readonly client: HostClient }
   );
   return <div className="adminRuntime__card execRuntimes" aria-labelledby="exec-runtimes-heading">
     <h2 id="exec-runtimes-heading">Command runtimes</h2>
-    <p className="adminRuntime__help">Set an executable override for each named runtime. Leave a field blank to use host discovery for that runtime. Changes apply to newly accepted work.</p>
+    <p className="adminRuntime__help" title="Set an executable override for each named runtime. Leave a field blank to use host discovery for that runtime. Changes apply to newly accepted work.">Blank uses host discovery. Applies to new work.</p>
     {RUNTIMES.map(({ id, label }) => {
       const observed = observations.get(id);
       return <fieldset className="execRuntimes__runtime" key={id}>

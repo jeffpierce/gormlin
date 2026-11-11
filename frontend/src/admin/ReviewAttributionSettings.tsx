@@ -54,11 +54,11 @@ export function ReviewAttributionSettings({ client }: { readonly client: HostCli
 
   return <div className="adminRuntime__card" aria-labelledby="review-attribution-heading">
     <h2 id="review-attribution-heading">Review commit attribution</h2>
-    <p className="adminRuntime__help">Add complete Git trailer lines, one per line. Leave the list empty to add no co-author trailer to review commits.</p>
+    <p className="adminRuntime__help" title="Add complete Git trailer lines, one per line. Leave the list empty to add no co-author trailer to review commits.">One full Git trailer per line. Empty adds none.</p>
     <label className="adminRuntime__field" htmlFor="review-co-author-lines">Co-author trailer lines
       <textarea id="review-co-author-lines" value={linesText} onChange={(event) => { setLinesText(event.target.value); setStatus(null); }} disabled={busy} rows={4} spellCheck={false} placeholder="Co-Authored-By: Name &lt;email@example.com&gt;" />
     </label>
-    <p className="adminRuntime__help">Use the full form <code>Co-Authored-By: Name &lt;email@example.com&gt;</code>. The operator owns the identity shown in each landed commit.</p>
+    <p className="adminRuntime__help" title="Use the full form Co-Authored-By: Name &lt;email@example.com&gt;. The operator owns the identity shown in each landed commit.">Use the full form <code>Co-Authored-By: Name &lt;email@example.com&gt;</code>.</p>
     <button type="button" onClick={discard} disabled={busy || !dirty}>Discard</button>
     <button type="button" onClick={() => void save()} disabled={busy || !config || !dirty}>{busy ? 'Saving…' : 'Save attribution'}</button>
     {error && <p role="alert" className="adminRuntime__cause"><CodedMessage text={error} /></p>}

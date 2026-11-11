@@ -34,9 +34,11 @@ export function RoutePoolsVendorOrder({ client }: { readonly client: HostClient 
     setDraft(next);
   };
   const source = order?.source === 'saved' ? 'Saved order.' : 'Default order: your direct accounts’ vendors in the order you added them, then the rest alphabetically.';
+  const sourceShort = order?.source === 'saved' ? 'Saved order.' : 'Default order.';
+  const explanation = `When one account offers current models of several vendors at the same tier, Auto uses the vendor listed first. ${order ? source : 'Reading…'}`;
   return <article className="routePools__pool" aria-labelledby="route-pools-vendor-heading">
     <header><h3 id="route-pools-vendor-heading">Vendor preference</h3></header>
-    <p className="routePools__help">When one account offers current models of several vendors at the same tier, Auto uses the vendor listed first. {order ? source : 'Reading…'}</p>
+    <p className="routePools__help" title={explanation}>On a shared tier, Auto uses the first vendor. {order ? sourceShort : 'Reading…'}</p>
     <ol className="routePools__vendors" aria-label="Vendors, most preferred first">{vendors.map((vendor, index) => <li key={vendor}>
       <span>{vendor}</span>
       <button type="button" disabled={busy || index === 0} onClick={() => move(index, -1)} aria-label={`Move ${vendor} up`}>Move up</button>

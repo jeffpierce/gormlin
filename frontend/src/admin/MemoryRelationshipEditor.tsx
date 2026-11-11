@@ -34,7 +34,7 @@ export function MemoryRelationshipEditor({ page, memory, mutation, busy, onRefre
   })).values()) : [];
   return <section className="memoryRelationships__editor" aria-label="Edit semantic relationships">
     <h3>Edit semantic relationships</h3>
-    <p>Add a semantic link to a memory ID, or remove matching rows shown below. Palace applies the edit to its current graph.</p>
+    <p title="Add a semantic link to a memory ID, or remove matching rows shown below. Palace applies the edit to its current graph.">Add or remove semantic links by memory ID.</p>
     <div className="memoryRelationships__editForm">
       <label>Target memory ID<input inputMode="numeric" value={draft.targetText} onChange={(event) => setDraft({ targetText: event.target.value })} disabled={blocked} /></label>
       <label>Relation<input value={draft.relation} maxLength={256} onChange={(event) => setDraft({ relation: event.target.value })} disabled={blocked} /></label>

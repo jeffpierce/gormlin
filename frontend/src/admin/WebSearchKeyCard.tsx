@@ -33,7 +33,7 @@ export function WebSearchKeyCard({ client }: { readonly client: HostClient }) {
 
   return <section className="adminRuntime__card" aria-labelledby={`${id}-title`}>
     <h2 id={`${id}-title`}>Web search (Brave)</h2>
-    <p>The <code>web_search</code> tool uses a Brave Search API key. It is kept in the credential store and is never shown again. The <code>BRAVE_API_KEY</code> environment variable is used only when no key is saved here.</p>
+    <p title="The web_search tool uses a Brave Search API key. It is kept in the credential store and is never shown again. The BRAVE_API_KEY environment variable is used only when no key is saved here.">A Brave key for <code>web_search</code>. Never shown again.</p>
     <p role="status">{configured === null ? 'Reading…' : configured ? 'A Brave key is saved.' : 'No Brave key is saved.'}</p>
     <form className="adminRuntime__inlineForm" onSubmit={(event) => { event.preventDefault(); if (key !== '') void apply(key, 'Brave key saved. The next web search uses it.'); }}>
       <label htmlFor={`${id}-key`}>{configured ? 'Replace Brave API key' : 'Brave API key'}</label>

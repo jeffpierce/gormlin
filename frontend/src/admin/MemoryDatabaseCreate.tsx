@@ -70,7 +70,7 @@ export function MemoryDatabaseCreate({ client, controller, blocked, onBusyChange
         {pending && !sending && <button type="button" onClick={() => void send(pending)} disabled={blocked}>Retry same command</button>}
         <button type="button" onClick={() => void controller.refreshDatabases()} disabled={blocked || sending}>Refresh databases</button>
       </div>
-      {blocked && controller.dirty && <p className="memoryBank__databaseCreateHint">Save or discard the current memory draft before creating and selecting a database.</p>}
+      {blocked && controller.dirty && <p className="memoryBank__databaseCreateHint" title="Save or discard the current memory draft before creating and selecting a database.">Save or discard your memory draft first.</p>}
       {error && <p className="memoryBank__notice memoryBank__notice--error" role="alert"><CodedMessage text={error} /></p>}
       {status && <p className="memoryBank__notice memoryBank__notice--status" role="status">{status}</p>}
     </form>

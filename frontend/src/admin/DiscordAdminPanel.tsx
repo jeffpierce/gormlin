@@ -105,7 +105,7 @@ export function DiscordAdminPanel({ client }: { readonly client: HostClient }) {
         <label className="adminRuntime__field">Bot token {settings.configured ? '(leave blank to keep current)' : ''}
           <input type="password" value={token} onChange={(event) => setToken(event.target.value)} autoComplete="new-password" disabled={busy} /></label>
         <label className="adminRuntime__field discordAdmin__enabled"><span><input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} disabled={busy} /> Enable connection</span></label>
-        <p className="adminRuntime__help">The token is sent directly to the host’s protected credential store and is never read back. A saved configuration and an observed connected session are shown separately.</p>
+        <p className="adminRuntime__help" title="The token is sent directly to the host’s protected credential store and is never read back. A saved configuration and an observed connected session are shown separately.">The token is saved to the host's store and never read back.</p>
         <button type="submit" disabled={busy}>{busy ? 'Applying…' : 'Save Discord settings'}</button>
         {status && <p className="adminRuntime__status" role="status">{status}</p>}
       </form>
@@ -113,7 +113,7 @@ export function DiscordAdminPanel({ client }: { readonly client: HostClient }) {
     <section aria-labelledby="discord-delivery-heading" className="adminRuntime__section">
       <div className="adminRuntime__cardHeader"><h3 id="discord-delivery-heading">Delivery history</h3>
         <button type="button" onClick={() => void refreshHistory()} disabled={historyBusy}>{historyBusy ? 'Refreshing…' : 'Refresh history'}</button></div>
-      <p className="adminRuntime__help">Pending, interrupted, failed, delivered, and rerouted projections retain their exact bot, user, and DM destination. Reroute creates a new intent for the currently authenticated destination; it never edits the old one. An interrupted result can already exist remotely.</p>
+      <p className="adminRuntime__help" title="Pending, interrupted, failed, delivered, and rerouted projections retain their exact bot, user, and DM destination. Reroute creates a new intent for the currently authenticated destination; it never edits the old one. An interrupted result can already exist remotely.">Reroute sends the retained output again as a new delivery.</p>
       {historyError && <p role="alert" className="adminRuntime__notice"><CodedMessage text={historyError} /></p>}
       {!history && !historyError && <p role="status" className="adminRuntime__notice">Reading retained delivery history…</p>}
       {history && history.items.length === 0 && <p className="adminRuntime__help">No Discord delivery receipts are recorded.</p>}

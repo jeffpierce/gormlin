@@ -156,7 +156,7 @@ export function StandingAgentsPanel({ client, topology, onNewAgentConversation, 
   };
 
   return <section className="standingAgents" aria-label="Standing agents administration">
-    <header className="standingAgents__header"><div><h2>Standing agents</h2><p>Each agent is a soul, a role and agent instructions: three entries in the Palace agents database.</p></div></header>
+    <header className="standingAgents__header"><div><h2>Standing agents</h2><p title="Each agent is a soul, a role and agent instructions: three entries in the Palace agents database.">Each agent is soul, role and instructions in Palace.</p></div></header>
     {error && <div className="standingAgents__error" role="alert"><CodedMessage text={error} /></div>}{status && <div className="standingAgents__status" role="status">{status}</div>}
     {!config ? <p className="standingAgents__muted">{busy ? 'Reading standing agents…' : 'No configuration readback.'}</p> : <div className="standingAgents__body">
       <div className="standingAgents__list" aria-label="Standing agents">

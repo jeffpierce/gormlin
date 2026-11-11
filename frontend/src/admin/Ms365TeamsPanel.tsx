@@ -57,7 +57,7 @@ export function Ms365TeamsPanel({ client }: { readonly client: HostClient }) {
   });
   return <section className="mcpServers" aria-labelledby="ms365-heading">
     <header><h2 id="ms365-heading">Microsoft 365</h2>
-      <p>Mail, calendar, files, Teams and the rest of Microsoft 365 for your agents, reading and writing as you. Sign in once in your system browser with your work account. Gormlin never reads or logs tokens.</p></header>
+      <p title="Mail, calendar, files, Teams and the rest of Microsoft 365 for your agents, reading and writing as you. Sign in once in your system browser with your work account. Gormlin never reads or logs tokens.">Agents use your Microsoft 365 account after one sign-in.</p></header>
     <div className="mcpServers__runtime"><strong>{stateText[state] ?? state}{status?.account ? ` as ${status.account}` : ''}</strong>
       {status?.cause && <span role="alert" className="mcpServers__error">{status.cause}</span>}</div>
     <div className="mcpServers__actions">

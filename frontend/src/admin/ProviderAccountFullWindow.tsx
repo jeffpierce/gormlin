@@ -32,9 +32,11 @@ export function ProviderAccountFullWindow({ client, accountId, accountLabel, val
     <label><input type="checkbox" checked={value} disabled={busy || revision <= 0}
       aria-label={`Use the full input window for ${accountLabel}`} onChange={(event) => void save(event.target.checked)} />
       Use the model’s full input window</label>
-    <span className="providerAccounts__meta">{value
+    <span className="providerAccounts__meta" title={value
       ? 'On: conversations run to the model’s documented limit; OpenAI bills the whole request at its long-context rate (2× input, 1.5× output) once input passes the tier.'
-      : 'Off (default): compacts before input reaches OpenAI’s long-context price tier.'}</span>
+      : 'Off (default): compacts before input reaches OpenAI’s long-context price tier.'}>{value
+      ? 'On: full window, and OpenAI bills more past the tier.'
+      : 'Off (default): compacts before the long-context tier.'}</span>
     {message && <span role="status">{message}</span>}
   </span>;
 }

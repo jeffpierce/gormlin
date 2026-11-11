@@ -26,7 +26,7 @@ export function TeamsChannelsPage({ controller, directory, onOpenTeamChannel, on
   const create = (event: FormEvent) => { event.preventDefault(); controller.create(); };
   const directoryName = (id: string) => directory.find((member) => member.standing_agent_id === id)?.display_name ?? id;
   return <section className="adminView__section teamsChannelsPage" aria-labelledby="admin-team-channels-heading">
-    <header className="adminView__pageHeader"><h1 id="admin-team-channels-heading" tabIndex={-1}>Team channels</h1><p>Create named Teams destinations, manage exact membership, and open retained history.</p></header>
+    <header className="adminView__pageHeader"><h1 id="admin-team-channels-heading" tabIndex={-1}>Team channels</h1><p title="Create named Teams destinations, manage exact membership, and open retained history.">Create Teams channels and set which agents belong.</p></header>
     {error && <p className="adminRuntime__notice teamsChannelsPage__error" role="alert"><CodedMessage text={error} /></p>}
     {notice && <p className="adminRuntime__notice" role="status">{notice}</p>}
     <form className="adminRuntime__card teamsChannelsPage__create" onSubmit={create}>

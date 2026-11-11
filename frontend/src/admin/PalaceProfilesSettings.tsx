@@ -51,8 +51,8 @@ function ProfileEditor({ profile, onChange, onRemove, disabled }: { readonly pro
     </div>
     <label className="palaceProfiles__check"><input disabled={disabled} type="checkbox" checked={profile.rolesDefined} onChange={(event) => set({ rolesDefined: event.target.checked })} />Configure six-role bootstrap routing</label>
     {profile.rolesDefined ? <div className="palaceProfiles__roles">{roleNames.map((role) => <label key={role}>{role}<input disabled={disabled} value={profile.roleDraft[role]} onChange={(event) => set({ roleDraft: { ...profile.roleDraft, [role]: event.target.value } })} placeholder="Whole database name, or blank" /></label>)}</div>
-      : <p className="palaceProfiles__help">Roles are omitted. Bootstrap keeps its explicit unresolved role-routing refusal for this profile.</p>}
-    <p className="palaceProfiles__help">Role names are stored literally. Blank roles stay unassigned; no database names are derived from the profile name or from another role. At least one role must be set for bootstrap to route this profile.</p>
+      : <p className="palaceProfiles__help" title="Roles are omitted. Bootstrap keeps its explicit unresolved role-routing refusal for this profile.">Roles are off. Bootstrap refuses to route this profile.</p>}
+    <p className="palaceProfiles__help" title="Role names are stored literally. Blank roles stay unassigned; no database names are derived from the profile name or from another role. At least one role must be set for bootstrap to route this profile.">Blank roles stay unassigned. Set at least one to route.</p>
   </article>;
 }
 
@@ -106,7 +106,7 @@ export function PalaceProfilesSettings({ client }: { readonly client: HostClient
   };
   const locked = busy || refreshing;
   return <section className="palaceProfiles" aria-labelledby="palace-profiles-heading">
-    <header><h2 id="palace-profiles-heading">Palace bootstrap profiles</h2><p>Configure literal database names for the six bootstrap roles.</p></header>
+    <header><h2 id="palace-profiles-heading">Palace bootstrap profiles</h2><p title="Configure literal database names for the six bootstrap roles.">Map each bootstrap role to an exact database name.</p></header>
     <div className="palaceProfiles__list">{draft.map((profile) => <ProfileEditor key={profile.draftKey} profile={profile} disabled={locked} onChange={(next) => setDraft((items) => items.map((item) => item.draftKey === profile.draftKey ? next : item))} onRemove={() => setDraft((items) => items.filter((item) => item.draftKey !== profile.draftKey))} />)}</div>
     <div className="palaceProfiles__actions"><span>{dirty ? `Unsaved changes · based on revision ${revision}` : `Saved configuration revision ${revision}`}</span><button type="button" disabled={locked} onClick={() => void read(true)}>{refreshing ? 'Reloading…' : 'Reload saved settings'}</button><button type="button" disabled={locked} onClick={() => setDraft((items) => [...items, blankProfile()])}>Add profile</button><button type="button" disabled={locked || !dirty} onClick={() => { setDraft(cloneDrafts(saved)); setError(null); setStatus(null); }}>Discard</button><button className="palaceProfiles__primary" type="button" disabled={locked || !dirty} onClick={() => void save()}>{busy ? 'Saving…' : 'Save profiles'}</button></div>
     {error && <p className="palaceProfiles__error" role="alert"><CodedMessage text={error} /></p>}{status && <p role="status">{status}</p>}

@@ -66,7 +66,7 @@ export function SecureBrowsingPanel({ client, onOpenBrowser }: { readonly client
   const saved = view?.settings.sso;
   const dirty = Boolean(draft && saved && (draft.issuer !== saved.issuer || draft.clientId !== saved.client_id || JSON.stringify(reachRules(draft.reach)) !== JSON.stringify(view?.settings.reach)));
   return <section className="adminView__section secureBrowsing" aria-labelledby="admin-secure-browsing-heading">
-    <header className="adminView__pageHeader"><h1 id="admin-secure-browsing-heading">Secure browsing</h1><p>Secure tabs keep nothing on disk except sealed cookies, and history when single sign-on is configured. A single sign-on (SSO) sign-in decides which sites they may open.</p></header>
+    <header className="adminView__pageHeader"><h1 id="admin-secure-browsing-heading">Secure browsing</h1><p title="Secure tabs keep nothing on disk except sealed cookies, and history when single sign-on is configured. A single sign-on (SSO) sign-in decides which sites they may open.">Secure tabs store sealed cookies, and history with SSO.</p></header>
     {error && <p role="alert" className="secureBrowsing__error"><CodedMessage text={error} /></p>}
     {status && !error && <p role="status" className="secureBrowsing__help">{status}</p>}
     {!view || !draft ? <p className="secureBrowsing__help">Reading secure browsing state…</p> : <>
@@ -93,7 +93,7 @@ export function SecureBrowsingPanel({ client, onOpenBrowser }: { readonly client
       </div>
       <div className="adminRuntime__card secureBrowsing__card">
         <h2>Identity provider</h2>
-        <p className="secureBrowsing__help">For Microsoft Entra ID the issuer is <code>https://login.microsoftonline.com/&lt;Directory (tenant) ID&gt;/v2.0</code> and the client ID is the app registration&apos;s Application (client) ID.</p>
+        <p className="secureBrowsing__help" title="For Microsoft Entra ID the issuer is https://login.microsoftonline.com/<Directory (tenant) ID>/v2.0 and the client ID is the app registration's Application (client) ID.">Entra ID: tenant issuer URL and app client ID.</p>
         {view.config_error && <p role="alert" className="secureBrowsing__error">{view.config_error}</p>}
         <div className="secureBrowsing__fields">
           <label>Issuer<input value={draft.issuer} spellCheck={false} autoComplete="off" disabled={busy} placeholder="https://login.microsoftonline.com/…/v2.0" onChange={(event) => setDraft({ ...draft, issuer: event.target.value })} /></label>
@@ -104,7 +104,7 @@ export function SecureBrowsingPanel({ client, onOpenBrowser }: { readonly client
         <Copyable label="Redirect URI" value={view.registration.redirect_uri} />
         <Copyable label="Manifest key (Entra: http loopback URIs go in the manifest)" value={view.registration.manifest_key} />
         <Copyable label="Scopes requested" value={view.registration.scopes} />
-        <p className="secureBrowsing__help">The provider ignores the port of a loopback redirect, so Gormlin listens on a fresh port for each sign-in.</p>
+        <p className="secureBrowsing__help" title="The provider ignores the port of a loopback redirect, so Gormlin listens on a fresh port for each sign-in.">The provider ignores the port of a loopback redirect.</p>
       </div>
       <div className="adminRuntime__card secureBrowsing__card">
         <SecureBrowsingReach drafts={draft.reach} disabled={busy} onChange={(reach) => setDraft({ ...draft, reach })} />

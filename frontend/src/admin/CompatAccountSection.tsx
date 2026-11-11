@@ -42,7 +42,7 @@ export function CompatAccountSection({ client, accountID, compat, models, onProb
       <label htmlFor={`${id}-model`}>Model id to probe with</label>
       <input id={`${id}-model`} type="text" list={`${id}-models`} value={model} spellCheck={false} disabled={busy} onChange={(e) => setModel(e.target.value)} />
       <datalist id={`${id}-models`}>{models.map((m) => <option key={m} value={m} />)}</datalist>
-      <p className="providerAccounts__meta">Sends one tiny request to the host. It may cost a fraction of a cent.</p>
+      <p className="providerAccounts__meta" title="Sends one tiny request to the host. It may cost a fraction of a cent.">Sends one tiny request. It may cost a fraction of a cent.</p>
       <div className="providerAccounts__actions">
         <button type="submit" className="providerAccounts__primary" disabled={busy || model.trim() === ''}>{busy ? 'Probing' : 'Run probe'}</button>
         <button type="button" disabled={busy} onClick={() => setOpen(false)}>Close</button>

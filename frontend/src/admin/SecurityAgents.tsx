@@ -43,7 +43,7 @@ export function SecurityAgents({ sandboxes, egress, disabled, onSandboxes, onEgr
   return <>
     <div className="adminRuntime__card securityPanel__card">
       <h2>Agent sandboxes</h2>
-      <p className="adminRuntime__help">Commands an agent runs and the MCP servers it starts write only to the workspace and temp folders (the full tier lifts the write limit) and never read the data root or OS credential stores. Containers are opt-in per agent, with the image you choose.</p>
+      <p className="adminRuntime__help" title="Commands an agent runs and the MCP servers it starts write only to the workspace and temp folders (the full tier lifts the write limit) and never read the data root or OS credential stores. Containers are opt-in per agent, with the image you choose.">Agent commands default to workspace and temp folders only.</p>
       {sandboxes.length === 0 ? <p className="adminRuntime__help">No overrides: every agent uses the OS sandbox.</p> : <ul className="adminRuntime__list">{sandboxes.map((row) => <li key={row.agent}><strong><code>{row.agent}</code></strong><span>{row.mode === 'container' ? <>Container · image <code>{row.image}</code></> : 'OS sandbox'} {conflictNote(row.agent)}</span><button type="button" disabled={disabled} onClick={() => onSandboxes(sandboxes.filter((item) => item.agent !== row.agent))}>Remove</button></li>)}</ul>}
       <fieldset className="securityPanel__add" disabled={disabled}><legend>Add a sandbox row</legend>
         <label className="adminRuntime__field">Agent<input value={box.agent} list="securityPanel-agents" onChange={(event) => setBox({ ...box, agent: event.target.value })} /></label>
@@ -54,7 +54,7 @@ export function SecurityAgents({ sandboxes, egress, disabled, onSandboxes, onEgr
     </div>
     <div className="adminRuntime__card securityPanel__card">
       <h2>Agent egress</h2>
-      <p className="adminRuntime__help">Filters only the destinations an agent chooses. Commands and background jobs cannot be filtered, so an agent with a non-default row cannot run them. Servers and providers you configured are never filtered.</p>
+      <p className="adminRuntime__help" title="Filters only the destinations an agent chooses. Commands and background jobs cannot be filtered, so an agent with a non-default row cannot run them. Servers and providers you configured are never filtered.">Limits agent connections. Commands can't be limited.</p>
       {egress.length === 0 ? <p className="adminRuntime__help">No overrides: every agent uses default egress.</p> : <ul className="adminRuntime__list">{egress.map((row) => <li key={row.agent}><strong><code>{row.agent}</code></strong><span>{egressText[row.mode]} {conflictNote(row.agent)}</span>{row.mode === 'allowlist' && <SecurityAllowlist key={(row.allow ?? []).join('\n')} hosts={row.allow ?? []} disabled={disabled} onSave={(allow) => onEgress(egress.map((item) => item.agent === row.agent ? { agent: row.agent, mode: 'allowlist', allow } : item))} />}<button type="button" disabled={disabled} onClick={() => onEgress(egress.filter((item) => item.agent !== row.agent))}>Remove</button></li>)}</ul>}
       <fieldset className="securityPanel__add" disabled={disabled}><legend>Add an egress row</legend>
         <label className="adminRuntime__field">Agent<input value={out.agent} list="securityPanel-agents" onChange={(event) => setOut({ ...out, agent: event.target.value })} /></label>

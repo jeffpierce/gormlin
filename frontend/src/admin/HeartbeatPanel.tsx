@@ -246,14 +246,14 @@ export function HeartbeatPanel({ client, agentID }: { readonly client: HostClien
       {holdReason && <p className="heartbeat__error">Held: {holdReason.replace(/_/g, ' ')}</p>}
       <div className="heartbeat__actions">{s.enabled && <button type="button" disabled={busy} onClick={() => pause(s)}>Pause new occurrences</button>}<button type="button" disabled={busy} onClick={() => edit(s)}>Edit heartbeat</button><button type="button" disabled={busy} onClick={() => void readHistory(s)}>Read occurrence history</button><HeartbeatDelete client={client} schedule={s} disabled={busy} onDeleted={() => { setStatus('Heartbeat deleted. Work already queued or accepted for it is unchanged.'); void observe(); }} /></div>
       {history[s.schedule_id] && <div aria-label="Heartbeat occurrences">
-        {history[s.schedule_id].occurrences.length === 0 ? <p>No occurrences recorded.</p> : history[s.schedule_id].occurrences.map((o) => <div key={o.occurrence_id}><p>#{o.due_sequence} · {when(o.due_at)} · {occurrenceLabel(o)}</p>{canReleaseOccurrence(o) && <><button type="button" disabled={busy} onClick={() => release(s, o)}>Release occurrence {o.due_sequence}</button><small className="heartbeat__help">Releases this exact occurrence so the next cadence may proceed.</small></>}</div>)}
+        {history[s.schedule_id].occurrences.length === 0 ? <p>No occurrences recorded.</p> : history[s.schedule_id].occurrences.map((o) => <div key={o.occurrence_id}><p>#{o.due_sequence} · {when(o.due_at)} · {occurrenceLabel(o)}</p>{canReleaseOccurrence(o) && <><button type="button" disabled={busy} onClick={() => release(s, o)}>Release occurrence {o.due_sequence}</button><small className="heartbeat__help" title="Releases this exact occurrence so the next cadence may proceed.">Releases this run so the next one can proceed.</small></>}</div>)}
         {history[s.schedule_id].hasMore && <p>Showing 20 recorded occurrences; more are retained by the host.</p>}
       </div>}
     </article>; })}
     <form onSubmit={(e) => { e.preventDefault(); void create(); }}>
       <h4>{editing ? 'Edit heartbeat' : 'New heartbeat'}</h4>
       {editing && <button type="button" disabled={busy} onClick={() => { setEditing(null); setPrompt(''); setEnabled(false); }}>Cancel edit</button>}
-      <p className="heartbeat__help">The scheduled prompt is queued into this agent’s fixed conversation. The next shared inbox turn uses that conversation’s current selection.</p>
+      <p className="heartbeat__help" title="The scheduled prompt is queued into this agent’s fixed conversation. The next shared inbox turn uses that conversation’s current selection.">Each run is queued into this agent’s own conversation.</p>
       <HeartbeatTimingFields kind={timingKind} interval={interval} cron={cronExpr} disabled={busy} onKind={setTimingKind} onInterval={setInterval} onCron={setCronExpr} />
       <label>Instructions<textarea rows={3} maxLength={60000} value={prompt} disabled={busy} onChange={(e) => setPrompt(e.target.value)} placeholder="What should this agent check or work on?" /></label>
       <label className="heartbeat__check"><input type="checkbox" checked={enabled} disabled={busy} onChange={(e) => setEnabled(e.target.checked)} />Enable recurring work when saved</label>

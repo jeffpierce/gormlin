@@ -100,7 +100,7 @@ export function MemoryRecall({ client, memory, busy }: Props) {
   return <section className="memoryBank__semantic" aria-labelledby="memory-recall-heading">
     <div className="memoryBank__cardHeader"><div>
       <h2 id="memory-recall-heading">Recall</h2>
-      <p className="memoryBank__semanticHelp">Fuse the lexical, exact-anchor and dense arms for one query against the selected database. Ranks are comparable only inside one recall.</p>
+      <p className="memoryBank__semanticHelp" title="Fuse the lexical, exact-anchor and dense arms for one query against the selected database. Ranks are comparable only inside one recall.">Searches the selected database for one query.</p>
     </div></div>
     <div className="memoryBank__semanticControls">
       <label>Query<input value={text} onChange={(event) => setText(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') recall(); }} disabled={busy} maxLength={PALACE_RECALL_MAX_QUERY_BYTES} placeholder="Describe what you are trying to recall" /></label>
@@ -126,6 +126,6 @@ export function MemoryRecall({ client, memory, busy }: Props) {
       </button>
     </li>)}</ul>}
     {page && page.results.length === 0 && <p className="memoryBank__semanticCoverage">This recall returned no results. That is an answer, not a failure: {gateExplanation(page.gate_reason_code)}.</p>}
-    {memory.dirty && page && <p className="memoryBank__notice">Save your draft before opening a memory from recall results.</p>}
+    {memory.dirty && page && <p className="memoryBank__notice" title="Save your draft before opening a memory from recall results.">Save your draft to open a recall result.</p>}
   </section>;
 }
