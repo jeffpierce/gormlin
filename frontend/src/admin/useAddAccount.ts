@@ -13,7 +13,7 @@ import { useCodexInstall } from '../onboarding/useCodexInstall';
 import { useRouteDiscovery } from '../onboarding/useRouteDiscovery';
 import { DEFAULT_PROVIDER_ROUTE, providerRoute, type ProviderRouteId, } from '../providers/providerRoutes';
 import { providerChoiceForRoute, routeKeyProvider } from './addAccountRoute';
-import { codexAccountCount, codexSignInLine, effectiveScreen, ollamaCloudLine, ollamaCloudSource, ollamaLocalOnlyAccount, sourceInUse, type KeyChoice } from './addAccountExisting';
+import { codexAccountCount, codexSignInLine, effectiveScreen, ollamaCloudLine, ollamaCloudSource, ollamaHalfAccount, sourceInUse, type KeyChoice } from './addAccountExisting';
 import { useOllamaEndpoint } from './ollamaEndpoint';
 import { routeForSource, defaultAccountName, enrollmentFailureLine, enrollmentFailureState, observedRouteEnrollment, } from './providerAddAccount';
 import { routeKind } from './providerAccounts';
@@ -74,7 +74,12 @@ export function useAddAccount(client: HostClient, active: boolean, revision: num
     const setOllamaEndpoint = useCallback((value: string) => { sourceIntent.current = undefined; endpoint.setText(value); }, [endpoint.setText]);
     // The Ollama on this computer: its found sign-in (cloud models), and the existing account, if any, that holds it without them.
     const cloud = useMemo(() => ollamaCloudSource(sources, screen.source), [sources, screen.source]);
-    const joins = useMemo(() => cloud && !endpoint.labelSuffix ? ollamaLocalOnlyAccount(existing) : undefined, [cloud, endpoint.labelSuffix, existing]);
+    const joins = useMemo(() => {
+        if (routeId !== 'ollama-local' || !screen.source || endpoint.labelSuffix) return undefined;
+        const half = ollamaHalfAccount(existing);
+        // A local-only account gains the cloud route only when this Ollama is signed in; a cloud-only one gains the local route.
+        return half && (half.has === 'cloud' || cloud) ? half : undefined;
+    }, [cloud, endpoint.labelSuffix, existing, routeId, screen.source]);
     const ollamaLine = routeId === 'ollama-local' && screen.source ? ollamaCloudLine(cloud, joins) : undefined;
     // The one place a paste field resolves to an api-key provider. A route that
     // declares none - the Claude subscription route - can never reach one.
@@ -176,17 +181,19 @@ export function useAddAccount(client: HostClient, active: boolean, revision: num
                     credential_source_id: crypto.randomUUID(), credential_reference_id: crypto.randomUUID(),
                     base_url: derived.baseUrl, environment_name: '', local_only: false
                 });
-                const request: ProviderRouteEnrollment = sourceIntent.current ?? (ollamaLocal && cloud && joins ? cloudRequest(joins) : {
+                // An account that already holds half of this Ollama gets the other half; nothing is registered twice.
+                const joinsLocal = ollamaLocal && joins?.has === 'cloud' ? joins : undefined;
+                const request: ProviderRouteEnrollment = sourceIntent.current ?? (ollamaLocal && joins?.has === 'local' ? cloudRequest(joins) : {
                     command_id: crypto.randomUUID(),
                     route_type_id: derived.route, execution_mode: derived.executionMode ?? 'ordinary',
                     ...(derived.nativeExecutable ? {
                         native_executable: derived.nativeExecutable
                     } : {}),
                     ...(derived.nativeInstallationPath ? { native_installation_path: derived.nativeInstallationPath } : {}),
-                    account_id: crypto.randomUUID(), account_label: name,
+                    account_id: joinsLocal?.account_id ?? crypto.randomUUID(), account_label: joinsLocal?.label ?? name,
                     account_purpose: routeKind(derived.route) || choice.label,
-                    billing_lane_id: crypto.randomUUID(), billing_lane_label: name,
-                    route_instance_id: crypto.randomUUID(), route_label: name,
+                    billing_lane_id: crypto.randomUUID(), billing_lane_label: joinsLocal ? `${joinsLocal.label} local` : name,
+                    route_instance_id: crypto.randomUUID(), route_label: joinsLocal ? `${joinsLocal.label} local` : name,
                     credential_source_id: crypto.randomUUID(), credential_reference_id: crypto.randomUUID(),
                     base_url: derived.baseUrl, environment_name: derived.environmentName, local_only: derived.localOnly
                 });
@@ -218,7 +225,7 @@ export function useAddAccount(client: HostClient, active: boolean, revision: num
                 sourceIntent.current = undefined;
                 // A signed-in Ollama also serves Ollama's cloud models: its cloud route joins the account just made.
                 // If that step fails, the intent is kept, so pressing Connect again adds only the cloud route.
-                if (cloud && request.route_type_id === 'ollama.local.proxy') {
+                if (cloud && !joinsLocal && request.route_type_id === 'ollama.local.proxy') {
                     const companion = cloudRequest({ account_id: request.account_id, label: request.account_label });
                     sourceIntent.current = companion;
                     try {

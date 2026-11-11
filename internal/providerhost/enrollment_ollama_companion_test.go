@@ -61,6 +61,20 @@ func TestOllamaCloudRouteJoinsTheLocalOllamaAccount(t *testing.T) {
 		t.Fatalf("shortname = %q", name)
 	}
 
+	// The other order: an account made with only the cloud route (the old "Ollama Cloud (signed in)"
+	// choice) gains the local route.
+	cloudFirst := providerconfig.Desired{SchemaVersion: providerconfig.SchemaVersion}
+	if err := addOllamaRoute(t, &cloudFirst, ollamaEnrollment(providerconfig.RouteTypeOllamaSubscriptionLocalRelay, "account-cloud-first", "cloud", endpoint)); err != nil {
+		t.Fatal(err)
+	}
+	if err := addOllamaRoute(t, &cloudFirst, ollamaEnrollment(providerconfig.RouteTypeOllamaLocalProxy, "account-cloud-first", "local", endpoint)); err != nil {
+		t.Fatalf("the local route did not join the cloud-only account: %v", err)
+	}
+	if len(cloudFirst.Accounts) != 1 || len(cloudFirst.Routes) != 2 || !cloudFirst.Validate(providerconfig.DefaultRegistry()).Valid() ||
+		providerconfig.AccountShortnames(cloudFirst)["account-cloud-first"] != "Ollama" {
+		t.Fatalf("cloud-first account: accounts=%d routes=%d shortname=%q", len(cloudFirst.Accounts), len(cloudFirst.Routes), providerconfig.AccountShortnames(cloudFirst)["account-cloud-first"])
+	}
+
 	// The same route twice, another daemon, and another vendor's account are still refused.
 	for name, request := range map[string]seam.ProviderRouteEnrollment{
 		"same route again": ollamaEnrollment(providerconfig.RouteTypeOllamaSubscriptionLocalRelay, "account-ollama", "again", endpoint),
