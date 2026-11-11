@@ -133,13 +133,20 @@ func (s *Store) LoadContextCheckpoint(ctx context.Context, target seam.ContextCh
 }
 
 // checkpointOperationCommitted reports whether the operation that produced a
-// working source has completed (its turn is part of the transcript).
+// working source is over: completed in this process, or admitted by an earlier one.
 func checkpointOperationCommitted(ctx context.Context, operationID seam.OpaqueID) (bool, error) {
 	facts, err := readDispatchFacts(ctx, operationID)
 	if err != nil {
 		return false, err
 	}
-	return facts.Found && facts.State == "completed" && !facts.Active, nil
+	if !facts.Found {
+		// The journal holds the operations this process admitted. One it does not know was
+		// admitted by an earlier process, so it is not running: its turn ended, or stopped
+		// with that process. Passing its checkpoint over sent every message since the one
+		// before it again (248,695 input tokens on the first request after a restart).
+		return true, nil
+	}
+	return facts.State == "completed" && !facts.Active, nil
 }
 
 // latestCheckpointGeneration is the newest generation (>0) a checkpoint of
