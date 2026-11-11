@@ -66,10 +66,11 @@ export function ollamaHalfAccount(view: ProviderTopology | null | undefined): Ol
 
 /** What the Ollama row says about local and cloud models, under its state line. */
 export function ollamaCloudLine(cloud: DiscoveredCredentialSource | undefined, joins: OllamaHalfAccount | undefined): string {
-  if (joins?.has === 'cloud') return `Connect adds this Ollama's local models to ${joins.label}, which already has its cloud models. Local models are free.`;
-  if (cloud && joins) return `Ollama is signed in. Connect adds its cloud models to ${joins.label}; they use your Ollama plan.`;
-  if (cloud) return 'Ollama is signed in: its cloud models are included and use your Ollama plan. Local models are free.';
-  return 'Ollama is not signed in: local models only. To add cloud models later, sign in with Ollama and choose Ollama here again.';
+  // One short line each (Jeff, 2026-11-10: no paragraphs under a field); the manual has the rest.
+  if (joins?.has === 'cloud') return `Adds local models to ${joins.label}.`;
+  if (cloud && joins) return `Adds cloud models to ${joins.label}.`;
+  if (cloud) return 'Includes cloud models, which use your Ollama plan.';
+  return 'Local models only. Sign in to Ollama for cloud models.';
 }
 
 export const codexAccountCount = (view: ProviderTopology | null | undefined): number =>

@@ -23,7 +23,8 @@ export function ComposerModelChoiceRow({ option, selected, duplicateDisplayLabel
   const model = !option.routeModel?.pool_id;
   const chronology = !model ? '' : released ? `Released · ${released.slice(0, 10)}` : 'Release date unavailable';
   const caption = [facts, extraReason, chronology, option.routeModel?.explicit_unverified ? 'Unverified model ID' : '',
-    option.mode ? option.mode === 'native_agent' ? 'Native agent' : 'Ordinary' : '',
+    // Only the unusual mode is named. "Ordinary" is the host's word for every other row and told the operator nothing (Jeff, 2026-11-10).
+    option.mode === 'native_agent' ? 'Native agent' : '',
     option.modelId && model ? imageInputLabel[imageInputSupport(option.capabilities)] : '',
     duplicateDisplayLabel && option.modelId ? `Model ID: ${option.modelId}` : option.modelId !== option.label ? option.modelId : '',
     composerModelReason(option.unavailableReason) ?? composerModelNote(option.modelNote)].filter(Boolean).join(' · ');
