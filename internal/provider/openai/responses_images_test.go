@@ -86,8 +86,8 @@ func TestGeneratedImageReplayFollowsOfferAndAccount(t *testing.T) {
 		}
 		req := seam.DispatchRequest{Binding: binding, History: history, RequestSettings: &seam.ModelRequestSettings{ImageGeneration: optIn},
 			Command: seam.SendCommand{Input: seam.TextContent("make it bluer"), Stream: true}}
-		if (&Adapter{}).DeliversAssistantImage(req, image) != (optIn && account == "account" && binding.VendorModelID == "gpt-6-luna") {
-			t.Fatalf("host hydration and encoder replay disagree for %s/%s opt-in %v", account, binding.VendorModelID, optIn)
+		if (&Adapter{}).DeliversAssistantImage(req, image) {
+			t.Fatalf("the host would read an image the encoder only notes, for %s/%s opt-in %v", account, binding.VendorModelID, optIn)
 		}
 		chat, _, err := encodeRequest(req, nil)
 		if err != nil {
@@ -100,13 +100,13 @@ func TestGeneratedImageReplayFollowsOfferAndAccount(t *testing.T) {
 		return string(raw)
 	}
 	on := encode(true, "account")
-	if !strings.Contains(on, `"type":"image_generation_call"`) || !strings.Contains(on, `"id":"ig_1"`) ||
-		!strings.Contains(on, `"result":"cG5nIQ=="`) || !strings.Contains(on, `{"model":"gpt-image-2.6-sunburst","type":"image_generation"}`) {
-		t.Fatalf("opted-in replay lost the image call: %s", on)
+	if !strings.Contains(on, `{"model":"gpt-image-2.6-sunburst","type":"image_generation"}`) {
+		t.Fatalf("opted-in request lost the hosted tool: %s", on)
 	}
-	// Off for the account, another account, or another chat model on the same
-	// account (its reasoning item is not replayed, so neither is the call).
-	for _, off := range []string{encode(false, "account"), encode(true, "other-account"), encode(true, "account", "gpt-5.5")} {
+	// An earlier generated image is never sent back as an image_generation_call
+	// item: an organization with Zero Data Retention is answered HTTP 400 for
+	// it (2026-11-11) and no later message in the conversation is delivered.
+	for _, off := range []string{on, encode(false, "account"), encode(true, "other-account"), encode(true, "account", "gpt-5.5")} {
 		if strings.Contains(off, "image_generation_call") || strings.Contains(off, "cG5nIQ==") || !strings.Contains(off, "[Gormlin: an image generated earlier") {
 			t.Fatalf("image replayed where it must be a note: %s", off)
 		}
