@@ -30,7 +30,14 @@ static volatile int cuPermOpen = 0;
 
 int cu_mac_permissions(void) {
   int granted = 0;
+  // macOS lists an app under Screen Recording only after a process of that app asks for it and
+  // the system's warning agent answers by writing a switched-off row. After the old row is reset
+  // there is none, and one request is not always answered (2026-11-11: the request made from the
+  // button got no row, so Gormlin was missing from the list). This runs in a fresh process at
+  // launch and every two seconds while the permissions window is open, so the request repeats
+  // until the row exists; Accessibility is listed the same way by AXIsProcessTrusted below.
   if (CGPreflightScreenCaptureAccess()) granted |= CU_PERM_SCREEN_RECORDING;
+  else CGRequestScreenCaptureAccess();
   // Clicking and typing need both; both are the one Accessibility switch.
   if (AXIsProcessTrusted() && CGPreflightPostEventAccess()) granted |= CU_PERM_ACCESSIBILITY;
   if (CGPreflightListenEventAccess()) granted |= CU_PERM_INPUT_MONITORING;
