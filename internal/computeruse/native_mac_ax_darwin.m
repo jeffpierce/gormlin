@@ -188,7 +188,8 @@ static AXUIElementRef elementForLocator(NSDictionary *request, NSDictionary *win
     AXUIElementRef root=axWindow(window,cause);if(!root)return NULL;AXUIElementRef current=root;
     NSString *path=parts[1];for(NSString *component in (path.length?[path componentsSeparatedByString:@","]:@[])){NSUInteger i=component.integerValue;CFIndex total=0;NSArray *children=axChildren(current,(CFIndex)i,1,&total);
         if(i>=total||children.count!=1||CFGetTypeID((__bridge CFTypeRef)children[0])!=AXUIElementGetTypeID()){CFRelease(current);*cause=@"element_missing_or_stale";return NULL;}
-        AXUIElementRef next=(AXUIElementRef)CFRetain((__bridge CFTypeRef)children[i]);if(current!=root)CFRelease(current);current=next;
+        // axChildren(current,i,1) returned the one child at index i, so it is element 0 of this array.
+        AXUIElementRef next=(AXUIElementRef)CFRetain((__bridge CFTypeRef)children[0]);if(current!=root)CFRelease(current);current=next;
     }
     if(![fingerprint(current) isEqualToString:parts[2]]){
         CFRelease(current);*cause=@"element_identity_changed";return NULL;

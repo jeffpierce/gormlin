@@ -86,6 +86,9 @@ char *cu_mac_execute_json(const char *request_json) {
         if (![request isKindOfClass:NSDictionary.class]) return strdup("{\"ok\":false,\"cause\":\"native_request_invalid\"}");
         NSString *action = request[@"action"];
         NSDictionary *result = nil;
+        // An Objective-C exception raised by any action is the reply, with its name and reason.
+        // Uncaught, it aborted the helper and the caller learned only an exit code.
+        @try {
         if ([action isEqualToString:@"windows"]) result = cu_mac_windows();
         else if ([action isEqualToString:@"inspect"]) result = cu_mac_inspect(request);
         else if ([action isEqualToString:@"screenshot"]) result = cu_mac_screenshot(request);
@@ -101,6 +104,10 @@ char *cu_mac_execute_json(const char *request_json) {
                      ([action isEqualToString:@"scroll"] && [request[@"element_id"] length]))
                 result = cu_mac_ax_action(request, window);
             else result = cu_mac_input(request);
+        }
+        } @catch (NSException *exception) {
+            result = @{@"ok":@NO, @"cause":@"native_exception", @"effect_possible":@YES,
+                @"message":[NSString stringWithFormat:@"%@: %@", exception.name, exception.reason ?: @""]};
         }
         // A reply that is not JSON (raw NSData, for one) makes NSJSONSerialization raise; say so instead.
         if (result && ![NSJSONSerialization isValidJSONObject:result]) return strdup("{\"ok\":false,\"cause\":\"native_response_not_json\"}");

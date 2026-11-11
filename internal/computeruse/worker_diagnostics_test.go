@@ -34,3 +34,15 @@ func TestWorkerFailureAlwaysCarriesTheHelpersOutput(t *testing.T) {
 		t.Fatalf("diagnostic files: %v, %v", entries, err)
 	}
 }
+
+// A crashed helper writes its cause first and thousands of bytes of idle
+// goroutines after it. On 2026-11-11 the message kept the last 1,500 bytes, so
+// an uncaught NSRangeException reached the agent as garbage-collector frames.
+func TestWorkerFailureMessageKeepsTheStartOfACrashDump(t *testing.T) {
+	cause := "*** Terminating app due to uncaught exception 'NSRangeException'"
+	dump := cause + "\n" + strings.Repeat("goroutine 37 [GC worker (idle)]:\n", 400)
+	backend := &workerBackend{dataRoot: t.TempDir(), log: slog.New(diag.New())}
+	if message := backend.debugDiagnostic(context.Background(), []byte(dump)); !strings.Contains(message, cause) {
+		t.Fatalf("the failure message lacks the cause at the start of the dump: %.200q", message)
+	}
+}

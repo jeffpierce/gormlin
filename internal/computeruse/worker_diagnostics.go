@@ -27,18 +27,18 @@ func (b *workerBackend) debugDiagnostic(ctx context.Context, stderr []byte) stri
 	// What the helper wrote before it failed is the cause. It is always given to
 	// the caller and the log (Jeff, 2026-11-10: "exited with code 2" said nothing
 	// about what happened); it used to be kept only when debug was on.
-	tail := stderrTail(stderr)
-	b.log.WarnContext(ctx, "computer helper failed", "module", "computeruse", "stderr_bytes", len(stderr), "stderr_tail", tail,
-		"effect", "the computer_use action failed; the tail is what the helper reported")
+	head := stderrHead(stderr)
+	b.log.WarnContext(ctx, "computer helper failed", "module", "computeruse", "stderr_bytes", len(stderr), "stderr_head", head,
+		"effect", "the computer_use action failed; the head is what the helper reported first")
 	b.diagnosticMu.Lock()
 	defer b.diagnosticMu.Unlock()
 	path, err := writeWorkerDiagnostic(b.dataRoot, stderr)
 	if err != nil {
 		b.log.DebugContext(ctx, "computer helper stderr could not be retained", "cause", err)
-		return "; the helper reported: " + tail
+		return "; the helper reported: " + head
 	}
 	b.log.DebugContext(ctx, "computer helper stderr retained", "path", path, "bytes", len(stderr))
-	return "; the helper reported: " + tail + " (full output: " + path + ")"
+	return "; the helper reported: " + head + " (full output: " + path + ")"
 }
 
 func workerDebugEnabled(ctx context.Context, log *slog.Logger) bool {
@@ -131,11 +131,14 @@ func makeWorkerDiagnosticRoom(directory string, incoming int64) error {
 	return nil
 }
 
-// stderrTail is the end of the helper's error output, at most 1,500 bytes, as one line of valid text.
-func stderrTail(stderr []byte) string {
+// stderrHead is the start of the helper's error output, at most 1,500 bytes, as one line of valid
+// text. A crash (an uncaught exception, a Go panic or fatal signal) writes its cause first and the
+// stacks of every idle goroutine after it, so the start is the part that says what failed. Cost: a
+// helper that writes more than 1,500 bytes before its error has that error only in the full output file.
+func stderrHead(stderr []byte) string {
 	const limit = 1500
 	if len(stderr) > limit {
-		stderr = stderr[len(stderr)-limit:]
+		stderr = stderr[:limit]
 	}
 	return strings.Join(strings.Fields(strings.ToValidUTF8(string(stderr), "?")), " ")
 }
