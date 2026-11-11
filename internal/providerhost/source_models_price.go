@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 
+	"github.com/jeffpierce/gormlin/internal/providerconfig"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -13,9 +14,11 @@ type ModelRateQuoter interface {
 	Quote(context.Context, seam.PricingEstimateRequest) (seam.PricingEstimate, error)
 }
 
-// WithModelRates lets the Chat model menu show the catalog's published rate for
-// a first-party model whose own listing states none (Anthropic, OpenAI, Gemini).
-// The rate is read through the same Quote as route costs: nothing is copied.
+// WithModelRates lets the Chat model menu show the vendor's published rate for
+// a model whose own listing states none: every vendor Gormlin reads a published
+// price page for (Anthropic, OpenAI, Gemini, Ollama). An OpenAI-compatible host
+// states its rates in its listing. The rate is read through the same Quote as
+// route costs: nothing is copied.
 func WithModelRates(quoter ModelRateQuoter) SourceModelsOption {
 	return func(c *SourceModelsCommand) {
 		if c != nil && quoter != nil {
@@ -28,16 +31,24 @@ func WithModelRates(quoter ModelRateQuoter) SourceModelsOption {
 // context band; the per-million rate is read from the priced components.
 const catalogRateSample = int64(1000)
 
-// withCatalogRates returns models with ListedPrice filled from the catalog where
-// the listing stated none. A model the catalog cannot price is left without a
-// price and the cause is logged; the picker then says unpriced.
+// withCatalogRates returns models with ListedPrice filled from the published
+// rates where the listing stated none. A route whose type declares the local
+// billing class runs on the operator's own computer and charges nothing, so
+// its models are priced at zero. A model with no published rate is left
+// without a price and the cause is logged; the picker then says unpriced.
 func (c *SourceModelsCommand) withCatalogRates(ctx context.Context, route SourceModelsAccountRoute, models []seam.ProviderModel) []seam.ProviderModel {
-	vendor, ok := seam.PricingSourceVendorID(route.VendorID)
-	if c.rates == nil || !ok || (vendor != seam.PricingSourceAnthropic && vendor != seam.PricingSourceOpenAI && vendor != seam.PricingSourceGemini) {
-		return models
-	}
 	out := make([]seam.ProviderModel, len(models))
 	copy(out, models)
+	if descriptor, known := providerconfig.DefaultRegistry().Lookup(route.RouteTypeID); known && descriptor.IntendedBillingClass == providerconfig.BillingLocal {
+		for i := range out {
+			out[i].ListedPrice = &seam.ModelListedPrice{InputPerMillion: "0", OutputPerMillion: "0"}
+		}
+		return out
+	}
+	vendor, ok := seam.PricingSourceVendorID(route.VendorID)
+	if c.rates == nil || !ok || vendor == seam.PricingSourceOpenAICompat {
+		return models
+	}
 	priced, missing := 0, 0
 	for i := range out {
 		if out[i].ListedPrice != nil {
@@ -60,9 +71,11 @@ func (c *SourceModelsCommand) withCatalogRates(ctx context.Context, route Source
 
 func (c *SourceModelsCommand) catalogRate(ctx context.Context, route SourceModelsAccountRoute, vendor, model string) (string, string, string) {
 	zero, n := int64(0), catalogRateSample
+	// A vendor with peak and off-peak rates (Ollama) is quoted at the rate in effect now.
+	at := c.now()
 	quote, err := c.rates.Quote(ctx, seam.PricingEstimateRequest{AttemptID: "model-menu-rate", AccountID: seam.OpaqueID(route.AccountID),
 		RouteInstanceID: seam.OpaqueID(route.RouteInstanceID), RouteTypeID: seam.OpaqueID(route.RouteTypeID), RouteGeneration: route.RouteGeneration,
-		VendorID: vendor, VendorModelID: model, Kind: seam.PricingEstimatedAPI, ServiceTier: "standard", ServiceTierBasis: "model_menu_list_rate",
+		VendorID: vendor, VendorModelID: model, AttemptedAt: &at, Kind: seam.PricingEstimatedAPI, ServiceTier: "standard", ServiceTierBasis: "model_menu_list_rate",
 		Counters: seam.UsageCounters{InputTokens: &n, OutputTokens: &n, CacheReadTokens: &zero, CacheWriteTokens: &zero,
 			CacheWrite5mTokens: &zero, CacheWrite1hTokens: &zero}, CacheWrite5mTokens: &zero, CacheWrite1hTokens: &zero, UsageCoverage: "complete"})
 	if err != nil {
