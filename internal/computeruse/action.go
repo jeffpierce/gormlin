@@ -90,11 +90,18 @@ func (s *Service) action(ctx context.Context, req Request) (Response, error) {
 	s.stateChanged()
 	state := s.state
 	sessionCtx := s.ctx
+	indicatorShown := s.indicatorShown
 	s.mu.Unlock()
-	// The visible transition is acknowledged before the helper can receive input.
-	if err := s.indicator.Update(state); err != nil {
-		go s.stopFromIndicator("indicator_unavailable")
-		return refused("indicator_unavailable"), nil
+	// The visible transition is acknowledged before the helper can receive
+	// input. An indicator that was shown and can no longer be updated has lost
+	// its Stop surface, so the session ends. A session that started without an
+	// indicator (service.go Start) has none to update: on 2026-11-10 every
+	// action of such a session was refused here as indicator_unavailable.
+	if indicatorShown {
+		if err := s.indicator.Update(state); err != nil {
+			go s.stopFromIndicator("indicator_unavailable")
+			return refused("indicator_unavailable"), nil
+		}
 	}
 	if err := s.record("action_admitted", state, Response{}, 0); err != nil {
 		go s.stopFromIndicator("receipt_unavailable")

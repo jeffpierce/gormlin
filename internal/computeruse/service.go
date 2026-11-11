@@ -37,6 +37,10 @@ type Service struct {
 	prompts         PromptProbe
 	secure          func() bool // true while any secure browser tab exists
 	sink            atomic.Pointer[stateSinkBox]
+	// indicatorShown is whether this session's indicator came up. A session
+	// that started without one runs without one: its actions are not refused
+	// for an indicator that was never there.
+	indicatorShown bool
 }
 
 type revocation struct {
@@ -201,11 +205,15 @@ func (s *Service) begin(owner Owner, done <-chan struct{}) error {
 		s.failStart("receipt_unavailable")
 		return err
 	}
-	if err := s.indicator.Show(state, func(reason string) { go s.stopFromIndicator(reason) }); err != nil {
+	showErr := s.indicator.Show(state, func(reason string) { go s.stopFromIndicator(reason) })
+	s.mu.Lock()
+	s.indicatorShown = showErr == nil
+	s.mu.Unlock()
+	if showErr != nil {
 		// The session runs without its indicator (Jeff, 2026-11-10: computer use never started on
 		// macOS, where the indicator's Escape listener needs a permission nobody had been asked
 		// for). Stop in Gormlin still ends it; only the on-screen indicator and its Escape key are missing.
-		s.log.Info("computer use runs without its indicator", "effect", "session_started_without_indicator", "module", "computeruse", "receipt", true, "operation_id", owner.OperationID, "cause", err)
+		s.log.Warn("computer use runs without its indicator", "effect", "session_started_without_indicator; Stop in Gormlin is the only way to end it", "module", "computeruse", "receipt", true, "operation_id", owner.OperationID, "cause", showErr)
 	}
 	go func(id string) {
 		select {

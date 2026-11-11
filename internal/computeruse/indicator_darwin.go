@@ -12,6 +12,7 @@ import "C"
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"sync"
 	"unsafe"
@@ -57,6 +58,11 @@ func (i *macIndicator) Show(state State, stop func(string)) error {
 		i.visible, i.callback = false, nil
 		i.mu.Unlock()
 		return indicatorCause(cause)
+	}
+	if missing := C.CUIndicatorEscapeMissing(); missing != nil {
+		slog.Warn("computer use indicator shown without Escape", "module", "computeruse",
+			"effect", "the indicator's Stop button and Stop in Gormlin end the session; the Escape key does not, until Gormlin restarts",
+			"cause", C.GoString(missing))
 	}
 	return nil
 }

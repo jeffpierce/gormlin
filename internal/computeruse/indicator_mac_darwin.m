@@ -24,6 +24,8 @@ static NSTextField *cuContent;
 static NSTextField *cuDetail;
 static NSTextField *cuHint;
 static BOOL cuVisible;
+static BOOL cuEscapeActive;
+static const char *cuEscapeCause;
 static pthread_t cuEscapeThread;
 static BOOL cuEscapeThreadStarted;
 static CFRunLoopRef cuEscapeRunLoop;
@@ -126,8 +128,11 @@ static void *cuEscapeListener(void *unused) {
 }
 
 static int cuStartEscapeListener(const char **cause) {
-  if (!CGPreflightListenEventAccess()) {
-    CGRequestListenEventAccess(); // ask macOS to show its Input Monitoring prompt; this start goes on without Escape
+  // The preflight answers from what this process held when it started, so it stays NO after the
+  // operator grants Input Monitoring in a running Gormlin. The request asks macOS now (and shows
+  // its prompt if the permission was never asked for); only when both say NO is the listener
+  // skipped. The indicator then shows without Escape (CUIndicatorShow).
+  if (!CGPreflightListenEventAccess() && !CGRequestListenEventAccess()) {
     *cause = "escape_listener_permission_missing";
     return 0;
   }
@@ -212,9 +217,10 @@ static void cuApplyState(const char *content, const char *detail, const char *ac
   if (cuPanel == nil) return;
   cuContent.stringValue = [NSString stringWithUTF8String:content ?: "Gormlin is using your computer"];
   cuDetail.stringValue = [NSString stringWithUTF8String:detail ?: "Accessibility · No target selected · Stop or Escape"];
-  cuHint.stringValue = @"Escape stops computer use";
+  cuHint.stringValue = cuEscapeActive ? @"Escape stops computer use" : @"Use Stop to end computer use. Escape works after Gormlin restarts.";
   cuPanel.accessibilityLabel = [NSString stringWithUTF8String:accessible ?: "Gormlin computer use"];
-  cuPanel.accessibilityHelp = @"Press Escape or activate Stop to release computer use.";
+  cuPanel.accessibilityHelp = cuEscapeActive ? @"Press Escape or activate Stop to release computer use."
+                                             : @"Activate Stop to release computer use. Escape works after Gormlin restarts.";
   [cuPanel orderFrontRegardless];
   [cuPanel displayIfNeeded];
 }
@@ -277,17 +283,28 @@ static void cuRemovePanel(void) {
   cuPanel = nil; cuContent = nil; cuDetail = nil; cuHint = nil; cuVisible = NO;
 }
 
+// The panel with its Stop button is the indicator; Escape is a second way to stop. The Escape
+// listener needs Input Monitoring, which a Gormlin that was running when the permission was
+// granted may not get until it restarts. Show used to fail when the listener could not start,
+// and every action of the session was then refused as indicator_unavailable (Jeff, 2026-11-10,
+// right after granting all three permissions). The panel now shows either way and its hint says
+// whether Escape works.
 int CUIndicatorShow(const char *content, const char *detail, const char *accessible, const char **cause) {
-  if (!cuStartEscapeListener(cause)) return 0;
+  const char *escapeCause = NULL;
+  cuEscapeActive = cuStartEscapeListener(&escapeCause) != 0;
+  cuEscapeCause = cuEscapeActive ? NULL : escapeCause;
   __block const char *failure = NULL;
   cuOnAppKitThread(^{ failure = cuCreatePanel(content, detail, accessible); });
   if (failure != NULL) {
     const char *stopCause = NULL;
-    if (!cuStopEscapeListener(&stopCause)) { *cause = stopCause; return 0; }
+    if (cuEscapeActive && !cuStopEscapeListener(&stopCause)) { *cause = stopCause; return 0; }
     *cause = failure; return 0;
   }
   return 1;
 }
+
+// Why the visible indicator has no Escape listener, or NULL when it has one.
+const char *CUIndicatorEscapeMissing(void) { return cuEscapeActive ? NULL : (cuEscapeCause ?: "escape_listener_unavailable"); }
 
 int CUIndicatorUpdate(const char *content, const char *detail, const char *accessible, const char **cause) {
   if (!cuVisible) { *cause = "indicator_not_visible"; return 0; }
