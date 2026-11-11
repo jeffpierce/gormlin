@@ -107,19 +107,15 @@ func (s *Store) LoadContextCheckpoint(ctx context.Context, target seam.ContextCh
 		if cp.CoveredGeneration == current.Generation && cp.CoveredHeadID != current.HeadID {
 			continue // a head that was never this conversation's
 		}
-		if strings.TrimSpace(cp.Summary) == "" || len(cp.Summary) > maxContextCheckpointSummary ||
-			!boundedIdentity(string(cp.CreatedByOperationID), 512) || cp.CreatedAt.IsZero() {
-			return nil, admissionProtocol("context_checkpoint_integrity", "A context checkpoint does not match its bounds.")
-		}
-		creatorMatches, e := checkpointCreatorMatches(ctx, cp)
-		if e != nil {
-			return nil, e
-		}
-		if !creatorMatches {
-			return nil, admissionProtocol("context_checkpoint_creator", "A checkpoint does not match its accepted creator operation.")
-		}
-		if cp.WorkingOperationID != "" && cp.CoveredWorkingSequence > cp.SourceWorkingRevision {
-			return nil, admissionProtocol("context_checkpoint_working_integrity", "A checkpoint has an invalid working-turn boundary.")
+		// A saved checkpoint is never a reason to refuse the turn. SaveContextCheckpoint
+		// validated it when it was written; the operation that wrote it is process state
+		// and is gone after a restart, so nothing here compares against it. A record
+		// with no summary cannot stand in for history and is passed over, with a warning.
+		if strings.TrimSpace(cp.Summary) == "" {
+			s.log.Warn("conversation: context checkpoint passed over", "module", "conversation", "checkpoint_id", cp.ID,
+				"conversation_id", cp.ConversationID, "covered_generation", cp.CoveredGeneration, "cause", "empty_summary",
+				"effect", "an older checkpoint or the full transcript is used for this turn")
+			continue
 		}
 		if cp.WorkingOperationID != "" && cp.WorkingOperationID != target.OperationID {
 			committed, e := checkpointOperationCommitted(ctx, cp.WorkingOperationID)
@@ -134,21 +130,6 @@ func (s *Store) LoadContextCheckpoint(ctx context.Context, target seam.ContextCh
 		return &found, nil
 	}
 	return nil, nil
-}
-
-func checkpointCreatorMatches(ctx context.Context, cp seam.ContextCheckpoint) (bool, error) {
-	facts, err := readDispatchFacts(ctx, cp.CreatedByOperationID)
-	if err != nil || !facts.Found {
-		return false, err
-	}
-	accepted, _, err := readAcceptedDispatch(ctx, cp.CreatedByOperationID)
-	if err != nil {
-		return false, err
-	}
-	if accepted.State != seam.AcceptanceAccepted || accepted.OperationID != cp.CreatedByOperationID || accepted.ConversationID != cp.ConversationID {
-		return false, nil
-	}
-	return facts.ConversationID == cp.ConversationID && facts.ExpectedHeadID == cp.CoveredHeadID && facts.ExpectedGeneration == cp.CoveredGeneration, nil
 }
 
 // checkpointOperationCommitted reports whether the operation that produced a
