@@ -13,6 +13,8 @@ export const composerModelOptionKey = (choice: Pick<RouteModelChoice, 'account_i
   JSON.stringify([choice.account_id, choice.route_instance_id, choice.vendor_model_id, choice.execution_mode]);
 
 const retiredGeminiModel = 'gormlin: gemini_model_retired_http_404';
+/** A model Ollama still lists and answers 410 Gone for (internal/provider/ollama RetiredModelNote): not a choice. */
+const retiredOllamaModel = 'ollama: model_retired';
 const retiredGeminiReason = 'Gemini rejected a send for this model with HTTP 404 and marked it unavailable to this credential. A successful model listing cannot confirm acceptance; a completed send clears the mark. Refresh models after a successful send to update the picker.';
 
 /** Provider inventory notes describe the candidate; they never decide selection. */
@@ -26,6 +28,7 @@ export function composerModelOption(model: ProviderModel, route: ProviderTopolog
     inputTokenLimit: model.input_token_limit, listedPrice: model.listed_price,
     modelNote: model.unavailable_reason,
     unavailableReason: model.unavailable_reason === retiredGeminiModel ? retiredGeminiReason
+      : model.unavailable_reason === retiredOllamaModel ? retiredOllamaModel
       : routeModel ? undefined : 'Route payer or observed model provenance is unavailable.' };
 }
 

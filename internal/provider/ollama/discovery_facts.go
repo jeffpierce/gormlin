@@ -3,6 +3,8 @@ package ollama
 import (
 	"encoding/json"
 	"errors"
+	"net/http"
+	"sort"
 	"sync"
 
 	"github.com/jeffpierce/gormlin/internal/ollamatags"
@@ -11,11 +13,17 @@ import (
 
 const showFailureLogLimit = 16
 
+// RetiredModelNote marks a model the daemon still lists whose show call
+// answers 410 Gone: the vendor has retired it, so it is not offered as a
+// choice (frontend composerModelOption.ts) and Auto leaves it out.
+const RetiredModelNote = "ollama: model_retired"
+
 // showObservations collects each model's /api/show outcome from the
 // enrichment workers (onboardingkey.OllamaShowObserver).
 type showObservations struct {
 	mu        sync.Mutex
 	failures  map[int]string
+	retired   map[int]bool
 	trained   map[int]int64
 	modelSize map[int]uint64
 	kvProfile map[int]kvCacheProfile
@@ -23,7 +31,7 @@ type showObservations struct {
 }
 
 func newShowObservations(n int) *showObservations {
-	return &showObservations{failures: make(map[int]string), trained: make(map[int]int64, n),
+	return &showObservations{failures: make(map[int]string), retired: make(map[int]bool), trained: make(map[int]int64, n),
 		modelSize: make(map[int]uint64, n), kvProfile: make(map[int]kvCacheProfile, n), localBlob: make(map[int]bool)}
 }
 
@@ -39,6 +47,11 @@ func (o *showObservations) seedModelFacts(models []ollamatags.Model) {
 func (o *showObservations) observe(index int, raw []byte, facts *ollamatags.ShowFacts, err error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
+	var httpErr *HTTPError
+	if errors.As(err, &httpErr) && httpErr.Code == http.StatusGone {
+		o.retired[index] = true
+		return
+	}
 	if err != nil || facts == nil {
 		o.failures[index] = showFailureCause(err)
 		return
@@ -73,12 +86,25 @@ func showFailureCause(err error) string {
 }
 
 // applyRouteFacts finishes the inventory with what only this route knows:
-// models whose facts could not be read (WARN, never silent), local weights on
+// models the vendor has retired (marked, one INFO line), models whose facts
+// could not be read (WARN, never silent), local weights on
 // the signed-in relay (advisory note), and on the local route the context
 // the daemon runs each model with, which is what Gormlin budgets against.
 func (a *Adapter) applyRouteFacts(models []seam.ProviderModel, observed *showObservations) {
 	observed.mu.Lock()
 	defer observed.mu.Unlock()
+	retired := make([]string, 0, len(observed.retired))
+	for index := range observed.retired {
+		models[index].UnavailableReason = RetiredModelNote
+		if len(retired) < showFailureLogLimit {
+			retired = append(retired, models[index].ID)
+		}
+	}
+	if len(observed.retired) > 0 {
+		sort.Strings(retired)
+		a.log.Info("ollama retired models not offered", "receipt", true, "route_type", a.routeType(), "endpoint_host", a.host(),
+			"retired_models", len(observed.retired), "logged_models", len(retired), "model_ids", retired, "cause", "http_status_410")
+	}
 	logged := 0
 	for index, cause := range observed.failures {
 		if logged == showFailureLogLimit {

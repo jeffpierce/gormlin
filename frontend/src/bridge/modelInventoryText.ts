@@ -79,6 +79,7 @@ const modelNotes: Readonly<Record<string, string>> = {
   'ollama: remote_model_prohibited_on_local_route': 'Cloud model · choose cloud connection',
   'ollama: local_model_unavailable_on_cloud_relay': 'Local model · choose local connection',
   'ollama: chat_completion_unsupported': 'Chat not advertised',
+  'ollama: model_retired': 'Retired by Ollama',
   'ollama: relay_cloud_disabled': 'Ollama cloud features are off on the local server · enable them in Ollama',
   'ollama: relay_cloud_status_unavailable': 'Local Ollama cloud status unreadable · check Ollama is running',
   'ollama: model_destination_mismatch': 'Served by a host other than Ollama cloud · not sent through this relay',
