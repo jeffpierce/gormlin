@@ -16,9 +16,15 @@ func (a *Adapter) DeliversToolResultImagesFor(req seam.DispatchRequest) bool {
 }
 
 // DeliversAssistantImagesFor: no assistant image is sent back as image input;
-// the encoder writes the shared text note in its place.
+// the encoder writes the shared text note in its place. The one exception is
+// decided per block by DeliversAssistantImage.
 func (*Adapter) DeliversAssistantImagesFor(seam.DispatchRequest) bool { return false }
 
-// DeliversAssistantImage: no generated image is read back for this route; each
-// one stays a reference for the note (request_generated_images.go).
-func (*Adapter) DeliversAssistantImage(seam.DispatchRequest, seam.ContentBlock) bool { return false }
+// DeliversAssistantImage: an image this exact chat model generated with the
+// hosted tool on this account goes back as the Responses image_generation_call
+// item, and only while the tool is offered (request_generated_images.go). The
+// host reads and budgets exactly those blocks; every other generated image
+// (Gemini, Codex, another account or model) stays a reference for the note.
+func (*Adapter) DeliversAssistantImage(req seam.DispatchRequest, block seam.ContentBlock) bool {
+	return imageGenerationOffer(req).offered && replayableGeneratedImage(req.Binding, block)
+}

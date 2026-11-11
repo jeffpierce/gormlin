@@ -43,6 +43,9 @@ type requestBuilder struct {
 	responses bool
 	binding   seam.BindingCoordinate
 	replay    reasoningReplay
+	// imageReplay: the hosted image tool is offered on this request, so an
+	// image this account generated replays as its image_generation_call item.
+	imageReplay bool
 }
 
 // encodeRequest also reports which saved reasoning parts it replayed or left
@@ -61,7 +64,7 @@ func encodeRequestWith(req seam.DispatchRequest, definitions func() []seam.ToolD
 		return nil, reasoningReplay{}, err
 	}
 	b := requestBuilder{calls: make(map[seam.OpaqueID]seam.ToolCall), answered: make(map[seam.OpaqueID]bool),
-		responses: responsesModel, binding: req.Binding}
+		responses: responsesModel, binding: req.Binding, imageReplay: !opts.Compat && imageGenerationOffer(req).offered}
 	if req.AgentDefinition != nil {
 		b.messages = append(b.messages, wireMessage{Role: "system", Content: provider.ComposeStandingAgentInstructions(req.AgentDefinition.EffectiveInstructions())})
 	}
@@ -239,9 +242,9 @@ func (b *requestBuilder) turn(role string, content seam.Content) error {
 			}
 		case seam.ContentBlockImage:
 			// Neither endpoint accepts images in assistant content: a model's
-			// own image is carried as a text note.
+			// own image replays as its hosted-tool item or as a text note.
 			if role != "user" {
-				b.assistantImage(block, &current)
+				b.assistantImage(role, block, &current, flush)
 				continue
 			}
 			url, err := imageDataURL(block)

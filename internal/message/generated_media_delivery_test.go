@@ -16,8 +16,9 @@ import (
 )
 
 // The host reads and budgets only the generated images the selected adapter
-// sends back as media. OpenAI sends none back: its own image, a Gemini image
-// and another account's image all stay references for the text note, so their
+// sends back as media. With OpenAI's hosted tool offered, this chat model's
+// own image is hydrated for its image_generation_call item; a Gemini image
+// and another account's image stay references for the text note, so their
 // objects are never read: even when missing they cannot refuse the turn or
 // use up the request image budget.
 func TestGeneratedImageHydrationFollowsTheAdapterPerBlock(t *testing.T) {
@@ -54,8 +55,8 @@ func TestGeneratedImageHydrationFollowsTheAdapterPerBlock(t *testing.T) {
 		t.Fatalf("a note-only image must never refuse the turn: %v", err)
 	}
 	blocks := hydrated.History.Entries[0].Response.Blocks
-	if len(blocks[0].Data) != 0 || len(blocks[1].Data) != 0 || len(blocks[2].Data) != 0 {
-		t.Fatalf("hydrated own=%d gemini=%d other-account=%d bytes; want none read",
+	if len(blocks[0].Data) == 0 || len(blocks[1].Data) != 0 || len(blocks[2].Data) != 0 {
+		t.Fatalf("hydrated own=%d gemini=%d other-account=%d bytes; want only the own image read",
 			len(blocks[0].Data), len(blocks[1].Data), len(blocks[2].Data))
 	}
 	if len(response.Blocks[0].Data) != 0 {

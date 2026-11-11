@@ -23,9 +23,9 @@ type reasoningReplay struct {
 	omitted       map[string]int // reason code -> parts
 	foreignFields map[string]int // differing binding coordinate -> parts
 	foreignModels map[string]int // source vendor model -> parts (bounded)
-	// imageNotes counts earlier model-produced images carried as text notes
-	// (request_generated_images.go).
-	imageNotes int
+	// images and imageNotes count earlier model-produced images replayed as
+	// image_generation_call items or sent as text notes (request_generated_images.go).
+	images, imageNotes int
 }
 
 const maxForeignModels = 8

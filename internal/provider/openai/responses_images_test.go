@@ -86,8 +86,8 @@ func TestGeneratedImageReplayFollowsOfferAndAccount(t *testing.T) {
 		}
 		req := seam.DispatchRequest{Binding: binding, History: history, RequestSettings: &seam.ModelRequestSettings{ImageGeneration: optIn},
 			Command: seam.SendCommand{Input: seam.TextContent("make it bluer"), Stream: true}}
-		if (&Adapter{}).DeliversAssistantImage(req, image) {
-			t.Fatalf("the host would read an image the encoder only notes, for %s/%s opt-in %v", account, binding.VendorModelID, optIn)
+		if (&Adapter{}).DeliversAssistantImage(req, image) != (optIn && account == "account" && binding.VendorModelID == "gpt-6-luna") {
+			t.Fatalf("host hydration and encoder replay disagree for %s/%s opt-in %v", account, binding.VendorModelID, optIn)
 		}
 		chat, _, err := encodeRequest(req, nil)
 		if err != nil {
@@ -100,13 +100,13 @@ func TestGeneratedImageReplayFollowsOfferAndAccount(t *testing.T) {
 		return string(raw)
 	}
 	on := encode(true, "account")
-	if !strings.Contains(on, `{"model":"gpt-image-2.6-sunburst","type":"image_generation"}`) {
-		t.Fatalf("opted-in request lost the hosted tool: %s", on)
+	if !strings.Contains(on, `"type":"image_generation_call"`) || !strings.Contains(on, `"id":"ig_1"`) ||
+		!strings.Contains(on, `"result":"cG5nIQ=="`) || !strings.Contains(on, `{"model":"gpt-image-2.6-sunburst","type":"image_generation"}`) {
+		t.Fatalf("opted-in replay lost the image call: %s", on)
 	}
-	// An earlier generated image is never sent back as an image_generation_call
-	// item: an organization with Zero Data Retention is answered HTTP 400 for
-	// it (2026-11-11) and no later message in the conversation is delivered.
-	for _, off := range []string{on, encode(false, "account"), encode(true, "other-account"), encode(true, "account", "gpt-5.5")} {
+	// Off for the account, another account, or another chat model on the same
+	// account (its reasoning item is not replayed, so neither is the call).
+	for _, off := range []string{encode(false, "account"), encode(true, "other-account"), encode(true, "account", "gpt-5.5")} {
 		if strings.Contains(off, "image_generation_call") || strings.Contains(off, "cG5nIQ==") || !strings.Contains(off, "[Gormlin: an image generated earlier") {
 			t.Fatalf("image replayed where it must be a note: %s", off)
 		}
@@ -150,5 +150,26 @@ func TestStoppedResponseSettlesStartedImageCalls(t *testing.T) {
 	}
 	if usage := obs.imageUsage(nil); usage == nil || !strings.Contains(string(usage.Facts), "image_generation_images:gpt-image-2.6-sunburst:low:1024x1024") {
 		t.Fatalf("the billed image must reach the usage facts: %+v", usage)
+	}
+}
+
+// The one rejection that makes the message authority send a request again
+// with the note: HTTP 400 unsupported_parameter on input for a request that
+// replayed a generated image (an organization with Zero Data Retention,
+// 2026-11-11). The same answer for a request that replayed none is not it.
+func TestGeneratedImageReplayRejectionIsNamedOnlyWhenAnImageWasReplayed(t *testing.T) {
+	refused := &HTTPError{Code: 400, ProviderCode: "unsupported_parameter", Param: "input", ReplayedImages: 1}
+	if !refused.GeneratedImageReplayRejected() {
+		t.Fatal("the Zero Data Retention answer to a replayed image is not recognised")
+	}
+	for _, other := range []*HTTPError{
+		{Code: 400, ProviderCode: "unsupported_parameter", Param: "input"},
+		{Code: 400, ProviderCode: "unsupported_parameter", Param: "tools", ReplayedImages: 1},
+		{Code: 400, ProviderCode: "invalid_request_error", Param: "input", ReplayedImages: 1},
+		{Code: 429, ProviderCode: "unsupported_parameter", Param: "input", ReplayedImages: 1},
+	} {
+		if other.GeneratedImageReplayRejected() {
+			t.Fatalf("%+v was taken for a replay rejection", *other)
+		}
 	}
 }

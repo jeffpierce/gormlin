@@ -56,6 +56,9 @@ type Catalog map[seam.OpaqueID]seam.BindingCoordinate
 // worker. Each accepted job owns its receipt/result writes; Cancel and
 // Diagnostic never call an adapter or the store directly.
 type Authority struct {
+	// imageReplayRefused holds the accounts whose provider refused an earlier
+	// generated image sent back as a replayed item (image_replay_rejection.go).
+	imageReplayRefused       sync.Map
 	workspaceRoot            string
 	live                     *liveControlOwner
 	runtime                  *providerruntime.Registry

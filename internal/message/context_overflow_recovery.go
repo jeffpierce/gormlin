@@ -62,6 +62,7 @@ func (a *Authority) dispatchRecoveringOverflow(ctx context.Context, job *dispatc
 	job.rejectedSummary = nil
 	first, firstErr := a.dispatchWithHTTPRetry(ctx, job, adapter, req, guard, wrapped)
 	first, guard, firstErr = a.recoverImageRejection(ctx, job, adapter, req, wrapped, guard, first, firstErr)
+	first, guard, firstErr = a.recoverImageReplayRejection(ctx, job, adapter, req, wrapped, guard, first, firstErr)
 	overflow, overflowed := seam.ContextOverflowOf(first.Failure, firstErr)
 	if !overflowed || job.policySuspended || ctx.Err() != nil {
 		return first, firstErr

@@ -142,7 +142,7 @@ func (a *Adapter) Dispatch(ctx context.Context, req seam.DispatchRequest, sink s
 		if emitErr == nil {
 			out.TerminalEventType = seam.StreamMessageFailed
 		}
-		httpErr := &HTTPError{Code: resp.StatusCode, ProviderCode: reportedField(category), Param: reportedField(parameter), Message: failure.Message}
+		httpErr := &HTTPError{Code: resp.StatusCode, ProviderCode: reportedField(category), Param: reportedField(parameter), Message: failure.Message, ReplayedImages: replay.images}
 		if category == "rate_limit_exceeded" || category == "insufficient_quota" || category == contextLengthExceeded {
 			typed := failure.typedFor(req)
 			typed.UnderlyingCause.ProviderStatus = strconv.Itoa(resp.StatusCode)

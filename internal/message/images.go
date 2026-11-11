@@ -39,6 +39,11 @@ func (a *Authority) hydrateImages(ctx context.Context, adapter seam.ProviderAdap
 	if providerRejected {
 		delivery.supported, basis = false, outcome.ImageBasisProvider
 	}
+	if _, refused := a.imageReplayRefused.Load(req.Binding.AccountID); refused {
+		// The provider refused this account's generated images as replayed items
+		// (image_replay_rejection.go): none is read, so each goes as the text note.
+		delivery.generated = func(seam.ContentBlock) bool { return false }
+	}
 	computerUsePlan, err := planComputerUseScreenshots(ctx, req, delivery)
 	if err != nil {
 		return req, imageReplayReport{}, err

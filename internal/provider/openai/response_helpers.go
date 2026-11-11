@@ -70,6 +70,19 @@ type HTTPError struct {
 	ProviderCode string
 	Param        string
 	Message      string
+	// ReplayedImages is how many earlier generated images the rejected request
+	// sent back as image_generation_call items.
+	ReplayedImages int
+}
+
+// GeneratedImageReplayRejected reports that OpenAI refused the input of a
+// request in which an earlier generated image was sent back as an
+// image_generation_call item. An organization with Zero Data Retention is
+// answered this way (HTTP 400 unsupported_parameter, param input: seen
+// 2026-11-11), and that item is the one part of the input that can be left
+// out, so the message authority sends the request again with the text note.
+func (e *HTTPError) GeneratedImageReplayRejected() bool {
+	return e.Code == 400 && e.ProviderCode == "unsupported_parameter" && e.Param == "input" && e.ReplayedImages > 0
 }
 
 func (e *HTTPError) Error() string {
