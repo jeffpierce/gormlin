@@ -20,6 +20,8 @@ typedef struct {
   int frame_width, frame_height;
   int crop_x, crop_y;
   const char *error;
+  // The measurements behind a crop_geometry failure, so the log states the cause.
+  char detail[384];
 } mac_image_t;
 
 mac_snapshot_t mac_snapshot(uintptr_t target, uint32_t owner_pid);

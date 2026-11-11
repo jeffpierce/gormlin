@@ -113,7 +113,9 @@ static NSString *roleOf(AXUIElementRef e) {
         @"AXCheckBox":@"checkbox", @"AXRadioButton":@"radio", @"AXPopUpButton":@"combobox",
         @"AXList":@"list", @"AXRow":@"row", @"AXMenu":@"menu", @"AXMenuItem":@"menuitem",
         @"AXTabGroup":@"tab", @"AXTabButton":@"tabitem", @"AXWindow":@"window", @"AXWebArea":@"document",
-        @"AXScrollArea":@"pane", @"AXOutline":@"tree", @"AXSlider":@"slider", @"AXLink":@"link"};
+        @"AXScrollArea":@"pane", @"AXOutline":@"tree", @"AXSlider":@"slider", @"AXLink":@"link",
+        @"AXStaticText":@"text", @"AXImage":@"image", @"AXGroup":@"group", @"AXTable":@"table",
+        @"AXCell":@"cell", @"AXHeading":@"heading", @"AXToolbar":@"toolbar"};
     return roles[role] ?: @"element";
 }
 
@@ -130,12 +132,22 @@ static NSDictionary *elementRecord(AXUIElementRef e, NSString *windowID, NSArray
     if ([actions containsObject:@"AXIncrement"] || [actions containsObject:@"AXDecrement"]) [patterns addObject:@"scroll"];
     Boolean settable = 0; AXUIElementIsAttributeSettable(e,kAXValueAttribute,&settable);
     if (settable) [patterns addObject:@"value"];
-    NSMutableDictionary *out = [@{@"id":elementID, @"parent_id":parent ?: @"", @"name":axString(e,kAXTitleAttribute),
+    // Text the app shows is in three attributes: a control's title, a description (a row or an
+    // unlabelled button), and the value (static text, which is how mail bodies and list cells
+    // arrive). The value was recorded only for editable fields, so an inbox came back as rows
+    // with no words in them (Jeff, 2026-11-10).
+    NSString *name=axString(e,kAXTitleAttribute); if(!name.length) name=axString(e,kAXDescriptionAttribute);
+    NSMutableDictionary *out = [@{@"id":elementID, @"parent_id":parent ?: @"", @"name":name,
         @"role":roleOf(e), @"automation_id":axString(e,kAXIdentifierAttribute), @"class_name":axString(e,kAXSubroleAttribute),
         @"patterns":patterns, @"bounds":@{@"x":@((int)floor(r.origin.x)), @"y":@((int)floor(r.origin.y)), @"width":@((int)ceil(r.size.width)), @"height":@((int)ceil(r.size.height))},
         @"enabled":@(axFlag(e,kAXEnabledAttribute,YES)), @"focused":@(axFlag(e,kAXFocusedAttribute,NO)),
         @"offscreen":((r.size.width<=0 || r.size.height<=0)?@YES:@NO), @"password":@(password)} mutableCopy];
-    if (!password && [patterns containsObject:@"value"]) { NSString *value=axString(e,kAXValueAttribute); if(value.length>CU_MAX_VALUE_CHARS){value=[value substringToIndex:CU_MAX_VALUE_CHARS];*truncated=YES;} out[@"value"]=value; out[@"read_only"]=settable?@NO:@YES; }
+    if (!password) {
+        id raw=axValue(e,kAXValueAttribute);
+        NSString *value=[raw isKindOfClass:NSString.class]?raw:([raw isKindOfClass:NSNumber.class]?[raw stringValue]:@"");
+        if(value.length>CU_MAX_VALUE_CHARS){value=[value substringToIndex:CU_MAX_VALUE_CHARS];*truncated=YES;}
+        if (settable || value.length) { out[@"value"]=value; out[@"read_only"]=settable?@NO:@YES; }
+    }
     return out;
 }
 

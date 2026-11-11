@@ -123,7 +123,11 @@ func captureMac(ctx context.Context, view uintptr, pid uint32, dispatch MainDisp
 	image := C.mac_capture_screenshotkit_window(before, 5500)
 	defer C.free(unsafe.Pointer(image.png))
 	if image.error != nil {
-		return Result{}, &Error{Code: "capture_failed", Stage: C.GoString(image.error)}
+		stage := C.GoString(image.error)
+		if detail := C.GoString(&image.detail[0]); detail != "" {
+			stage += " " + detail
+		}
+		return Result{}, &Error{Code: "capture_failed", Stage: stage}
 	}
 	if image.png_len == 0 || image.png_len > C.size_t(maxPNGBytes) {
 		return Result{}, &Error{Code: "capture_failed", Stage: "png_size"}
