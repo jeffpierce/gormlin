@@ -43,7 +43,7 @@ func runSingle(ctx context.Context, authority desktopAuthority, owner desktop.Ow
 	}
 
 	response.Screenshot = nil
-	output := toolOutput{Result: response, State: authority.Status(), Screenshot: screenshot}
+	output := toolOutput{Result: viewOf(request.Action, response), State: authority.Status(), Screenshot: screenshot}
 	// Observation failure is reported in the JSON result; it does not mean the
 	// state-changing action failed and must not encourage the model to repeat it.
 	isError := !response.OK

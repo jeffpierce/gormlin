@@ -58,17 +58,13 @@ func (s *Service) action(ctx context.Context, req Request) (Response, error) {
 			return s.ownWindowRefusal(req.Action, obs.Window.ID), nil
 		}
 		if req.ElementID != "" {
-			found := false
-			for _, e := range obs.Elements {
-				if e.ID == req.ElementID {
-					found = true
-					break
-				}
-			}
+			// The model names an element by its outline reference; the platform is given its own identifier.
+			id, found := observedElementID(obs.Elements, req.ElementID)
 			if !found {
 				s.mu.Unlock()
 				return refused("element_not_in_observation"), nil
 			}
+			req.ElementID = id
 		}
 		bounds := obs.Window.Bounds
 		req.ExpectedBounds = &bounds
