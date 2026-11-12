@@ -27,7 +27,7 @@ func ApplyContextBudget(m seam.ContextWindowMeasurement, snapshot seam.ContextBu
 		m.WindowChoice, m.WindowFullSource = "", ""
 		return m
 	}
-	if snapshot.Source !=seam.ContextBudgetCurrent && snapshot.Source != seam.ContextBudgetAccepted {
+	if snapshot.Source != seam.ContextBudgetCurrent && snapshot.Source != seam.ContextBudgetAccepted {
 		m.BudgetSource = seam.ContextBudgetUnavailable
 		m.BudgetReason = "budget_source_unrecognized"
 		m.ConfiguredWindowTokens = nil

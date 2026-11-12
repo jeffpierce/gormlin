@@ -212,22 +212,22 @@ type ContextWindowMeasurement struct {
 	// compaction runs before the vendor bills the whole request at its
 	// long-context rate. WindowLongContextOptIn: the account opted into the
 	// model's full limit, and long-context pricing applies past the tier.
-	WindowSource           string     `json:"window_source,omitempty"`
-	WindowSourceReason     string     `json:"window_source_reason,omitempty"`
-	WindowSourceVendor     string     `json:"window_source_vendor,omitempty"`
-	WindowSourceDerived    bool       `json:"window_source_derived,omitempty"`
-	WindowCapped           string     `json:"window_capped,omitempty"`
-	WindowModelLimitTokens *int64     `json:"window_model_limit_tokens,omitempty"`
-	WindowPriceTierTokens  *int64     `json:"window_price_tier_tokens,omitempty"`
-	WindowLongContextOptIn bool       `json:"window_long_context_opt_in,omitempty"`
+	WindowSource           string `json:"window_source,omitempty"`
+	WindowSourceReason     string `json:"window_source_reason,omitempty"`
+	WindowSourceVendor     string `json:"window_source_vendor,omitempty"`
+	WindowSourceDerived    bool   `json:"window_source_derived,omitempty"`
+	WindowCapped           string `json:"window_capped,omitempty"`
+	WindowModelLimitTokens *int64 `json:"window_model_limit_tokens,omitempty"`
+	WindowPriceTierTokens  *int64 `json:"window_price_tier_tokens,omitempty"`
+	WindowLongContextOptIn bool   `json:"window_long_context_opt_in,omitempty"`
 	// WindowChoice is the conversation's own choice ("", "price_line",
 	// "full"); WindowFullSource names what decided whether the full window is
 	// in force ("conversation", "account", or "none"). The control reads the
 	// price line from WindowPriceTierTokens (present when the model has one
 	// below its limit) and the model limit from WindowModelLimitTokens;
 	// WindowCapped is set while the price line is the window.
-	WindowChoice     string `json:"window_choice,omitempty"`
-	WindowFullSource string `json:"window_full_source,omitempty"`
+	WindowChoice           string     `json:"window_choice,omitempty"`
+	WindowFullSource       string     `json:"window_full_source,omitempty"`
 	BudgetSource           string     `json:"budget_source,omitempty"`
 	BudgetReason           string     `json:"budget_reason,omitempty"`
 	BudgetConfigRevision   string     `json:"budget_config_revision,omitempty"`
