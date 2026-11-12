@@ -7,6 +7,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/heartbeat"
 
 	"github.com/jeffpierce/gormlin/internal/bridge"
+	"github.com/jeffpierce/gormlin/internal/contextbudget"
 	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/dagcontrol"
 	"github.com/jeffpierce/gormlin/internal/goalruntime"
@@ -84,6 +85,9 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 	}
 	prices := newPricingHost(w.ctx, pricingInventory, w.log)
 	attachCompatRates(w.providers, prices)
+	// The window meter, keyframe and compaction read each model's price line
+	// from the same published pricing the cost estimates use.
+	contextbudget.SetPriceLineSource(prices, w.log)
 	valuator := usagevaluation.New(usageStore, prices, usagevaluation.DefaultComparisonTier)
 	usageStore.SetMoneyPolicyValuator(valuator.ValueCapturedAttempts)
 	goalHost.SetValuator(valuator)

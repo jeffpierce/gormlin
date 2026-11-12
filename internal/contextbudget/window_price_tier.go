@@ -2,27 +2,21 @@ package contextbudget
 
 import "github.com/jeffpierce/gormlin/internal/seam"
 
-// Jeff's ruling (2026-10-21 14:25): on a vendor's own API route, a model
-// whose pricing bills the WHOLE request at a long-context rate once input
-// passes a documented tier (OpenAI: 272K input tokens) compacts under that
-// tier by default. The account's explicit opt-in (FullInputWindow) restores
-// the model's full limit, and the measurement then says long-context pricing
-// applies past the tier. Only model-fact windows are capped: a configured or
-// default window is the operator's or Gormlin's own number, and the general
-// context-window setting keeps its meaning through LimitWindow.
+// Jeff's ruling (2026-10-21 14:25), extended to every vendor: on a route that
+// bills per token, a model whose pricing bills the WHOLE request at a higher
+// rate once input passes a published price line (OpenAI: 272K; Anthropic
+// Haiku 5.5: 100K) compacts under that line by default. A full-window choice,
+// the conversation's own or else the account's, restores the model's full
+// limit, and the measurement then says the higher rate applies past the line.
+// Only model-fact windows are capped: a configured or default window is the
+// operator's or Gormlin's own number, and the general context-window setting
+// keeps its meaning through LimitWindow. The line itself is published pricing
+// (price_line_source.go), never a local table.
 
-// priceTier is the documented long-context price tier for the exact model on
-// the vendor's own route, or zero when the docs state none.
+// priceTier is the price line for the exact model on the route, or zero.
 func priceTier(in WindowInput) (int64, string) {
-	table, ok := documentedTables[in.RouteTypeID]
-	if !ok || in.VendorModelID == "" {
-		return 0, ""
-	}
-	limit, found := table.lookup(in.VendorModelID)
-	if !found || limit.PriceTierInputTokens <= 0 {
-		return 0, ""
-	}
-	return limit.PriceTierInputTokens, limit.PriceTierDocURL
+	line := lookupPriceLine(in.RouteTypeID, in.VendorModelID)
+	return line.Tokens, line.SourceURL
 }
 
 // capForPriceTier is the one decision both resolution and re-projection use.

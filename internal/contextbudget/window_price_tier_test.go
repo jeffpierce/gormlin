@@ -10,6 +10,7 @@ import (
 // Jeff's 2026-10-21 ruling is a shared contract: the meter, keyframe and
 // compaction all read this cap, and the opt-in in force re-decides it.
 func TestLongContextPriceTierCapFollowsTheOptInInForce(t *testing.T) {
+	installPriceLines(t, fakePriceLines{snapshot: true})
 	in := WindowInput{RouteTypeID: providerconfig.RouteTypeOpenAIAPIHTTP, VendorModelID: "gpt-6-luna"}
 	var m seam.ContextWindowMeasurement
 	ResolveWindow(in).Apply(&m)

@@ -10,6 +10,7 @@ import (
 // The meter, keyframe and proactive compaction share this order; there is
 // always a window, so compaction is never disabled for want of a limit.
 func TestResolveWindowOrderAlwaysYieldsAWindow(t *testing.T) {
+	installPriceLines(t, fakePriceLines{snapshot: true})
 	configured := int64(500_000)
 	openai := providerconfig.RouteTypeOpenAIAPIHTTP
 	cases := []struct {
