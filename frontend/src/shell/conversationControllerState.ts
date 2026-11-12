@@ -42,6 +42,8 @@ export interface ConversationController {
   readonly modelChoiceEffortSource: ConversationModelChoice['effort_source'];
   readonly modelChoiceInheritedEffort: string;
   readonly modelChoiceInheritedSource: 'agent' | 'admin';
+  /** The conversation's own window choice: '' (not chosen), 'price_line' or 'full'. */
+  readonly modelChoiceWindow: string;
   readonly modelChoiceProjectionInvalid: boolean;
   readonly modelChoiceRevision: number;
   readonly modelChoiceInitialized: boolean;
@@ -65,7 +67,7 @@ export function newController(coordinate: ConversationCoordinate, attachment: Co
     messages: [], notices: [], draft: '', images: [], operations: [], localOperations: [],
     dispatches: [], selectedRouteModel: null,
     modelChoiceSource: 'none', modelChoiceEffort: '',
-    modelChoiceEffortOverride: '', modelChoiceEffortSource: 'admin', modelChoiceInheritedEffort: '', modelChoiceInheritedSource: 'admin', modelChoiceProjectionInvalid: false,
+    modelChoiceEffortOverride: '', modelChoiceEffortSource: 'admin', modelChoiceInheritedEffort: '', modelChoiceInheritedSource: 'admin', modelChoiceWindow: '', modelChoiceProjectionInvalid: false,
     modelChoiceRevision: 0, modelChoiceInitialized: false, modelChoiceEpoch: 0,
     stale: null, unread: 0, signal: null, muted: false, presentationRevision: 0, liveOperations: [], hydrated: false };
 }
@@ -222,6 +224,7 @@ export function sameModelChoiceObservation(a: ConversationController, b: Convers
     && a.modelChoiceSource === b.modelChoiceSource && a.modelChoiceRevision === b.modelChoiceRevision
     && a.modelChoiceEffort === b.modelChoiceEffort && a.modelChoiceEffortOverride === b.modelChoiceEffortOverride
     && a.modelChoiceEffortSource === b.modelChoiceEffortSource
+    && a.modelChoiceWindow === b.modelChoiceWindow
     && a.modelChoiceInheritedEffort === b.modelChoiceInheritedEffort && a.modelChoiceInheritedSource === b.modelChoiceInheritedSource;
 }
 
@@ -233,6 +236,6 @@ export function observedModelChoice(item: ConversationController, choice: Conver
   return { ...item, selectedRouteModel: choice.route_model, modelChoiceSource: choice.source,
     modelChoiceEffort: choice.effort, modelChoiceEffortOverride: choice.effort_override,
     modelChoiceEffortSource: choice.effort_source, modelChoiceInheritedEffort: choice.inherited_effort,
-    modelChoiceInheritedSource: choice.inherited_effort_source === 'agent' ? 'agent' : 'admin', modelChoiceRevision: choice.revision,
+    modelChoiceInheritedSource: choice.inherited_effort_source === 'agent' ? 'agent' : 'admin', modelChoiceRevision: choice.revision, modelChoiceWindow: choice.window_choice,
     modelChoiceInitialized: true, modelChoiceProjectionInvalid: false };
 }

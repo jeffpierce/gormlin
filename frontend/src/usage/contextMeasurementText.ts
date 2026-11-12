@@ -74,16 +74,23 @@ function windowCause(measurement: ContextWindowMeasurement): string {
   return windowCauses[reason] ?? `the model’s limit couldn’t be read (${reason.replace(/_/g, ' ')})`;
 }
 
-/** The long-context price-tier cap (default) or the account's opt-in past it, in plain words. */
+/** Whose choice is in force: this conversation's own, or the account setting it follows. */
+const conversationChose = (measurement: ContextWindowMeasurement): boolean =>
+  measurement.window_choice === 'price_line' || measurement.window_choice === 'full' || measurement.window_full_source === 'conversation';
+const windowChangeText = (measurement: ContextWindowMeasurement): string => conversationChose(measurement)
+  ? 'Chosen for this conversation; change it under Context window above.'
+  : 'Following this account’s setting; change it for this conversation under Context window above, or for the account in Admin → Providers.';
+
+/** The long-context price-tier cap (default) or the full window past it, in plain words. */
 function priceTierText(measurement: ContextWindowMeasurement): string {
   const limit = measurement.window_model_limit_tokens, tier = measurement.window_price_tier_tokens;
   if (limit === undefined || tier === undefined) return '';
   const vendor = measurement.window_source_vendor ?? 'the provider';
   if (measurement.window_capped === 'long_context_pricing_tier') {
-    return `Window capped at ${tier.toLocaleString()} tokens to stay under ${vendor}’s long-context price tier (model limit ${limit.toLocaleString()}). Change this in Admin → Providers.`;
+    return `Window capped at ${tier.toLocaleString()} tokens to stay under ${vendor}’s long-context price tier (model limit ${limit.toLocaleString()}). ${windowChangeText(measurement)}`;
   }
   return measurement.window_long_context_opt_in
-    ? `This account uses the model’s full ${limit.toLocaleString()}-token window; past ${tier.toLocaleString()} input tokens ${vendor} bills the whole request at its long-context rate. Change this in Admin → Providers.`
+    ? `${conversationChose(measurement) ? 'This conversation' : 'This account'} uses the model’s full ${limit.toLocaleString()}-token window; past ${tier.toLocaleString()} input tokens ${vendor} bills the whole request at its long-context rate. ${windowChangeText(measurement)}`
     : '';
 }
 
@@ -148,7 +155,7 @@ export function contextWindowNotice(measurement: ContextWindowMeasurement): { re
   }
   const tier = measurement.window_price_tier_tokens;
   if (measurement.window_long_context_opt_in && tier !== undefined && measurement.input_tokens !== null && measurement.input_tokens > tier) {
-    return { key: `long-context:${tier}`, text: `${model} is past ${tier.toLocaleString()} input tokens: ${measurement.window_source_vendor ?? 'the provider'} bills these requests at its long-context rate. Change this in Admin → Providers.` };
+    return { key: `long-context:${tier}`, text: `${model} is past ${tier.toLocaleString()} input tokens: ${measurement.window_source_vendor ?? 'the provider'} bills these requests at its long-context rate. Change this under Context window in Token usage.` };
   }
   return undefined;
 }

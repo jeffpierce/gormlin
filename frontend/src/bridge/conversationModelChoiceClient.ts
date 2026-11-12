@@ -35,6 +35,10 @@ export function conversationModelChoiceRequests(request: Request) {
     async conversationModelEffortSet(scope: ConversationModelChoiceScope, effort: string): Promise<ConversationModelChoice> {
       return choice(await call('command', { action: 'set_effort', command_id: crypto.randomUUID(), ...scope, effort }));
     },
+    /** An empty choice returns the conversation to "not chosen" (the account setting applies). */
+    async conversationModelWindowSet(scope: ConversationModelChoiceScope, windowChoice: '' | 'price_line' | 'full'): Promise<ConversationModelChoice> {
+      return choice(await call('command', { action: 'set_window', command_id: crypto.randomUUID(), ...scope, ...(windowChoice === '' ? {} : { window_choice: windowChoice }) }));
+    },
     async conversationModelDefaultRead(): Promise<ConversationModelDefault> {
       return selected(await call('query', { action: 'read_default' }));
     },

@@ -56,6 +56,9 @@ import { QuickActions } from './QuickActions';
 import { HelpView } from '../help/HelpView';
 import { useQuickActions } from './useQuickActions';
 import { useShellContextMenu } from './useShellContextMenu';
+import { ContextWindowChoice } from '../usage/ContextWindowChoice';
+import { windowChoiceAnnouncement, windowChoiceOptions } from '../usage/contextWindowChoiceText';
+import { useWindowChoiceMutation } from './useWindowChoiceMutation';
 import { sendAgain, type SendAgainActionRequest } from './messageActions';
 export function Layout() {
   const shell = useShellState();
@@ -92,6 +95,10 @@ export function Layout() {
   const contextPanel = useContextStatusPanel({ client: host.client, conversation: host.active,
     onSendIntent: (text) => host.send(text, false), onOpenConversation: host.resume,
     nativeToolRefresh: <NativeCatalogRefresh client={host.client} ready={host.activeReady} selectedRouteModel={effectiveRouteChoice} operations={host.operations} /> });
+  const windowMeasurement = usage.ambientTodayReply?.context_window;
+  const windowMeasurementHere = windowMeasurement?.conversation_id === undefined || windowMeasurement.conversation_id === host.activeId ? windowMeasurement : undefined;
+  const windowMutation = useWindowChoiceMutation(host.setConversationWindow, host.activeId ?? '',
+    (value) => windowChoiceAnnouncement(value, windowChoiceOptions(windowMeasurementHere) ?? []), announce);
   const driving = useBrowserDriving(browser.state.input_owner, browser, () => announce('assertive', 'Agent stopped'));
   const responsive = useShellMode({ announce: (message) => announce('polite', message) });
   const compact = responsive.mode === 'compact';
@@ -213,7 +220,8 @@ export function Layout() {
       <AskUserDialog client={host.client} enabled={Boolean(host.ready)} />
       <WebMCPConsentDialog />
       <QuickActions open={quickActionsOpen} onClose={() => setQuickActionsOpen(false)} actions={quickActions} />
-      {usage.modalProps ? <UsageDiagnosticModal {...usage.modalProps} conversationTitles={conversationTitles} density={density} contextTools={contextPanel} /> : null}
+      {usage.modalProps ? <UsageDiagnosticModal {...usage.modalProps} conversationTitles={conversationTitles} density={density} contextTools={<><ContextWindowChoice measurement={windowMeasurementHere} choice={host.modelChoiceWindow}
+        busy={windowMutation.busy} disabled={!host.ready || host.active?.attachment == null} error={windowMutation.error} onChange={windowMutation.apply} />{contextPanel}</>} /> : null}
       {repository.dialog}
       <Titlebar key="titlebar" />
       <RendererRecoveryNotice client={host.client} />

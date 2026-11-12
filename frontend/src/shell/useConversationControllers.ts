@@ -163,7 +163,7 @@ export function useConversationControllers(options: UseConversationControllersOp
     await run;
   }, [client, current, mutate, write]);
   const setDraft = useCallback((draft: string) => { if (activeID.current !== null) mutate(activeID.current, (item) => ({ ...item, draft })); }, [mutate]);
-  const { selectRouteModel, setConversationEffort } = useConversationModelChoiceMutations(client, current, activeID, mutate, announceRef, () => createRef.current());
+  const { selectRouteModel, setConversationEffort, setConversationWindow } = useConversationModelChoiceMutations(client, current, activeID, mutate, announceRef, () => createRef.current());
   const refreshTranscript = useCallback(async (requestedID?: string) => {
     const refreshID = requestedID ?? activeID.current;
     if (refreshID !== null && refreshID !== undefined) { const id = refreshID;
@@ -218,6 +218,6 @@ export function useConversationControllers(options: UseConversationControllersOp
     modelChoiceEffortSource: active?.modelChoiceEffortSource ?? 'admin',
     modelChoiceInheritedEffort: active?.modelChoiceInheritedEffort ?? '',
     modelChoiceInheritedSource: active?.modelChoiceInheritedSource ?? 'admin',
-    modelChoiceRevision: active?.modelChoiceRevision ?? 0, selectRouteModel, setConversationEffort,
+    modelChoiceRevision: active?.modelChoiceRevision ?? 0, modelChoiceWindow: active?.modelChoiceWindow ?? '', selectRouteModel, setConversationEffort, setConversationWindow,
     operations: activeOperations, counts, refreshTranscript };
 }
