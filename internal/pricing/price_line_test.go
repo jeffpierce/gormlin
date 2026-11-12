@@ -14,10 +14,8 @@ type haikuInventory struct{}
 
 func (haikuInventory) ExactPricingIdentities(context.Context, string) ([]seam.PricingModelIdentity, error) {
 	return []seam.PricingModelIdentity{
-		{VendorID: "anthropic", VendorModelID: "claude-haiku-5-5", DisplayName: "Claude Haiku 5.5", ObservationID: "obs-haiku",
-			DocumentationURL: "https://platform.claude.com/docs/en/about-claude/models/haiku-5-5"},
-		{VendorID: "anthropic", VendorModelID: "claude-sonnet-5-5", DisplayName: "Claude Sonnet 5.5", ObservationID: "obs-sonnet",
-			DocumentationURL: "https://platform.claude.com/docs/en/about-claude/models/sonnet-5-5"},
+		{VendorID: "anthropic", VendorModelID: "claude-haiku-5-5", DisplayName: "Claude Haiku 5.5", ObservationID: "obs-haiku"},
+		{VendorID: "anthropic", VendorModelID: "claude-sonnet-5-5", DisplayName: "Claude Sonnet 5.5", ObservationID: "obs-sonnet"},
 	}, nil
 }
 
