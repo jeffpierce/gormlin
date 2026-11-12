@@ -4,6 +4,7 @@ import type { PricingEstimate } from '../bridge/generated/pricing.gen';
 import type { UsageValuationReply } from '../bridge/generated/usage.gen';
 import type { UsageWindowValuation } from '../bridge/generated/usage.gen';
 import { unpricedSummary } from './usagePartialCounts';
+import { tokenCountLabel } from './usageTokenDisplay';
 import { componentQuantity } from '../pricing/componentQuantity';
 import { hasOllamaEstimate, OLLAMA_RATE_PROVENANCE } from './usageOllamaProvenance';
 
@@ -155,6 +156,8 @@ export function UsageValuationPanel({
                 <code>{item.attempt_id}</code> · {kindLabel(estimate?.kind ?? item.kind)} ·{' '}
                 {estimate ? amountLabel(estimate) : item.state}
               </summary>
+              {estimate?.context_above_threshold && estimate.context_threshold_tokens !== undefined
+                && <p>Over {tokenCountLabel(estimate.context_threshold_tokens)} input tokens: priced at the higher rate</p>}
               <dl>
                 <div><dt>State</dt><dd>{item.state}</dd></div>
                 {item.reason && <div><dt>Reason</dt><dd>{item.reason}</dd></div>}

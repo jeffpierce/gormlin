@@ -479,6 +479,8 @@ export interface UsageRecordedCost {
   readonly currency: string;
   readonly coverage: string;
   readonly at: string;
+  readonly context_band?: string;
+  readonly context_threshold_tokens?: number;
 }
 
 export interface UsageSessionBudget {
