@@ -20,6 +20,10 @@ type Priced struct {
 	Costs          CostSource
 	ConversationID seam.OpaqueID
 	Pending        PendingInput
+	// Windows resolves a candidate's window for this conversation. Candidates
+	// that would force compaction are dropped from the comparison (cost_window.go).
+	// Nil skips the check.
+	Windows WindowSource
 }
 
 // PickPriced is the one place a level becomes a member: Pick finds the member
@@ -33,5 +37,7 @@ func PickPriced(ctx context.Context, pool Pool, level int, effort string, images
 		return decision, err
 	}
 	candidates := CostCandidates(pool, level, images, noImage)
-	return ChooseByCost(pool, decision, p.Costs.Costs(ctx, p.ConversationID, pool, candidates, p.Pending)), nil
+	report := p.Costs.Costs(ctx, p.ConversationID, pool, candidates, p.Pending)
+	applyWindows(ctx, &report, p.Windows)
+	return ChooseByCost(pool, decision, report), nil
 }

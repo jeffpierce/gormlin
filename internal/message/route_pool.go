@@ -92,6 +92,7 @@ func (a *Authority) selectRouteForSend(ctx context.Context, cmd *seam.SendComman
 	priced := routing.Priced{ConversationID: cmd.ConversationID, Pending: routecost.PendingFromContent(cmd.Input)}
 	if costs, ok := a.routePools.(RouteCostSource); ok {
 		priced.Costs = costs
+		priced.Windows = a.candidateWindows(ctx, cmd, revision, settings, pool, log)
 	}
 	decision, err := routing.PickPriced(ctx, pool, verdict.Level, chatEffort, state.ImageCount, noImage, priced)
 	if err != nil {

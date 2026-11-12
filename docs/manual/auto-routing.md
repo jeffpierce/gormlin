@@ -82,6 +82,7 @@ Gormlin builds Auto's members from the account's own model list, using the built
 - When several vendors offer a model at one level (an aggregator, for instance), the vendor you ranked highest wins. Set the order in Admin > Route pools > Vendor preference. With nothing saved, it follows the direct accounts in the order you added them.
 - A level with no model borrows the nearest level's model (the lower one on a tie).
 - The decided level is a minimum. Gormlin prices the models at that level and above, counting what the conversation already has cached with each model, and runs the cheapest. A tie goes to the lower level. If no candidate can be priced, the model for the decided level itself runs.
+- Auto does not pick a model that would force the conversation to be compacted. Before comparing prices, Gormlin checks each candidate's window for this conversation (the same window the conversation would use when sent there, including your choice of the full window past a model's price line) against the size being priced. A model whose window cannot hold the conversation without compacting it is left out, even if it is cheaper; it still appears in the log with the reason. Models that stay in are priced at the true size. If every candidate would force compaction, the model for the decided level itself runs.
 - If the message has images, models that do not accept images are skipped first.
 
 The chosen model then goes through normal admission, so your account, payer and credentials are exactly what you selected. The model is fixed for the whole turn, including tool calls.
@@ -173,13 +174,14 @@ The cost part appears when Auto chose by price:
 | `min_level` | The decided level, used as the minimum. |
 | `member_level` | The level of the model that ran. |
 | `chosen_by` | `cache_cost`, or `level_member` when nothing could be priced. |
-| `candidates` | List of `model:level:warm|cold:cost_usd`. `warm` means that model served this conversation recently enough to still have the conversation cached. `unpriced` stands in for a cost that could not be computed. |
+| `candidates` | List of `model:level:warm|cold:cost_usd:window=W/usable=U`. `warm` means that model served this conversation recently enough to still have the conversation cached. `unpriced` stands in for a cost that could not be computed. `window` is that model's window for this conversation and `usable` the part of it Gormlin fills before it compacts. `:dropped=would_force_compaction` marks a candidate left out because the conversation is already bigger than its usable window; `window=unknown` means the window could not be resolved, and the candidate stays in. |
+| `dropped_would_force_compaction` | How many candidates were left out for that reason. |
 | `warm_cached` | For warm candidates, `model:cached/prefix` tokens: how much of the conversation prefix its cache holds. |
 | `prefix_tokens`, `prefix_source` | Size of the conversation so far and where that number came from (the usage log). |
 | `new_input_tokens` | Input added since the last request. |
 | `expected_output`, `expected_output_source` | Expected reply size, from the last reply in this conversation or the median of your last 20 requests on the account. |
 | `ttl` | Cache lifetime assumed for writes. |
-| `cost_why` | Only when nothing was priced: why. |
+| `cost_why` | Only when no candidate was chosen by price: why (`all_candidates_would_force_compaction` when every candidate was left out for its window). |
 
 ### Reading a receipt
 
@@ -196,7 +198,7 @@ These are the WARN-level lines the routing code writes. Each carries `receipt=tr
 - **`routing: pool unusable`** (WARN for DAG tasks, INFO for chat): the send or task was refused before any model was tried, such as a missing pool or an Auto with no member.
 - **`routing: vendor preference unreadable`**: your saved vendor order could not be read, so Auto uses the default order.
 
-Related INFO lines worth knowing: `routing: decision model status` (once whenever Tev1's readiness changes, with the Ollama version and digests), `routing: decision model loaded` (the first decision after a load, with the memory Ollama now holds), `routing: auto leaves out model` and `routing: auto level pick` (why a model was excluded or a vendor won a level), and `routing: candidate unpriced` (a model dropped from the price comparison).
+Related INFO lines worth knowing: `routing: decision model status` (once whenever Tev1's readiness changes, with the Ollama version and digests), `routing: decision model loaded` (the first decision after a load, with the memory Ollama now holds), `routing: auto leaves out model` and `routing: auto level pick` (why a model was excluded or a vendor won a level), `routing: candidate unpriced` (a model dropped from the price comparison), and `routing: candidate would force compaction` (a model dropped because its window is smaller than the conversation).
 
 ## Limits
 

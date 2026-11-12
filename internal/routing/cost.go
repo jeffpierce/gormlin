@@ -39,6 +39,14 @@ type CandidateCost struct {
 	// Unpriced is the typed cause (a missing rate is never guessed).
 	CostUSD  string
 	Unpriced string
+	// The window this candidate has for this conversation (cost_window.go):
+	// WindowChecked says a window check ran; WindowTokens is 0 and WindowUnknown
+	// names why when it could not be resolved. Dropped is why the candidate left
+	// the price comparison ("" when it is still in it).
+	WindowChecked               bool
+	WindowTokens, UsableTokens  int64
+	WindowSource, WindowUnknown string
+	Dropped                     string
 }
 
 // CostInputs are the facts every candidate's cost is computed from, each
@@ -112,7 +120,7 @@ func ChooseByCost(pool Pool, level Decision, report CostReport) Decision {
 	out.ChosenBy = ChosenByLevelMember
 	priced := make([]CandidateCost, 0, len(report.Candidates))
 	for _, c := range report.Candidates {
-		if c.CostUSD != "" {
+		if c.Dropped == "" && c.CostUSD != "" {
 			if _, ok := new(big.Rat).SetString(c.CostUSD); ok {
 				priced = append(priced, c)
 			}
@@ -120,7 +128,14 @@ func ChooseByCost(pool Pool, level Decision, report CostReport) Decision {
 	}
 	if len(priced) == 0 {
 		if out.Cost.Why == "" {
-			out.Cost.Why = "no_candidate_priced"
+			switch dropped := report.Dropped(); {
+			case dropped > 0 && dropped == len(report.Candidates):
+				out.Cost.Why = WhyAllWouldForceCompaction
+			case dropped > 0 && anyPriced(report):
+				out.Cost.Why = WhyAllPricedWouldForceCompaction
+			default:
+				out.Cost.Why = "no_candidate_priced"
+			}
 		}
 		return out
 	}
@@ -159,7 +174,17 @@ func (r CostReport) CandidatesText() string {
 		if cost == "" {
 			cost = "unpriced"
 		}
-		parts = append(parts, c.Model+":"+strconv.Itoa(c.Level)+":"+state+":"+cost)
+		parts = append(parts, c.Model+":"+strconv.Itoa(c.Level)+":"+state+":"+cost+c.windowText())
 	}
 	return "[" + strings.Join(parts, ",") + "]"
+}
+
+// anyPriced reports whether some candidate has a computable cost, dropped or not.
+func anyPriced(report CostReport) bool {
+	for _, c := range report.Candidates {
+		if _, ok := new(big.Rat).SetString(c.CostUSD); ok && c.CostUSD != "" {
+			return true
+		}
+	}
+	return false
 }

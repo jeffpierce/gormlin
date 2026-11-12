@@ -31,6 +31,9 @@ func costAttrs(pool Pool, d Decision) []any {
 	if len(warm) > 0 {
 		attrs = append(attrs, "warm_cached", "["+strings.Join(warm, ",")+"]")
 	}
+	if dropped := d.Cost.Dropped(); dropped > 0 || d.Cost.windowsChecked() {
+		attrs = append(attrs, "dropped_would_force_compaction", dropped)
+	}
 	if d.Cost.Why != "" {
 		attrs = append(attrs, "cost_why", d.Cost.Why)
 	}
@@ -45,6 +48,16 @@ func logCostDetail(ctx context.Context, log *slog.Logger, decisionPoint string, 
 		return
 	}
 	for _, c := range d.Cost.Candidates {
+		if c.Dropped != "" {
+			log.Info("routing: candidate would force compaction", "receipt", true, "effect", "left out of the cost comparison",
+				"decision_point", decisionPoint, "pool", pool.Name, "vendor_model_id", c.Model, "level", c.Level, "cause", c.Dropped,
+				"window_tokens", c.WindowTokens, "usable_tokens", c.UsableTokens, "window_source", c.WindowSource,
+				"size_tokens", d.Cost.Inputs.SizeTokens())
+		}
+		if c.WindowChecked && c.WindowTokens == 0 {
+			log.Info("routing: candidate window unknown", "receipt", true, "effect", "kept in the cost comparison",
+				"decision_point", decisionPoint, "pool", pool.Name, "vendor_model_id", c.Model, "level", c.Level, "cause", c.WindowUnknown)
+		}
 		if c.Unpriced != "" {
 			log.Info("routing: candidate unpriced", "receipt", true, "effect", "left out of the cost comparison",
 				"decision_point", decisionPoint, "pool", pool.Name, "vendor_model_id", c.Model, "level", c.Level, "cause", c.Unpriced)
@@ -52,7 +65,7 @@ func logCostDetail(ctx context.Context, log *slog.Logger, decisionPoint string, 
 		if log.Enabled(ctx, slog.LevelDebug) {
 			log.Debug("routing: cost candidate", "decision_point", decisionPoint, "pool", pool.Name, "vendor_model_id", c.Model,
 				"level", c.Level, "warm", c.Warm, "cache_ttl", c.TTL, "last_served_s", c.LastServedSeconds, "cached_tokens", c.CachedTokens, "cost_usd", c.CostUSD,
-				"unpriced", c.Unpriced)
+				"unpriced", c.Unpriced, "window_tokens", c.WindowTokens, "usable_tokens", c.UsableTokens, "window_source", c.WindowSource)
 		}
 	}
 }
