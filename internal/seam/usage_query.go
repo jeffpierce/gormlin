@@ -111,6 +111,10 @@ type UsageRecordedCost struct {
 	Currency string    `json:"currency"`
 	Coverage string    `json:"coverage"`
 	At       time.Time `json:"at"`
+	// ContextBand and ContextThresholdTokens are the input-size band the
+	// request was priced in; empty for models with no band.
+	ContextBand            string `json:"context_band,omitempty"`
+	ContextThresholdTokens *int64 `json:"context_threshold_tokens,omitempty"`
 }
 
 type UsageSummaryReply struct {

@@ -216,7 +216,10 @@ type PricingEstimate struct {
 	ContextBand            string `json:"context_band,omitempty"`
 	ContextThresholdTokens *int64 `json:"context_threshold_tokens,omitempty"`
 	ContextBandBasis       string `json:"context_band_basis,omitempty"`
-	RateSource             string `json:"rate_source,omitempty"`
+	// ContextAboveThreshold is true when the request's input tokens exceed
+	// ContextThresholdTokens, that is, it was priced in the higher band.
+	ContextAboveThreshold bool   `json:"context_above_threshold,omitempty"`
+	RateSource            string `json:"rate_source,omitempty"`
 }
 
 // PricingEstimateReader exposes retained immutable estimates for exact usage

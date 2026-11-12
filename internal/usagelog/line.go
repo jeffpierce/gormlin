@@ -98,4 +98,8 @@ type Cost struct {
 	Amount   string `json:"amount"`
 	Currency string `json:"currency"`
 	Coverage string `json:"coverage"`
+	// ContextBand and ContextThresholdTokens say which input-size price band
+	// the request paid. Omitted for models with no band.
+	ContextBand            string `json:"context_band,omitempty"`
+	ContextThresholdTokens *int64 `json:"context_threshold_tokens,omitempty"`
 }

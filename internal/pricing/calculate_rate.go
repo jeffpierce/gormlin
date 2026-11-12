@@ -108,6 +108,7 @@ func componentBand(component *seam.PricingComponent, band requestBand) {
 // onto the estimate so one glance at the receipt says how it was priced.
 func applyBandReceipt(result *seam.PricingEstimate, calc calculated) {
 	result.ContextBand = calc.band.name
+	result.ContextAboveThreshold = calc.band.above
 	if calc.band.threshold != nil {
 		v := *calc.band.threshold
 		result.ContextThresholdTokens = &v

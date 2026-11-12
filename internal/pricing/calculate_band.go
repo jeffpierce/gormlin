@@ -30,6 +30,8 @@ type requestBand struct {
 	name           string
 	threshold      *int64
 	documentedOnly bool
+	// above is true when the request's input is over threshold (the higher band).
+	above bool
 }
 
 // bandFor decides the request's band from the snapshot rows for the exact
@@ -62,11 +64,11 @@ func bandFor(request seam.PricingEstimateRequest, snapshot *seam.PricingSnapshot
 		if rate.ContextMinInclusive != nil && total < *rate.ContextMinInclusive {
 			continue
 		}
-		return requestBand{name: rate.ContextBand, threshold: rateThreshold(rate)}
+		return requestBand{name: rate.ContextBand, threshold: rateThreshold(rate), above: rate.ContextMinInclusive != nil}
 	}
 	switch {
 	case exceeded != nil:
-		return requestBand{name: bandLong, threshold: rateThreshold(exceeded)}
+		return requestBand{name: bandLong, threshold: rateThreshold(exceeded), above: true}
 	case unbounded:
 		return requestBand{name: bandNoThreshold}
 	case unbanded:
@@ -95,7 +97,7 @@ func documentedBand(request seam.PricingEstimateRequest) requestBand {
 	tier := limit.PriceTierInputTokens
 	band := requestBand{name: bandShort, threshold: &tier, documentedOnly: true}
 	if *request.Counters.InputTokens > tier {
-		band.name = bandLong
+		band.name, band.above = bandLong, true
 	}
 	return band
 }

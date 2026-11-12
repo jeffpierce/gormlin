@@ -116,7 +116,11 @@ func (e *Evaluator) valueOne(ctx context.Context, view seam.UsageAttemptView, pr
 			BillingLaneID: request.BillingLaneID, VendorID: request.VendorID, VendorModelID: request.VendorModelID,
 			ServiceTier: request.ServiceTier, ServiceTierBasis: request.ServiceTierBasis, Kind: request.Kind,
 			Amount: &amount, Currency: &currency, Coverage: rc.Coverage, Components: []seam.PricingComponent{}, MissingCategories: []string{},
-			CalculationVersion: "recorded", CalculatedAt: rc.At, RateSource: "recorded_usage_line"}
+			CalculationVersion: "recorded", CalculatedAt: rc.At, RateSource: "recorded_usage_line",
+			ContextBand: rc.ContextBand, ContextThresholdTokens: rc.ContextThresholdTokens}
+		if rc.ContextBand != "" {
+			item.Estimate.ContextBandBasis, item.Estimate.ContextAboveThreshold = recordedBand(rc, view.Counters.InputTokens)
+		}
 		return item, nil
 	}
 	if old, ok := prior[estimateKey{request.AttemptID, fingerprint, request.Kind}]; ok {
