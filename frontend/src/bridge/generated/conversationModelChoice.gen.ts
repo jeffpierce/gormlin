@@ -21,6 +21,7 @@ export interface ConversationModelChoiceRequest {
   readonly conversation_id?: string;
   readonly route_model?: RouteModelIntent;
   readonly effort?: string;
+  readonly window_choice?: string;
 }
 
 export interface ConversationModelDefault {
@@ -29,6 +30,6 @@ export interface ConversationModelDefault {
   readonly source: ModelDefaultSource;
 }
 
-export type ModelChoiceAction = 'read' | 'read_default' | 'set' | 'set_default' | 'set_effort';
+export type ModelChoiceAction = 'read' | 'read_default' | 'set' | 'set_default' | 'set_effort' | 'set_window';
 
 export type ModelDefaultSource = 'global_default' | 'none';

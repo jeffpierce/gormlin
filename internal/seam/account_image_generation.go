@@ -33,10 +33,10 @@ func (s GeneralSettings) ImageGenerationFor(accountID OpaqueID) bool {
 // the selected account once, at acceptance, beside the other accepted
 // settings: the full input window and hosted image generation. Redispatch and
 // recovery keep the captured values; a later Admin edit applies to new turns.
-func ApplyAccountRequestPolicies(settings *ModelRequestSettings, general GeneralSettings, accountID OpaqueID) {
+func ApplyAccountRequestPolicies(settings *ModelRequestSettings, general GeneralSettings, accountID OpaqueID, windowChoice string) {
 	if settings == nil {
 		return
 	}
-	ApplyAccountWindowPolicy(settings, general, accountID)
+	ApplyWindowPolicy(settings, general, accountID, windowChoice)
 	settings.ImageGeneration = general.ImageGenerationFor(accountID)
 }

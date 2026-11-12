@@ -32,7 +32,7 @@ func (s *Store) SetConversationModelEffort(ctx context.Context, cmd seam.SetConv
 	if err != nil {
 		return result, err
 	}
-	next := liveModelChoice{route: prior.route, effort: cmd.Effort, revision: prior.revision + 1}
+	next := liveModelChoice{route: prior.route, effort: cmd.Effort, window: prior.window, revision: prior.revision + 1}
 	if err = storeConversationChoice(ctx, cmd.ConversationID, next); err != nil {
 		return result, err
 	}
@@ -41,6 +41,7 @@ func (s *Store) SetConversationModelEffort(ctx context.Context, cmd seam.SetConv
 		result.RouteModel, result.Source = next.route, "saved"
 	}
 	result.ConversationID, result.Effort, result.EffortOverride, result.Revision = cmd.ConversationID, cmd.Effort, cmd.Effort, next.revision
+	result.WindowChoice = next.window
 	s.log.Info("conversation.model_choice.effort", "module", "conversation", "command_id", cmd.CommandID,
 		"conversation_id", cmd.ConversationID, "revision", result.Revision, "source", "chat", "inherits", cmd.Effort == "")
 	return result, nil

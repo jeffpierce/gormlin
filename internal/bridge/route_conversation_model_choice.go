@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 
@@ -11,6 +12,8 @@ import (
 )
 
 const SchemaConversationModelChoice = seam.SchemaConversationModelChoice
+
+var errWindowChoiceUnavailable = errors.New("conversation window choice store is unavailable")
 
 func init() {
 	for _, kind := range []Kind{KindQuery, KindCommand, KindReply} {
@@ -35,7 +38,7 @@ func (r *Router) routeConversationModelChoice(env Envelope, deps Deps, log *slog
 		return
 	}
 	read := request.Action == seam.ModelChoiceRead || request.Action == seam.ModelChoiceReadDef
-	write := request.Action == seam.ModelChoiceSet || request.Action == seam.ModelChoiceSetDefault || request.Action == seam.ModelChoiceSetEffort
+	write := request.Action == seam.ModelChoiceSet || request.Action == seam.ModelChoiceSetDefault || request.Action == seam.ModelChoiceSetEffort || request.Action == seam.ModelChoiceSetWindow
 	var route seam.RouteModelIntent
 	if request.RouteModel != nil {
 		route = *request.RouteModel
@@ -74,6 +77,21 @@ func (r *Router) routeConversationModelChoice(env Envelope, deps Deps, log *slog
 			_, setErr := store.SetConversationModelEffort(ctx, seam.SetConversationModelEffortCommand{CatalogActionOwner: owner,
 				AttachmentID:   request.AttachmentID,
 				ConversationID: request.ConversationID, Effort: request.Effort})
+			err = setErr
+			if err == nil {
+				var value seam.ConversationModelChoice
+				value, err = readEffectiveConversationChoice(ctx, deps, store, request.ConversationID, log)
+				reply.ModelChoice = &value
+			}
+		case seam.ModelChoiceSetWindow:
+			windows, hasWindows := deps.Conversations.(seam.ConversationWindowChoiceStore)
+			if !hasWindows {
+				err = errWindowChoiceUnavailable
+				break
+			}
+			_, setErr := windows.SetConversationWindowChoice(ctx, seam.SetConversationWindowChoiceCommand{CatalogActionOwner: owner,
+				AttachmentID:   request.AttachmentID,
+				ConversationID: request.ConversationID, WindowChoice: request.WindowChoice})
 			err = setErr
 			if err == nil {
 				var value seam.ConversationModelChoice

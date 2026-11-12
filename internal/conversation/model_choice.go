@@ -65,6 +65,7 @@ func readModelChoice(ctx context.Context, conversationID seam.OpaqueID, agentPre
 	}
 	if found {
 		out.Effort, out.EffortOverride, out.Revision = saved.effort, saved.effort, saved.revision
+		out.WindowChoice = saved.window
 		if saved.route != nil && saved.route.SelectionComplete() {
 			out.RouteModel, out.Source = saved.route, "saved"
 			return out, nil
@@ -107,6 +108,9 @@ func (s *Store) SetConversationModelChoice(ctx context.Context, cmd seam.SetConv
 	}
 	result = seam.ConversationModelChoice{ConversationID: cmd.ConversationID, RouteModel: routeModelIntentPointer(cmd.RouteModel),
 		Effort: effort, EffortOverride: effort, Revision: revision, Source: "saved"}
+	if saved, _, loadErr := loadConversationChoice(ctx, cmd.ConversationID); loadErr == nil {
+		result.WindowChoice = saved.window
+	}
 	s.logModelChoiceCommand(cmd.CommandID, modelChoiceConversationAction, cmd.Endpoint, cmd.ConversationID, cmd.RouteModel, result.Revision, false)
 	return result, nil
 }
@@ -143,7 +147,7 @@ func saveModelChoice(ctx context.Context, conversationID seam.OpaqueID, choice s
 	if err != nil {
 		return 0, err
 	}
-	next := liveModelChoice{route: routeModelIntentPointer(choice), effort: effort, revision: prior.revision + 1}
+	next := liveModelChoice{route: routeModelIntentPointer(choice), effort: effort, window: prior.window, revision: prior.revision + 1}
 	return next.revision, storeConversationChoice(ctx, conversationID, next)
 }
 

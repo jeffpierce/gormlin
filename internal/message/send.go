@@ -122,6 +122,18 @@ func (a *Authority) send(ctx context.Context, cmd seam.SendCommand, sink Sink, a
 				typedErr = &typed
 			}
 		}
+		windowChoice := ""
+		if typedErr == nil {
+			var endpoint seam.SurfaceEndpoint
+			if cmd.Origin != nil {
+				endpoint = cmd.Origin.Endpoint
+			}
+			var readErr error
+			if windowChoice, readErr = a.readWindowChoice(ctx, endpoint, cmd.ConversationID); readErr != nil {
+				typed := policyUnavailable(readErr)
+				typedErr = &typed
+			}
+		}
 		if typedErr != nil {
 			// Preserve the read failure; never send with a guessed lower tier.
 		} else {
@@ -133,7 +145,7 @@ func (a *Authority) send(ctx context.Context, cmd seam.SendCommand, sink Sink, a
 			}
 			if typedErr == nil {
 				qualifyThinkingPreference(requestSettings, binding, routeModel)
-				seam.ApplyAccountRequestPolicies(requestSettings, settings, binding.AccountID)
+				seam.ApplyAccountRequestPolicies(requestSettings, settings, binding.AccountID, windowChoice)
 			}
 		}
 	}

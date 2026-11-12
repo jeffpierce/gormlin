@@ -40,6 +40,27 @@ type ConversationModelChoice struct {
 	InheritedEffortSource ConversationEffortSource      `json:"inherited_effort_source"`
 	Revision              int64                         `json:"revision"`
 	Source                ConversationModelChoiceSource `json:"source"`
+	// WindowChoice is the conversation's own choice for a model with a price
+	// line: "" (not chosen, the account's switch is the starting value),
+	// "price_line" (compact before the line) or "full" (use the full window).
+	WindowChoice string `json:"window_choice"`
+}
+
+// SetConversationWindowChoiceCommand sets the conversation's window choice;
+// an empty WindowChoice returns it to not chosen.
+type SetConversationWindowChoiceCommand struct {
+	CatalogActionOwner
+	AttachmentID   OpaqueID `json:"attachment_id"`
+	ConversationID OpaqueID `json:"conversation_id"`
+	WindowChoice   string   `json:"window_choice"`
+}
+
+// ConversationWindowChoiceStore keeps the conversation's window choice on the
+// same fact line as its model choice, so it is restored, copied and pushed
+// the same way.
+type ConversationWindowChoiceStore interface {
+	ReadConversationWindowChoice(context.Context, SurfaceEndpoint, OpaqueID) (string, error)
+	SetConversationWindowChoice(context.Context, SetConversationWindowChoiceCommand) (ConversationModelChoice, error)
 }
 
 type SetConversationModelChoiceCommand struct {

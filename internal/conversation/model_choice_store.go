@@ -12,6 +12,7 @@ import (
 type modelChoiceFact struct {
 	Route    *seam.RouteModelIntent `json:"route,omitempty"`
 	Effort   string                 `json:"effort,omitempty"`
+	Window   string                 `json:"window,omitempty"`
 	Revision int64                  `json:"revision"`
 }
 
@@ -31,7 +32,7 @@ func loadConversationChoice(ctx context.Context, conversationID seam.OpaqueID) (
 	if err != nil || !found {
 		return liveModelChoice{}, false, err
 	}
-	choice := liveModelChoice{route: fact.Route, effort: fact.Effort, revision: fact.Revision}
+	choice := liveModelChoice{route: fact.Route, effort: fact.Effort, window: fact.Window, revision: fact.Revision}
 	live.mu.Lock()
 	live.choices[conversationID] = choice
 	live.mu.Unlock()
@@ -41,7 +42,7 @@ func loadConversationChoice(ctx context.Context, conversationID seam.OpaqueID) (
 // storeConversationChoice appends the fact line, then caches it.
 func storeConversationChoice(ctx context.Context, conversationID seam.OpaqueID, choice liveModelChoice) error {
 	err := appendConversationFact(ctx, string(conversationID), modelChoiceFactName,
-		modelChoiceFact{Route: choice.route, Effort: choice.effort, Revision: choice.revision})
+		modelChoiceFact{Route: choice.route, Effort: choice.effort, Window: choice.window, Revision: choice.revision})
 	if err != nil {
 		return err
 	}

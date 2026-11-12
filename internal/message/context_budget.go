@@ -87,7 +87,14 @@ func (a *Authority) readCurrentContextBudget(ctx context.Context, conversationID
 		}
 		return seam.ContextBudgetSnapshot{}, errContextBudgetSettings
 	}
-	seam.ApplyAccountWindowPolicy(settings, general, accountID)
+	windowChoice, err := a.readWindowChoice(ctx, seam.SurfaceEndpoint{}, conversationID)
+	if err != nil {
+		if ctx.Err() != nil {
+			return seam.ContextBudgetSnapshot{}, ctx.Err()
+		}
+		return seam.ContextBudgetSnapshot{}, errContextBudgetSettings
+	}
+	seam.ApplyWindowPolicy(settings, general, accountID, windowChoice)
 	if err := ctx.Err(); err != nil {
 		return seam.ContextBudgetSnapshot{}, err
 	}

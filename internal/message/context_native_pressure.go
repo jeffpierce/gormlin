@@ -117,6 +117,9 @@ func (a *Authority) logNativeContextPressure(job *dispatchJob, pressure nativeCo
 		"budget_config_revision", m.BudgetConfigRevision, "budget_operation_id", m.BudgetOperationID,
 		"budget_standing_agent_id", m.BudgetStandingAgentID,
 		"window_source", m.WindowSource, "window_source_reason", m.WindowSourceReason, "model_id", m.ModelID,
+		"window_capped", m.WindowCapped, "window_model_limit_tokens", observedCounterValue(m.WindowModelLimitTokens),
+		"window_price_tier_tokens", observedCounterValue(m.WindowPriceTierTokens), "window_long_context_opt_in", m.WindowLongContextOptIn,
+		"window_full_source", windowFullSource(m), "window_choice", m.WindowChoice,
 		"warn_at", pressure.policy.WarnAt, "hard_at", pressure.policy.HardAt, "covered_checkpoint_id", pressure.checkpoint)
 	a.warnContextWindow(job, m)
 }

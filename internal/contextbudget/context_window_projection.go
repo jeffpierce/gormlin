@@ -24,9 +24,10 @@ func ApplyContextBudget(m seam.ContextWindowMeasurement, snapshot seam.ContextBu
 		m.ConfiguredWindowTokens = nil
 		m.UsableTokens = nil
 		m.ReserveTokens = nil
+		m.WindowChoice, m.WindowFullSource = "", ""
 		return m
 	}
-	if snapshot.Source != seam.ContextBudgetCurrent && snapshot.Source != seam.ContextBudgetAccepted {
+	if snapshot.Source !=seam.ContextBudgetCurrent && snapshot.Source != seam.ContextBudgetAccepted {
 		m.BudgetSource = seam.ContextBudgetUnavailable
 		m.BudgetReason = "budget_source_unrecognized"
 		m.ConfiguredWindowTokens = nil
@@ -46,7 +47,10 @@ func ApplyContextBudget(m seam.ContextWindowMeasurement, snapshot seam.ContextBu
 		}
 		ResolveWindow(input).Apply(&m)
 	}
-	// A long-context price-tier cap follows the account opt-in in force too.
+	// A price-line cap follows the full-window answer in force too: the
+	// conversation's choice, else the account's switch.
+	m.WindowChoice = snapshot.RequestSettings.WindowChoice
+	m.WindowFullSource = snapshot.RequestSettings.FullInputWindowSource
 	ReapplyPriceTier(&m, snapshot.RequestSettings.FullInputWindow)
 	if m.WindowTokens == nil || *m.WindowTokens <= 0 {
 		// A window always resolves now; an unmeasured reading lacks usage.

@@ -36,6 +36,7 @@ type liveEndpoint struct {
 type liveModelChoice struct {
 	route    *seam.RouteModelIntent
 	effort   string
+	window   string // the conversation's window choice, "" when not chosen
 	revision int64
 }
 

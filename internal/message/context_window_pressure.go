@@ -91,6 +91,7 @@ func (a *Authority) logContextBudgetNotViable(job *dispatchJob, m seam.ContextWi
 		"input_tokens", observedCounterValue(m.InputTokens), "window_tokens", window,
 		"reserve_tokens", budget.ReplyReserveTokens, "usable_tokens", budget.UsableTokens,
 		"window_source", m.WindowSource, "window_source_reason", m.WindowSourceReason, "model_id", m.ModelID,
+		"window_full_source", windowFullSource(m), "window_choice", m.WindowChoice,
 		"automatic_summary", false, "reason", "context_budget_not_viable",
 		"detail", "automatic compaction is off for this request: the context policy leaves no usable budget")
 }

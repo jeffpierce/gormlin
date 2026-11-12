@@ -154,7 +154,7 @@ func (a *Authority) runDispatch(job *dispatchJob) {
 	settings := seam.CloneModelRequestSettings(op.requestSettings)
 	if settings == nil {
 		settings = seam.CaptureModelRequestSettings(op.generalSettings)
-		seam.ApplyAccountRequestPolicies(settings, op.generalSettings, binding.AccountID)
+		seam.ApplyAccountRequestPolicies(settings, op.generalSettings, binding.AccountID, "")
 	}
 	req := seam.DispatchRequest{Command: providerCommand, History: history, WorkingTurns: workingTurns,
 		GoalInstructions:      acceptedGoalInstructions(op.goalExecution),

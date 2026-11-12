@@ -312,6 +312,7 @@ export interface ConversationModelChoice {
   readonly inherited_effort_source: ConversationEffortSource;
   readonly revision: number;
   readonly source: ConversationModelChoiceSource;
+  readonly window_choice: string;
 }
 
 export type ConversationModelChoiceSource = 'saved' | 'agent_preference' | 'global_default' | 'none';
@@ -689,6 +690,8 @@ export interface ModelRequestSettings {
   readonly configured_effort?: string;
   readonly configured_effort_source?: string;
   readonly full_input_window?: boolean;
+  readonly window_choice?: string;
+  readonly full_input_window_source?: string;
   readonly image_generation?: boolean;
 }
 

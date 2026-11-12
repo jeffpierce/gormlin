@@ -16,7 +16,8 @@ const DefaultWindowTokens int64 = 200_000
 // WindowInput is everything the one resolution order may consult. Provider
 // is a positive limit the provider itself reported (route inventory or a
 // native turn), named by ProviderSource; MissingReason says why it is absent.
-// FullInputWindow is the account's opt-in past a long-context price tier.
+// FullInputWindow is the resolved choice (the conversation's, else the
+// account's) to use the full window past a price line (seam.ApplyWindowPolicy).
 type WindowInput struct {
 	RouteTypeID     string
 	VendorModelID   string

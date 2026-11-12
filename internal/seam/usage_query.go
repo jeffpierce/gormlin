@@ -220,6 +220,14 @@ type ContextWindowMeasurement struct {
 	WindowModelLimitTokens *int64     `json:"window_model_limit_tokens,omitempty"`
 	WindowPriceTierTokens  *int64     `json:"window_price_tier_tokens,omitempty"`
 	WindowLongContextOptIn bool       `json:"window_long_context_opt_in,omitempty"`
+	// WindowChoice is the conversation's own choice ("", "price_line",
+	// "full"); WindowFullSource names what decided whether the full window is
+	// in force ("conversation", "account", or "none"). The control reads the
+	// price line from WindowPriceTierTokens (present when the model has one
+	// below its limit) and the model limit from WindowModelLimitTokens;
+	// WindowCapped is set while the price line is the window.
+	WindowChoice     string `json:"window_choice,omitempty"`
+	WindowFullSource string `json:"window_full_source,omitempty"`
 	BudgetSource           string     `json:"budget_source,omitempty"`
 	BudgetReason           string     `json:"budget_reason,omitempty"`
 	BudgetConfigRevision   string     `json:"budget_config_revision,omitempty"`

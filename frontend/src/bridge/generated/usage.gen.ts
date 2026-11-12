@@ -93,6 +93,8 @@ export interface ContextWindowMeasurement {
   readonly window_model_limit_tokens?: number;
   readonly window_price_tier_tokens?: number;
   readonly window_long_context_opt_in?: boolean;
+  readonly window_choice?: string;
+  readonly window_full_source?: string;
   readonly budget_source?: string;
   readonly budget_reason?: string;
   readonly budget_config_revision?: string;

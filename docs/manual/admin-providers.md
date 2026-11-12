@@ -45,7 +45,7 @@ Opened, an account row shows these controls.
 
 **Account shortname.** Shows `default` or `custom`. **Edit shortname**, then **Save** or **Cancel**. Use at most 48 bytes with no control characters. Leave it blank to restore the provider and route default. This is the short name used for the account in the model menu.
 
-**Full input window** (OpenAI API accounts). A switch labelled `Use the full input window for <account>`. On: conversations run to the model's documented limit, and OpenAI bills the whole request at its long-context rate (2x input, 1.5x output) once input passes the tier. Off (the default): Gormlin compacts before input reaches OpenAI's long-context price tier.
+**Full input window** (OpenAI API accounts). A switch labelled `Use the full input window for <account>`. It is the starting value for conversations that have not chosen for themselves. On: those conversations run to the model's documented limit, and OpenAI bills the whole request at its long-context rate (2x input, 1.5x output) once input passes the price line. Off (the default): Gormlin compacts before input reaches the price line. A conversation can choose either way for itself, and its own choice always wins over this switch. Every model with a price line behaves this way, not only OpenAI's: the line is read from the vendor's published pricing page.
 
 **Image generation** (OpenAI API accounts). A switch labelled `Let models generate images on <account>`. On: GPT-5.4 and newer models on this account can use OpenAI's image generation tool (`gpt-image-2.6-sunburst`). Each image is billed separately, by the token ($30 per million image output tokens), and shows in the chat. Off (the default): models on this account are told image generation is off and point you here.
 

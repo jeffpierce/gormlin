@@ -25,10 +25,15 @@ type ModelRequestSettings struct {
 	// when that rule ran, so a receipt shows what was asked next to what was sent.
 	ConfiguredEffort       string `json:"configured_effort,omitempty"`
 	ConfiguredEffortSource string `json:"configured_effort_source,omitempty"`
-	// FullInputWindow is the selected account's opt-in to a model's full
-	// documented input window past its long-context price tier, captured at
-	// acceptance (ApplyAccountWindowPolicy). False keeps the tier cap.
-	FullInputWindow bool `json:"full_input_window,omitempty"`
+	// FullInputWindow says the model's full input window is used past its
+	// price line: the conversation's own choice when it has made one, else the
+	// selected account's switch, captured at acceptance (ApplyWindowPolicy).
+	// False keeps the price-line cap. WindowChoice is the conversation's own
+	// choice (WindowChoice*, empty when not chosen) and FullInputWindowSource
+	// names which rule set FullInputWindow (WindowSource*).
+	FullInputWindow       bool   `json:"full_input_window,omitempty"`
+	WindowChoice          string `json:"window_choice,omitempty"`
+	FullInputWindowSource string `json:"full_input_window_source,omitempty"`
 	// ImageGeneration is the selected account's opt-in to OpenAI hosted image
 	// generation, captured at acceptance (ApplyAccountRequestPolicies). False
 	// offers no image tool and tells the model the Admin path.

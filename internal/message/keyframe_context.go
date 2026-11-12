@@ -36,6 +36,7 @@ func (a *Authority) harnessKeyframe(ctx context.Context, now time.Time, history 
 		"window_capped", measurement.WindowCapped, "window_model_limit_tokens", observedCounterValue(measurement.WindowModelLimitTokens),
 		"window_price_tier_tokens", observedCounterValue(measurement.WindowPriceTierTokens),
 		"window_long_context_opt_in", measurement.WindowLongContextOptIn,
+		"window_full_source", windowFullSource(measurement), "window_choice", measurement.WindowChoice,
 		"budget_source", measurement.BudgetSource, "budget_reason", measurement.BudgetReason,
 		"budget_config_revision", measurement.BudgetConfigRevision, "budget_operation_id", measurement.BudgetOperationID,
 		"budget_standing_agent_id", measurement.BudgetStandingAgentID,

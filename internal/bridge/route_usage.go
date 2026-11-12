@@ -102,6 +102,8 @@ func (r *Router) routeUsageSummary(env Envelope, deps Deps, log *slog.Logger) {
 			"context_window_model_limit_tokens", usageTokensForLog(reply.ContextWindow.WindowModelLimitTokens),
 			"context_window_price_tier_tokens", usageTokensForLog(reply.ContextWindow.WindowPriceTierTokens),
 			"context_window_long_context_opt_in", reply.ContextWindow.WindowLongContextOptIn,
+			"context_window_choice", reply.ContextWindow.WindowChoice,
+			"context_window_full_source", reply.ContextWindow.WindowFullSource,
 			"context_budget_source", reply.ContextWindow.BudgetSource,
 			"context_budget_reason", reply.ContextWindow.BudgetReason,
 			"context_budget_config_revision", reply.ContextWindow.BudgetConfigRevision,

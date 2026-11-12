@@ -10,6 +10,7 @@ const (
 	ModelChoiceSet        ModelChoiceAction = "set"
 	ModelChoiceSetDefault ModelChoiceAction = "set_default"
 	ModelChoiceSetEffort  ModelChoiceAction = "set_effort"
+	ModelChoiceSetWindow  ModelChoiceAction = "set_window"
 )
 
 // ConversationModelChoiceRequest is the one request shape of the model-choice
@@ -22,6 +23,9 @@ type ConversationModelChoiceRequest struct {
 	ConversationID OpaqueID          `json:"conversation_id,omitempty"`
 	RouteModel     *RouteModelIntent `json:"route_model,omitempty"`
 	Effort         string            `json:"effort,omitempty"`
+	// WindowChoice is used by set_window: "price_line", "full", or omitted
+	// to return the conversation to not chosen.
+	WindowChoice string `json:"window_choice,omitempty"`
 }
 
 // ConversationModelChoiceReply carries exactly one of ModelChoice (conversation
