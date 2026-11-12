@@ -34,11 +34,12 @@ func SetPriceLineSource(source seam.PriceLineSource, log *slog.Logger) {
 	priceLines.Store(&priceLineHolder{source: source, log: log})
 }
 
-// routePricingVendor names the pricing vendor whose per-token API rates bill
-// requests on this route. Subscription, CLI, local and compatible-endpoint
-// routes are not billed per token from a published page, so they have none
-// and stay uncapped. This is the rule the OpenAI-only table lookup expressed
-// by keying on RT-OPENAI-API-HTTP, extended to the other vendors' API routes.
+// routePricingVendor names the pricing vendor whose published per-token rates
+// bill requests on this route. Ollama Cloud bills per token, on both its
+// direct and its local-relay route, whatever those route type names say.
+// Subscription, CLI, local-model and compatible-endpoint routes are not billed
+// per token from a published page, so they have none and stay uncapped. A
+// vendor named here gets a price line only when its published rows carry one.
 func routePricingVendor(routeTypeID string) string {
 	switch routeTypeID {
 	case providerconfig.RouteTypeOpenAIAPIHTTP:
@@ -47,6 +48,8 @@ func routePricingVendor(routeTypeID string) string {
 		return seam.PricingSourceAnthropic
 	case providerconfig.RouteTypeGeminiAPIGenerateContent:
 		return seam.PricingSourceGemini
+	case providerconfig.RouteTypeOllamaSubscriptionCloudHTTP, providerconfig.RouteTypeOllamaSubscriptionLocalRelay:
+		return seam.PricingSourceOllama
 	}
 	return ""
 }

@@ -50,7 +50,11 @@ func snapshotPriceLine(snapshot *seam.PricingSnapshot, vendor, model string) int
 	var line int64
 	for i := range snapshot.Rates {
 		r := &snapshot.Rates[i]
-		if r.VendorID != vendor || r.VendorModelID != model || r.ServiceTier != "standard" ||
+		named := r.VendorModelID == model
+		if vendor == "ollama" { // Ollama rows are matched to a model by their own rule
+			named = ollamaRateMatchesModel(r, model)
+		}
+		if r.VendorID != vendor || !named || r.ServiceTier != "standard" ||
 			r.Category != "input" || !r.Available || r.ContextBand == "" ||
 			r.ContextMinInclusive != nil || r.ContextMaxExclusive == nil || *r.ContextMaxExclusive < 2 {
 			continue
