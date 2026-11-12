@@ -107,7 +107,7 @@ func (e *Estimator) candidate(ctx context.Context, base seam.UsageAttemptView, p
 		c.LastServedSeconds = int64(ago.Seconds())
 		c.Warm = c.TTL != "" && ago < ttlDuration(c.TTL)
 	}
-	counters := seam.UsageCounters{InputTokens: i64(in.PrefixTokens + in.NewInputTokens), OutputTokens: i64(in.ExpectedOutput),
+	counters := seam.UsageCounters{InputTokens: i64(in.SizeTokens()), OutputTokens: i64(in.ExpectedOutput),
 		CacheReadTokens: i64(0), CacheWriteTokens: i64(0), CacheWrite5mTokens: i64(0), CacheWrite1hTokens: i64(0)}
 	switch {
 	case in.PrefixTokens == 0:

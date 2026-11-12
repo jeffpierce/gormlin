@@ -48,10 +48,30 @@ type CostInputs struct {
 	// reads and writes included); NewInputTokens what joins it uncached (that
 	// request's reply); ExpectedOutput the output expected for this request.
 	PrefixTokens, NewInputTokens, ExpectedOutput int64
+	// PendingTokens is the estimated size of the message being sent now, which
+	// joins the request as uncached input; PendingSource says how it was
+	// estimated (PendingInput.Source). The request's size is SizeTokens.
+	PendingTokens int64
+	PendingSource string
 	// PrefixSource, ExpectedOutputSource and WriteTTL say where each came
 	// from (WriteTTL is the lifetime a cold candidate's cache write is priced
 	// at: the conversation's last observed split, "" when none).
 	PrefixSource, ExpectedOutputSource, WriteTTL string
+}
+
+// SizeTokens is the whole input every candidate is quoted at: the prefix, the
+// reply that joins it and the message being sent. Pricing charges a higher
+// rate past a provider's size boundary, so this is what decides which rate.
+func (in CostInputs) SizeTokens() int64 {
+	return in.PrefixTokens + in.NewInputTokens + in.PendingTokens
+}
+
+// PendingInput is the estimated size of the message being priced, from the
+// caller that holds it (a chat send, or a task's prompt). Source says whose
+// estimate it is and what was counted.
+type PendingInput struct {
+	Tokens int64
+	Source string
 }
 
 // CostReport is what the cost choice compared. Why is set when no candidate

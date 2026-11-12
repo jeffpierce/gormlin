@@ -3,7 +3,9 @@
 // prompt cache state counted (Jeff 2026-11-05 21:19). Every input has one
 // authority: the prefix, reply and cache lifetimes come from the usage log,
 // the rates and arithmetic from pricing through usage valuation's request
-// rules (usagevaluation.Evaluator.Quote), and nothing is estimated from text.
+// rules (usagevaluation.Evaluator.Quote). The one estimate is the message being
+// sent, which the caller sizes with the compaction estimator (pending.go); the
+// request's size is the prefix, the reply that joins it and that message.
 // A candidate whose price cannot be computed is reported with its typed cause
 // and left out; a price is never guessed.
 package routecost
@@ -49,7 +51,7 @@ func New(usage UsageReader, quote Quoter) *Estimator {
 
 // Costs prices this message on each candidate member of pool. The pool is
 // Auto: one account, so one payer and one billing class for every candidate.
-func (e *Estimator) Costs(ctx context.Context, conversationID seam.OpaqueID, pool routing.Pool, candidates []int) routing.CostReport {
+func (e *Estimator) Costs(ctx context.Context, conversationID seam.OpaqueID, pool routing.Pool, candidates []int, pending routing.PendingInput) routing.CostReport {
 	report := routing.CostReport{Candidates: []routing.CandidateCost{}}
 	if len(candidates) == 0 {
 		report.Why = "no_member_at_or_above_level"
@@ -72,6 +74,7 @@ func (e *Estimator) Costs(ctx context.Context, conversationID seam.OpaqueID, poo
 	}
 	sample = completed(sample, account)
 	base, inputs := e.inputs(history, sample)
+	inputs.PendingTokens, inputs.PendingSource = pending.Tokens, pending.Source
 	report.Inputs = inputs
 	if base == nil {
 		report.Why = "no_usage_on_this_account"

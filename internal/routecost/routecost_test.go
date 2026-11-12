@@ -59,7 +59,7 @@ func TestCandidatesArePricedOnTheirCacheState(t *testing.T) {
 	q := fakeQuoter{asked: map[string]seam.UsageCounters{}}
 	e := New(usage, q)
 	e.now = func() time.Time { return served.Add(2 * time.Minute) }
-	report := e.Costs(context.Background(), "conv", autoPool("sonnet", "opus", "unpriced"), []int{0, 1, 2})
+	report := e.Costs(context.Background(), "conv", autoPool("sonnet", "opus", "unpriced"), []int{0, 1, 2}, routing.PendingInput{})
 	in := report.Inputs
 	if in.PrefixTokens != 36000 || in.NewInputTokens != 900 || in.ExpectedOutput != 900 || in.WriteTTL != "5m" || in.ExpectedOutputSource != "conversation_last_output" {
 		t.Fatalf("inputs = %+v", in)
@@ -75,11 +75,11 @@ func TestCandidatesArePricedOnTheirCacheState(t *testing.T) {
 		t.Fatalf("unpriced candidate = %+v", c)
 	}
 	e.now = func() time.Time { return served.Add(5*time.Minute + time.Second) }
-	if report = e.Costs(context.Background(), "conv", autoPool("sonnet", "opus"), []int{0, 1}); report.Candidates[1].Warm || *q.asked["opus"].CacheWrite5mTokens != 36000 {
+	if report = e.Costs(context.Background(), "conv", autoPool("sonnet", "opus"), []int{0, 1}, routing.PendingInput{}); report.Candidates[1].Warm || *q.asked["opus"].CacheWrite5mTokens != 36000 {
 		t.Fatalf("after 5m opus is cold: %+v", q.asked["opus"])
 	}
 	first := fakeUsage{account: []seam.UsageAttemptView{attempt("opus", served, 10, 300, 0), attempt("opus", served, 10, 100, 0), attempt("opus", served, 10, 200, 0)}}
-	report = New(first, q).Costs(context.Background(), "new-conv", autoPool("sonnet"), []int{0})
+	report = New(first, q).Costs(context.Background(), "new-conv", autoPool("sonnet"), []int{0}, routing.PendingInput{})
 	if in := report.Inputs; in.PrefixTokens != 0 || in.ExpectedOutput != 200 || in.ExpectedOutputSource != "account_median_of_3" || *q.asked["sonnet"].CacheWriteTokens != 0 {
 		t.Fatalf("first message inputs = %+v, counters %+v", in, q.asked["sonnet"])
 	}
@@ -96,7 +96,7 @@ func TestWarmReadsOnlyTheModelsOwnPrefix(t *testing.T) {
 	q := fakeQuoter{asked: map[string]seam.UsageCounters{}}
 	e := New(usage, q)
 	e.now = func() time.Time { return opusAt.Add(2 * time.Minute) }
-	report := e.Costs(context.Background(), "conv", autoPool("opus"), []int{0})
+	report := e.Costs(context.Background(), "conv", autoPool("opus"), []int{0}, routing.PendingInput{})
 	got, c := q.asked["opus"], report.Candidates[0]
 	if !c.Warm || c.CachedTokens != 36000 || *got.CacheReadTokens != 36000 || *got.CacheWriteTokens != 2000 ||
 		*got.CacheWrite5mTokens != 2000 || *got.InputTokens != 38300 {
@@ -108,11 +108,11 @@ func TestWarmReadsOnlyTheModelsOwnPrefix(t *testing.T) {
 	terra.Counters.CacheWrite5mTokens = nil
 	e = New(fakeUsage{conversation: []seam.UsageAttemptView{terra}}, q)
 	e.now = func() time.Time { return opusAt.Add(20 * time.Minute) }
-	if c = e.Costs(context.Background(), "conv", codex, []int{0}).Candidates[0]; !c.Warm || c.TTL != "30m" || *q.asked["gpt-6.1-terra"].CacheReadTokens != 20000 {
+	if c = e.Costs(context.Background(), "conv", codex, []int{0}, routing.PendingInput{}).Candidates[0]; !c.Warm || c.TTL != "30m" || *q.asked["gpt-6.1-terra"].CacheReadTokens != 20000 {
 		t.Fatalf("codex within 30m: %+v", c)
 	}
 	e.now = func() time.Time { return opusAt.Add(31 * time.Minute) }
-	c = e.Costs(context.Background(), "conv", codex, []int{0}).Candidates[0]
+	c = e.Costs(context.Background(), "conv", codex, []int{0}, routing.PendingInput{}).Candidates[0]
 	if cold := q.asked["gpt-6.1-terra"]; c.Warm || *cold.CacheWriteTokens != 20000 || cold.CacheWrite5mTokens != nil || cold.CacheWrite1hTokens != nil {
 		t.Fatalf("codex after 30m: %+v, counters %+v", c, cold)
 	}

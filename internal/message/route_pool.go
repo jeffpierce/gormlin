@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/routecost"
 	"github.com/jeffpierce/gormlin/internal/routing"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -23,9 +24,7 @@ type RoutePoolSource interface {
 // RouteCostSource prices one message on Auto's candidate members
 // (internal/routecost). A RoutePoolSource that also implements it makes Auto
 // pick the cheapest model at or above the decided level.
-type RouteCostSource interface {
-	Costs(ctx context.Context, conversationID seam.OpaqueID, pool routing.Pool, candidates []int) routing.CostReport
-}
+type RouteCostSource = routing.CostSource
 
 // poolStep is one fallback activation: member from could not run, so to took over.
 type poolStep struct {
@@ -90,13 +89,13 @@ func (a *Authority) selectRouteForSend(ctx context.Context, cmd *seam.SendComman
 		log.Info("routing: chat effort floor applied", "receipt", true, "decision_point", "route_choice", "pool_id", pool.ID,
 			"level", verdict.Level, "effort_judged", verdict.Effort, "effort", chatEffort, "rule", routing.ChatEffortFloorRule)
 	}
-	decision, err := routing.Pick(pool, verdict.Level, chatEffort, state.ImageCount, noImage)
+	priced := routing.Priced{ConversationID: cmd.ConversationID, Pending: routecost.PendingFromContent(cmd.Input)}
+	if costs, ok := a.routePools.(RouteCostSource); ok {
+		priced.Costs = costs
+	}
+	decision, err := routing.PickPriced(ctx, pool, verdict.Level, chatEffort, state.ImageCount, noImage, priced)
 	if err != nil {
 		return fail("route_pool_empty", "The selected route pool has no members.")
-	}
-	if costs, ok := a.routePools.(RouteCostSource); ok && pool.ID == routing.AutoPoolID {
-		candidates := routing.CostCandidates(pool, verdict.Level, state.ImageCount, noImage)
-		decision = routing.ChooseByCost(pool, decision, costs.Costs(ctx, cmd.ConversationID, pool, candidates))
 	}
 	routing.LogChoice(ctx, log, "route_choice", pool, decision, verdict, state, revision.String())
 	pick := &poolPick{pool: pool, decision: decision}

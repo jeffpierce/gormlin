@@ -19,7 +19,8 @@ func costAttrs(pool Pool, d Decision) []any {
 	in := d.Cost.Inputs
 	attrs := []any{"min_level", d.Level, "member_level", pool.Members[d.Chosen].LevelOf(), "chosen_by", d.ChosenBy,
 		"candidates", d.Cost.CandidatesText(), "prefix_tokens", in.PrefixTokens, "prefix_source", in.PrefixSource,
-		"new_input_tokens", in.NewInputTokens, "expected_output", in.ExpectedOutput,
+		"new_input_tokens", in.NewInputTokens, "pending_input_tokens", in.PendingTokens, "pending_source", in.PendingSource,
+		"size_tokens", in.SizeTokens(), "expected_output", in.ExpectedOutput,
 		"expected_output_source", in.ExpectedOutputSource, "ttl", in.WriteTTL}
 	var warm []string
 	for _, c := range d.Cost.Candidates {
