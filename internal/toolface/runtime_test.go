@@ -1,9 +1,7 @@
-// W-native; no quarry provenance.
-// reference only: gormlin-app internal/mcp/server/http.go @
-// db473fe6225d9a91db429be4e9971df576db17d7 had no rebind path and no readable
-// state, so there was nothing here to port.
+// Gormlin-native; nothing ported. The earlier implementation's MCP HTTP server
+// had no rebind path and no readable state, so there was nothing here to port.
 //
-// These rows are the lifecycle obligations palace-tool-face.v1.md states: a
+// These rows are the lifecycle obligations the face states: a
 // malformed address refused at configuration time, an enabled face reporting
 // the address it actually bound, a live edit rebinding with both addresses
 // reported and the old listener stopped, a failed rebind leaving the previous

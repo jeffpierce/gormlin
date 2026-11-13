@@ -1,11 +1,10 @@
 package palace
 
-// Provenance: ported from gormlin-app internal/palace/dense_candidates_test.go
-// at commit db473fe6225d9a91db429be4e9971df576db17d7 (2026-09-21). Same
-// header as recall_dense.go. Adaptation: the quarry drove an Engine directly
+// Provenance: ported from the earlier implementation (2026-09-21). Same
+// header as recall_dense.go. Adaptation: it drove an Engine directly
 // (e.Set, e.DenseCandidates); this drives the seam instead — a storeView
-// built from a hand-assembled snapshotData (the seam ruling 51 "fresh
-// embedded store" fixture, without requiring a live Ollama embedder), a
+// built from a hand-assembled snapshotData (a fresh embedded store fixture,
+// without requiring a live Ollama embedder), a
 // fixed VectorCohort, and an explicit stage-2 pool. The
 // access-stats-untouched assertion drops: recall_dense.go touches no
 // AccessCount field at all (there is no Engine to mutate), so there is

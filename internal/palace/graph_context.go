@@ -1,28 +1,26 @@
-// ported from gormlin-app internal/palace/graph_context.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation
 // ported 2026-09-21
 // seam adaptation: BuildGraphContext becomes a free function over one View
 // instead of an *Engine method taking e.mu.RLock; view.Memory/OutEdges/
 // InEdges replace the locked memories/outEdges/inEdges maps, and the View's
-// own borrowed []Edge slices replace *Edge pointer walks. The quarry's
+// own borrowed []Edge slices replace *Edge pointer walks. The earlier implementation's
 // semanticClaimAdjacency (citation_isolation.go, owned elsewhere per the
-// port manifest's ownership note under palace-similarity.v1.md/graph-query)
+// ownership note for similarity and graph-query)
 // is reimplemented locally as crosslinkSemanticEdges, scoped to this file
 // under a crosslink-only name so it never collides with that leaf's own
 // symbol when it lands. GraphContext and GraphEdge are declared here rather
-// than in types.go: the quarry has them in types.go, but that file is the
-// Store owner's (ruling 35's shared-file list) and this contract's manifest
-// row does not ask the Store owner to add them, so they are declared in the
+// than in types.go: the earlier code has them in types.go, but that file is one of the
+// Store owner's shared files, so they are declared in the
 // one file that produces them instead.
 // divergences: the 30-plus-seed cap, the edge dedup key, Truncated's exactness
-// and OmittedNodes' documented undercount at depth>=2 all port unchanged
-// (contradiction 5). ONE BEHAVIORAL DIVERGENCE FROM THE QUARRY (ruling 60,
-// prime, 2026-09-22): deterministic order per contract. The quarry rendered its
-// node map by `for id := range visited`, Go map order, while
-// palace-graph-query.v1.md requires "ascending memory ID at every step,
+// and OmittedNodes' documented undercount at depth>=2 all port unchanged.
+// ONE BEHAVIORAL DIVERGENCE FROM THE EARLIER IMPLEMENTATION (2026-09-22): deterministic order.
+// It rendered its node map by `for id := range visited`, Go map order,
+// while the graph-query rule is "ascending memory ID at every step,
 // including node rendering". The render pass below walks a sorted id slice and
 // publishes that order as GraphContext.NodeOrder, so the order the stage used is
 // observable state rather than an unobservable claim. graph_context_wire.go's
-// own ascending sort stays as the belt-and-braces the same ruling keeps.
+// own ascending sort stays as the belt-and-braces.
 package palace
 
 import (
@@ -54,7 +52,7 @@ type GraphContext struct {
 	OmittedNodes int
 	// NodeOrder is the ascending memory-id order the render pass actually
 	// walked, published so the order is observable and not merely asserted
-	// (ruling 60). It holds exactly the keys of Nodes, ascending. It is empty
+	// It holds exactly the keys of Nodes, ascending. It is empty
 	// when no node was rendered.
 	NodeOrder []int64
 }
@@ -88,8 +86,8 @@ func BuildGraphContext(ctx context.Context, view View, seedIDs []int64, depth in
 
 	visited := make(map[int64]bool)
 	// dropped tracks DISTINCT neighbour ids rejected below because the cap
-	// was already full when they were first encountered — see the quarry's
-	// original comment (preserved in intent): a map, not a counter, so the
+	// was already full when they were first encountered, as in the
+	// earlier implementation (preserved in intent): a map, not a counter, so the
 	// same node rejected from both an out-edge and an in-edge, or from two
 	// different current nodes, counts once.
 	dropped := make(map[int64]bool)
@@ -184,8 +182,8 @@ func BuildGraphContext(ctx context.Context, view View, seedIDs []int64, depth in
 		}
 	}
 
-	// RULING 60 — THE RENDER PASS IS ORDERED INSIDE THE STAGE. visited is a
-	// map, so the quarry's `for id := range visited` decided both the rendered
+	// THE RENDER PASS IS ORDERED INSIDE THE STAGE. visited is a
+	// map, so the earlier `for id := range visited` decided both the rendered
 	// summaries' order and, once the cap is reached, WHICH node the cap drops,
 	// from Go's randomised map order. Sorting here makes two builds over one
 	// Generation identical in both, which is what the contract's "ascending

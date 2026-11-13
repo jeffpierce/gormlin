@@ -1,16 +1,16 @@
-// ported from gormlin-app internal/mcp/server/tools_list.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation's MCP server.
 // ported 2026-09-21
-// seam adaptation: the served set is W's tools-contract registry, whose
+// seam adaptation: the served set is Gormlin's tools-contract registry, whose
 // Definitions() is ALREADY name-sorted and already carries the marshalled
-// InputSchema, so the quarry's registration-order walk over Tool.Name()/
+// InputSchema, so the earlier registration-order walk over Tool.Name()/
 // Description()/Schema() plus its dynamic tool source become one call; the
 // drop branch therefore fires on an InputSchema that is not valid JSON rather
 // than on a Schema() that will not marshal, which is the same defect one step
-// earlier in W's pipeline.
+// earlier in Gormlin's pipeline.
 // divergences: the served order is name-sorted, not
-// registration order, because tools-contract.v1.md owns that order in W and
+// registration order, because the tools registry owns that order here and
 // this face serves it verbatim; the ported test's order assertion is updated
-// to the contract's order and says so.
+// to that order and says so.
 package toolface
 
 import (
@@ -45,7 +45,7 @@ func (s *Server) ServedTools() []tools.ToolDefinition {
 
 // handleToolsList serves each exposed family's registered descriptor whole.
 //
-// Descriptions are served WHOLE, unmodified. This package's quarry
+// Descriptions are served WHOLE, unmodified. This package's earlier
 // predecessor trimmed every description to a 2000-byte budget on the
 // unverified claim that Claude Code truncates MCP tool descriptions at 2KB —
 // Ticket-125 found the trim unsupported and harmful (a real tool's served

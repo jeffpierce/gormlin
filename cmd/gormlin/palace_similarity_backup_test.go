@@ -1,6 +1,6 @@
 package main
 
-// palace_similarity_backup_test.go — W-native; no quarry provenance. Targeted
+// palace_similarity_backup_test.go — Gormlin-native; nothing ported. Targeted
 // regression cover for the two composition-root wirings this step added
 // (palace_similarity.go, palace_similarity_coverage.go, palace_backup.go) and for the
 // three traps they exist to avoid.

@@ -1,19 +1,17 @@
 package palace
 
 // crosslink_follow_projection.go — crosslink's SetProjection: the cross-database
-// read path follow answers from (contracts/catalog/palace-port-manifest.v1.md
-// row 301, split from crosslink_query.go at a type boundary for CLAUDE.md's
-// 300-line bound; that file's header governs this one).
+// read path follow answers from (split from crosslink_query.go at a type
+// boundary for the 300-line file limit; that file's header governs this one).
 //
-// W-native; no quarry provenance. The quarry has no projection seam at all: its
+// Gormlin-native; nothing ported. The earlier code has no projection seam: its
 // cross-edge reads happen inline under the DBManager lock, so there is nothing
 // here to port.
 //
-// palace-crosslink.v1.md "Query, follow and face" opens with the rule this file
-// exists for: "Crosslink is one of the two set-scoped projections, so its
-// cross-database read path implements `SetProjection` (ruling 3): `RebuildSet`
-// over the caller's ViewSet and `StampSet` reporting every Generation in it, with
-// `ProjectionFootprint.BuiltSet` naming that set."
+// The rule this file exists for: crosslink is one of the two set-scoped
+// projections, so its cross-database read path implements `SetProjection`:
+// `RebuildSet` over the caller's ViewSet and `StampSet` reporting every
+// Generation in it, with `ProjectionFootprint.BuiltSet` naming that set.
 //
 // What it retains is the load-bearing part, so it is stated exactly. It keeps the
 // cross ROWS (bounded by the crosslink capacity bound of 100,000) and one
@@ -27,7 +25,7 @@ package palace
 // citations' check unchanged: a member Generation can be current while a
 // crosslink write has advanced the crosslink revision, because a crosslink write
 // deliberately touches no per-database snapshot and moves no Generation digest
-// (rulings 6, 21, 43). fresh() therefore compares both, and a change in either is
+// fresh() therefore compares both, and a change in either is
 // a rebuild, never a stale-as-ready.
 
 import (
@@ -197,7 +195,7 @@ func (p *crosslinkFollowProjection) StampSet() ([]Generation, ProjectionState) {
 }
 
 // Footprint reports this projection's own accounting, with BuiltSet naming the
-// whole Generation set it built from — ruling 3.
+// whole Generation set it built from.
 func (p *crosslinkFollowProjection) Footprint() ProjectionFootprint {
 	p.mu.RLock()
 	defer p.mu.RUnlock()

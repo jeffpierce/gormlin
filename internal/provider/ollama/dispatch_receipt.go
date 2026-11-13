@@ -22,7 +22,7 @@ func (a *Adapter) dispatchLog(req seam.DispatchRequest) *slog.Logger {
 
 // dispatchAttrs is the "ollama request dispatch" receipt: every decision that
 // shapes the request Ollama receives, including the context window it runs
-// with and whether num_ctx was sent (route fitness gate item 4).
+// with and whether num_ctx was sent.
 func dispatchAttrs(req seam.DispatchRequest, body []byte, plan *requestPlan) []any {
 	think := decideOllamaThink(req.ReasoningEffort, req.RouteModel)
 	decision, cause := "dispatch_provider_request", "accepted_request_setting"
@@ -69,7 +69,7 @@ func dispatchAttrs(req seam.DispatchRequest, body []byte, plan *requestPlan) []a
 }
 
 // budgetAttrs put the window context preparation budgeted this request
-// against beside the window Ollama runs it with (route fitness gate item 4:
+// against beside the window Ollama runs it with (the two must match:
 // context_window_match "equal").
 func budgetAttrs(req seam.DispatchRequest, window contextWindowPlan) []any {
 	budget := req.ContextBudget

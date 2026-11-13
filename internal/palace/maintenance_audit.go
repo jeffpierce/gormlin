@@ -1,18 +1,16 @@
 package palace
 
-// maintenance_audit.go — W-native. Reference only: internal/palace/engine_maintenance.go
-// (AllMemories, AllEdges) and internal/agent/tools/palace/palace_maintenance.go
-// (maintenanceAudit). Neither is ported: the port manifest marks this row W-native
-// with the quarry as reference, because AllMemories/AllEdges are replaced by the
-// View itself (contracts/catalog/palace-port-manifest.v1.md, section 4, row
-// "engine_maintenance.go -> maintenance_audit.go").
+// maintenance_audit.go — Gormlin-native. Reference only: the earlier implementation's
+// AllMemories, AllEdges and maintenanceAudit. None is ported: this file is
+// Gormlin-native, because AllMemories/AllEdges are replaced by the
+// View itself.
 //
-// WHAT THE QUARRY GOT RIGHT AND THIS KEEPS. Every other full scan in the store is
+// WHAT THE EARLIER IMPLEMENTATION GOT RIGHT AND THIS KEEPS. Every other full scan in the store is
 // filtered, capped or ranked for a caller that wants a handful of relevant results.
 // An audit wants the opposite: every row, unfiltered, so nothing with a data
 // problem can hide behind a limit or an include-archived default. And an audit
 // bumps NO AccessCount and NO LastAccessed — an audit must not corrupt the
-// recall-frequency signal it exists to check on everyone else's behalf. W gets both
+// recall-frequency signal it exists to check on everyone else's behalf. Gormlin gets both
 // for free from the seam: a View yields archived rows too (projection.go's
 // MemoryReader) and has no access-tracking path at all.
 //
@@ -21,12 +19,12 @@ package palace
 // offset, and an unreadable database is projection_unavailable and NEVER an empty
 // audit. Nothing may conclude "no findings" from a snapshot that failed to load.
 //
-// The quarry's cross-database prune findings, its stats duplicate of
+// The earlier cross-database prune findings, its stats duplicate of
 // palace_memory_stats and its vector-threshold duplicate scan are OUT OF SCOPE
-// here: stale cross rows belong to palace-crosslink.v1.md and similarity duplicate
-// candidates to palace-similarity.v1.md, which this reply names as a boundary
+// here: stale cross rows belong to the crosslink projection and similarity duplicate
+// candidates to the similarity projection, which this reply names as a boundary
 // instead of reimplementing a threshold scan. The missing-vector count and the
-// per-cohort stored-vector stats are READ FROM palace-index-coverage.v1.md rather
+// per-cohort stored-vector stats are READ FROM the index-coverage projection rather
 // than counted again, so a superseded embedding profile is visible as its own
 // cohort rather than as absence and audit cannot disagree with the index view about
 // one snapshot.
@@ -40,7 +38,7 @@ import (
 )
 
 // maintenancePreviewRunes is the bounded rune-safe content preview length, the
-// quarry's 80 unchanged. It is the only content any maintenance surface carries.
+// earlier implementation's 80 unchanged. It is the only content any maintenance surface carries.
 const maintenancePreviewRunes = 80
 
 // MaintenanceService is the audit read and the repair command on one service, as

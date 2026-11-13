@@ -1,19 +1,19 @@
-// ported from gormlin-app internal/palace/whiff_segmentation_test.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation's whiff_segmentation_test.go
 // ported 2026-09-21
 // seam adaptation: split across whiff_segmentation_test.go (anchor
 // extraction, dead-embedder fail-closed, never-embeds-whole-prompt cases)
 // and whiff_segmentation_topics_test.go (topic-boundary, block-coalescing,
 // sentence-splitting cases) for the 300-line bound. Both parts carry this
 // same header.
-// divergences: R47 whiff admission belongs to palace-tool-face; recall
+// divergences: whiff admission belongs to palace-tool-face; recall
 // consumes candidates. Dropped rather than adapted: the embedGate
 // concurrency-primitive tests, TestNewNamed_UsesConfiguredEmbedConcurrency
-// and TestSetEmbedder_WidensASingleTextClient all exercised the quarry's
-// Engine-bound embedGate/NewNamed/SetEmbedder, none of which port (Quarry
+// and TestSetEmbedder_WidensASingleTextClient all exercised the earlier
+// Engine-bound embedGate/NewNamed/SetEmbedder, none of which port (that
 // Engine core is out of v1; see whiff_segmentation.go's port header for the
 // dropped gate). TestWhiffSegmenter_BoundaryTracksAdmissionThreshold mutated
-// the quarry's AutoLinkThreshold var, which this port's fixed
-// WhiffAdmissionThreshold constant does not carry (R11); the boundary
+// the earlier AutoLinkThreshold var, which this port's fixed
+// WhiffAdmissionThreshold constant does not carry; the boundary
 // behavior it pinned is still exercised indirectly by
 // TestWhiffSegmenter_CutsAtTheTopicChange against the live constant.
 package palace
@@ -202,8 +202,8 @@ func TestWhiffSegmenter_NeverEmbedsTheWholePrompt(t *testing.T) {
 	}
 }
 
-// whiffTestContainsString is a small local helper; the quarry's equivalent
-// lived in engine_recent.go, which does not port.
+// whiffTestContainsString is a small local helper; the earlier equivalent
+// lived beside its Engine, which does not port.
 func whiffTestContainsString(list []string, want string) bool {
 	for _, s := range list {
 		if s == want {

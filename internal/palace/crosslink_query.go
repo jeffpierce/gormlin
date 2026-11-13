@@ -2,30 +2,28 @@ package palace
 
 // crosslink_query.go — gormlin.palace.crosslink.query.v1: the crosslink read
 // surface's row-only half, plus the service both read actions dispatch through
-// (contracts/catalog/palace-port-manifest.v1.md row 301, owns_bytes no).
+// (it owns no bytes).
 //
-// W-native; no quarry provenance. Reference only:
-// internal/palace/dbmanager_cross.go (ListCrossDBEdges) and
-// internal/palace/crosslink.go @ db473fe6225d9a91db429be4e9971df576db17d7.
-// Nothing is lifted. The quarry answers one flat row list with no page order, no
+// Gormlin-native; nothing ported. Reference only: the earlier implementation's
+// ListCrossDBEdges. Nothing is lifted.
+// It answers one flat row list with no page order, no
 // endpoint resolution, no Generation set and no revision, and it reads
 // dm.meta.CrossEdges directly under the manager's lock; this surface reads a
 // detached copy through CrosslinkRowSource and never touches a snapshot on this
 // action at all.
 //
-// Split for CLAUDE.md's 300-line bound, every part under this header:
+// Split for the 300-line file limit, every part under this header:
 // crosslink_follow.go carries gormlin.palace.crosslink.follow.v1 and the endpoint
 // shaping, and crosslink_follow_projection.go carries the SetProjection that
-// follow reads (ruling 3). This file carries the service, the query action, the
+// follow reads. This file carries the service, the query action, the
 // shared validation and the shared wire helpers.
 //
-// The rules this file implements, from palace-crosslink.v1.md "Query, follow and
-// face":
+// The rules this file implements, for query, follow and face:
 //
 //   - "Crosslink query takes an explicit catalogued database and positive
 //     memory_id and returns rows where that database and ID are source or
 //     target" — catalogued is proved through ProjectionSource.DatabaseNames,
-//     which loads no snapshot and acquires nothing (ruling 2), because a query
+//     which loads no snapshot and acquires nothing, because a query
 //     for stored cross ROWS reads no memory and must not be able to conclude
 //     anything about one.
 //   - "offset non-negative, limit default 25 and bounded to 100, ordered by
@@ -40,7 +38,7 @@ package palace
 // Query resolves no endpoint: both endpoints report Resolved false with their
 // canonical node identity and nothing else. That is not a degraded answer, it is
 // the action's scope — resolving a foreign endpoint means reading another
-// database, which only follow's explicitly named ViewSet authorizes (r52).
+// database, which only follow's explicitly named ViewSet authorizes.
 
 import (
 	"context"
@@ -191,8 +189,8 @@ func crosslinkPage(rows []CrossDBEdge, offset, limit int) []CrossDBEdge {
 }
 
 // crosslinkNodeIdentity renders a node the ONE way every Palace surface names
-// one: `<database>/memory/<decimal id>` — prime's phase-2c ruling 54. It is built
-// through NewNodeRef (ruling 41's type, imported, never redeclared) so a database
+// one: `<database>/memory/<decimal id>`. It is built
+// through NewNodeRef (the shared type, imported, never redeclared) so a database
 // name carrying the reserved separator cannot silently produce an ambiguous
 // identity; a name that cannot form a NodeRef renders empty rather than a
 // half-formed string, and the endpoint's database and id fields still carry the
@@ -216,7 +214,7 @@ func crosslinkUnresolvedEndpoint(database string, id int64) seam.PalaceCrosslink
 // crosslinkRowWire renders one stored row with the endpoints the caller's action
 // resolved. Strength is the exact stored number; Confidence is the type seam's
 // lifted value, and StoredStrength appears only when the lift clamped a stored
-// strength above 1 to confidence 1 (ruling 22), so the original number stays
+// strength above 1 to confidence 1, so the original number stays
 // recoverable without re-reading storage. The class travels as both its stored
 // number and its name, because the enum is open at storage.
 func (s *crosslinkService) crosslinkRowWire(row CrossDBEdge, source, target seam.PalaceCrosslinkEndpoint) seam.PalaceCrosslinkRow {

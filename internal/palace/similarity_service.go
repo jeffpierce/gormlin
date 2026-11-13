@@ -1,25 +1,23 @@
 package palace
 
-// similarity_service.go — W-native query-only port. No quarry provenance
+// similarity_service.go — Gormlin-native query-only port. No provenance
 // header: dbmanager_similarity.go carries no read-side service, and the
-// quarry's two read consumers named by the manifest
+// earlier implementation's two read consumers
 // (internal/agent/tools/palace/palace_similarity.go,
 // internal/bridge/handlers/palace/similarity_handler.go) are behavioral
 // reference only for the neighbors/stats shapes, not a port — the wire shape
 // itself is internal/seam/palace_similarity.go's, this leaf's own new
-// definition. No View, ViewSet or Generation leaves internal/palace
-// (palace-projection-seam.v1.md). Wiring this service into the live tool
-// registry and bridge handler dispatch is the tool-face contract's owner
-// (rulings 26/46), not this leaf; see this leaf's port-completion requests.
+// definition. No View, ViewSet or Generation leaves internal/palace. Wiring
+// this service into the live tool registry and bridge handler dispatch
+// belongs to the tool-face owner, not this leaf.
 //
-// DIVERGENCE (recorded for the port manifest owner and the project lead): the wire
-// reply's cohort-coverage fields — cohort_memories, cohort_archived,
-// other_cohorts, unrecorded_provenance — are palace-index-coverage.v1.md's
-// counts, meant to be read from that projection rather than counted here a
-// second time (palace-similarity.v1.md, "Wire shape"). That projection has
-// not landed yet (it is phase-2a work named as a gap in the seam rulings), so
-// this service reports them as zero rather than fabricate or duplicate the
-// count.
+// DIVERGENCE (recorded for the project lead): the wire reply's
+// cohort-coverage fields — cohort_memories, cohort_archived,
+// other_cohorts, unrecorded_provenance — are the index-coverage
+// projection's counts, meant to be read from that projection rather than
+// counted here a second time. That projection had not landed when this
+// service was written, so this service reports them as zero rather than
+// fabricate or duplicate the count.
 
 import (
 	"context"
@@ -57,10 +55,9 @@ func similarityNormalizeFreshness(in seam.PalaceSimilarityFreshness) seam.Palace
 // per served read: compare the built stamp against CurrentGeneration; a
 // mismatch marks the built state Stale; freshness=current then rebuilds (or
 // refuses) before serving, while freshness=stamped serves the (possibly
-// stale) built answer and names it honestly
-// (palace-projection-seam.v1.md, "Lifetime").
+// stale) built answer and names it honestly.
 //
-// RULING 4 — A COHORT OR CONFIG CHANGE IS A DISCARD, NEVER A STALE-AS-READY.
+// A COHORT OR CONFIG CHANGE IS A DISCARD, NEVER A STALE-AS-READY.
 // The Generation comparison above only covers the snapshot BYTES. BuiltUnder is
 // the other half: "the configuration they were read with: the cohort a dense arm
 // scanned and the config revision its knobs came from... a cohort or config

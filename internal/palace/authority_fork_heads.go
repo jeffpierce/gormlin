@@ -1,4 +1,4 @@
-// ported from gormlin-app internal/palace/authority_fork_heads.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation.
 // ported 2026-09-21
 // seam adaptation: none; ports verbatim, header only. Presentation ordering
 // only, clock-free: the order is derived from NodeRef identity alone, so it

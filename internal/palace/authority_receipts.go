@@ -1,10 +1,9 @@
-// ported from gormlin-app internal/palace/authority_receipts.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation.
 // ported 2026-09-21
 // seam adaptation: none; ports verbatim, header only. The closed authority
 // receipt action vocabulary. AuthorityReceipt and newAuthorityReceipt are
-// declared once here (contracts/catalog/palace-port-manifest.v1.md,
-// palace-authority-maintenance section) and imported by graph_path_receipts.go
-// under ruling R45; authorityCloneEdge/authorityCloneEdges live in
+// declared once here and imported by graph_path_receipts.go;
+// authorityCloneEdge/authorityCloneEdges live in
 // authority_common.go, which ports with this file.
 // divergences: none.
 package palace
@@ -49,7 +48,7 @@ const (
 // second source of truth, and the leaves that carried one had already begun
 // to disagree with the claim beside it.
 //
-// Documentation note: the future wave-11 policy PoC belongs at the
+// Documentation note: a future authority policy belongs at the
 // reconciliation boundary as a consumer of these receipts. This vocabulary
 // intentionally provides no policy interface, no ranking machinery, and no
 // behavior that can influence an authority decision. Decision and Reason are

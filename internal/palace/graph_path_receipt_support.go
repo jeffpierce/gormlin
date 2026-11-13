@@ -1,7 +1,7 @@
-// ported from gormlin-app internal/palace/graph_path_receipt_support.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation
 // ported 2026-09-21
 // seam adaptation: none; ports verbatim, header only. Travels with
-// graph_path_receipts.go under ruling R45; the edge-class check uses the
+// graph_path_receipts.go; the edge-class check uses the
 // open-enum name method (graph_edge_class_names.go) rather than a second
 // EdgeClass table.
 // divergences: none.

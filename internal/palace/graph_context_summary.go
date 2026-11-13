@@ -1,7 +1,7 @@
-// ported from gormlin-app internal/palace/graph_context.go (nodesSummary, truncateStr) @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation (nodesSummary, truncateStr)
 // ported 2026-09-21
 // seam adaptation: nodesSummary and truncateStr are split into their own
-// file per CLAUDE.md's 300-line rule and renamed graphContextNodeSummary /
+// file for the 300-line file limit and renamed graphContextNodeSummary /
 // truncateGraphContextStr, scoped to this contract, so they cannot collide
 // with a same-named helper another leaf declares. nodesSummary's outEdges/
 // inEdges map lookups become View.OutEdges/InEdges reads, filtered to

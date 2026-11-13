@@ -2,32 +2,29 @@ package palace
 
 // bootstrap_scope.go — database routing for scoped Palace bootstrap.
 //
-// PROVENANCE: ported from
-// internal/agent/tools/palace/palace_bootstrap_scope.go at gormlin-app commit
-// db473fe6225d9a91db429be4e9971df576db17d7, 2026-09-21. Carried verbatim at
+// PROVENANCE: ported from the earlier implementation's
+// palace_bootstrap_scope.go, 2026-09-21. Carried verbatim at
 // the type seam: ScopeProfile's six roles, the scopeField role table that
 // forces every operation to cover all roles, dbNameOK, overlay, validate,
 // isEmpty and ProfileRegistry.lookup's hard error listing the configured
-// names (contracts/catalog/palace-port-manifest.v1.md, palace-scoped-
-// bootstrap.v1.md section, row 2).
+// names.
 //
-// Divergences from the quarry file, by ruling number:
+// Divergences from the earlier file:
 //   - legacyScope and the whole single-stem <base>/<base>_handoff/
-//     <base>_sessions derivation are dropped: r52 forbids the automatic
-//     selection they perform (palace-scoped-bootstrap.v1.md).
-//   - The registry reads W's configuration authority under palace.profiles,
+//     <base>_sessions derivation are dropped: automatic selection is
+//     forbidden.
+//   - The registry reads Gormlin's configuration authority under palace.profiles,
 //     captured with its revision at operation start. Optional Roles presence
 //     is retained separately from its six string values.
 //   - parseScope's own unknown-key refusal over a raw map does not port: the
 //     routing input is now the typed seam.PalaceBootstrapScope wire struct,
 //     so an unknown role key is refused by strict JSON decoding at the wire
-//     boundary ("Strict JSON decoding... unknown and trailing fields
-//     refused", palace-scoped-bootstrap.v1.md) rather than by a runtime map
-//     walk here. scopeFromWire below replaces parseScope; toWire replaces
+//     boundary (strict JSON decoding refuses unknown and trailing fields)
+//     rather than by a runtime map walk here. scopeFromWire below replaces parseScope; toWire replaces
 //     asMap, returning the typed wire scope for the response's echo.
-//   - scopeRoleDoc/scopeSchemaProperties (the quarry's MCP tool-schema
+//   - scopeRoleDoc/scopeSchemaProperties (the earlier MCP tool-schema
 //     generation) do not port: tool registration is a different leaf's file,
-//     outside this manifest row.
+//     outside this file.
 
 import (
 	"fmt"
@@ -148,7 +145,7 @@ func (s ScopeProfile) isEmpty() bool {
 
 // ProfileRegistry maps operator-declared profile names to routings. It is
 // supplied at construction from the configuration authority's palace.profiles
-// field (ruling 24); a nil or empty registry means "no named profiles on this
+// field; a nil or empty registry means "no named profiles on this
 // install", which makes profile an error rather than a silent miss.
 type ProfileRegistry map[string]ScopeProfile
 

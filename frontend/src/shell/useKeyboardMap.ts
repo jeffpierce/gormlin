@@ -78,9 +78,8 @@ export function useKeyboardMap(callbacks: KeyboardMapCallbacks = {}): void {
       /*
        * Escape precedence is intentional:
        * 1. An open modal, menu, or suggestions panel consumes Escape first;
-       *    this is the existing close-callback chain below (the former
-       *    useKeyboardMap.ts:57-64 behaviour), matching README.md:373 and
-       *    designs/Gormlin A11y Pass.dc.html:425,442.
+       *    this is the existing close-callback chain below, matching the
+       *    accessibility design.
        * 2. Otherwise, an actively driving agent wins and is stopped.
        * 3. Otherwise, preserve the existing no-op/default Escape behaviour.
        *

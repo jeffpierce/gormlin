@@ -1,6 +1,6 @@
-// ported from gormlin-app internal/palace/authority_stage.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation.
 // ported 2026-09-21
-// Named split of the quarry's 347-line authority_stage.go for the 300-line bound:
+// Named split of the earlier 347-line authority_stage.go for the 300-line bound:
 // this file carries the collapse stage, the intent resolution and the write-fork
 // findings; authority_stage.go carries the stage itself; authority_projection.go
 // carries the projection half. All three carry the same header, as the port
@@ -16,11 +16,10 @@
 //   - authorityClaims/authorityClaimFromEdge are not in this split: the claim
 //     adaptation is GraphAndAuthorityClaims over View.EachEdge
 //     (recall_graph_stage_claims.go), stated in authority_projection.go's header.
-//   - AuthorityWriteForkFindings is ADDITIONAL to the quarry file: ruling 33 and
-//     contradiction 2 leave write-fork EMISSION with palace-graph-mutation.v1.md
-//     and give this owner the detection, which v1 reports through the maintenance
-//     audit only (palace-authority-maintenance.v1.md, "v1 only reports the fork
-//     condition through audit"). It reuses authority_write_collision.go's
+//   - AuthorityWriteForkFindings is ADDITIONAL to the earlier file: write-fork
+//     EMISSION stays with the graph mutation path and this owner has the
+//     detection, which v1 reports through the maintenance audit only (v1 only
+//     reports the fork condition through audit). It reuses authority_write_collision.go's
 //     vocabulary rather than inventing a finding type.
 package palace
 
@@ -117,7 +116,7 @@ func authorityIsOwnHead(heads []NodeRef, node NodeRef) bool {
 
 // AuthorityWriteForkFindings reports every source node carrying more than one
 // active exclusionary claim of the same relation type — the write-fork condition
-// palace-graph-mutation.v1.md refuses or notices on the write path and this
+// the graph mutation path refuses or notices on the write path and this
 // contract reports through audit in v1. Order is by subject NodeRef, presentation
 // only; no branch is selected.
 func AuthorityWriteForkFindings(claims []ClassedSemanticEdge) []AuthorityReceipt {

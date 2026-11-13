@@ -1,6 +1,6 @@
 package main
 
-// codextransport.go — wave-4 join: the bridge between the codex adapter's
+// codextransport.go — the bridge between the codex adapter's
 // Transport seam (internal/provider/codex, Dial / raw Do / Notifications
 // channel) and the landed appserver transport (appserver.Dial / Conn.Do /
 // callback notifications). Split from providers.go for the 300-line house
@@ -196,4 +196,4 @@ func (t *codexTransport) translateNotification(method string, params json.RawMes
 }
 
 // The small wire helpers live in codexwire.go
-// (wave-4 join: split for the 300-line house limit).
+// (split for the 300-line house limit).

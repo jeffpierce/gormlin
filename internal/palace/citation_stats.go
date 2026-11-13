@@ -1,9 +1,9 @@
-// ported from gormlin-app internal/palace/citation_stats.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation.
 //
 // Divergence: Stats' last-pass argument gains OutOfScope (citation_types.go's
 // ResolveTotals), reported straight through into CitationStats.OutOfScope,
 // and Quarantined becomes the typed CitationQuarantineStatus fed by the
-// caller rather than an int (ruling 36). Otherwise unchanged: posting counts
+// caller rather than an int. Otherwise unchanged: posting counts
 // computed from the index, resolver totals supplied by the pass, no call into
 // another component.
 package palace

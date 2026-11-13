@@ -1,22 +1,19 @@
 package palace
 
 // crosslink_types.go — the durable cross-database edge row, its identity tuple
-// and its command receipt (contracts/catalog/palace-port-manifest.v1.md row
-// 297, owns_bytes yes).
+// and its command receipt (this file owns those bytes).
 //
-// W-native; no quarry provenance. Reference only:
-// internal/palace/types.go (CrossDBEdge) @ db473fe6225d9a91db429be4e9971df576db17d7
-// for the stored field set, and internal/palace/dbmanager_cross_class.go @ the
-// same commit for class-in-identity. The quarry has no command id, no revision
+// Gormlin-native; nothing ported. Reference only: the earlier implementation's
+// CrossDBEdge for the stored field set, and its cross-class code
+// for class-in-identity. It has no command id, no revision
 // and no receipt on this surface, so this file is not a port of either.
 //
-// contracts/catalog/palace-crosslink.v1.md "Crosslink state" is the authority
-// for identity: source database, source ID, target database, target ID,
+// Identity is: source database, source ID, target database, target ID,
 // relation type and class together. The assigned ID is a monotonic provenance
 // handle, never the dedup key, which is why crosslinkIdentity has no ID field.
 // Citation-class and authored rows between one pair are distinct facts.
 //
-// R22 undecided nothing here: the exact stored strength travels on the receipt
+// Nothing here narrows the strength: the exact stored strength travels on the receipt
 // (see crosslinkMutationReceipt.StoredStrength) and the stored row keeps the
 // number it was written with; no byte is ever rewritten to fit a range.
 
@@ -27,8 +24,7 @@ import (
 )
 
 const (
-	// crosslinkCapacityBound is the write refusal in
-	// palace-crosslink.v1.md "Failure, bounds, diagnostics": a link that would
+	// crosslinkCapacityBound is the write refusal: a link that would
 	// take the population past it refuses ERR-COMMIT-CONFLICT with cause
 	// crosslink_bound_exceeded rather than trimming or half-applying.
 	crosslinkCapacityBound = 100_000
@@ -40,8 +36,8 @@ const (
 )
 
 // CrossDBEdge is one durable cross-database edge row. Field names and gob
-// ordering match the quarry's row so a legacy `_meta.gob` adopts without a
-// migration file; Class is the open EdgeClass from types.go (ruling 35), so a
+// ordering match the earlier row so a legacy `_meta.gob` adopts without a
+// migration file; Class is the open EdgeClass from types.go, so a
 // zero or unknown stored class stays visible with its value.
 //
 // ID is assigned by the store from NextCrossID and is provenance only: two rows
@@ -106,7 +102,7 @@ func (e *CrossDBEdge) clone() *CrossDBEdge {
 // crosslinkMutationReceipt is the durable effect receipt for one crosslink
 // command, keyed by command id inside the catalog file.
 //
-// StoredStrength and StrengthClamped carry ruling 22: when the written strength
+// StoredStrength and StrengthClamped carry the clamp: when the written strength
 // exceeds 1 the hop reads confidence 1 and this receipt keeps the exact stored
 // number. ExistingID and ExistingCreatedAt are set only for the already-present
 // outcome, which applies nothing and advances no revision.

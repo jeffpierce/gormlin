@@ -1,15 +1,12 @@
 package palace
 
-// similarity_freshness_test.go — the regression for ruling 4's other half on the
-// similarity projection, which docs/claude-code-palace-2f-result-2026-09-22.md names
-// as the PREREQUISITE for making `palace.similarity` live: "widen
-// `similarity_service.go`'s `ensureFreshness` to discard on `Cohort`/`ConfigRevision`
-// change (prerequisite for the config field above)", and which
-// palace-similarity.v1.md's Status paragraph states as "ensureFreshness must compare
-// BuiltUnder.ConfigRevision before this field is safe to make live, or a policy edit
-// would serve as fresh".
+// similarity_freshness_test.go — the regression for the freshness comparison on
+// the similarity projection, which is the PREREQUISITE for making
+// `palace.similarity` live: similarity_service.go's `ensureFreshness` must
+// discard on `Cohort`/`ConfigRevision` change, comparing
+// BuiltUnder.ConfigRevision, or a policy edit would serve as fresh.
 //
-// W-native; no quarry provenance. The quarry keyed its similarity index on a revision
+// Gormlin-native; nothing ported. The earlier implementation keyed its similarity index on a revision
 // counter it bumped on write and had no configuration revision or cohort at all.
 //
 // THE FAILURE BEING PROTECTED is a wrong answer, not a crash: without this comparison

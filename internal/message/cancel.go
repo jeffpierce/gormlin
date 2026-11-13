@@ -7,10 +7,10 @@ import (
 )
 
 // Cancel is a child operation whose causal parent is targetOperationID
-// (operation-envelope.v1.md's causal-relationships section, rule C3). It
+// (a causal relationship). It
 // never invents a successful result and never claims synchronous
-// confirmation (rule C5): the three outcomes below are exactly the ones
-// admission-contract section 4 permits, and this method returns the honest
+// confirmation: the three outcomes below are exactly the ones
+// admission permits, and this method returns the honest
 // one instead of guessing between them.
 //
 // Cancel does not itself emit the target's terminal event. For a queued

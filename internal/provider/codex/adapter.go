@@ -29,7 +29,7 @@ type Transport interface {
 	// Dial starts (or verifies an already-started) app-server child with
 	// env appended to its process environment, and completes the
 	// initialize/initialized handshake before returning. JOIN CORRECTION
-	// (wave-4, code wins): this interface originally required Dial to skip
+	// (code wins): this interface originally required Dial to skip
 	// the handshake and expected the server to SEND an "initialized"
 	// notification afterward. The landed transport proves both wrong —
 	// appserver.Dial performs initialize and then sends the initialized

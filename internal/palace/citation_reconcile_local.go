@@ -1,18 +1,17 @@
-// ported from gormlin-app internal/palace/citation_reconcile_local.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation.
 //
-// Divergences (contracts/catalog/palace-citations.v1.md, "State ownership";
-// palace-port-manifest.v1.md §5): the diff half ports — desired-pair set from
+// Divergences: the diff half ports — desired-pair set from
 // resolved same-database postings, stored-pair set from citation-class rows
 // (RelationType "references", EdgeClass 2), Missing/Extra with
 // sortCitationPostings. Stored rows come from View.EachEdge in the seam's
 // deterministic order instead of ranging e.outEdges under e.mu, since a View
-// needs no lock at all. Quarantined reports CitationQuarantineNotObserved
-// (ruling 36): Engine.EdgeClassQuarantine has no port in v1, because the
+// needs no lock at all. Quarantined reports CitationQuarantineNotObserved:
+// Engine.EdgeClassQuarantine has no port in v1, because the
 // classifier that would refuse a row to quarantine is
-// palace-authority-maintenance.v1.md's, not this projection's. The apply half
+// the authority maintenance stage's, not this projection's. The apply half
 // (LinkUniqueClass, UnlinkClass, Applied=true) does not port: it owns bytes
-// and belongs to the W-native citation reconciliation repair contract (gap
-// G1, a v1.1 item).
+// and belongs to the Gormlin-native citation reconciliation repair contract (a
+// later item).
 package palace
 
 import (

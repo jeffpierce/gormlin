@@ -4,8 +4,8 @@ import "encoding/json"
 
 // DispatchContextBudget is the context the message authority budgeted one
 // provider request against, carried to the adapter so the adapter's dispatch
-// receipt can show it beside the window the provider actually runs (route
-// fitness gate item 4: the two must be equal, and one log line shows both).
+// receipt can show it beside the window the provider actually runs (the two
+// must be equal, and one log line shows both).
 // Nil means the request was not budgeted (context preparation requests,
 // provider-native compaction, callers outside the message authority).
 type DispatchContextBudget struct {

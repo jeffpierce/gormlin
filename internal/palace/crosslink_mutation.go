@@ -1,34 +1,32 @@
 package palace
 
 // crosslink_mutation.go — gormlin.palace.crosslink.mutate.v1: the one writer of
-// crosslink bytes (contracts/catalog/palace-port-manifest.v1.md row 299,
-// owns_bytes yes). Split at a function boundary: the command is here, its
+// crosslink bytes (it owns those bytes). Split at a function boundary: the command is here, its
 // request validation, digest and diagnostics are in
 // crosslink_mutation_request.go under this same header.
 //
-// W-native; no quarry provenance. Reference only:
-// internal/palace/dbmanager_cross.go and internal/palace/dbmanager_cross_class.go
-// @ db473fe6225d9a91db429be4e9971df576db17d7 for the endpoint-existence check
-// and for class-in-identity dedup. The quarry has no command id, no revision
+// Gormlin-native; nothing ported. Reference only: the earlier implementation's
+// cross-edge code, for the endpoint-existence check
+// and for class-in-identity dedup. It has no command id, no revision
 // fence and no receipt on this surface, and its LinkCrossUniqueClass and
-// UnlinkCrossClass are named in the manifest as not ported; the W command below
-// is written to palace-crosslink.v1.md "Crosslink commands and receipts".
+// UnlinkCrossClass are not ported; the command below
+// is its own design.
 //
-// divergences: R22 a stored strength above 1 is lifted to confidence 1 and the
+// divergences: a stored strength above 1 is lifted to confidence 1 and the
 // exact stored value is preserved in the receipt, never refused, because
 // refusing it would make old data unreadable; the stored row keeps the number
-// it was written with. R21/R43 the rows, the revision and the receipt are
+// it was written with. The rows, the revision and the receipt are
 // additive fields of `_gormlin-meta.gob` and are flushed in one write, so no
 // crosslink write touches a per-database snapshot or changes any database
-// Generation digest. R6 the revision lives in that file and never on a
+// Generation digest. The revision lives in that file and never on a
 // Generation.
 //
 // Not in this file, and not stubbed anywhere: the cross-database READ path and
 // its SetProjection are crosslink_query.go, crosslink_follow.go and
-// crosslink_follow_projection.go (manifest row 301), and legacy `_meta.gob`
-// adoption is crosslink_legacy_import.go (row 300), which classifies on read
-// through palace-authority-maintenance.v1.md's one shared legacy edge-class
-// classifier in edge_class_classify.go (ruling 44, manifest row 197). Both have
+// crosslink_follow_projection.go, and legacy `_meta.gob`
+// adoption is crosslink_legacy_import.go, which classifies on read
+// through the one shared legacy edge-class
+// classifier in edge_class_classify.go. Both have
 // landed; this file remains the one WRITER.
 
 import (

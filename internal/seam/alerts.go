@@ -141,7 +141,7 @@ type AlertBadgeObservation struct {
 }
 
 // AlertActivationTarget is what the host resolved an OS activation to. It is
-// one word per alerts-ceilings.v1.md: the exact event is available, the hold it
+// one word: the exact event is available, the hold it
 // named has been settled, it has been replaced by a later generation, or the
 // target cannot be established at all. A neighbouring event is never selected.
 type AlertActivationTarget string

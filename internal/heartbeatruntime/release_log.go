@@ -10,7 +10,7 @@ import (
 // occurrence. Release is the only path that advances a schedule past work this
 // host did not observe settle: an unadmitted wake is withdrawn through the
 // receipted wake stop, and a held occurrence with no wake is resolved directly.
-// agent-continuity.v1.md requires that advance to be receipted rather than
+// That advance must be receipted rather than
 // inferred, so every branch records its exact decision point here.
 //
 // These fields are bounded identities, revisions and causes only. Heartbeat

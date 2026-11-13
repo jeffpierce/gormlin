@@ -1,6 +1,6 @@
 package palace
 
-// index_coverage_pin_test.go — W-native; no quarry provenance. Targeted
+// index_coverage_pin_test.go — Gormlin-native; nothing ported. Targeted
 // regression support for the network-free pinned-cohort source
 // (index_coverage_pin.go), which replaced a pin that could never be complete.
 // The expensive failure this protects against is silent and wrong-direction: a

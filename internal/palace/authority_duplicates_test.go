@@ -1,9 +1,9 @@
-// ported from gormlin-app internal/palace/authority_duplicates_test.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation.
 // ported 2026-09-21
 // Travels with authority_duplicates.go, whole file, every assertion unchanged.
-// One fixture helper moved: semanticReadNode lived in the quarry's
-// graph_semantic_read_test.go, whose subject (the quarry SemanticEdgeReadStore) the
-// port manifest lists as not ported, so the two-line NodeRef builder is declared
+// One fixture helper moved: semanticReadNode lived in the earlier
+// graph_semantic_read_test.go, whose subject (the earlier SemanticEdgeReadStore)
+// is not ported, so the two-line NodeRef builder is declared
 // here instead. It is a fixture, not a read path, and every assertion that uses it
 // is unchanged.
 package palace

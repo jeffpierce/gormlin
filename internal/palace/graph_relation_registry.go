@@ -1,15 +1,14 @@
-// ported from gormlin-app internal/palace/graph_relation_registry.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation
 // ported 2026-09-21
 // seam adaptation: the eight non-core relation name constants (Amends,
 // Contradicts, DuplicateOf, Implements, DependsOn, Resolves, CausedBy,
 // PartOf) are not redeclared here — they already exist as typed
 // RelationType constants in types.go, declared once by the Store owner
-// (ruling 35) — so this file imports them rather than restating the
+// — so this file imports them rather than restating the
 // literals. Everything else ports unchanged.
-// divergences: R20 this table is the single frozen, read-only definition of
+// divergences: this table is the single frozen, read-only definition of
 // relation policy; it owns no durable bytes, has no mutation command and
-// carries no receipt, correcting palace-projection-seam.v1.md's earlier
-// byte-owning classification. R40 the authority-maintenance owner's
+// carries no receipt. The authority-maintenance owner's
 // exclusion stage imports this table rather than keeping a second copy.
 package palace
 
@@ -60,7 +59,7 @@ type RelationTypeDefinition struct {
 // relationTypeRegistry is ordered deliberately. The order is the stable
 // presentation order for enumeration; lookup is derived from this table so
 // relation policy is not duplicated in switch statements or separate sets.
-// The type names come from types.go's RelationType constants (ruling 35).
+// The type names come from types.go's RelationType constants.
 var relationTypeRegistry = [...]RelationTypeDefinition{
 	{
 		Type:           RelationSupersedes,

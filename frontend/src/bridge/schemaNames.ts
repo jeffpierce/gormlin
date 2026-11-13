@@ -7,10 +7,10 @@ export const Schema = {
   MessageAccepted: 'gormlin.message.accepted.v1', MessageStream: 'gormlin.message.stream.v1',
   MessageResult: 'gormlin.message.result.v1', MessageError: 'gormlin.message.error.v1',
   HostReady: 'gormlin.host.ready.v1', BridgeError: 'gormlin.bridge.error.v1',
-  // Wave-5b browser panel (f01-w5b-browser.toon:355): StageRect page->host,
+  // Browser panel: StageRect page->host,
   // BrowserState host->page. Not yet in envelope.go's schemaTable (join's job).
   StageRect: 'gormlin.stage.rect.v1', BrowserState: 'gormlin.browser.state.v1',
-  // w1-winroute: titlebar window-chrome command (page->host, command lane),
+  // Titlebar window-chrome command (page->host, command lane),
   // reply carries the observed post-action state (internal/bridge/route_windowcontrol.go).
   WindowControl: 'gormlin.window.control.v1',
   ShellZoom: 'gormlin.shell.zoom.v1',
@@ -74,16 +74,14 @@ export const Schema = {
   GoalEfficiencyAssess: 'gormlin.goals.efficiency.assess.v1',
   GoalEfficiencyHistory: 'gormlin.goals.efficiency.history.v1',
   // Opens the native OS GUI file picker so a person can point Codex discovery
-  // at a different executable (contracts/catalog/credential-discovery.v1.md's
-  // 2026-09-21 "Known-location search and operator override" ruling); reply
-  // carries a discovery-shaped row, never a page-supplied path.
+  // at a different executable (the 2026-09-21 known-location search and
+  // operator override); reply carries a discovery-shaped row, never a page-supplied path.
   NativeFilePick: 'gormlin.native.file-pick.v1',
   // Credential discovery, source models, the Codex install and the Claude Code
   // setup commands are generated from Go (generated/providers.gen.ts).
   PalaceDatabases: 'gormlin.palace.databases.v1', PalaceDatabaseCreate: 'gormlin.palace.database.create.v1', PalaceRecent: 'gormlin.palace.recent.v1', PalaceSet: 'gormlin.palace.set.v1', PalaceGraphQuery: 'gormlin.palace.graph.query.v1', PalaceGraphMutate: 'gormlin.palace.graph.mutate.v1', PalaceSemanticEmbed: 'gormlin.palace.semantic.embed.v1', PalaceSemanticSearch: 'gormlin.palace.semantic.search.v1', PalaceIndexStart: 'gormlin.palace.index.start.v1', PalaceIndexStatus: 'gormlin.palace.index.status.v1', PalaceIndexControl: 'gormlin.palace.index.control.v1',
   // Both recall actions (single and many) travel on this one query schema and
-  // are told apart by the request's own action field
-  // (contracts/catalog/palace-recall.v1.md, "Wire shape").
+  // are told apart by the request's own action field.
   PalaceRecallQuery: 'gormlin.palace.recall.query.v1',
 } as const;
 export type SchemaValue = (typeof Schema)[keyof typeof Schema];

@@ -6,7 +6,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Witnessed 2026-10-27 18:33 on the r99 copy: every user message committed
+// Witnessed 2026-10-27 18:33 on a copy of a real profile: every user message committed
 // after the ledger removal was written with "provenance": null and rendered
 // as "Unknown source" after a reload. A GUI send is human.
 func TestCommitProvenanceOfAGUISendIsHuman(t *testing.T) {

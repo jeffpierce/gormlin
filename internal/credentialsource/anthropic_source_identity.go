@@ -29,7 +29,7 @@ const anthropicSourceIdentityDomain = "gormlin/credentialsource/" + anthropicSou
 // provider_http.go.
 //
 // Two different Anthropic accounts cannot collapse onto one generation, which is
-// what provider-credential-reference-ownership.v1.md forbids: the internal
+// what the credential-reference ownership rule forbids: the internal
 // account id and the opaque source id are both in the input, and a source is
 // enrolled per account. The source revision is deliberately absent - the
 // authority fences that separately (prepare_observe.go compares

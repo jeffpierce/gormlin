@@ -1,7 +1,6 @@
 package palace
 
-// Provenance: ported from gormlin-app internal/palace/field_stats_test.go at
-// commit db473fe6225d9a91db429be4e9971df576db17d7 (2026-09-21). Same header
+// Provenance: ported from the earlier implementation (2026-09-21). Same header
 // as recall_field_stats.go. Adaptation: the incremental-vs-rebuild
 // equivalence case is dropped along with Set/Update/Delete; the tokenizer,
 // deterministic-rebuild and gob round-trip cases port using []Memory pools.

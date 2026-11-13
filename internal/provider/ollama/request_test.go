@@ -211,7 +211,7 @@ func TestDispatchEncodeFailureIsDefinitePreflight(t *testing.T) {
 		t.Fatalf("Dispatch() error = %v", err)
 	}
 	// No terminal frame: a provider-phase terminal would hide the named
-	// refusal behind "could not complete this request" (audit gap 15).
+	// refusal behind "could not complete this request".
 	if out.Started == nil || *out.Started || out.TerminalEventType != "" {
 		t.Fatalf("preflight outcome = %#v", out)
 	}

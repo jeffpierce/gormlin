@@ -1,11 +1,11 @@
-// ported from gormlin-app internal/palace/authority_intent.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation.
 // ported 2026-09-21
 // seam adaptation: none; ports verbatim. AuthorityIntent and
 // DefaultAuthorityIntent are declared once here and imported by the crosslink
 // owner's expansion policy rather than redeclared. Degrading an unrecognized
 // intent to current and warning is the authority stage's own responsibility
 // (authority_stage.go/authority_projection.go), not this value type's
-// Validate; Validate stays the quarry's strict two-value gate.
+// Validate; Validate stays the earlier strict two-value gate.
 package palace
 
 import "fmt"

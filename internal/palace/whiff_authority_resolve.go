@@ -1,7 +1,7 @@
-// ported from gormlin-app internal/palace/whiff_authority.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation
 // ported 2026-09-21
-// Named split of whiff_authority.go at a function boundary for CLAUDE.md's
-// 300-line bound: this file carries the two exclusionary QUERIES Evaluate asks
+// Named split of whiff_authority.go at a function boundary for the
+// 300-line file limit: this file carries the two exclusionary QUERIES Evaluate asks
 // (is this node a duplicate of another, is it superseded and alone) and the
 // canonical-node walk behind them; whiff_authority.go carries the stage, its
 // construction and its resolution passes. Same header, same seam adaptation and

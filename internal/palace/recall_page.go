@@ -1,9 +1,7 @@
 package palace
 
-// Provenance: ported from gormlin-app internal/palace/engine_recall_v2_wire.go
-// (the RecallResult shaping and graphContextForSeeds) and
-// internal/palace/recall_many.go (the global merge) at commit
-// db473fe6225d9a91db429be4e9971df576db17d7 (2026-09-21). Named split of
+// Provenance: ported from the earlier implementation (the RecallResult shaping,
+// graphContextForSeeds and the global merge, 2026-09-21). Named split of
 // recall.go at a function boundary for the 300-line bound: stage 9 and the
 // bounded page shaping for both entry points.
 //
@@ -11,7 +9,7 @@ package palace
 // *Memory-carrying items become seam.PalaceRecallPage and
 // seam.PalaceRecallItem, so no Memory, vector or View crosses out of
 // internal/palace — only the bounded summary palace_memory.go already defines.
-// The quarry's recallManySyntheticMemory copy is dropped: a W candidate carries
+// The earlier recallManySyntheticMemory copy is dropped: a candidate here carries
 // an ID, not a *Memory, so a cross-database call only has to remap IDs.
 //
 // divergences beyond recall.go's list:
@@ -19,7 +17,7 @@ package palace
 //     which records its own stage-7/stage-8 divergence.
 //   - the page reports no missing or incompatible cohort counts:
 //     seam.PalaceRecallPage has no field for them. The contract asks for the
-//     counts palace-index-coverage.v1.md defines, read from that projection;
+//     counts the index-coverage projection defines, read from that projection;
 //     recorded as a request to the seam file's owner rather than smuggled into
 //     another field.
 
@@ -139,7 +137,7 @@ func (s *RecallService) expandedItems(local recallLocal, reasons map[int64]strin
 
 // graphContext is stage 9: the neighbourhood from the top GraphTopN
 // post-authority results, default 5, at depth 1 in mode summary, capped by
-// palace-crosslink.v1.md's own node cap inside BuildGraphContext. A failure
+// the crosslink contract's own node cap inside BuildGraphContext. A failure
 // leaves the page's context absent rather than failing the recall.
 func (s *RecallService) graphContext(ctx context.Context, view View, normalized recallNormalized,
 	results []seam.PalaceRecallItem) json.RawMessage {

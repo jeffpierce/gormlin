@@ -1,4 +1,4 @@
-/* Literal color pairs from Gormlin Onboarding.dc.html. */
+/* Literal color pairs from the onboarding design. */
 @layer tokens {
   :root {
     --onboarding-scroll-track: oklch(.12 .01 260);

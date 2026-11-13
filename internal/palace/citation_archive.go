@@ -1,6 +1,6 @@
-// ported from gormlin-app internal/palace/citation_archive.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation.
 //
-// Ports unchanged (contracts/catalog/palace-port-manifest.v1.md §5): the
+// Ports unchanged: the
 // archive marker is set from Memory.IsArchived during the rebuild (the View
 // includes archived rows) instead of arriving through a MemoryArchived hook
 // call; postings are retained and only read visibility changes.

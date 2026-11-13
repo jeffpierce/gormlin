@@ -1,6 +1,6 @@
 package main
 
-// palace_citations_bootstrap_test.go — W-native; no quarry provenance. Targeted
+// palace_citations_bootstrap_test.go — Gormlin-native; nothing ported. Targeted
 // regression cover for the two composition-root wirings this step added
 // (palace_citations.go, palace_bootstrap.go) and for the three traps they exist to
 // avoid.
@@ -20,8 +20,8 @@ package main
 // families are asserted through THAT function rather than by reading the wiring struct.
 //
 // TRAP 3 — THE PROFILE REGISTRY READ ONCE. `palace.profiles` must be read PER CALL with
-// its exact revision (ruling 24), not captured at bring-up, because "a live config edit
-// affects the next call" and the quarry's own behaviour was the opposite ("Adding or
+// its exact revision, not captured at bring-up, because "a live config edit
+// affects the next call" and the earlier implementation behaved the opposite way ("Adding or
 // renaming a profile requires a gormlin restart"). The reader below is asserted to be a
 // live read, and a failed read is asserted to surface as an error rather than as an
 // empty profile list — which would tell an operator their configured profile does not

@@ -7,13 +7,13 @@
 
 /* Public shim surface called from Go via cgo. Deliberately CEF-free so the Go
  * side only sees plain C types; the implementation files compile against the
- * real CEF 154 C-API headers under third_party/cef154/include. Ported from
- * spikes/browser-istrusted/cef_shim.h (single-browser, single-window spike)
- * into a multi-browser, parent-embedded shape for production use.
+ * real CEF 154 C-API headers under third_party/cef154/include. Grown from a
+ * single-browser, single-window trusted-input spike into a multi-browser,
+ * parent-embedded shape for production use.
  *
  * All functions must be called from the single OS thread that ran
- * shim_bootstrap/shim_start/shim_do_work (the CEF browser UI thread — see
- * ADR-0004 D1: a dedicated locked goroutine on the Go side). Strings are
+ * shim_bootstrap/shim_start/shim_do_work (the CEF browser UI thread: a
+ * dedicated locked goroutine on the Go side). Strings are
  * UTF-16 buffers with explicit lengths; buffers only need to live for the
  * duration of the call. `void*` window handles carry a Win32 HWND without
  * requiring windows.h here.
@@ -125,7 +125,7 @@ int shim_set_window_occlusions(int handle, const shim_occlusion_rect_t* rects,
 void shim_owner_occlusion(int handle, const shim_occlusion_rect_t* rects, int count);
 
 /* Returns the browser's host window handle as a plain 64-bit integer (0 for
- * an invalid/closed handle). Added by w5b-join-browser: the Go side needs
+ * an invalid/closed handle). The Go side needs
  * the native child HWND for PrintWindow capture (browser-frame's
  * capture_windows.go) and for the parent-check receipt (GetParent(child) ==
  * shell hwnd), and no other shim call exposes it. Integer rather than void*
@@ -189,9 +189,9 @@ int shim_can_go_back(int handle);
 int shim_can_go_forward(int handle);
 
 /* Measurement/read only: runs code in the main frame's JS context so its
- * result reaches Go via console.log + SHIM_EV_CONSOLE (D7 correlation
+ * result reaches Go via console.log + SHIM_EV_CONSOLE (the correlation
  * channel). This function never dispatches input and must not be used to
- * synthesize clicks/keys/values — see browser-input-trust-contract.v1.md T3.
+ * synthesize clicks/keys/values.
  */
 void shim_eval_js(int handle, const unsigned short* code, int len);
 
@@ -210,7 +210,7 @@ int shim_read_context_eval(int handle, const unsigned short* operation_id,
                            int expression_len, int bundled_script);
 
 /* Host-API input injection (cef_browser_host_t->send_*_event). No CDP, no
- * SendInput, no DOM dispatchEvent — ADR-0003. The wheel returns a
+ * SendInput, no DOM dispatchEvent. The wheel returns a
  * SHIM_WHEEL_* status (shim_wheel.h); macOS uses Chromium's Cocoa wheel. */
 void shim_mouse_move(int handle, int x, int y, int modifiers);
 void shim_mouse_click(int handle, int x, int y, int button, int up,
@@ -220,7 +220,7 @@ int shim_mouse_wheel(int handle, int x, int y, int delta_x, int delta_y,
 /* character/unmodified_character are ignored (pass 0) for RAWKEYDOWN/KEYUP;
  * set them for KEYEVENT_CHAR. native_key_code carries the Win32
  * WM_KEYDOWN/WM_KEYUP lParam scan-code layout — see shim_input.c for how the
- * caller should derive it from MapVirtualKeyW (D8). */
+ * caller should derive it from MapVirtualKeyW. */
 void shim_key_event(int handle, int type, int windows_key_code,
                      int native_key_code, int modifiers,
                      unsigned short character,
@@ -233,8 +233,7 @@ void shim_key_event(int handle, int type, int windows_key_code,
 void shim_close(int handle);
 
 /* cef_shutdown. Must be called on the host thread, after every outstanding
- * browser has reported SHIM_EV_BEFORECLOSE — see
- * browser-host-admission.v1.md's CEF shutdown sequence. */
+ * browser has reported SHIM_EV_BEFORECLOSE (the CEF shutdown sequence). */
 void shim_shutdown(void);
 
 /* macOS only: bootstrap CefAppProtocol-compatible NSApplication and dispatch

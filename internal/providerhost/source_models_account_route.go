@@ -9,7 +9,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// The account half of contracts/catalog/source-models.v1.md resolves an
+// The account half of source models resolves an
 // ENROLLED account's own route from the configuration authority. The page states
 // an account_id and optionally an exact route_instance_id; route type, endpoint,
 // executable and credential policy are machine facts this host reads for itself.

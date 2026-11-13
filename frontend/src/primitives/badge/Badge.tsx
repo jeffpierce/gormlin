@@ -1,16 +1,13 @@
 import './badge.css';
 
 /*
- * Design anchors:
- * - README.md "The design system, in one page", Rule 1: "Count badges: one
- *   pair, background: oklch(0.32 0.07 195) with color: oklch(0.90 0.12 195)
- *   (9.54:1). Do not invert to dark-on-bright for individual badges; that is
- *   what broke the downloads badge at 4.47:1." colors.css already carries
- *   this exact pair as --color-badge-count-background /
- *   --color-badge-count-text (contrast worked in the primitive's README).
- * - Redesign-C2-MissionControl.dc.html:92 (unread tab badge, 16px, 10.5px
- *   type), :486 (active tab badge, 17px), :641 (corner overlay badge, 14px,
- *   10px type); Redesign-A-Ledger.dc.html:53 ("99+" overflow cap pattern).
+ * Design: count badges use one pair, background oklch(0.32 0.07 195) with
+ * color oklch(0.90 0.12 195) (9.54:1). Do not invert to dark-on-bright for
+ * individual badges; that broke the downloads badge at 4.47:1. colors.css
+ * carries this exact pair as --color-badge-count-background /
+ * --color-badge-count-text. Sizes: unread tab badge 16px with 10.5px type,
+ * active tab badge 17px, corner overlay badge 14px with 10px type; counts
+ * above the cap show "99+".
  *
  * The background/text pair is intentionally NOT a prop. There is no channel
  * through which a caller can invert it to dark-on-bright, because the only

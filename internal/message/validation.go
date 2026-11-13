@@ -85,7 +85,7 @@ func (a *Authority) validate(ctx context.Context, cmd seam.SendCommand) (seam.Bi
 	// execution_mode must match the binding's mode; a mismatch means the
 	// referenced binding does not resolve for the requested mode, so it
 	// shares ERR-BINDING-MISSING rather than inventing a separate code (the
-	// F01 brief groups this check with binding existence, not model hold).
+	// this check belongs with binding existence, not model hold).
 	if cmd.ExecutionMode != binding.ExecutionMode {
 		return seam.BindingCoordinate{}, &seam.TypedError{
 			Code: seam.CodeBindingMissing, Retryability: seam.RetryNever,

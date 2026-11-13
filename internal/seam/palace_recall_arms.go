@@ -1,19 +1,17 @@
 package seam
 
 // palace_recall_arms.go — the ONE declaration of the retrieval arm vocabulary
-// and of recall's gate-reason codes, requested by
-// docs/claude-code-palace-2e-result-2026-09-22.md "Autonomous work still open":
-// "**internal/seam owner**: single declaration of the whiff arm vocabulary and
-// gate-reason codes (currently duplicated in
-// `internal/tools/palacerecall/evidence.go`)."
+// and of recall's gate-reason codes: a single declaration of the whiff arm
+// vocabulary and gate-reason codes, replacing a copy that lived in
+// `internal/tools/palacerecall/evidence.go`.
 //
-// W-native; no quarry provenance. The quarry published no per-arm provenance at
-// all (quarry internal/agent/tools/palace/palace_memory_recall.go:33-44 carried
+// Gormlin-native; nothing ported. The earlier implementation published no per-arm provenance at
+// all (its palace_memory_recall tool carried
 // score, rank, database, scope and gate reason and named no arm), so there is
 // nothing to lift.
 //
-// Named split of internal/seam/palace_recall.go, which ruling 34 makes the
-// recall leaf's owned wire file, for CLAUDE.md's 300-line bound. It belongs on
+// Named split of internal/seam/palace_recall.go, the
+// recall leaf's owned wire file, for the 300-line limit. It belongs on
 // this side of the seam because three packages need the same strings and no two
 // of them may import each other:
 //
@@ -21,20 +19,20 @@ package seam
 //     (whiff_contract.go's WhiffArm, recall_gate.go's RelevanceReason*) and
 //     publishes a gate decision per candidate.
 //   - internal/tools/palacerecall reads that published decision back and must
-//     name the arm on the wire (ruling 57). A tools family may not import
+//     name the arm on the wire. A tools family may not import
 //     internal/palace — none does — so before this file it had to redeclare the
 //     six strings, which evidence.go:46-55 recorded as a request rather than
 //     taking the seam edit itself.
 //   - internal/toolface renders the arm on the hook block.
 //
-// Ruling 57 is why the arm has to be nameable at all: "`[?]` is asserting
+// The arm has to be nameable at all because "`[?]` is asserting
 // 'unknown' when the pipeline knows; that violates 'show state, never assert an
-// unobserved state'." Ruling 55 is why the mapping is a LOOKUP and not a second
+// unobserved state'." The mapping is a LOOKUP and not a second
 // test: admission is decided once, by recall's gate, "either arm", and a
 // candidate that cleared by the BM25F floor "IS admitted; there is no cosine
 // test for it".
 
-// The arm vocabulary of ruling 57. Byte-identical to
+// The arm vocabulary. Byte-identical to
 // internal/palace/whiff_contract.go's WhiffArm values, which are now the typed
 // domain form OF these strings rather than a second spelling of them.
 //
@@ -68,7 +66,7 @@ const (
 // PalaceRecallArmOfGateReason maps a published gate decision to the arm that
 // accepted by it. It is a lookup over three values, never a classification: an
 // unrecognized, absent or rejecting reason code returns the empty arm, because
-// naming an arm for one would be the exact assertion ruling 57 forbids.
+// naming an arm for one would be the exact assertion this vocabulary forbids.
 //
 // The precedence this reflects is the gate's own (anchor, then dense, then
 // lexical — internal/palace/recall_gate.go's DecideRelevance, mirrored on the
@@ -87,7 +85,7 @@ func PalaceRecallArmOfGateReason(reason PalaceRecallGate) string {
 	}
 }
 
-// PalaceRecallArms returns the three arms in ruling 63's render order (dense,
+// PalaceRecallArms returns the three arms in render order (dense,
 // lexical, anchor) so a consumer that must order by arm reads the order from
 // here instead of writing a fourth copy of the list.
 func PalaceRecallArms() []string {

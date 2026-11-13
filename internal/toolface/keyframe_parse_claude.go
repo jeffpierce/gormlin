@@ -1,11 +1,11 @@
-// ported from gormlin-app internal/mcp/server/keyframe.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation's MCP server keyframe code.
 // ported 2026-09-21
 // seam adaptation: split across keyframe_parse_claude.go,
 // keyframe_parse_codex.go and keyframe_format.go for the 300-line bound
-// (the quarry file is 436 lines); this part carries the shared
+// (the original file is 436 lines); this part carries the shared
 // TranscriptKeyframe type, the bounded-tail dispatcher, and the Claude Code
 // dialect parser. All three parts carry this same header.
-// divergences: none in this part; W-native package name (toolface, not
+// divergences: none in this part; Gormlin-native package name (toolface, not
 // server) and the version-stamp source in keyframe_format.go (see that
 // file's own divergence note).
 package toolface
@@ -17,7 +17,7 @@ package toolface
 // across session_meta, turn_context, token_count, and task_complete lines.
 // Both formats were verified against live transcripts rather than inferred
 // from configuration: Claude Code 2.1.220 on 2026-07-27 and Codex Desktop
-// 0.146.0-alpha.9.2 on 2026-07-31 (quarry recon).
+// 0.146.0-alpha.9.2 on 2026-07-31 (earlier recon).
 //
 // Transcripts grow to multiple MB; read a bounded tail and scan backward
 // instead of parsing a whole marathon transcript for every prompt.
@@ -49,7 +49,7 @@ type TranscriptKeyframe struct {
 	// partial number — when the turn's boundary fell outside the scanned
 	// tail, when a claude line lacked a dedupe id, or when a codex capture
 	// carried no cumulative totals. A MONITOR IS ACCURATE OR IT FAILS LOUDLY
-	// (operator ruling, quarry 2026-08-04): the unmeasured state renders as
+	// (operator ruling, 2026-08-04): the unmeasured state renders as
 	// explicitly unmeasured, never as zero and never as the nearest
 	// available wrong number.
 	OutputMeasured bool
@@ -129,8 +129,8 @@ func ParseTranscriptKeyframe(path string) (*TranscriptKeyframe, error) {
 
 // parseClaudeKeyframe reads the LAST TURN's state from the transcript tail.
 //
-// POSITION AND TOTAL COME FROM DIFFERENT SCOPES, deliberately (quarry,
-// 2026-08-04):
+// POSITION AND TOTAL COME FROM DIFFERENT SCOPES, deliberately (earlier
+// implementation, 2026-08-04):
 //
 //	ContextTokens — the LAST assistant message's input+cache: the prompt as
 //	  the model last saw it. One call's number IS the position; summing

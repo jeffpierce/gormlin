@@ -5,10 +5,10 @@ import "time"
 // DiagnosticSnapshot is the state the diagnostic lane answers with. It is
 // assembled by internal/diag from host-owned state only: a diagnostic must be
 // answerable without a round trip through a wedged executor
-// (browser-host-admission.v1.md:110-114, rule A3).
+// (rule A3).
 //
-// This is the "troubleshooting without source archaeology" surface of
-// CLAUDE.md: everything an operator needs to explain a stuck or misrouted
+// This is the "troubleshooting without source archaeology" surface:
+// everything an operator needs to explain a stuck or misrouted
 // operation, with no secret and no arbitrary body in any field.
 type DiagnosticSnapshot struct {
 	CapturedAt time.Time `json:"captured_at"`
@@ -22,9 +22,9 @@ type DiagnosticSnapshot struct {
 	// authority.
 	ConfigRevision ConfigRevision `json:"config_revision"`
 	// EnabledDebugModules is the live --debug selection, which is
-	// live-configurable without a restart (CLAUDE.md).
+	// live-configurable without a restart.
 	EnabledDebugModules []ModuleName `json:"enabled_debug_modules"`
-	// **[Amended 2026-09-24: J3 §7]** CodexBinary is the resolved codex
+	// CodexBinary is the resolved codex
 	// executable for the fast-follow route. An unresolved binary is a normal,
 	// reportable state rather than an error to hide.
 	CodexBinary CodexBinaryInfo `json:"codex_binary"`
@@ -64,8 +64,8 @@ type CodexBinaryInfo struct {
 }
 
 // CredentialResolverOutcome is one resolver's last observed outcome. The field
-// set is the emission list of
-// provider-credential-reference-ownership.v1.md:44-51: reference, ownership
+// set is the emission list:
+// reference, ownership
 // coordinate, generation, resolver revision, effective auth class,
 // timestamps, outcome, and bounded evidence. No field carries material.
 type CredentialResolverOutcome struct {

@@ -1,16 +1,16 @@
-// ported from gormlin-app internal/mcp/server/integration_test.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation's MCP server integration test.
 // ported 2026-09-21
-// seam adaptation: the quarry drove a real palace.DBManager through its palace
-// Tool; W reaches Palace only through internal/seam services, so this drives
+// seam adaptation: the earlier implementation drove a real palace.DBManager through its palace
+// Tool; Gormlin reaches Palace only through internal/seam services, so this drives
 // the REAL palace_memory family (internal/tools/palacememory, mounted by the
 // real MountFamilies path a face uses at bring-up) over a fake
 // seam.PalaceMemoryService. The face is the subject here, not the store: what
 // this proves is that a client's tools/call arrives at the owning service with
 // its arguments intact, under this face's identity, and that a family the face
 // does not expose is neither listed nor callable. A durable effect against real
-// bytes is the live witness's job (the project lead's Palace ruling 3), not this test's.
-// divergences: the quarry's Identity-as-default-database rows are not carried —
-// W's families require an explicit database and this face supplies no default,
+// bytes is the live witness's job, not this test's.
+// divergences: the earlier implementation's Identity-as-default-database rows are not carried —
+// Gormlin's families require an explicit database and this face supplies no default,
 // which is the correct posture for a caller that "reached the port".
 package toolface
 

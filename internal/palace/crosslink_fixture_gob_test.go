@@ -3,30 +3,26 @@ package palace
 // crosslink_fixture_gob_test.go — the legacy `_gormlin-meta.gob` fixture the
 // crosslink import witness leg needs, plus its generator and its adoption row.
 //
-// W-native; no quarry provenance, and this is a deliberate finding rather than a
-// preference: the quarry at db473fe6225d9a91db429be4e9971df576db17d7 ships NO
-// `.gob` fixture at all. `find ../gormlin-app -iname '*.gob'`
-// returns nothing, and no quarry path contains the string `_gormlin-meta` (that
-// name is W's; the quarry's catalog file is `_meta.gob`, written by its
+// Gormlin-native; nothing ported, and this is a deliberate finding rather than a
+// preference: the earlier implementation ships NO `.gob` fixture at all, and
+// none of its paths contains the string `_gormlin-meta` (that name is this
+// product's; the earlier catalog file is `_meta.gob`, written by its
 // metadb.go). So there was nothing to copy, and the fixture below is SYNTHETIC:
-// generated here, from W's own `catalogSnapshot` shape in types.go:180-200, which
-// is the shape `Store.loadCatalog` decodes. testdata/README.md records the same
+// generated here, from this product's own `catalogSnapshot` shape in types.go,
+// which is the shape `Store.loadCatalog` decodes. testdata/README.md records the same
 // thing beside the bytes.
 //
-// What it is for. docs/claude-code-palace-2e-result-2026-09-22.md records the
-// crosslink import leg as genuinely BLOCKED — "legacy `_gormlin-meta.gob` import
-// — no fixture under `internal/palace/testdata` exists in this worktree" — and
-// lists a "Fixture owner" item for it. A witness run needs bytes it can drop into
+// What it is for. The crosslink import of a legacy `_gormlin-meta.gob` needs a
+// fixture under `internal/palace/testdata`. A live run needs bytes it can drop into
 // a fresh data root before `Store.Open`, so the fixture is a committed FILE and
 // not only an in-test encode. TestGeneratedLegacyCatalogFixtureMatchesTheCheckedInBytes
 // is what keeps the two from drifting: the generator here is the only writer, and
 // `go test ./internal/palace/ -run Fixture -update-palace-fixture` rewrites it.
 //
-// Ruling 13 is what the contents are chosen to exercise: "Quarry `.bin`/`.gob`
-// with class-3 rows: classify on read into the W EdgeClass table, no migration
-// file; a row that cannot be classed is quarantined and reported." The file
-// therefore carries, at minimum, the two cross-edge rows the witness leg asks
-// for, one of them class 3.
+// The contents are chosen to exercise this rule: earlier `.bin`/`.gob` files
+// with class-3 rows are classified on read into the Gormlin EdgeClass table, with no
+// migration file; a row that cannot be classed is quarantined and reported. The
+// file therefore carries, at minimum, two cross-edge rows, one of them class 3.
 
 import (
 	"bytes"
@@ -59,7 +55,7 @@ var legacyFixtureAt = time.Date(2026, 2, 23, 1, 2, 3, 0, time.UTC)
 // legacyCatalogFixture is the fixture's content, in one place, so the generator
 // and every assertion read the same definition.
 //
-// Seven rows, each present for one reason ruling 13 states:
+// Seven rows, each present for one reason:
 //
 //	id 4  class 3 (EdgeClassSimilarity) — THE class-3 row the witness leg requires.
 //	      A recognized stored class is the stored fact and is never re-derived, so
@@ -73,7 +69,7 @@ var legacyFixtureAt = time.Date(2026, 2, 23, 1, 2, 3, 0, time.UTC)
 //	id 13 class 42, outside the table — the enum is open at storage, so the value
 //	      stays exactly as stored.
 //	id 14 class 1 (EdgeClassSemantic) — a second recognized stored class, so
-//	      "at least two cross-edge rows" holds even if a later ruling drops one of
+//	      "at least two cross-edge rows" holds even if a later decision drops one of
 //	      the class-0 cases.
 //
 // NextCrossID is deliberately BEHIND the largest stored id (13 < 14): adoption
@@ -239,7 +235,7 @@ func TestLegacyCatalogFixtureAdoptsWithClassifyOnRead(t *testing.T) {
 		t.Errorf("stored/classified/quarantined/unknown = %d/%d/%d/%d, want 2/2/2/1",
 			report.StoredClass, report.ClassifiedOnRead, report.Quarantined, report.OpenClass)
 	}
-	// Ruling 13's class-3 row: adopted AS similarity, never re-derived. The
+	// The class-3 row: adopted AS similarity, never re-derived. The
 	// counted name is what a receipt shows, so the count is what is asserted.
 	if report.ByClass["similarity"] < 1 {
 		t.Errorf("by_class = %v, want at least one similarity row (the class-3 row)", report.ByClass)
@@ -258,10 +254,10 @@ func TestLegacyCatalogFixtureAdoptsWithClassifyOnRead(t *testing.T) {
 	if len(report.Quarantine) != 2 {
 		t.Errorf("quarantine = %v, want the two refused rows with their evidence", report.Quarantine)
 	}
-	// Ruling 13 admits NO migration file and no rewrite of the source. Reading
+	// Adoption admits NO migration file and no rewrite of the source. Reading
 	// must not have changed a byte, and no second catalog file may appear.
 	if after := fixtureDigest(t, filepath.Join(dir, "_gormlin-meta.gob")); after != digestBefore {
-		t.Error("opening the store rewrote _gormlin-meta.gob; ruling 13 forbids a rewrite of the source")
+		t.Error("opening the store rewrote _gormlin-meta.gob; a rewrite of the source is forbidden")
 	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -269,7 +265,7 @@ func TestLegacyCatalogFixtureAdoptsWithClassifyOnRead(t *testing.T) {
 	}
 	for _, entry := range entries {
 		if entry.Name() != "_gormlin-meta.gob" {
-			t.Errorf("adoption produced %q; ruling 13 admits no migration file", entry.Name())
+			t.Errorf("adoption produced %q; no migration file is admitted", entry.Name())
 		}
 	}
 }

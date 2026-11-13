@@ -1,4 +1,4 @@
-// ported from gormlin-app internal/palace/whiff_habituation.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation
 // ported 2026-09-21
 // seam adaptation: split from whiff_habituation.go for the 300-line bound;
 // this part carries RecordShown, Records, Reset and the lower-level locked

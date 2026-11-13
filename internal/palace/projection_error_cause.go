@@ -1,22 +1,22 @@
 package palace
 
-// projection_error_cause.go — ruling 72: "CauseType via one table per producer
-// family. `projectionError` gets a cause table in the `graph_error_cause.go`
-// pattern covering index-coverage, citations, crosslink-follow, authority,
-// similarity rebuild, projection_view/source, maintenance gates; recall's own
-// refusal sites and `backup_errors.go` likewise."
+// projection_error_cause.go — CauseType via one table per producer family.
+// projectionError gets a cause table in the graph_error_cause.go pattern
+// covering index-coverage, citations, crosslink-follow, authority, similarity
+// rebuild, projection_view/source, maintenance gates; recall's own refusal
+// sites and backup_errors.go likewise.
 //
-// W-native; no quarry provenance. The quarry produced no typed error and no cause
+// Gormlin-native; nothing ported. The earlier implementation produced no typed error and no cause
 // classification at all on any of these paths.
 //
 // Named split of internal/palace/projection_diagnostics.go at the projectionError
-// boundary, for CLAUDE.md's 300-line bound, and the exact shape
+// boundary, for the 300-line file limit, and the exact shape
 // graph_error_cause.go takes for graphError. That symmetry is the point: there is
 // one table per PRODUCER FAMILY, and this package has three producers —
 // graphError (graph/crosslink/graph-context), projectionError (everything routed
 // through the projection seam) and backupError (backup_error_cause.go).
 //
-// WHY ONE TABLE COVERS EIGHT CONTRACTS. Every stage ruling 72 names constructs its
+// WHY ONE TABLE COVERS EIGHT CONTRACTS. Every stage covered here constructs its
 // refusals through projectionError, projectionUnavailable or projectionRefused —
 // index_coverage.go, citation_service.go, citation_projection.go,
 // crosslink_follow_projection.go, crosslink_query.go, crosslink_store.go,
@@ -28,9 +28,9 @@ package palace
 // projectionError therefore classifies all of them at once, and a new call site
 // gets classified by adding one row here rather than by touching a boundary.
 //
-// Why here and not at the boundary: wire-contract.v1.md says "the producer of the
-// typed error owns the mapping, and the value is copied from the table, never
-// composed at the boundary". internal/bridge's own code table cannot do this work
+// Why here and not at the boundary: the producer of the typed error owns the
+// mapping, and the value is copied from the table, never composed at the
+// boundary. internal/bridge's own code table cannot do this work
 // — ERR-ROUTE-UNAVAILABLE covers most of these refusals and means a different
 // thing in each (bridge/refusal_cause_map.go:12-17 says so) — and a tool family
 // sees only the typed error it is handed.
@@ -166,7 +166,7 @@ var projectionRefusalByCode = map[projectionRefusalCodePhase]seam.RefusalCause{
 	{seam.CodeCommitConflict, seam.PhaseCommit}:           seam.RefusalRevisionConflict,
 }
 
-// projectionRefusalCause is the whole of ruling 72's mapping for this family: the
+// projectionRefusalCause is the whole of the mapping for this family: the
 // exact cause first, the (code, phase) pair second, unclassified third. Wire() is
 // applied by both layers so an unregistered value can never leave this package.
 func projectionRefusalCause(code seam.Code, phase seam.Phase, cause string) seam.RefusalCause {

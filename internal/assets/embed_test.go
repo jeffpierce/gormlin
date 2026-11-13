@@ -11,7 +11,7 @@ import (
 // tools/build.ps1 embeds the real bundle beside the marker (the script
 // intentionally leaves internal/assets/dist populated). The original leaf
 // test asserted the placeholder-only state, which made `go test ./...` fail
-// on every built tree; the wave-2 join reconciled it to assert coherence
+// on every built tree; it was reconciled to assert coherence
 // instead. Placeholder-detection itself stays pinned by TestIsPlaceholder,
 // which uses deterministic in-memory trees.
 func TestBundleStateCoherent(t *testing.T) {

@@ -1,30 +1,29 @@
 package palace
 
-// graph_error_cause.go — ruling 65: "CauseType is filled by the producing
-// stage, from the table." This file is the producing stage's one mapping from
+// graph_error_cause.go — CauseType is filled by the producing stage, from a
+// table. This file is the producing stage's one mapping from
 // its own typed refusal vocabulary (the `cause` string every graphError call
 // site already passes, and which the diagnostics already log) into the closed
-// `cause_type` vocabulary of contracts/catalog/wire-contract.v1.md "Refusal
-// cause vocabulary".
+// `cause_type` refusal-cause vocabulary.
 //
-// W-native; no quarry provenance. The quarry produced no typed error and no
+// Gormlin-native; nothing ported. The earlier implementation produced no typed error and no
 // cause classification at all, so there is nothing to lift: its graph reads
 // returned bare `error` values.
 //
 // Named split of internal/palace/graph_query.go at the graphError boundary, for
-// CLAUDE.md's 300-line bound. graph_query.go's graphError is the ONE producer
+// the 300-line file limit. graph_query.go's graphError is the ONE producer
 // this table serves, which is why the crosslink stages (crosslink_query.go's
 // crosslinkRefused, crosslink_follow.go through it) and the graph-context stage
 // (graph_context_wire.go's graphExpandRefused) are covered by editing nothing:
 // both call graphError, so both get the classification from here.
 //
-// Why this and not the boundary: wire-contract.v1.md says "the producer of the
-// typed error owns the mapping, and the value is copied from the table, never
-// composed at the boundary", and internal/bridge/route_palace_crosslink.go:36-40
+// Why this and not the boundary: the producer of the typed error owns the
+// mapping, and the value is copied from the table, never composed at the
+// boundary; and internal/bridge/route_palace_crosslink.go:36-40
 // says the same from the consuming side. internal/bridge's own code table has
 // no row for ERR-ROUTE-UNAVAILABLE or ERR-PROTOCOL-UNQUALIFIED — the two codes
 // these stages produce most — precisely because one code covers many refusals
-// there (internal/bridge/refusal_cause_map.go:12-17). That is the gap ruling 65
+// there (internal/bridge/refusal_cause_map.go:12-17). That is the gap this table
 // closes: the stage knows which refusal happened, so the stage says so.
 //
 // Two layers, in order, and no third:
@@ -136,7 +135,7 @@ var graphRefusalByCode = map[graphRefusalCodePhase]seam.RefusalCause{
 	{seam.CodeCommitConflict, seam.PhaseCommit}:           seam.RefusalRevisionConflict,
 }
 
-// graphRefusalCause is the whole of ruling 65's mapping: the exact cause first,
+// graphRefusalCause is the whole of the mapping: the exact cause first,
 // the (code, phase) pair second, unclassified third. Wire() is applied by both
 // layers so an unregistered value can never leave this package — seam owns the
 // closed set and drops anything outside it.

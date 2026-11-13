@@ -7,7 +7,7 @@ package palacecrosslink
 // digest without changing its effect, which would let two different payloads
 // replay as one command.
 //
-// W-native; no quarry provenance. The quarry exposed no cross-database tool.
+// Gormlin-native; nothing ported. The earlier implementation exposed no cross-database tool.
 
 import (
 	"encoding/json"
@@ -95,7 +95,7 @@ func TestDecodeBuildsTheSeamRequests(t *testing.T) {
 		t.Fatalf("mutation = %+v", mutation)
 	}
 	if mutation.Strength == nil || *mutation.Strength != 1.5 {
-		t.Fatalf("mutation strength = %v, want 1.5 preserved for ruling 22's clamp", mutation.Strength)
+		t.Fatalf("mutation strength = %v, want 1.5 preserved for the service's clamp", mutation.Strength)
 	}
 	p, err = decode(json.RawMessage(`{"action":"unlink","command_id":"c2","source_db":"prime","source_id":1,` +
 		`"target_db":"vault","target_id":2,"relation_type":"relates_to","class":1}`))

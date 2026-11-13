@@ -32,8 +32,7 @@ const (
 	APIKeyProviderOpenAICompat APIKeyProvider = "openai-compat"
 )
 
-// apiKeyProviders is the closed provider set of
-// contracts/catalog/onboarding-api-key.v1.md.
+// apiKeyProviders is the closed set of providers that take an API key.
 var apiKeyProviders = []APIKeyProvider{APIKeyProviderOpenAI, APIKeyProviderAnthropic,
 	APIKeyProviderGemini, APIKeyProviderOllama, APIKeyProviderAnthropicSubscriptionToken, APIKeyProviderOpenAICompat}
 

@@ -1,27 +1,26 @@
 package palace
 
 // graph_expand_service.go — the Palace-side surface for the `expand` read
-// action prime's seam ruling 23 adds to palace_graph: lift a View's semantic
+// action palace_graph carries: lift a View's semantic
 // rows, run the bounded walk under an explicit policy, and attach a complete
 // path receipt to every admitted neighbor.
 //
-// W-native; no quarry provenance. Reference only: the quarry ran this walk
+// Gormlin-native; nothing ported. Reference only: the earlier code ran this walk
 // inside its recall engine (graph_stage.go) against a locked *Engine and never
 // exposed it as its own read surface, so there is nothing to port. The stages
 // this file drives ARE ports and carry their own headers:
 // graph_expansion_policy.go (admission), graph_path_walk.go (the walk),
-// graph_path_receipts.go (the receipt, owned by authority-maintenance per ruling
-// 45 and imported here), and graph_typed_edge_lift.go (the type seam).
+// graph_path_receipts.go (the receipt, owned by authority-maintenance
+// and imported here), and graph_typed_edge_lift.go (the type seam).
 //
-// It is a companion to graph_context_service.go under the same contract section
-// ("Expansion policy, walk and path receipts") and the same rules: acquire a
+// It is a companion to graph_context_service.go under the same rules (expansion policy, walk and path receipts): acquire a
 // View, compute with no lock held, copy what is returned, Release, retain
 // nothing.
 //
 // Two decisions are recorded here because a reader would otherwise have to infer
 // them:
 //
-//   - The walk reads EDGE ROWS ONLY, so palace-crosslink.v1.md lets it treat an
+//   - The walk reads EDGE ROWS ONLY, so the crosslink rules let it treat an
 //     unchanged GraphRevision as fresh across a Digest change. This service still
 //     acquires the current View per call — it retains no derived state, so there
 //     is nothing for that allowance to save — and reports the GraphRevision it

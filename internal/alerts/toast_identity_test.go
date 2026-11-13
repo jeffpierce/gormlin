@@ -30,7 +30,7 @@ func parsedIdentity(t *testing.T, event seam.AlertEvent) url.Values {
 	return values
 }
 
-// alerts-ceilings.v1.md: opening a hold event selects the exact creation
+// Opening a hold event selects the exact creation
 // generation; a settled or replaced hold must not be silently substituted.
 func TestToastLaunchArgumentCarriesExactHoldGeneration(t *testing.T) {
 	values := parsedIdentity(t, holdEvent())

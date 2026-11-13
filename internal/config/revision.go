@@ -64,7 +64,7 @@ type Authority struct {
 	standingAgentsMu            sync.RWMutex
 	standingAgents              seam.StandingAgentEntries
 	execRuntimeStateReader      ExecRuntimeStateReader
-	// palaceToolFaceRuntime is ruling 70's composition fact, reported once by
+	// palaceToolFaceRuntime is the composition fact, reported once by
 	// cmd/gormlin/toolface.go. Nil means no composition root has reported, which
 	// is a third state and not "no face" — see
 	// palace_tool_face_next_start.go, which owns every read and write of it.

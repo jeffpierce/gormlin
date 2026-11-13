@@ -3,7 +3,7 @@ package config
 // palace_tool_faces.go — the `palace_tool_faces` list: its validation, its deep
 // copy, its diff and its whole-list apply.
 //
-// Authority: docs/contracts/palace-face-access.md section 3. The list is one
+// Authority: the per-database access table. The list is one
 // authoritative value. A face is identified by its ID, which is separate from its
 // label and its listen address. The apply is a whole-list swap: the faces are
 // bound from the list as a unit, and a per-face patch would mean an intermediate

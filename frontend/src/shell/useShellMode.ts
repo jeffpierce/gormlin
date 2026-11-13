@@ -1,10 +1,10 @@
-// Measured responsive shell mode — §10 "collapse, not shrink" (README.md:342-352).
+// Measured responsive shell mode — "collapse, not shrink".
 //
 // The compact sample requires a single surface at 1366px. The design's 1600px
 // large-content boundary is the floor; measured content may collapse earlier.
 // Counting only the tab bar used to leave a cramped split at 1366px.
 // The split must also hold both panes' real minimums —
-// the 380px chat floor (README.md:137), the 8px divider, and the stage's
+// the 380px chat floor, the 8px divider, and the stage's
 // measured minimum, which in this build is the stage tab bar's natural
 // (max-content) width floored at the SplitView primitive's 320px reading
 // floor. StageTabBar reports that natural width through reportTabBarWidth,
@@ -14,7 +14,7 @@
 // file under the 300-line house limit.
 //
 // Hysteresis is intentional and free: in compact mode the tab bar includes
-// the Chat peer tab (§10), so its natural width — and therefore the
+// the Chat peer tab, so its natural width — and therefore the
 // re-expansion threshold — is wider than the collapse threshold measured
 // from the split-mode bar. Inside that band both modes are stable, so
 // resizing across the boundary cannot flap.

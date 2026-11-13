@@ -2,8 +2,8 @@ package palace
 
 // projection_vectors.go — the vector half of a projection View.
 //
-// W-native file, written by the Store owner with projection_view.go. Seam
-// ruling 5 lives here: EachVector yields the archived flag beside the vector,
+// Gormlin-native file, written by the Store owner with projection_view.go.
+// EachVector yields the archived flag beside the vector,
 // so a projection that hides archived rows filters in the scan. A cohort is
 // always the caller's, never invented by the view, because configuration is
 // not snapshot state.
@@ -55,7 +55,7 @@ func (v *storeView) VectorCohorts(ctx context.Context) ([]VectorCohortStat, erro
 }
 
 // EachVector yields ascending memory ID, the stored vector's backing array, and
-// the archived flag — ruling 5. An incomplete cohort is refused rather than
+// the archived flag. An incomplete cohort is refused rather than
 // matched loosely: a partly-specified cohort would silently score vectors from
 // a superseded model.
 func (v *storeView) EachVector(ctx context.Context, cohort VectorCohort, fn func(id int64, vector []float32, archived bool) bool) error {

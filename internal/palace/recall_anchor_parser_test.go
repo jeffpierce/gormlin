@@ -1,7 +1,6 @@
 package palace
 
-// Provenance: ported from gormlin-app internal/palace/anchor_parser_test.go
-// at commit db473fe6225d9a91db429be4e9971df576db17d7 (2026-09-21). Same
+// Provenance: ported from the earlier implementation (2026-09-21). Same
 // header as recall_anchor_parser.go. Adaptation: none; assertions port
 // verbatim since Parse's signature and behavior are unchanged.
 

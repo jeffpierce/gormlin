@@ -3,7 +3,7 @@ package palacecitations
 // family_test.go — value-level cover for palace_citations, driven through the real
 // Handler so what is asserted is what a tools/call actually gets back.
 //
-// W-native; no quarry provenance.
+// Gormlin-native; nothing ported.
 //
 // It protects six things and deliberately nothing else:
 //
@@ -18,7 +18,7 @@ package palacecitations
 //     out-of-scope count survives as a count: neither is dropped, because "a read
 //     reports who cites a ref without asserting the ref exists";
 //   - `drift` carries applied=false, the typed quarantined value and the
-//     cross-database entry's stored_unavailable flag, so ruling 12's "never fabricate
+//     cross-database entry's stored_unavailable flag, so "never fabricate
 //     Missing" cannot be read as "no drift";
 //   - a projection refusal keeps its OWN typed code, so a caller can tell
 //     projection_bound_exceeded from projection_unavailable without parsing a message;
@@ -27,9 +27,8 @@ package palacecitations
 //
 // It asserts nothing about the 1..16 scope bound, the catalogued-name rule, the
 // 50/100 limit, the reference grammar or the resolved/dangling/out_of_scope
-// classification: those belong to internal/palace under
-// contracts/catalog/palace-citations.v1.md, and a second assertion here would be a
-// second definition.
+// classification: those belong to internal/palace, and a second assertion here
+// would be a second definition.
 
 import (
 	"context"
@@ -151,7 +150,7 @@ func TestBacklinksCarriesIncludeArchivedToTheService(t *testing.T) {
 }
 
 // ACTION stats: the counts come back as the projection's own, including the TYPED
-// quarantined value. A zero there would assert a clean audit nobody ran (ruling 36),
+// quarantined value. A zero there would assert a clean audit nobody ran,
 // so the string must survive the boundary as a string.
 func TestStatsReturnsTheTypedQuarantineValueAndEveryCount(t *testing.T) {
 	service := &recordingCitations{reply: seam.PalaceCitationsReply{
@@ -180,7 +179,7 @@ func TestStatsReturnsTheTypedQuarantineValueAndEveryCount(t *testing.T) {
 
 // ACTION drift: applied is false, and the cross-database entry's stored_unavailable
 // flag survives. Without the flag the cross entry's two empty lists read as "no
-// drift" when the truth is "the stored side was never read" (ruling 12).
+// drift" when the truth is "the stored side was never read".
 func TestDriftCarriesAppliedFalseAndStoredUnavailable(t *testing.T) {
 	service := &recordingCitations{reply: seam.PalaceCitationsReply{
 		Action: "drift",

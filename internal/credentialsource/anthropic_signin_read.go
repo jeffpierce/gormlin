@@ -44,8 +44,8 @@ const (
 
 // anthropicPreflightSkew is the margin a pre-flight observation demands, so a
 // listing or a discovery call does not start with a token that expires mid-call.
-// It matches the refresh trigger point the quarry uses
-// (gormlin-app/internal/provider/anthropic/auth.go refreshBufferMs).
+// It matches the refresh trigger point the earlier implementation uses
+// (its refreshBufferMs).
 const anthropicPreflightSkew = 5 * time.Minute
 
 // anthropicUseSkew is the refresh margin for request-time use.

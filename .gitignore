@@ -28,7 +28,7 @@ packages/
 .gocache*/
 .codex-*/
 
-# Local authority and historical evidence (the project lead's 2026-09-24/25 rulings).
+# Local authority and historical evidence (the project lead, 2026-09-24/25).
 # Keep these files; copy them into continuation workspaces when needed.
 /docs/*
 !/docs/README.md
@@ -47,7 +47,7 @@ packages/
 /contracts/catalog/*.md
 !/contracts/catalog/README.md
 /.local-history/
-# the project lead's manual bug collection is a working log, kept on disk (RQ-63).
+# the project lead's manual bug collection is a working log, kept on disk.
 /BUGS.md
 # Isolated worker worktrees created by Claude Code agents.
 /.claude/worktrees/

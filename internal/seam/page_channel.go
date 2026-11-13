@@ -7,7 +7,7 @@ import "encoding/json"
 // Implemented by internal/bridge over the native engine's own script/web
 // message APIs.
 //
-// ADR-0003: there is no CDP transport, control path, inspection path, or
+// There is no CDP transport, control path, inspection path, or
 // fallback behind this interface. A DevTools relay or
 // CallDevToolsProtocolMethod implementation is a contract violation, not a
 // shortcut.

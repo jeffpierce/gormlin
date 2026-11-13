@@ -23,9 +23,6 @@ export const ANNOUNCER_ASSERTIVE_ID = 'gormlin-alert';
  * finishing is polite; an agent parking on a hold is not.
  *
  * Mount this once, near the app root, alongside <SkipLinks />.
- *
- * Source: design/reference/gormlin-ui-redesign-2026-08-28/README.md:379-383;
- * Gormlin A11y Pass.dc.html:483-497 (region ids, tags and example items).
  */
 export function Announcer() {
   const [portalHost, setPortalHost] = useState<HTMLElement | null>(null);

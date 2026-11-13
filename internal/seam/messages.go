@@ -25,8 +25,7 @@ const (
 	OutcomeInterrupted Outcome = "interrupted"
 )
 
-// AcceptanceState is the acceptance event's state enum
-// (wire-contract.v1.md:63).
+// AcceptanceState is the acceptance event's state enum.
 type AcceptanceState string
 
 const (
@@ -35,7 +34,7 @@ const (
 	AcceptanceHeld     AcceptanceState = "held"
 )
 
-// SendCommand is gormlin.message.send.v1 (wire-contract.v1.md:23-50).
+// SendCommand is gormlin.message.send.v1.
 //
 // The command is rejected before provider dispatch unless every required
 // coordinate is present. Historical sends resolve a model binding; v2 sends
@@ -74,30 +73,30 @@ type SendCommand struct {
 	// picked (internal/message/route_pool.go). In-process only: the conversation
 	// keeps the pool as its choice, while the member is this turn's coordinate.
 	ChosenFromPool *RouteModelIntent `json:"-"`
-	// Input is canonical user content; adapters do not change identity coordinates (wire-contract.v1.md:46).
+	// Input is canonical user content; adapters do not change identity coordinates.
 	Input                Content               `json:"input"`
 	BrowserAnswerForward *BrowserAnswerForward `json:"browser_answer_forward,omitempty"`
 	// Stream records whether the caller requires stream events.
 	Stream             bool               `json:"stream"`
 	ClientCapabilities ClientCapabilities `json:"client_capabilities"`
 	// PolicyReference is the optional explicit retry/resumption policy
-	// reference of wire-contract.v1.md:50.
+	// reference.
 	//
-	// F01 PROPOSAL, not a frozen contract name: the wire contract permits the
-	// reference but does not name the field.
+	// The wire contract permits the reference but does not name the field, so
+	// this name is a proposal.
 	PolicyReference *PolicyReference `json:"policy_reference,omitempty"`
 }
 
-// PolicyReference names an explicit retry or resumption policy. F01 registers
-// no fallback edge (wire-contract.v1.md:217), so a reference here is a retry
-// or resumption policy only.
+// PolicyReference names an explicit retry or resumption policy. No fallback
+// edge is registered, so a reference here is a retry or resumption policy
+// only.
 type PolicyReference struct {
 	PolicyID string `json:"policy_id"`
 	Kind     string `json:"kind"`
 }
 
 // ClientCapabilities is the command's explicit presentation/tool needs.
-// Absent capabilities are false, not inferred (wire-contract.v1.md:49), which
+// Absent capabilities are false, not inferred, which
 // is exactly the zero behavior of a map lookup; use Has rather than indexing
 // so that intent stays readable at call sites.
 type ClientCapabilities map[string]bool
@@ -108,10 +107,10 @@ func (c ClientCapabilities) Has(name string) bool { return c[name] }
 // Content is the canonical structured content used for input, stream deltas,
 // and the assistant response.
 //
-// F01 PROPOSAL, not a frozen contract shape: wire-contract.v1.md types these
-// fields as "structured content" without freezing an inner schema. Ordered
-// typed blocks are the shape F01 carries so a provider adapter can translate
-// without touching identity coordinates. The block names below are proposals.
+// Not a frozen contract shape: the wire contract types these fields as
+// "structured content" without freezing an inner schema. Ordered typed blocks
+// are the shape carried here so a provider adapter can translate without
+// touching identity coordinates. The block names below are proposals.
 type Content struct {
 	Blocks []ContentBlock `json:"blocks"`
 }
@@ -168,7 +167,7 @@ type ContentBlock struct {
 	Generated *GeneratedMedia `json:"generated,omitempty"`
 }
 
-// Accepted is gormlin.message.accepted.v1 (wire-contract.v1.md:52-66).
+// Accepted is gormlin.message.accepted.v1.
 // MessageAuthority emits it only after coordinate and generation validation
 // and before provider dispatch. Acceptance does not claim that the provider
 // authenticated, billed, or completed the message.
@@ -208,15 +207,15 @@ type Accepted struct {
 
 // Hold is a named operator hold, e.g. HOLD-MODEL-SELECTION-001.
 //
-// F01 PROPOSAL for the field names: wire-contract.v1.md:65 requires a hold
-// object without freezing its shape. hold_id matches the hold_id key the
+// The field names are a proposal: the wire contract requires a hold object
+// without freezing its shape. hold_id matches the hold_id key the
 // provider catalogs already use.
 type Hold struct {
 	HoldID string `json:"hold_id"`
 	Reason string `json:"reason"`
 }
 
-// StreamEventType is the stream event enum of wire-contract.v1.md:82.
+// StreamEventType is the stream event enum.
 type StreamEventType string
 
 const (
@@ -237,8 +236,7 @@ const (
 // Terminal reports whether t is one of the three terminal event types. It
 // describes the type only: the Terminal field on the event is what the wire
 // contract requires to be true on exactly one event, and an adapter that never
-// sets it produces a terminal-framing-lost outcome, not a success
-// (wire-contract.v1.md:89).
+// sets it produces a terminal-framing-lost outcome, not a success.
 func (t StreamEventType) Terminal() bool {
 	switch t {
 	case StreamMessageCompleted, StreamMessageFailed, StreamMessageCancelled:
@@ -247,7 +245,7 @@ func (t StreamEventType) Terminal() bool {
 	return false
 }
 
-// StreamEvent is gormlin.message.stream.v1 (wire-contract.v1.md:68-89).
+// StreamEvent is gormlin.message.stream.v1.
 type StreamEvent struct {
 	Envelope
 
@@ -261,7 +259,7 @@ type StreamEvent struct {
 	// diagnostics by default.
 	Delta *Content `json:"delta"`
 	// ProviderItemID is the provider's own item identity when available. It is
-	// never synthesized from order (wire-contract.v1.md:86).
+	// never synthesized from order.
 	ProviderItemID *string `json:"provider_item_id"`
 	// ProviderPhase is an actual provider item phase when observed. Empty means
 	// unavailable; consumers must not infer it from text or ordering.

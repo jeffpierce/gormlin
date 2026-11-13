@@ -1,12 +1,10 @@
 package palace
 
-// Provenance: ported from gormlin-app internal/palace/anchor_parser.go at
-// commit db473fe6225d9a91db429be4e9971df576db17d7 (2026-09-21).
-// contracts/catalog/palace-recall.v1.md, stage 4 (exact anchor arm), owned by
-// the recall leaf. Included alongside the leaf's named stage 3/4 files
+// Provenance: ported from the earlier implementation (2026-09-21).
+// Recall stage 4 (exact anchor arm), owned by the recall leaf. Included alongside the leaf's named stage 3/4 files
 // because recall_anchor_index.go, recall_bm25f.go, recall_fusion.go,
 // recall_gate.go and recall_degraded.go all import AnchorKind/Anchor/Parse
-// and cannot build without them; ruling 10's per-call-rebuild fidelity
+// and cannot build without them; the per-call-rebuild rule
 // applies equally to this corpus artifact.
 //
 // Adaptation at the type seam: none. Parse is pure string work over a text

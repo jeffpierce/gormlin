@@ -1,9 +1,7 @@
 package palace
 
-// Provenance: ported (read cases only) from gormlin-app
-// internal/palace/similarity_record_test.go at commit
-// db473fe6225d9a91db429be4e9971df576db17d7 (2026-09-21).
-// contracts/catalog/palace-port-manifest.v1.md §6.
+// Provenance: ported (read cases only) from the earlier implementation
+// (2026-09-21).
 // TestSimilarityIndex_NeighborhoodFiltersCopiesAndOrders is the only
 // case that ports: its filtering/ordering/copy assertions are unchanged, now
 // exercised against the pure similarityVisibleRecords function
@@ -13,8 +11,7 @@ package palace
 // exactly (the tied 0.95 pair was alpha:1 < alpha:3, so those become targets
 // 1 and 3). TestSimilarityIndex_RevisionGuard, _RemoveMemoryCleansBothDirections
 // and _ConcurrentAccess do not port: they exercise SetNeighborhood, RemoveMemory
-// and the revision map, none of which is admitted — a projection never writes
-// (palace-similarity.v1.md, "State ownership").
+// and the revision map, none of which is admitted — a projection never writes.
 
 import (
 	"reflect"

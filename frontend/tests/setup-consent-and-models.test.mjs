@@ -1,7 +1,7 @@
 /*
  * The consent panel and question 2, rendered.
  *
- * Consent in contracts/catalog/claude-code-setup.v1.md is a request field, not a UI
+ * Consent is a request field, not a UI
  * convention: the host compares the echoed line against what it would actually run
  * and refuses a mismatch with policy-hold. So the thing worth asserting is that the
  * panel renders that exact string, character for character, and that the family
@@ -37,7 +37,7 @@ const panel = (overrides = {}) => renderConsentPanel({ title: 'Install Claude Co
   onRun: noop, onCancel: noop, ...overrides });
 
 /*
- * r54/r55: a real host route timed out because its schema was never registered as
+ * A real host route timed out because its schema was never registered as
  * inbound on the page, and the page silently dropped every reply. Both setup
  * schemas are asserted against the actually bundled table so that cannot recur on
  * the two routes a first run depends on.
@@ -126,9 +126,9 @@ test('a listing the host could not make is one state row with its cause word', (
 });
 
 /*
- * r85: Admin and question 2 both showed "No OpenAI Codex model list - Not supported",
+ * Admin and question 2 both showed "No OpenAI Codex model list - Not supported",
  * because source-models refused the codex-executable kind outright. The arm now asks
- * the program itself (contracts/catalog/source-models.v1.md, codex arm). These two
+ * the program itself (codex arm). These two
  * cases are the page half of that: the real catalog this machine returned decodes and
  * renders as picks, and the one failure a person can act on carries the fix.
  */

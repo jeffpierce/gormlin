@@ -1,6 +1,6 @@
-// ported from gormlin-app internal/palace/citation_backlinks.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation.
 //
-// Ports as-is (contracts/catalog/palace-port-manifest.v1.md §5): database-then-
+// Ports as-is: database-then-
 // ID sort independent of insertion order, archive filter via visibleLocked,
 // Limit applied to the page only while the count stays complete. The resolved
 // flag per posting is added by the query layer in citation_projection.go,

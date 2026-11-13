@@ -47,8 +47,8 @@ $excludedSensitiveDirectories = @('credentials', 'secrets', 'private-keys')
 $excludedFileNames = @('.env', '.credentials', '.credentials.json', 'credentials.json', 'id_rsa', 'id_ed25519')
 $excludedExtensions = @('.exe', '.dll', '.dylib', '.so', '.sqlite', '.sqlite3', '.db')
 $excludedRelativeDirectories = @('internal/assets/dist')
-# .gitignore is the one definition of local-only material (RQ-63 history and
-# design packet, agent worktrees, build residue). Skip whatever git reports as
+# .gitignore is the one definition of local-only material (working history,
+# design notes, agent worktrees, build residue). Skip whatever git reports as
 # ignored, in addition to the fixed safety exclusions above.
 $gitIgnoredPaths = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
 foreach ($ignored in @(Invoke-CheckedGit @('-c', 'core.quotePath=false', 'ls-files', '--others', '--ignored', '--exclude-standard', '--directory') 'reading git-ignored paths')) {

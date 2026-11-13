@@ -1,13 +1,12 @@
-// ported from gormlin-app internal/mcp/server/rpc_test.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation's MCP server tests.
 // ported 2026-09-21
 // seam adaptation: the handshake and list result types are this package's own,
-// since W has no internal/mcp; the two registered fakes are registry-shaped.
+// since Gormlin has no internal/mcp; the two registered fakes are registry-shaped.
 // divergences: the served order assertion is NAME order, not registration
-// order, because tools-contract.v1.md owns the served order in W and
+// order, because the tools registry owns the served order here and
 // *tools.Registry.Definitions() sorts by name for the provider prompt-cache
-// prefix requirement; the port manifest's row for this file states that
-// adaptation ("serves W's tools-contract registry, already name-sorted,
-// instead of the quarry's registration order"). Everything else the quarry
+// prefix requirement; this file serves Gormlin's registry, already name-sorted,
+// instead of the earlier registration order. Everything else the earlier tests
 // asserted — a long description served byte-for-byte, the schema surviving,
 // the version negotiation, the id echo, the notification rules and the error
 // taxonomy — is unchanged.
@@ -86,7 +85,7 @@ func TestHandleMessage_Errors(t *testing.T) {
 }
 
 // TestHandleMessage_ToolsList verifies the served order, schema pass-through,
-// and that a long description is served WHOLE. The quarry's version of this
+// and that a long description is served WHOLE. The earlier version of this
 // test once asserted the OPPOSITE of the description row — that an oversized
 // description was trimmed to a 2000-byte budget — pinning a self-inflicted
 // truncation with no established external justification. A long description
@@ -109,7 +108,7 @@ func TestHandleMessage_ToolsList(t *testing.T) {
 	if len(list.Tools) != 2 {
 		t.Fatalf("expected 2 tools, got %d", len(list.Tools))
 	}
-	// Name order, which is what W's registry serves.
+	// Name order, which is what Gormlin's registry serves.
 	if list.Tools[0].Name != "a_first" || list.Tools[1].Name != "b_second" {
 		t.Errorf("served order is not name order: %s, %s", list.Tools[0].Name, list.Tools[1].Name)
 	}

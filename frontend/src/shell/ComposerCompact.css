@@ -40,7 +40,7 @@
   }
 }
 
-/* Compact C2 composer: 44px field and one 24px settings/usage row. */
+/* Compact composer: 44px field and one 24px settings/usage row. */
 .layout[data-shell-mode='compact'] .gormlinComposer { --composer-icon-size: 32px; }
 .layout[data-shell-mode='compact'] .gormlinComposer__field { gap: 9px; padding: 0 7px 0 12px; border-radius: 9px; }
 .layout[data-shell-mode='compact'] .gormlinComposer__attach { margin-inline-end: 3px; }
@@ -64,7 +64,7 @@
   padding-block: max(0px, calc((var(--target-min) - 2 * var(--space-hairline) - 1lh) / 2));
 }
 
-/* Compact C2 chip lettering inherits normal line boxes at 11.5px. */
+/* Compact chip lettering inherits normal line boxes at 11.5px. */
 .layout[data-shell-mode='compact'][data-density='compact'] .gormlinComposer__chip,
 .layout[data-shell-mode='compact'][data-density='compact'] .gormlinComposer__bindingChipText { line-height: normal; }
 .layout[data-shell-mode='compact'][data-density='compact'] .gormlinComposer__bindingChipSelect,

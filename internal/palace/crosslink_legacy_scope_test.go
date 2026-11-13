@@ -3,7 +3,7 @@ package palace
 // crosslink_legacy_scope_test.go — the adoption SCOPE half of the legacy-import
 // cover: what is adopted, what is not, and that a cold reopen still reports the
 // quarantine. Split from crosslink_legacy_import_test.go at a function boundary
-// for CLAUDE.md's 300-line bound; that file's header governs both halves and
+// for the 300-line file limit; that file's header governs both halves and
 // holds the shared fixture.
 
 import (
@@ -16,7 +16,7 @@ import (
 
 // TestLegacyCrosslinkImportAdoptsDatabasesAndNotMessaging holds the scope line:
 // databases, cross rows and the next cross ID are adopted, and the messaging
-// state in the same file is not — messaging is E03.
+// state in the same file is not — messaging is out of scope here.
 func TestLegacyCrosslinkImportAdoptsDatabasesAndNotMessaging(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
@@ -50,7 +50,7 @@ func TestLegacyCrosslinkImportAdoptsDatabasesAndNotMessaging(t *testing.T) {
 }
 
 // TestCatalogAdoptionReportsQuarantineAfterColdReopen is why both adoption paths
-// share one classify-on-read walk: once W's own catalog file holds the class-0
+// share one classify-on-read walk: once the product's own catalog file holds the class-0
 // rows an earlier adoption refused, reopening cold must report them again rather
 // than forget the quarantine because the bytes moved files.
 func TestCatalogAdoptionReportsQuarantineAfterColdReopen(t *testing.T) {
@@ -65,10 +65,10 @@ func TestCatalogAdoptionReportsQuarantineAfterColdReopen(t *testing.T) {
 		NextCrossID: 3,
 	})
 	// The default database is deliberately NOT one the legacy file names, so Open
-	// creates it and that create flushes W's own `_gormlin-meta.gob` with the
+	// creates it and that create flushes the product's own `_gormlin-meta.gob` with the
 	// adopted rows in it. That flush is the normal consequence of adoption, not a
 	// migration: nothing rewrote the legacy file, and the class-0 rows went into
-	// W's file exactly as they were stored.
+	// that file exactly as they were stored.
 	first, err := Open(ctx, dir, "solo", slog.Default())
 	if err != nil {
 		t.Fatal(err)
@@ -77,7 +77,7 @@ func TestCatalogAdoptionReportsQuarantineAfterColdReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "_gormlin-meta.gob")); err != nil {
-		t.Fatalf("expected W's own catalog file after adoption: %v", err)
+		t.Fatalf("expected the product's own catalog file after adoption: %v", err)
 	}
 
 	second, err := Open(ctx, dir, "solo", slog.Default())

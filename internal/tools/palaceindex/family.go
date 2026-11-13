@@ -14,7 +14,7 @@ import (
 const FamilyName = "palace_index"
 
 // schema carries the four index-run actions plus `coverage`, the one read action
-// contracts/catalog/palace-index-coverage.v1.md's Wire shape gives this family
+// the index-coverage wire shape gives this family
 // ("agent tool palace_index gains one read action coverage with the same shape").
 // freshness and sample_limit belong to coverage alone and are refused on the
 // other four; the run fields are refused on coverage. sample_limit's 0..100 bound
@@ -124,8 +124,7 @@ type statusResult struct {
 }
 
 // coverageResult carries the seam reply verbatim: no count is recomputed, renamed
-// or summarised here, because a divergent count anywhere is a defect in the reader
-// (palace-index-coverage.v1.md, Consumers).
+// or summarised here, because a divergent count anywhere is a defect in the reader.
 type coverageResult struct {
 	Coverage seam.PalaceIndexCoverageReply `json:"coverage"`
 }

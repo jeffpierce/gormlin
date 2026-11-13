@@ -128,8 +128,8 @@ type WebMCPPageSink interface {
 }
 
 // WebMCPPagePort sends one host-to-page body to the polyfill of exactly the
-// target context. internal/browser/cef implements it (J1 adapts its Handle
-// type); internal/webmcp is the only caller.
+// target context. internal/browser/cef implements it, adapting its Handle
+// type; internal/webmcp is the only caller.
 //
 // Post returns once the native process message is sent, or fails with a
 // *WebMCPPostError and sends nothing. It waits at most 5 s for the CEF UI

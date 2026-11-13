@@ -1,20 +1,20 @@
-// ported from gormlin-app internal/mcp/server/result.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation's MCP server result mapping.
 // ported 2026-09-21
-// seam adaptation: the mapped value is W's tools.ToolResult (Content string +
-// ordered Blocks + IsError) rather than the quarry's interface{} union of
-// string / tools.ToolResult / tools.ImageResult / raw value, because W's
-// registry always returns a ToolResult; the quarry's per-shape switch
+// seam adaptation: the mapped value is Gormlin's tools.ToolResult (Content string +
+// ordered Blocks + IsError) rather than the earlier implementation's interface{} union of
+// string / tools.ToolResult / tools.ImageResult / raw value, because Gormlin's
+// registry always returns a ToolResult; its per-shape switch
 // therefore collapses into the Blocks walk plus one Content fallback. The
 // seven block kinds, the document-to-embedded-resource rule with its
 // deterministic gormlin:// URI, the no-HTML-escaping rule and the clamp note
-// are all preserved. The wire types came from the quarry's parent internal/mcp
-// package, which W does not have, so they are declared here.
+// are all preserved. The wire types came from the earlier implementation's parent internal/mcp
+// package, which Gormlin does not have, so they are declared here.
 // divergences: results carry no trust marking (the project lead's ruling: Gormlin's own
 // tool results are platform content from a single-operator agent platform, not
-// distrusted). W's tools.ToolResult has no
-// StructuredContent field, so the quarry's separate structuredContent envelope
+// distrusted). Gormlin's tools.ToolResult has no
+// StructuredContent field, so the earlier implementation's separate structuredContent envelope
 // member is not carried — named here rather than silently absent, and it
-// returns the moment W's ToolResult grows one. W's Block has no Name/Title/
+// returns the moment Gormlin's ToolResult grows one. Gormlin's Block has no Name/Title/
 // Description members, so a resource link's name comes from Filename.
 package toolface
 
@@ -62,7 +62,7 @@ func textBlock(text string) ContentBlock {
 	return ContentBlock{Type: "text", Text: &text}
 }
 
-// toolResultCallResult maps W's internal result envelope onto MCP's exact wire
+// toolResultCallResult maps Gormlin's internal result envelope onto MCP's exact wire
 // union, preserving order. MCP calls an embedded resource `type:"resource"`; a
 // local document has no MCP content variant, so it becomes an embedded
 // resource with a deterministic gormlin:// URI rather than a nonstandard
@@ -89,7 +89,7 @@ func (s *Server) contentBlockToMCP(toolName string, index int, block tools.Block
 	case tools.BlockTypeText:
 		return textBlock(s.clampText(toolName, block.Text))
 	case tools.BlockTypeJSON:
-		// W's json block is a text rendering of a marshalled value; it goes out
+		// Gormlin's json block is a text rendering of a marshalled value; it goes out
 		// as a text block, already unescaped by tools.MarshalResult.
 		if block.Text != "" {
 			return textBlock(s.clampText(toolName, block.Text))

@@ -1,5 +1,5 @@
 // Package homes opens the data root's four plain-file homes
-// (docs/storage-four-homes-2026-10-27.md). Transcripts are opened by the
+// (transcripts, settings, usage, jobs). Transcripts are opened by the
 // conversation package; the Palace by its own server.
 package homes
 

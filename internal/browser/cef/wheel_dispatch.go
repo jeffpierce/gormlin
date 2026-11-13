@@ -14,8 +14,8 @@ import (
 
 // Named native wheel refusals (shim_wheel.h SHIM_WHEEL_*). Each one means the
 // wheel was refused BEFORE dispatch: no wheel event reached Chromium and no
-// DOM/JS scroll fallback was attempted (browser trust contract G1 refuse
-// visibly, G2 never fall back). Windows/Linux CEF dispatch never refuses.
+// DOM/JS scroll fallback was attempted (refuse visibly; never fall back).
+// Windows/Linux CEF dispatch never refuses.
 const (
 	WheelContentUnavailable = "wheel_content_unavailable"
 	WheelNotMainThread      = "wheel_not_main_thread"

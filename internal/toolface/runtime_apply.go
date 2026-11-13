@@ -1,4 +1,4 @@
-// W-native; no quarry provenance.
+// Gormlin-native; nothing ported.
 //
 // runtime_apply.go is the live-edit half of one face's lifecycle. A configuration
 // edit reaches the face as one desired FaceConfig and is split into the two

@@ -1,13 +1,11 @@
 package seam
 
 // palace_authority.go — the canonical wire shape for the per-result authority
-// conclusion of contracts/catalog/palace-authority-maintenance.v1.md.
+// conclusion.
 //
-// W-native file; no quarry provenance header
-// (contracts/catalog/palace-port-manifest.v1.md, section 4, last row: "none
-// (W-native) | internal/seam/palace_authority.go, internal/seam/palace_maintenance.go").
+// Gormlin-native file; nothing ported.
 // Nothing here is a View, a ViewSet or a Generation: internal/palace/projection.go's
-// shapes never leave internal/palace (ruling 8), and a conclusion crosses only as
+// shapes never leave internal/palace, and a conclusion crosses only as
 // one of these values. PalaceRecallItem.AuthorityBundle already carries this shape
 // as an opaque json.RawMessage so the recall page needs no second decode path; this
 // file is its one definition, for the Admin Memory Bank surface, the
@@ -65,7 +63,7 @@ type PalaceAuthorityProvenance struct {
 // PalaceAuthorityClaim is one complete authored claim with its own provenance,
 // evidence and validity. ValidUntil is a pointer because an absent optional bound
 // is a real state rather than a defaulted one. StoredStrength and Clamped are
-// ruling 22's preservation: a stored strength above 1 reads as Confidence 1 and the
+// the preservation rule: a stored strength above 1 reads as Confidence 1 and the
 // exact stored value is preserved here rather than lost.
 type PalaceAuthorityClaim struct {
 	From           PalaceAuthorityNode       `json:"from"`

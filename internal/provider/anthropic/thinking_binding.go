@@ -6,8 +6,7 @@ import (
 	"sync"
 )
 
-// Preserved thinking (claude-api skill, shared/model-migration.md "Breaking
-// change 3"): on accounts created on or after 2026-08-31 a signed thinking
+// Preserved thinking (Anthropic model migration notes): on accounts created on or after 2026-08-31 a signed thinking
 // block is valid only while the system prompt, tools and every earlier message
 // are unchanged. Gormlin legitimately changes its system prompt mid-
 // conversation (compaction checkpoints, goals, inbox trust, recovery notes,

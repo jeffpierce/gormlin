@@ -1,17 +1,16 @@
 package main
 
-// palace_citations.go — W-native; no quarry provenance. The composition root's one
+// palace_citations.go — Gormlin-native; nothing ported. The composition root's one
 // construction of the Palace citation projection and its query-only service
-// (contracts/catalog/palace-citations.v1.md), shared by the windowed path
+// (the Palace citations contract), shared by the windowed path
 // (window_normal_palace.go) and the headless path (headless.go), the same rule
 // palace_recall.go, palace_crosslink.go, palace_maintenance.go,
 // palace_similarity.go and palace_backup.go follow.
 //
-// It closes the gap docs/claude-code-palace-2f-result-2026-09-22.md records as the
-// palace-citations verdict, verbatim: "Leaf projection code real and unit-tested,
-// but **entirely unwired**: no tool family, no bridge route, no composition-root
-// caller of `NewCitationsService`, no manifest rows — this round never touched
-// citations at all." Before this file, internal/palace's NewCitationsService had
+// It closes a wiring gap: the leaf projection code was real and unit-tested but
+// entirely unwired, with no tool family, no bridge route and no composition-root
+// caller of `NewCitationsService`.
+// Before this file, internal/palace's NewCitationsService had
 // zero callers outside its own package: eighteen leaf files and their tests, and
 // nothing in the product could reach one posting.
 //
@@ -24,10 +23,10 @@ package main
 // scope, no default database and no vocabulary. In particular it does NOT pass a
 // default scope: "Every request names its databases explicitly, at most 16, each
 // catalogued; no implicit default target and no wildcard", and a composition root
-// that named one would be the automatic selection r52 forbids, installed one layer
+// that named one would be the automatic selection the contract forbids, installed one layer
 // below where anyone would look for it.
 //
-// ★ WHY THE PARSER'S VOCABULARY NEEDS NO WIRING HERE EITHER. Ruling 2 splits two
+// ★ WHY THE PARSER'S VOCABULARY NEEDS NO WIRING HERE EITHER. The contract splits two
 // things a reader might expect this file to join: "The vocabulary — which tokens
 // are database names at all — is ProjectionSource.DatabaseNames, a catalog read
 // that loads no snapshot and acquires nothing... The scope — what is actually read
@@ -37,10 +36,9 @@ package main
 //
 // ★ WHAT IS NOT WIRED, AND IS NOT A GAP. `drift` reports a desired-versus-stored
 // diff with `applied` always false, and the cross-database half reports
-// stored_unavailable until palace-crosslink.v1.md's stored side lands (ruling 12).
-// No writer is composed here for it, because "Writing those rows is a v1.1 item
-// owned by palace-authority-maintenance.v1.md, after that contract's backup receipt
-// is witnessed". A composition root that supplied a writer would widen the contract
+// stored_unavailable until the crosslink stored side lands.
+// No writer is composed here for it, because writing those rows is a v1.1 item
+// owned by authority maintenance, after its backup receipt is witnessed. A composition root that supplied a writer would widen the contract
 // by wiring.
 
 import (
@@ -83,7 +81,7 @@ func composePalaceCitations(palace *palacestore.Store, log *slog.Logger) palaceC
 	// answer must be read: freshness is stamped (the answer names the Generation it
 	// was computed from), a drift is never applied, and the quarantine field is the
 	// typed `not-observed` rather than a zero that would assert a clean audit nobody
-	// ran (ruling 36).
+	// ran.
 	log.Info("palace citations receipt", "module", string(seam.ModulePalaceCitations), "receipt", true,
 		"stage", "citations-wiring", "citations_wired", out.service != nil,
 		"projection", "citations", "tool_family", toolspalacecitations.FamilyName,

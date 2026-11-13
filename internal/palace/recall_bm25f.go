@@ -1,12 +1,11 @@
 package palace
 
-// Provenance: ported from gormlin-app internal/palace/bm25f.go at commit
-// db473fe6225d9a91db429be4e9971df576db17d7 (2026-09-21).
-// contracts/catalog/palace-recall.v1.md, stage 4 (lexical BM25F arm):
-// "subject 4.0, keywords 3.0, tags 1.5, content 1.0, k1 1.2, b 0.75 ...
+// Provenance: ported from the earlier implementation (2026-09-21).
+// Recall stage 4 (lexical BM25F arm):
+// subject 4.0, keywords 3.0, tags 1.5, content 1.0, k1 1.2, b 0.75 ...
 // IDF log1p((N-df+0.5)/(df+0.5)), keeps only candidates with a positive
 // score and at least one matched field, and orders by descending score then
-// ascending ID with one-based ranks."
+// ascending ID with one-based ranks.
 //
 // Adaptation at the type seam: the pool becomes IDs plus Memory values read
 // from the View instead of a map[int64]*Memory; a candidate carries its ID
@@ -15,7 +14,7 @@ package palace
 // candidate boundary and shaping a Memory back onto an accepted result
 // happens once, after the gate, from the View the call rebuilt against.
 // Nothing else changed: weights, k1, b, IDF formula and ordering are
-// unchanged from the quarry.
+// unchanged from the earlier implementation.
 
 import (
 	"math"

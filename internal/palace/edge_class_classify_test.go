@@ -1,10 +1,10 @@
 package palace
 
-// edge_class_classify_test.go — W-native. This is the test edge_class_classify.go's
-// header names in place of the quarry's edge_class_quarantine_test.go, which builds a
-// quarry *Engine by hand (NewNamed, then assigning e.outEdges/e.inEdges) and calls
-// Load; W never stamps a class onto a stored row on load, because ruling 13 makes it
-// classify-on-read with no migration file. Every rule the quarry test asserted is
+// edge_class_classify_test.go — Gormlin-native. This is the test edge_class_classify.go's
+// header names in place of the earlier implementation's quarantine test, which builds an
+// *Engine by hand (NewNamed, then assigning e.outEdges/e.inEdges) and calls
+// Load; Gormlin never stamps a class onto a stored row on load, because a legacy row is
+// classified on read with no migration file. Every rule that test asserted is
 // asserted here over a View: the refusal is preserved with its reason, the whole
 // graph row travels with the refusal, reasons are grouped and counted, the borrowed
 // metadata map is detached, and the CreatedBy-first order is not swappable.
@@ -100,7 +100,7 @@ func TestClassifyLegacyRowClassRefusesRatherThanGuessing(t *testing.T) {
 	}
 }
 
-// R22: the classifier decides a CLASS and never reads Strength, so a legacy strength
+// The classifier decides a CLASS and never reads Strength, so a legacy strength
 // above 1 is not a refusal here — the lift clamps it and preserves the stored value.
 func TestClassifyLegacyRowClassIgnoresStrengthEntirely(t *testing.T) {
 	edge := edgeClassTestEdge(1, 2, RelationSupersedes, "user", EdgeClassUnclassified)

@@ -8,15 +8,15 @@ import { StageTabBadge, boardBadgeText } from './StageTabBadge';
 import './Stage.css';
 
 /**
- * The five stage surfaces from the C2 packet (README.md:117-119,342-350;
- * Redesign-C2-MissionControl.dc.html:227-250). Admin is a permanent stage
+ * The five stage surfaces of the shell.
+ * Admin is a permanent stage
  * tab in the current shell contract; the older conditional/closable Admin
  * treatment is superseded by the project lead's current UI instruction.
  */
 export type StageTab = 'board' | 'jobs' | 'browser' | 'teams' | 'admin' | 'help';
 
 /**
- * §10 (README.md:342-352): below the measured collapse point the split is
+ * Compact layout: below the measured collapse point the split is
  * gone and Chat joins the strip as a peer surface tab.
  */
 export type SurfaceTab = StageTab | 'chat';
@@ -32,8 +32,8 @@ export interface StageTabBarProps {
    */
   chatTab?: { readonly selected: boolean; readonly onSelect: () => void };
   /**
-   * 'stage' — the wide shell's 42px pill bar (C2 MissionControl:227-229).
-   * 'surface' — §10's 38px underline bar (Redesign-C2-Compact-1366:66-77).
+   * 'stage' — the wide shell's 42px pill bar.
+   * 'surface' — the compact layout's 38px underline bar.
    */
   variant?: 'stage' | 'surface';
   /**
@@ -70,12 +70,8 @@ export function stagePanelDomId(tab: SurfaceTab): string {
   return `stage-panel-${tab}`;
 }
 
-/* Hand-drawn per README.md:527-528: no shared icon module exists yet, and
- * nav/tab-bar glyphs are the one category the packet says to reproduce
- * inline. Path data taken verbatim from
- * Redesign-C2-MissionControl.dc.html:229-247; the chat bubble from
- * Redesign-C2-Compact-1366.dc.html (TAB_ICON.chat), the surface strip's own
- * source. */
+/* Hand-drawn: no shared icon module exists yet, and nav/tab-bar glyphs are
+ * drawn inline. The chat bubble is the surface strip's own glyph. */
 const ICONS: Record<SurfaceTab, ReactElement> = {
   chat: (
     <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.3} aria-hidden="true">
@@ -126,16 +122,15 @@ const ICONS: Record<SurfaceTab, ReactElement> = {
 };
 
 /**
- * The stage tab bar and focus-zone-3 entry point (README.md:38,344-350;
- * Gormlin A11y Pass.dc.html:417 — `[data-stage-tabs]`).
+ * The stage tab bar and focus-zone-3 entry point (`[data-stage-tabs]`).
  *
  * Roving tabindex per WAI-ARIA APG tabs: arrow keys move the single tab
  * stop; Enter/Space activate (manual activation), Home/End jump to the
  * first/last tab, Enter/Space also activate. Each tab is drawn at its design
  * height (30px pill in the stage variant, 38px underline cell in the surface
  * variant) and extended to a 44px hit area and focus ring by the shared
- * `target-size` primitive per the README's target-size audit
- * (README.md:386-397) — the ring wraps the 44px hit area, not the visual.
+ * `target-size` primitive per the target-size audit
+ * — the ring wraps the 44px hit area, not the visual.
  */
 export function StageTabBar({
   stageTab,

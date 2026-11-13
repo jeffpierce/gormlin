@@ -23,13 +23,13 @@ var ErrAsyncSinkCloseTimeout = errors.New("diag: async sink close timed out; wri
 // log through it. Records are enqueued without blocking; when the bounded
 // queue is full they are dropped and counted, never awaited.
 //
-// Why this exists (wave 4 hang, 2026-09-16/17): the stderr sink was a plain
+// Why this exists (a hang observed 2026-09-16/17): the stderr sink was a plain
 // synchronous TextHandler on the process's stderr pipe. When the parent
 // process stopped draining that pipe, the first goroutine to log blocked in
 // WriteFile — on the observed run it was the shell's STA thread, on its very
 // first receipt, so the window never opened and the process sat frozen for
 // three hours. Diagnostics must never be the thing that stops the product
-// (CLAUDE.md: a noisy module must not prevent chat, cancellation, or
+// (a noisy module must not prevent chat, cancellation, or
 // diagnostics from progressing); the file sink already had this shape, and
 // stderr now has it too. The durable record is the file; stderr is the
 // human-facing mirror and may lose lines under back-pressure, visibly.

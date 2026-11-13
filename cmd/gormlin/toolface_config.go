@@ -4,12 +4,12 @@ package main
 // configuration-authority consumer that turns an operator's edit of the stored
 // face list into internal/toolface's FaceSet.Apply.
 //
-// W-native; no quarry provenance. The quarry's MCP server had no rebind path at
-// all (quarry internal/mcp/server/http.go @ db473fe6225d9a91db429be4e9971df576db17d7
-// bound a fixed port at setup and never rebound), so there is nothing to lift.
+// Gormlin-native; nothing ported. The earlier implementation's MCP server had no
+// rebind path at all (it bound a fixed port at setup and never rebound), so there
+// is nothing to lift.
 //
-// Named split of cmd/gormlin/toolface.go at the consumer boundary, for CLAUDE.md's
-// 300-line bound. toolface.go composes and starts the faces; this file is the one
+// Named split of cmd/gormlin/toolface.go at the consumer boundary, for the
+// 300-line file limit. toolface.go composes and starts the faces; this file is the one
 // place that decides whether a delivered snapshot is a real edit.
 //
 // What an edit does, decided inside the FaceSet and not here:
@@ -47,8 +47,8 @@ import (
 // faces; a revision that changed another setting carries the same list and
 // touches nothing. Faces that came up from the stored list are therefore left
 // alone, and a face that came up from --tool-face keeps serving until the
-// operator edits palace_tool_faces (CLAUDE.md: "Later explicit live edits may
-// change the selection; startup flags are not silently re-applied").
+// operator edits palace_tool_faces (later explicit live edits may
+// change the selection; startup flags are not silently re-applied).
 func watchToolFaceConfig(authority *config.Authority, set *toolface.FaceSet,
 	stored []seam.FaceConfig, log *slog.Logger) {
 	if authority == nil || set == nil {

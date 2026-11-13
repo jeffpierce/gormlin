@@ -16,7 +16,7 @@ const goroutineDumpFilePrefix = "goroutines-"
 
 // armGoroutineDump schedules one dump of every goroutine's stack N seconds
 // after boot (diagnostics only, --dump-goroutines-after-seconds). Windows has
-// no SIGQUIT, so a process that stops making progress — the wave-4 shutdown
+// no SIGQUIT, so a process that stops making progress — a past shutdown
 // hang, where every receipt through shutdown-diag landed and the exit never
 // happened — has no built-in way to say where it is blocked. This is that
 // way: the dump lands on the launch root next to the JSON log, and a

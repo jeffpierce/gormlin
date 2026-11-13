@@ -6,7 +6,7 @@ import (
 )
 
 // SchemaUsageHistory is the query for the daily usage graphs and the
-// per-conversation session budget standing (DESIGN.md 9.1).
+// per-conversation session budget standing.
 const SchemaUsageHistory = "gormlin.usage.history.v1"
 
 // UsageHistoryRequest names the graph span in days: 30 or 90.

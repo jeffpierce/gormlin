@@ -1,7 +1,7 @@
-// ported from gormlin-app internal/mcp/server/rpc.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation's MCP server.
 // ported 2026-09-21
-// seam adaptation: the quarry reused its parent internal/mcp package for
-// JSONRPCVersion and ErrorObject; W has no MCP wire package, so the two wire
+// seam adaptation: the earlier implementation reused its parent internal/mcp package for
+// JSONRPCVersion and ErrorObject; Gormlin has no MCP wire package, so the two wire
 // values this envelope needs are declared here, where the envelope that uses
 // them lives. Ids stay json.RawMessage so they round-trip verbatim.
 // divergences: none.

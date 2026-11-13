@@ -3,15 +3,15 @@ package config
 // seed_authority_fields_render.go — how the palace.* authority fields the boot file
 // layer carries appear on the boot receipt.
 //
-// W-native; no quarry provenance. The quarry logged no per-field configuration
+// Gormlin-native; nothing ported. The earlier implementation logged no per-field configuration
 // receipt at all.
 //
 // Named split of internal/config/seed_authority_fields.go at the rendering
-// boundary, for CLAUDE.md's 300-line bound. Same audit header as that file.
+// boundary, for the 300-line file limit. Same audit header as that file.
 //
 // Each renderer answers one question an operator asks of a boot log: what is this
 // field's effective value, in one short line, with nothing in it that must not be
-// logged. CLAUDE.md: "Keep only CLI values in help/output, never secrets." None of
+// logged: only CLI values go in help/output, never secrets. None of
 // these fields is secret-bearing (config-field-catalog.v1.json records
 // never_logged false for FLD-PALACE-TOOL-FACE and all four similarity rows), and
 // the one value that is deliberately ABSENT here is each face's effective bound
@@ -69,7 +69,7 @@ func renderFaceAccess(access seam.PalaceFaceAccess) string {
 	return strings.Join(parts, ",")
 }
 
-// renderPalaceSimilarity renders the four knobs of ruling 38 in the order the
+// renderPalaceSimilarity renders the four similarity knobs in the order the
 // catalog rows are declared in.
 func renderPalaceSimilarity(policy seam.PalaceSimilarityPolicy) string {
 	return fmt.Sprintf("threshold=%g top_k=%d margin=%g require_reciprocal=%t",
@@ -77,7 +77,7 @@ func renderPalaceSimilarity(policy seam.PalaceSimilarityPolicy) string {
 }
 
 // renderPalaceProfiles renders one entry per profile as name(standing):databases,
-// because ruling 31's boot enumeration reads exactly those three facts and an
+// because the boot enumeration reads exactly those three facts and an
 // operator debugging a profile miss needs to see the names this install actually
 // loaded — the same reason ProfileRegistry.lookup's refusal lists them.
 func renderPalaceProfiles(profiles []seam.PalaceProfile) string {

@@ -1,16 +1,14 @@
 package bridge
 
 // route_palace_graph_cause_test.go — the regression for
-// route_palace_graph.go's own two refusals, which
-// docs/claude-code-palace-2f-result-2026-09-22.md records as an open gap against
-// exactly those two lines: "route_palace_graph.go:61,69: swap replyError for
-// replyErrorCause (RefusalCapabilityNotWired / RefusalMalformedRequest), mirroring
-// route_palace_crosslink.go."
+// route_palace_graph.go's own two refusals, which were an open gap: they used
+// replyError rather than replyErrorCause (RefusalCapabilityNotWired /
+// RefusalMalformedRequest), unlike route_palace_crosslink.go.
 //
-// W-native; no quarry provenance. The quarry had no bridge refusal vocabulary.
+// Gormlin-native; nothing ported. The earlier implementation had no bridge refusal vocabulary.
 //
-// Named split of the graph route's tests at the refusal boundary, for CLAUDE.md's
-// 300-line bound.
+// Named split of the graph route's tests at the refusal boundary, for the
+// 300-line file limit.
 //
 // Why the field was empty and why a test is worth having: replyError derives
 // cause_type from the CODE alone, and ERR-ROUTE-UNAVAILABLE covers many different

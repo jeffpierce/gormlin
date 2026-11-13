@@ -1,18 +1,17 @@
-// ported from gormlin-app internal/mcp/server/tools_call_test.go and
-// internal/mcp/server/tools_call_surface_test.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation's MCP server call and surface tests.
 // ported 2026-09-21
-// seam adaptation: the quarry's Identity-stamp rows asserted on
-// tools.AgentName(ctx) (its default-database seam); W's face stamps
+// seam adaptation: the earlier Identity-stamp rows asserted on
+// tools.AgentName(ctx) (its default-database seam); Gormlin's face stamps
 // tools.Origin{Kind: tool-face, ID: label} instead, so those two rows assert on
 // the Origin the dispatch context actually carries — the same question ("does
-// the face's own identity reach the tool?") against W's identity seam. The
+// the face's own identity reach the tool?") against Gormlin's identity seam. The
 // surface file's VisibleBrowser rows are not carried: no browser family is
-// exposed through a face in v1, so the quarry's interactive-chat tag has no
-// W equivalent to assert; its actual subject, "the face's stamp reaches the
+// exposed through a face in v1, so the earlier interactive-chat tag has no
+// equivalent here to assert; its actual subject, "the face's stamp reaches the
 // tool's ctx and nothing else does", is what the Origin rows below check.
-// divergences: R26 no caller-supplied identity is accepted and no face borrows
+// divergences: no caller-supplied identity is accepted and no face borrows
 // another face's or the local GUI's origin, which the wrong-label row pins.
-// Dropped quarry rows: TestToolsCall_DirectFSReadPDFUsesDeterministicPDFX (an
+// Dropped earlier rows: TestToolsCall_DirectFSReadPDFUsesDeterministicPDFX (an
 // fs-family concern, and no fs family is exposed through a face in v1) and the
 // two VisibleBrowser rows named above.
 package toolface
@@ -29,7 +28,7 @@ import (
 
 // TestToolsCall_ArgumentsAndFaceIdentity verifies arguments reach the handler
 // verbatim and the face's own identity lands on ctx — the exact seam
-// tools.AllowToolFace reads, and the one the quarry got wrong by sharing one
+// tools.AllowToolFace reads, and the one the earlier code got wrong by sharing one
 // pseudo-agent identity across every face.
 func TestToolsCall_ArgumentsAndFaceIdentity(t *testing.T) {
 	var gotOrigin tools.Origin

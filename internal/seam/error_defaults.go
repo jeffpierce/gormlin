@@ -3,7 +3,7 @@ package seam
 // The contract's stable-code table as data, split from errors.go so each file
 // stays within the project's 300-line limit. Wire shape is unchanged.
 
-// CodeStatus separates frozen contract codes from F01's amendment proposals so
+// CodeStatus separates frozen contract codes from amendment proposals so
 // a consumer can tell which is which without reading this file.
 type CodeStatus string
 
@@ -31,34 +31,34 @@ type CodeDefault struct {
 	Meaning        string
 }
 
-// codeDefaults is the table in wire-contract.v1.md:155-171 order, followed by
-// the two F01 amendment proposals.
+// codeDefaults is the wire contract's table order, followed by
+// the two amendment proposals.
 var codeDefaults = []CodeDefault{
 	{Code: CodeBindingMissing, Status: CodeStatusStable, Retryability: RetryNever, Presentation: PresentationUserAction,
 		Meaning: "Binding ID does not resolve."},
 	{Code: CodeBindingAmbiguous, Status: CodeStatusStable, Retryability: RetryNever, Presentation: PresentationUserAction,
 		Meaning: "More than one account/route/model matches."},
-	// Phase per census/Q06/first-capability-witness-plan.v1.md:325.
+	// Phase: validation.
 	{Code: CodeModelSelectionHold, Status: CodeStatusStable, Phase: PhaseValidation, Retryability: RetryNever, Presentation: PresentationPolicyHold,
 		Meaning: "Binding lacks an explicit vendor model."},
 	{Code: CodeGenerationStale, Status: CodeStatusStable, Retryability: RetryReconcileFirst, Presentation: PresentationUserAction,
 		Meaning: "Caller head or message generation is stale."},
-	// Phase per census/Q06/first-capability-witness-plan.v1.md:90 and :258.
+	// Phase: credential.
 	{Code: CodeCredentialUnavailable, Status: CodeStatusStable, Phase: PhaseCredential, Retryability: RetryExplicitPolicyOnly, Presentation: PresentationOperatorAttention,
 		Meaning: "Selected credential reference cannot be resolved."},
 	{Code: CodeCredentialWrongLane, Status: CodeStatusStable, Retryability: RetryNever, Presentation: PresentationOperatorAttention,
 		Meaning: "Credential evidence belongs to another payer or route class."},
-	// Phase per census/Q06/first-capability-witness-plan.v1.md:259.
+	// Phase: provider.
 	{Code: CodeAuthRejected, Status: CodeStatusStable, Phase: PhaseProvider, Retryability: RetryExplicitPolicyOnly, Presentation: PresentationOperatorAttention,
 		Meaning: "Selected route rejected authentication."},
 	{Code: CodeDistributionRestricted, Status: CodeStatusStable, Retryability: RetryNever, Presentation: PresentationPolicyHold,
 		Meaning: "Policy/distribution qualification is unresolved or rejects the route."},
-	// Phase per census/Q06/first-capability-witness-plan.v1.md:124.
+	// Phase: transport.
 	{Code: CodeRouteUnavailable, Status: CodeStatusStable, Phase: PhaseTransport, Retryability: RetryExplicitPolicyOnly, Presentation: PresentationTransient,
 		Meaning: "Selected transport is unavailable."},
 	{Code: CodeProtocolUnqualified, Status: CodeStatusStable, Retryability: RetryNever, Presentation: PresentationPolicyHold,
 		Meaning: "Protocol/version required by the selected route is not proven."},
-	// "depends on cause; preserve status" (wire-contract.v1.md:165): the
+	// "depends on cause; preserve status": the
 	// contract fixes no default, so none is invented. The classifier must
 	// resolve both fields from the preserved provider status.
 	{Code: CodeProviderRejected, Status: CodeStatusStable, Retryability: RetryCauseDependent, Presentation: PresentationUnspecified, DependsOnCause: true,

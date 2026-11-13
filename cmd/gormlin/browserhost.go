@@ -1,6 +1,6 @@
 package main
 
-// browserhost.go -- wave-5b join: the adapter that implements the browser
+// browserhost.go -- the adapter that implements the browser
 // tool family's ports (internal/tools/browser ports.go BrowserHost + DOM)
 // over the landed engine pieces: cef.Host (host-injected input, navigation,
 // eval), the native renderer read bridge, and the

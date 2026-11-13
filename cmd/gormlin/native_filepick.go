@@ -6,9 +6,8 @@ package main
 // path through the same seam enrollment would pin, so what Admin/Details shows
 // is never a wrapper and never something the page built or edited itself.
 //
-// This is the "operator override" half of the 2026-09-21 ruling in
-// contracts/catalog/provider-native-enrollment.v1.md; the "known-location
-// search" half already lives in internal/providerhost/codex_locate*.go.
+// This is the "operator override" half of the 2026-09-21 native enrollment
+// decision; the "known-location search" half already lives in internal/providerhost/codex_locate*.go.
 
 import (
 	"context"

@@ -1,9 +1,9 @@
-// ported from gormlin-app internal/palace/dbmanager_citations.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation.
 //
-// Only the pure helpers port from the quarry file: citationTargets is
+// Only the pure helpers port from the earlier file: citationTargets is
 // superseded by the inline resolved+dangling append in citation_rebuild.go,
 // and its known-database vocabulary builder is superseded by
-// ProjectionSource.DatabaseNames (ruling 2). Everything else in the quarry
+// ProjectionSource.DatabaseNames. Everything else in the earlier
 // file is deleted rather than adapted, because it is hook-driven or
 // byte-writing and this seam admits neither: MemoryWritten, MemoryDeleted,
 // MemoryArchived, reconcileCitationDelta, the delta memo (LastCitationDelta,
@@ -12,11 +12,11 @@
 // rebuildEngineCitationsLocked.
 //
 // citationProjection itself, and EnsureCitationProjectionLoaded's replacement,
-// are W-native: this is the seam's SetProjection implementation
-// (contracts/catalog/palace-projection-seam.v1.md, ruling 3) — RebuildSet,
+// are Gormlin-native: this is the seam's SetProjection implementation
+// — RebuildSet,
 // StampSet, Footprint, Discard, plus ensureCurrent, the stale-then-rebuild
 // path a query takes before it answers. citation_service.go, split off at
-// this file's function boundary for CLAUDE.md's 300-line rule, holds the
+// this file's function boundary for the 300-line file limit, holds the
 // seam.PalaceCitationsService adapter and the four query actions.
 package palace
 
@@ -157,7 +157,7 @@ func (p *citationProjection) Discard() {
 // fresh ViewSet and rebuilds before the caller reads anything, which is what
 // the witness calls "the stale transition, the rebuild to the new
 // Generation". Freshness is Stamped once this returns: the reply is built
-// from what was just published, inside this same call (ruling 1).
+// from what was just published, inside this same call.
 func (p *citationProjection) ensureCurrent(ctx context.Context, scope []string) (citationRequestView, error) {
 	vocabulary, err := citationVisibleVocabulary(ctx, p.source)
 	if err != nil {
@@ -250,7 +250,7 @@ func errorCause(err error) string {
 
 // diagnostic logs module palace.citations, one of projection_rebuild or
 // projection_read, so a rebuild is traceable through gormlin --debug with no
-// source edit (contracts/catalog/palace-citations.v1.md, "Diagnostics").
+// source edit.
 func (p *citationProjection) diagnostic(level, operation string, scope []string, generations []Generation, started time.Time, outcome, cause string, extra ...any) {
 	if p == nil || p.log == nil {
 		return

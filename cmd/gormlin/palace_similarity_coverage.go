@@ -1,14 +1,14 @@
 package main
 
-// palace_similarity_coverage.go — W-native; no quarry provenance. A NAMED SPLIT of
-// palace_similarity.go at the decorator boundary, for CLAUDE.md's 300-line bound.
+// palace_similarity_coverage.go — Gormlin-native; nothing ported. A NAMED SPLIT of
+// palace_similarity.go at the decorator boundary, for the 300-line file limit.
 // Same header as that file; this is its "THE COVERAGE FIELDS" section in full.
 //
-// palace-similarity.v1.md, Wire shape: "The cohort-coverage fields —
+// The similarity wire shape: the cohort-coverage fields —
 // cohort_memories, cohort_archived, other_cohorts and unrecorded_provenance — are
-// palace-index-coverage.v1.md's counts, read from that projection and reported here
+// the index-coverage counts, read from that projection and reported here
 // rather than counted a second time, so Admin cannot show two different coverage
-// numbers for one snapshot."
+// numbers for one snapshot.
 //
 // internal/palace's similarity service leaves all four zero and says so in its own
 // DIVERGENCE note (internal/palace/similarity_service.go:15-22), because the
@@ -71,7 +71,7 @@ func (s *similarityCoverageReader) SimilarityNeighbors(ctx context.Context,
 	// asserted that nothing in the cohort is archived. index_coverage.go now counts
 	// the archived subset of the pinned cohort in that same pass and publishes it as
 	// PalaceIndexCoverageReply.EmbeddedArchived, which is exactly what
-	// palace-similarity.v1.md's Wire shape means by cohort_archived — so this is once
+	// the similarity wire shape means by cohort_archived — so this is once
 	// again a straight read of the coverage projection's own number, with no second
 	// count and no substitution.
 	reply.CohortArchived = coverage.EmbeddedArchived

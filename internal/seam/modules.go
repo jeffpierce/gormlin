@@ -4,7 +4,7 @@ import "slices"
 
 // ModuleName is a registered debug module name.
 //
-// CLAUDE.md freezes the operator contract these names serve:
+// The operator contract these names serve:
 // `gormlin --debug=browser,bridge` takes a comma-separated list of REGISTERED
 // names, `--debug=all` is an explicit opt-in, `--debug-list` discovers the
 // valid names, an unknown name is REJECTED, and a bare `--debug` prints usage
@@ -36,7 +36,7 @@ const (
 	ModulePoll   ModuleName = "poll"
 	ModuleShell  ModuleName = "shell"
 	ModuleAssets ModuleName = "assets"
-	// Wave-5a tool families: "tools" is the shared surface (policy
+	// Tool families: "tools" is the shared surface (policy
 	// decisions, artifact store, workspace-root receipt); the two family
 	// modules carry per-action diagnostics.
 	ModuleTools          ModuleName = "tools"
@@ -46,8 +46,8 @@ const (
 	ModuleWebFetch       ModuleName = "web_fetch"
 	ModuleMCPClient      ModuleName = "mcp.client"
 	ModuleMS365MCP       ModuleName = "mcp.ms365"
-	// Wave-5b: the embedded CEF browser host, DOM bridge, and browser tool
-	// family all log under this one module (w5b-join-browser).
+	// The embedded CEF browser host, DOM bridge, and browser tool
+	// family all log under this one module.
 	ModuleBrowser ModuleName = "browser"
 	// ModuleBrowserWebMCP is WebMCP: the page polyfill's native channel, the
 	// host registry, consent, calls, audit and the discovery index. Selecting
@@ -69,10 +69,9 @@ const (
 	// provider.codex -> provider.codex.managed); see diag.Handler.
 	ModulePalace ModuleName = "palace"
 	// Palace projection families, registered so each one can be selected on
-	// its own (ruling contradiction 12, plus palace.index_coverage, which
-	// palace-projection-seam.v1.md names for the index-coverage projection
-	// whose own contract lands in phase 2a: a module a contract names and the
-	// registry does not contain is a defect in one of the two). They are dotted
+	// its own (plus palace.index_coverage, for the index-coverage projection:
+	// a module a contract names and the registry does not contain is a defect
+	// in one of the two). They are dotted
 	// descendants of "palace": selecting "palace" enables all of them, and
 	// selecting one traces just that family without a source edit.
 	ModulePalaceRecall        ModuleName = "palace.recall"
@@ -96,11 +95,10 @@ const (
 	// ModuleProcess is child-process creation (internal/procspawn): on macOS
 	// every spawn, spawn failure and exit, by executable base name only.
 	ModuleProcess ModuleName = "process"
-	// ModuleClaudeCode is the Claude Code setup host
-	// (contracts/catalog/claude-code-setup.v1.md): the consented install of the
-	// CLI and the launch of its sign-in. Both write receipts under this name, so
-	// it is registered here — a contract naming a module the registry does not
-	// contain is a defect in one of the two.
+	// ModuleClaudeCode is the Claude Code setup host: the consented install of
+	// the CLI and the launch of its sign-in. Both write receipts under this
+	// name, so it is registered here — a contract naming a module the registry
+	// does not contain is a defect in one of the two.
 	ModuleClaudeCode ModuleName = "claudecode"
 	ModuleUI         ModuleName = "ui"
 	ModuleUIEvents   ModuleName = "ui.events"
@@ -188,7 +186,7 @@ func LookupModule(name string) (ModuleName, bool) {
 	return "", false
 }
 
-// Logging convention for every F01 leaf, using log/slog:
+// Logging convention for every leaf, using log/slog:
 //
 //	log.With(seam.LogKeyModule, string(seam.ModuleMessage),
 //	         seam.LogKeyOperationID, string(env.OperationID),
@@ -199,7 +197,7 @@ func LookupModule(name string) (ModuleName, bool) {
 // internal/diag builds that Handler; leaves do not filter their own output.
 //
 // Warnings, errors, and required durable operation receipts stay available
-// without any --debug selection (CLAUDE.md). Expensive debug payloads are
+// without any --debug selection. Expensive debug payloads are
 // built lazily, only when the module is enabled.
 const (
 	LogKeyModule      = "module"

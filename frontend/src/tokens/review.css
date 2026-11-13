@@ -1,4 +1,4 @@
-/* Literal whole-change and compact inline pairs from the two C2 samples. */
+/* Literal whole-change and compact inline pairs from the two design samples. */
 @layer tokens {
   :root {
     --color-review-background: oklch(.135 .008 260);

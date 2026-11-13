@@ -1,4 +1,4 @@
-// Package jobfiles is the jobs home of docs/storage-four-homes-2026-10-27.md:
+// Package jobfiles is the jobs home of the data root:
 // one file per job, jobs/<id>.json, whatever kind of job it is (a command
 // job, a DAG run, a goal, a child agent's assignment). Each kind owns its
 // Body; this package owns only the envelope every job shares, so the Board,

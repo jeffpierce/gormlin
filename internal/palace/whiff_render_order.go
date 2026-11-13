@@ -1,16 +1,16 @@
 package palace
 
-// whiff_render_order.go — W-native; no quarry provenance. The quarry had no
+// whiff_render_order.go — Gormlin-native; nothing ported. The earlier implementation had no
 // rendering-order rule for whiffs: it rendered in retrieval order, with one score
 // scale and no arm on the hit at all. Reference only, for the analogue that does
-// exist: quarry internal/mcp/server/whiff.go:1 rendered MemoryWhiff values in the
+// exist: the earlier implementation's server rendered MemoryWhiff values in the
 // order its Recaller returned them, and carried no ordering of its own; none of
 // that logic is carried here.
 //
-// This file is ruling 63's second half (prime, 2026-09-22): "Rendering order:
-// arm-sorted (dense, lexical, anchor) then score within arm."
+// The rule (2026-09-22): rendering order is arm-sorted (dense, lexical,
+// anchor) then score within arm.
 //
-// ★ WHY THE ORDER IS ARM-MAJOR AND NOT SCORE-MAJOR. Since R55 one Score field
+// ★ WHY THE ORDER IS ARM-MAJOR AND NOT SCORE-MAJOR. One Score field
 // carries two scales — a dense cosine bounded by 1.0, a lexical score normalised
 // over its own floor and unbounded above — so sorting the whole list by Score
 // interleaves two units and puts every lexical hit above every dense hit as an

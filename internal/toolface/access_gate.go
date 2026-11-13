@@ -1,7 +1,7 @@
-// W-native; no quarry provenance.
+// Gormlin-native; nothing ported.
 //
 // access_gate.go is the concrete seam.PalaceGate one face puts on every call's
-// context (docs/contracts/palace-face-access.md section 4). A family asks it
+// context. A family asks it
 // with the resolved typed operation before it calls any service method; this
 // file decides from the face's ACTIVE access table, words the refusal, and
 // writes one receipt line per database decided.

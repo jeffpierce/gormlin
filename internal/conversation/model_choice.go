@@ -79,7 +79,7 @@ func readModelChoice(ctx context.Context, conversationID seam.OpaqueID, agentPre
 		out.RouteModel, out.Source = choice, "global_default"
 		return out, nil
 	}
-	// ADR-0001 forbids "most recently used" as a selection algorithm: with no
+	// "Most recently used" is never a selection algorithm: with no
 	// saved, agent, or default selection the choice stays empty (source
 	// "none") and the composer asks the operator to choose before sending.
 	log.Info("conversation.model_choice.unselected", "module", "conversation", "conversation_id", conversationID, "reason", "no_saved_agent_or_default_selection")

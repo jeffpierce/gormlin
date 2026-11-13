@@ -6,7 +6,6 @@ import "context"
 // existing host executor. Adapters translate wire shape; they never own effects.
 // Definitions is a copied, sorted allowlist frozen for this dispatch. Execute
 // must honor both its argument context and the operation's cancellation.
-// See contracts/catalog/native-host-tools.v1.md.
 type HostToolControl struct {
 	Definitions []ToolDefinition
 	// WaitForOperator is a host-owned execution class, never a tool argument.

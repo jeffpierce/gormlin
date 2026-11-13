@@ -1,14 +1,14 @@
 package toolface
 
 // families_mounters.go — the closed mounter table, one entry per mountable
-// family. W-native; no quarry provenance, and carrying families.go's header by
+// family. Gormlin-native; nothing ported, and carrying families.go's header by
 // reference: that file says why this package exists at all ("a face serves
 // exactly the families its configuration names, and a family it does not name is
 // neither listed nor callable"), and this file is where that rule is applied one
 // family at a time.
 //
-// NAMED SPLIT of families.go at the table boundary, for CLAUDE.md's 300-line
-// bound. The citations/bootstrap wiring step took the eleventh family's entry
+// NAMED SPLIT of families.go at the table boundary, for the 300-line file
+// limit. The citations/bootstrap wiring step took the eleventh family's entry
 // past it (families.go stood at 317 lines, of which this table was ~117), and
 // this is the seam that splits cleanly: families.go keeps the CONTRACT — the
 // FamilyDeps fields with the reason each nil means what it means, KnownFamilies
@@ -17,7 +17,7 @@ package toolface
 //
 // Each entry's comment answers the same question for its family: does a nil
 // service withdraw the whole family, or degrade one action? palace_graph and
-// palace_index degrade (rulings 23 and index-coverage's own contract);
+// palace_index degrade (their extra actions read a separate projection);
 // everything else withdraws, because its actions are one service.
 
 import (
@@ -53,8 +53,8 @@ var familyMounters = map[string]familyMounter{
 		return true
 	},
 	palacegraph.FamilyName: func(registry *tools.Registry, deps FamilyDeps) bool {
-		// query, link and unlink alone decide whether the family mounts. Ruling 23
-		// adds `context` and `expand` to this same family, but they read a separate
+		// query, link and unlink alone decide whether the family mounts. The family
+		// also has `context` and `expand` actions, but they read a separate
 		// authority: a face with the Store and no graph-context projection still has
 		// three working actions, and the two new ones report their own
 		// unavailability at call time.

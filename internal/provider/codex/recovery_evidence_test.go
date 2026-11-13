@@ -26,7 +26,7 @@ func (t *recoveryEvidenceTransport) Do(_ context.Context, method string, _ any) 
 func (*recoveryEvidenceTransport) Notifications() <-chan InboundMessage { return nil }
 func (*recoveryEvidenceTransport) Close() error                         { return nil }
 
-// Wave8's fresh observer reported interrupted while the original owner was
+// A fresh observer reported interrupted while the original owner was
 // streaming. The exact active response had completedAt:null; true aborted and
 // completed controls had timestamps matching durable native terminal events.
 func TestRecoveryRequiresExplicitTerminalMetadata(t *testing.T) {

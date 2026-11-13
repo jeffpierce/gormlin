@@ -1,23 +1,22 @@
-// ported from gormlin-app internal/palace/whiff_segmentation.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation's whiff_segmentation.go
 // ported 2026-09-21
 // seam adaptation: split across whiff_segmentation.go (types, WhiffSegmenter,
 // Segment), whiff_segmentation_anchors.go (exact-anchor extraction) and
 // whiff_segmentation_topics.go (sentence splitting, block coalescing,
-// TextTiling) for the 300-line bound — the quarry file is 623 lines. All
+// TextTiling) for the 300-line bound — the earlier file is 623 lines. All
 // three parts carry this same header; the split is by named stage, matching
-// the file's own existing `// ---` section dividers. The quarry's
-// `Embedder` interface (declared in the quarry's
-// internal/palace/engine.go, which does not port — the Quarry
-// Engine core is out of v1 per the port manifest) is declared fresh here,
+// the file's own existing `// ---` section dividers. The earlier
+// `Embedder` interface (declared beside its Engine, which does not port —
+// that Engine core is out of v1) is declared fresh here,
 // scoped to this leaf, since nothing else in this worktree declares it yet.
-// The quarry's `Engine.WhiffSegmenter()` convenience constructor and its
+// The earlier `Engine.WhiffSegmenter()` convenience constructor and its
 // `embedGate` concurrency primitive are dropped: there is no Engine to bind
 // to in the seam, and no caller in this worktree wires a concrete Embedder
 // yet (see the divergence note below). `l2Norm`/`cosineSimilarity` become
 // `whiffL2Norm`/`whiffCosineSimilarity` (whiff_vector_math.go).
-// divergences: R47 whiff admission belongs to palace-tool-face; recall
+// divergences: whiff admission belongs to the tool face; recall
 // consumes candidates. The per-engine embed concurrency gate
-// (`Engine.embedGate`) is not ported: W's embedding concurrency is bounded
+// (`Engine.embedGate`) is not ported: Gormlin's embedding concurrency is bounded
 // at the Store level (`Store.embeddingGate`, embedding_http.go) for
 // `Store.generateEmbedding`, which is a single-input call with no batch
 // primitive — a genuine capability gap against this file's "one batched
@@ -36,8 +35,8 @@ import (
 
 // Embedder is the minimal text-embedding capability whiff_segmentation.go
 // and whiff_redundancy.go need. It is declared here, scoped to this leaf,
-// because the quarry's own declaration (internal/palace/engine.go) lives on
-// the Quarry Engine core, which is out of v1 (see this file's port header).
+// because the earlier declaration lives on that implementation's Engine
+// core, which is out of v1 (see this file's port header).
 // A concrete implementation may embed one text at a time and loop for
 // EmbedBatch, or issue a genuine batched call; nothing here requires
 // either shape specifically.

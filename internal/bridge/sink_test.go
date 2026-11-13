@@ -16,8 +16,8 @@ import (
 
 // The Kind/Schema constants and Outbound come from envelope.go. This file
 // previously carried test-only stand-ins for them, written while the
-// envelope leaf was an unbuilt sibling; the wave-2 join removed the
-// stand-ins and asserts against the real outboundPayload shape.
+// envelope leaf was an unbuilt sibling; they are gone, and this file
+// asserts against the real outboundPayload shape.
 type pageSinkPost struct {
 	kind    string
 	payload any
@@ -108,7 +108,7 @@ func TestPageSinkPostsAcceptedStreamsAndResultInOrder(t *testing.T) {
 	// Stream posts carry the page-wire view (sink.go pageStreamView): every
 	// envelope field as marshalled, with delta FLATTENED to the page schema
 	// (frontend/src/bridge/schemas.ts StreamDelta) — asserted field-wise here
-	// because the view is a map, not the seam struct. Wave-4 join: the
+	// because the view is a map, not the seam struct. The
 	// verbatim-event assertion this test used to make protected exactly the
 	// shape the page's contracted parser rejects.
 	streamCheck := func(eventType string, sequence float64, delta any) func(*testing.T, any) {

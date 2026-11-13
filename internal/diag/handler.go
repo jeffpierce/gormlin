@@ -111,8 +111,8 @@ func (h *Handler) Handle(ctx context.Context, r slog.Record) error {
 // admit decides one record with a module attribute. Four rules, in order:
 //
 //  1. A required operation receipt at Info or above is never filtered.
-//     CLAUDE.md: "Warnings, errors, and required durable operation receipts
-//     remain available without debug." A Debug record is debug output whatever
+//     Warnings, errors, and required durable operation receipts
+//     remain available without debug. A Debug record is debug output whatever
 //     it is marked, so it follows rule 3 and 4 instead.
 //  2. A warning or an error is never filtered, for the same reason.
 //  3. A module NAMED by --debug (directly, or as the ancestor of a dotted
@@ -120,16 +120,14 @@ func (h *Handler) Handle(ctx context.Context, r slog.Record) error {
 //     request for its debug records, so the global LoggingLevel floor must not
 //     silently withdraw what the selection asked for.
 //  4. The `all` sentinel passes at or above that floor. `all` names no module
-//     (CLAUDE.md makes it "only as an explicit opt-in"), so the floor is the one
+//     (it is "only an explicit opt-in"), so the floor is the one
 //     volume control a blanket selection still has, and LoggingLevel keeps
 //     meaning something.
 //
 // Anything else — an ordinary record from a module nobody selected — is dropped.
 //
-// Rule 3 is the fix for the level-floor defect r79 and r80 both hit on the
-// unreadable-transcript leg (docs/claude-code-palace-witness-r80-2026-09-22.md;
-// docs/claude-code-palace-2e-result-2026-09-22.md "internal/diag/handler.go
-// owner"). The previous condition required a record to clear the floor AND come
+// Rule 3 is the fix for a level-floor defect hit on the
+// unreadable-transcript leg. The previous condition required a record to clear the floor AND come
 // from a selected module, so `--debug=palace.toolface` produced nothing at Debug
 // under the default Info floor: the operator selected a module and observed
 // silence, which is the one thing a debug flag must never do.

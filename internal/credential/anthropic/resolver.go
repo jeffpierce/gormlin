@@ -1,11 +1,10 @@
-// This clean-room port follows the read-only quarry at
-// ../gormlin-app/internal/provider/anthropic/auth.go, revision
-// db473fe6225d9a91db429be4e9971df576db17d7: constants and token fields
-// (24-44), the ~/.claude/.credentials.json locator (69-79), OAuth load and
-// near-expiry refresh (81-129, 148-234), and merged temp-file persistence
-// (237-300). The API-key fallback in the quarry (100-128) is deliberately not
+// This clean-room port follows the earlier implementation's Anthropic auth
+// code: constants and token fields,
+// the ~/.claude/.credentials.json locator, OAuth load and
+// near-expiry refresh, and merged temp-file persistence.
+// The API-key fallback in the earlier implementation is deliberately not
 // present: this resolver owns one subscription reference and has no ambient
-// credential route. HTTP auth headers follow the quarry client.go 270-316.
+// credential route. HTTP auth headers follow the earlier client.
 
 package anthropic
 

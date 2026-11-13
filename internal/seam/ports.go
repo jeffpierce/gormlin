@@ -11,9 +11,8 @@ import (
 //
 // An adapter may not mint a new conversation identity, choose a different
 // payer, or reclassify a failure; classification belongs to OutcomeClassifier
-// (operation-envelope.v1.md:52-54). It may not silently become another route,
-// account, model, mode, or an ambient environment credential
-// (wire-contract.v1.md:209-216).
+// It may not silently become another route,
+// account, model, mode, or an ambient environment credential.
 type ProviderAdapter interface {
 	// BindingID is the exact model_binding_id this adapter serves. A caller
 	// resolves the adapter by binding, never by provider name or map order.
@@ -47,8 +46,7 @@ type DispatchOutcome struct {
 	Evidence        []Evidence
 	// TerminalEventType is the terminal event the adapter emitted. The zero
 	// value means no terminal event was ever framed, which is
-	// ERR-STREAM-TERMINAL-LOST territory and never a success
-	// (wire-contract.v1.md:89).
+	// ERR-STREAM-TERMINAL-LOST territory and never a success.
 	TerminalEventType StreamEventType
 	// StopReason is the provider-neutral reason this turn ended. A terminal
 	// StopReasonToolUse means ToolCalls below is what the host must run next;
@@ -81,15 +79,13 @@ type StreamSink interface {
 //
 // A reference is valid only for its exact account_id, route_type_id,
 // route_instance_id, and execution mode policy; a subscription route may not
-// accept a metered API credential as a fallback
-// (provider-credential-reference-ownership.v1.md:58-60).
+// accept a metered API credential as a fallback.
 type CredentialResolver interface {
 	// Reference is the opaque reference this resolver owns.
 	Reference() CredentialReferenceID
 	// Resolve returns a usable handle or a typed failure. Refresh is
 	// account-scoped and serialized inside the implementation; a rotated token
-	// commits its new generation before it is used
-	// (provider-credential-reference-ownership.v1.md:52).
+	// commits its new generation before it is used.
 	Resolve(ctx context.Context) (CredentialHandle, error)
 }
 
@@ -108,7 +104,7 @@ type CredentialHandle interface {
 	Generation() int64
 	// AuthClass is the effective auth class proven by resolution. It proves
 	// which credential lane was used and nothing about subscription allowance,
-	// payer identity, or billing (operation-envelope.v1.md:79-81).
+	// payer identity, or billing.
 	AuthClass() AuthClass
 }
 
@@ -130,8 +126,7 @@ type ProcessCredentialHandle interface {
 	Env() []string
 }
 
-// AuthClass is the effective auth class of a resolved credential
-// (provider-credential-reference-ownership.v1.md:48).
+// AuthClass is the effective auth class of a resolved credential.
 type AuthClass string
 
 const (
@@ -141,7 +136,7 @@ const (
 	AuthClassDelegatedAccount  AuthClass = "delegated-account"
 )
 
-// CredentialOutcome is a resolver outcome (provider-credential-reference-ownership.v1.md:50).
+// CredentialOutcome is a resolver outcome.
 type CredentialOutcome string
 
 const (
@@ -154,8 +149,7 @@ const (
 
 // OutcomeClassifier is OWN-OUTCOME-CLASSIFIER-001, MessageOutcomeClassifier,
 // implemented by internal/outcome. It alone owns retry, fallback, resumption,
-// and presentation across providers (wire-contract.v1.md:21, 173;
-// operation-envelope.v1.md:75-77).
+// and presentation across providers.
 type OutcomeClassifier interface {
 	// Classify turns raw provider and transport evidence into the one typed
 	// error the receipt and the operator surface will carry.
@@ -183,10 +177,10 @@ type ClassificationEvidence struct {
 // internal/message.
 //
 // GENERATION CAS SEMANTICS. The conversation authority owns the head and the
-// generation (identity-coordinates.v1.md:31-33). A completed provider turn is
+// generation. A completed provider turn is
 // not a new head until the canonical result commits, and a commit creates a
 // new conversation_head_id and increments the generation atomically with the
-// result receipt (identity-coordinates.v1.md:49-52). No implementation here
+// result receipt. No implementation here
 // may merge, overwrite, or replay on a stale head.
 type MessageStore interface {
 	// LoadTranscript returns the durable transcript plus the exact head and
@@ -194,8 +188,8 @@ type MessageStore interface {
 	LoadTranscript(ctx context.Context, conversationID OpaqueID) (Transcript, error)
 
 	// EnsureStandingMain resolves or creates the standing route's conversation.
-	// Explicit New/Promote may change its target under independent route CAS;
-	// see conversation-workflow.v1.md. Normal sends only advance its head.
+	// Explicit New/Promote may change its target under independent route CAS.
+	// Normal sends only advance its head.
 	EnsureStandingMain(ctx context.Context) (Conversation, error)
 
 	// CommitCompleted commits a completed result and its receipt in one
@@ -222,6 +216,6 @@ type MessageStore interface {
 	// RecordReceipt durably records a receipt that does NOT advance the head:
 	// every failed, cancelled, held, or uncertain outcome, and a commit
 	// conflict that retains provider evidence without advancing the local head
-	// (operation-envelope.v1.md:59). Receipts are immutable once written.
+	// Receipts are immutable once written.
 	RecordReceipt(ctx context.Context, rec Receipt) error
 }

@@ -57,7 +57,7 @@ the machine for this decision.
   https://ollama.com/jeffrpierce/gormlin-router; each pinned digest is the
   sha256 of the manifest the registry serves (what a pulled copy reports), not
   of a locally built copy. Fine-tune
-  evidence: `.local-history/spikes/2026-11-08-tev1-finetune.md` (level exact on
+  result, measured 2026-11-08 (level exact on
   the project lead's traffic 88.8% and 88.9%, against 64.6% and 63.1% for stock
   `tev1:4b-q4_K_M` and `tev1:0.8b`). Which one is
   active comes from what Ollama itself declares: once a decision model is loaded,
@@ -150,7 +150,7 @@ admission and receipts.
 - **The tier map.** `contracts/catalog/model-tiers.v2.json` is the project lead's spec
   (19:27-19:39): level 0 flash (Haiku, Luna, third-party flash models), 1
   Sonnet/Terra, 2 Opus/Sol and open-weight models of that class, 3
-  Fable/Astra; the researched rows (tier-research, 2026-11-05) keep each
+  Fable/Astra; the researched rows (2026-11-05) keep each
   vendor's claimed tier (the project lead: believe the vendor's claim), and a flash-named
   model is level 0 unless its vendor claims big-class parity. A model is read
   to its canonical name: host prefix or suffix stripped (OpenRouter

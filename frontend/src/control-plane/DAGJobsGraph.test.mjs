@@ -54,10 +54,10 @@ test('the witnessed two-root join renders both supplied orthogonal connectors', 
 });
 
 test('upstream connectors retain the supplied Mission Control SVG literal colours', () => {
-  // Redesign-C2-MissionControl.dc.html:820-827. These are not the node palette.
+  // These are not the node palette.
   for (const [state, colour] of Object.entries({ completed: 'oklch(0.55 0.14 155)', running: 'oklch(0.52 0.11 195)',
     holding: 'oklch(0.58 0.13 80)', pending: 'oklch(0.38 0.01 260)', ready: 'oklch(0.38 0.01 260)', uncertain: 'oklch(0.38 0.01 260)' })) assert.equal(strokeFor(state), colour, state);
-  // Undrawn branches use the packet's explicit state palette (DOT/TASK_VISUAL).
+  // Undrawn branches use the design's explicit state palette (DOT/TASK_VISUAL).
   assert.equal(strokeFor('failed'), 'oklch(0.62 0.22 25)');
   assert.equal(strokeFor('cancelled'), 'oklch(0.78 0.01 260)');
   assert.equal(strokeFor('gated'), 'oklch(0.75 0.15 80)');

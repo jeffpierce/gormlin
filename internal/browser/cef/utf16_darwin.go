@@ -2,10 +2,9 @@
 
 package cef
 
-// utf16_windows.go -- w5b-join-browser reconciliation helpers. The cef-host
-// leaf coded this package against a stand-in header (cef_host_standin.h,
-// deleted by the join) whose string parameters were UTF-8 `const char*`. The
-// REAL shim.h landed by cef-shim takes UTF-16 `const unsigned short*` with
+// utf16_windows.go -- string conversion helpers. This package was first
+// written against a stand-in header (now deleted) whose string parameters
+// were UTF-8 `const char*`. The real shim.h takes UTF-16 `const unsigned short*` with
 // explicit lengths everywhere ("Strings are UTF-16 buffers with explicit
 // lengths; buffers only need to live for the duration of the call" --
 // shim.h's package comment). These helpers are the one shared conversion

@@ -177,20 +177,19 @@ type ConfigPatch struct {
 	// asked for. It is a sibling of General rather than a member of it because
 	// the General panel is the settings surface and a face is an integration.
 	PalaceToolFace *FaceConfig `json:"palace_tool_face,omitempty"`
-	// PalaceToolFaces is the whole `palace_tool_faces` list (docs/contracts/
-	// palace-face-access.md section 3): one swap, each face's Access and Families
+	// PalaceToolFaces is the whole `palace_tool_faces` list: one swap, each face's Access and Families
 	// deep-copied, validated as one list. It replaces the single-face field above,
 	// which the configuration authority now refuses by name.
 	PalaceToolFaces *[]FaceConfig `json:"palace_tool_faces,omitempty"`
-	// PalaceSimilarity is the whole `palace.similarity` knob set (ruling 38),
+	// PalaceSimilarity is the whole `palace.similarity` knob set,
 	// edited as one value for the same reason PalaceToolFace is: the similarity
 	// projection reads all four at rebuild start and a live edit is a discard
 	// and rebuild through BuiltUnder.ConfigRevision, so a per-knob patch would
 	// mean one whole-corpus rebuild per knob and an intermediate policy nobody
 	// asked for.
 	PalaceSimilarity *PalaceSimilarityPolicy `json:"palace_similarity,omitempty"`
-	// PalaceProfiles is the whole `palace.profiles` list (ruling 24 and the
-	// prime's phase-2a shape). The list is the value: a profile is identified by
+	// PalaceProfiles is the whole `palace.profiles` list.
+	// The list is the value: a profile is identified by
 	// its name and order is observable, so there is no per-profile patch.
 	PalaceProfiles *[]PalaceProfile `json:"palace_profiles,omitempty"`
 	// MCPServers replaces the ordered external-client server list. Nil leaves

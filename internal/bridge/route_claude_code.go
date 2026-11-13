@@ -1,8 +1,7 @@
 package bridge
 
-// route_claude_code.go -- the two actions of
-// contracts/catalog/claude-code-setup.v1.md, which exist because of the project lead's 12:49
-// ruling of 2026-09-21: the Claude subscription route is the Claude Code sign-in
+// route_claude_code.go -- the two Claude Code setup actions, which exist because of
+// the project lead's 2026-09-21 decision: the Claude subscription route is the Claude Code sign-in
 // file, so when nobody is signed in the app offers to install the CLI through npm
 // with explicit consent, then launch sign-in directly from the operator action.
 //

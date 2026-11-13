@@ -4,11 +4,11 @@ package config
 // gormlin.json is layered over the defaults, and the two derived-path rules that
 // layering has to respect.
 //
-// W-native; no quarry provenance. The quarry loaded one TOON struct with no
+// Gormlin-native; nothing ported. The earlier implementation loaded one TOON struct with no
 // separate bootstrap layer and no per-field source record.
 //
-// Named split of internal/config/seed.go at the apply boundary, for CLAUDE.md's
-// 300-line bound. seed.go keeps the file schema, the decode table and Seed's own
+// Named split of internal/config/seed.go at the apply boundary, for the
+// 300-line file limit. seed.go keeps the file schema, the decode table and Seed's own
 // layer order; this file is applyFileConfig and the two helpers only it uses.
 // seed_authority_fields.go holds the ruling-71 keys' apply, which applyFileConfig
 // ends by calling, and the audit that decides which keys those are.

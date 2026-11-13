@@ -1,15 +1,10 @@
 package palace
 
-// Provenance: ported from gormlin-app internal/palace/graph_token_pack.go at
-// commit db473fe6225d9a91db429be4e9971df576db17d7 (2026-09-21).
-// contracts/catalog/palace-recall.v1.md, stage 8: "...applies the
-// soft-relevance gate, and admits a neighbour only with a path receipt that
-// validates both at admission and at packing." graph_stage.go:210 calls
-// PackXRankResults from this file; the phase-2a review's 21:40 correction to
-// docs/claude-code-palace-seam-rulings-2026-09-21.md confirms it exists at
-// db473fe and ports with the graph stage (the earlier "blocked, dropped"
-// note in contracts/catalog/palace-port-manifest.v1.md is superseded by that
-// correction).
+// Provenance: ported from the earlier implementation (2026-09-21).
+// Recall stage 8: applies the soft-relevance gate, and admits a neighbour
+// only with a path receipt that validates both at admission and at packing.
+// graph_stage.go:210 calls PackXRankResults from this file, so it ports with
+// the graph stage.
 //
 // Adaptation at the type seam: none — this file computes a JSON token budget
 // over XRankResult/GraphPathReceipt values only, never an Engine or a View,
@@ -17,7 +12,7 @@ package palace
 //
 // BLOCKED ON ANOTHER LEAF (report this, do not stub it): NodeRef and
 // GraphPathReceipt/cloneGraphPathReceipt, the same authority-maintenance
-// dependency recall_graph_rerank.go carries (rulings 41, 45).
+// dependency recall_graph_rerank.go carries.
 
 import (
 	"encoding/json"
@@ -165,7 +160,7 @@ func cloneGraphRankedItem(item GraphRankedItem) GraphRankedItem {
 
 // cloneGraphPathReceipts clones a receipt slice element-wise via
 // cloneGraphPathReceipt (singular), which is authority-maintenance's
-// (graph_path_receipts.go, ruling 45) — declared there, not here.
+// (graph_path_receipts.go) — declared there, not here.
 func cloneGraphPathReceipts(receipts []GraphPathReceipt) []GraphPathReceipt {
 	if receipts == nil {
 		return nil

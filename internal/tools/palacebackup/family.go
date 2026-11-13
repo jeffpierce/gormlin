@@ -1,5 +1,5 @@
 // Package palacebackup is the palace_backup agent tool. A backup is a copy of the
-// Palace data directory (storage-four-homes-2026-10-27.md), so the tool has one
+// Palace data directory, so the tool has one
 // action, `backup`, and one call shape: {"action":"backup"}. There is no
 // manifest, digest, verify, rehearse, list or restore verb; restoring is copying
 // the directory back while Gormlin is stopped.

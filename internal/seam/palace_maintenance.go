@@ -1,11 +1,11 @@
 package seam
 
 // palace_maintenance.go — the canonical wire shapes for the audit query and the
-// repair command of contracts/catalog/palace-authority-maintenance.v1.md.
+// repair command of authority maintenance.
 //
-// W-native file; no quarry provenance header (port manifest, section 4, last row).
+// Gormlin-native file; nothing ported.
 // gormlin.palace.maintenance.audit.v1 is a QUERY; gormlin.palace.maintenance.repair.v1
-// is a COMMAND. Nothing here is a View, a ViewSet or a Generation (ruling 8): the
+// is a COMMAND. Nothing here is a View, a ViewSet or a Generation: the
 // audit reports the Generation it read as a copy of that value's public fields.
 //
 // Every database is explicitly named and catalogued: no implicit default target, no
@@ -157,8 +157,8 @@ type PalaceMaintenanceAudit struct {
 	EmptySubjectTotal int                             `json:"empty_subject_total"`
 	EmptySubjects     []PalaceMaintenanceEmptySubject `json:"empty_subjects"`
 
-	// MissingVector and Cohorts are read from
-	// contracts/catalog/palace-index-coverage.v1.md rather than counted again here,
+	// MissingVector and Cohorts are read from the index-coverage projection
+	// rather than counted again here,
 	// so a superseded embedding profile is visible as its own cohort instead of as
 	// absence, and audit cannot disagree with the index view about one snapshot.
 	MissingVector       int                       `json:"missing_vector"`
@@ -178,7 +178,7 @@ type PalaceMaintenanceAudit struct {
 
 	// SimilarityDuplicatesOwner names the boundary instead of reimplementing a
 	// threshold scan: vector-similarity duplicate candidates belong to
-	// contracts/catalog/palace-similarity.v1.md.
+	// the similarity projection.
 	SimilarityDuplicatesOwner string `json:"similarity_duplicates_owner"`
 }
 

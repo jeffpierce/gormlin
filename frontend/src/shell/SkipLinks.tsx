@@ -26,10 +26,8 @@ export interface SkipLinksProps {
  * - stage tab bar -> the tab strip itself, also the stage zone's documented
  *   F6 entry point.
  *
- * Source: design/reference/gormlin-ui-redesign-2026-08-28/README.md:377
- * ("New set: chat, stage, stage tab bar, top bar."); designs/Gormlin A11y
- * Pass.dc.html:417 (zone 3 "stage" entry is [data-stage-tabs]) and :577
- * ("the redesign needs its own three, plus one for the stage tab bar.").
+ * The set is: chat, stage, stage tab bar, top bar. The stage zone's entry
+ * is [data-stage-tabs].
  */
 const SKIP_TARGETS: readonly SkipTarget[] = [
   { label: 'Skip to top bar', selector: '[data-session-picker]' },

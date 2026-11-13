@@ -1,15 +1,14 @@
 package palace
 
-// Provenance: ported from gormlin-app internal/palace/similarity_stats_test.go
-// at commit db473fe6225d9a91db429be4e9971df576db17d7 (2026-09-21).
-// contracts/catalog/palace-port-manifest.v1.md §6. Adapted from
+// Provenance: ported from the earlier implementation (2026-09-21).
+// Adapted from
 // *SimilarityIndex.Stats to the pure similarityComputeStats
 // function over a map[int64][]SimilarityRecord (similarity_stats.go).
 // StaleVectors/UnknownModel/Phantom drop from the fixture and the assertions:
 // they are not part of SimilarityStats in this leaf (similarity_types.go) —
 // subsumed by the projection seam's VectorCohort/View.VectorCohorts and by
 // the wire shape's cohort-coverage fields, and Phantom is structurally zero
-// under a whole-view rebuild (palace-similarity.v1.md, "State ownership").
+// under a whole-view rebuild.
 
 import "testing"
 

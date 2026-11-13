@@ -1,14 +1,14 @@
-// ported from gormlin-app internal/palace/graph_edge_class.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation
 // ported 2026-09-21
-// seam adaptation: methods on W's existing EdgeClass int from types.go
-// (ruling 35) rather than a second declaration of the type or its four
-// class constants. The quarry's EdgeClass is a closed enum starting at 1
-// with no valid zero; W's EdgeClass adds EdgeClassUnclassified = 0 as a real,
+// seam adaptation: methods on the existing EdgeClass int from types.go
+// rather than a second declaration of the type or its four
+// class constants. The earlier EdgeClass is a closed enum starting at 1
+// with no valid zero; here EdgeClass adds EdgeClassUnclassified = 0 as a real,
 // storable legacy value, so this file names it too rather than leaving it
 // unrepresentable.
-// divergences: R35 EdgeClass and its constants are declared once in types.go
+// divergences: EdgeClass and its constants are declared once in types.go
 // by the Store owner; this file adds no constant, only behavior. The enum
-// stays open at the storage boundary per palace-graph-query.v1.md, so
+// stays open at the storage boundary, so
 // String reports "class_<n>" (the stored number) for any value outside the frozen five rather
 // than panicking or refusing — matching graph_query.go's own graphClassName
 // — but Parse/UnmarshalJSON accept only the five canonical names: "class_<n>"
@@ -52,7 +52,7 @@ func (c EdgeClass) String() string {
 }
 
 // ParseEdgeClass parses one of the five canonical class names, including
-// "unclassified" for W's real zero value. Unrecognized names, including the
+// "unclassified" for the real zero value. Unrecognized names, including the
 // report-only "class_<n>" label, are errors rather than a guessed or invented class.
 func ParseEdgeClass(raw string) (EdgeClass, error) {
 	switch raw {

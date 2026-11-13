@@ -1,4 +1,4 @@
-/* C2 Browser tab colors/geometry, joined with the A11y target-size table.
+/* Browser tab colors/geometry, joined with the accessibility target sizes.
  * Compact paints 34px inside a 44px target. Its final 4px lie in the toolbar's
  * 11px top padding. The scroll viewport reserves 6px around the targets for
  * the dual focus ring without changing the strip layout height. */

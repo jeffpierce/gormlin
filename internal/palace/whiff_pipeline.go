@@ -1,12 +1,12 @@
-// ported from gormlin-app internal/palace/whiff_pipeline.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation
 // ported 2026-09-21
 // The one place the landed whiff stages are composed into a single
 // involuntary-recall pass, and the only file that knows their ORDER. Ported
-// under palace-tool-face.v1.md (ruling 47: whiff admission belongs to the face,
-// and the whiff stage files port under that owner); palace-recall.v1.md owns the
+// under the tool face (whiff admission belongs to the face,
+// and the whiff stage files port under that owner); recall owns the
 // arms this pipeline calls and decides nothing about what stirs.
 //
-// Named splits for CLAUDE.md's 300-line bound, each at a function boundary and
+// Named splits for the 300-line file limit, each at a function boundary and
 // each carrying this same header: whiff_pipeline_run.go (the per-run state and
 // the ordered candidate gates) and whiff_pipeline_gather.go (step 4's retrieval
 // through the recall seam service, the segmenter and the habituation key).
@@ -15,55 +15,54 @@
 //   - []*Engine becomes []string, a list of explicitly named databases, plus
 //     seam.PalaceRecallService for retrieval and ProjectionSource for the
 //     claims snapshot and the candidate bodies. No Engine, DBManager or
-//     package-level RecallMany exists in W.
-//   - the quarry's per-database engine.authorityClaims() becomes one View per
+//     package-level RecallMany exists in Gormlin.
+//   - the earlier per-database engine.authorityClaims() becomes one View per
 //     database, acquired at most once per run and released when Run returns,
 //     read through GraphAndAuthorityClaims (recall_graph_stage_claims.go). The
-//     quarry's "one graph for the whole run" guarantee is therefore stronger
+//     earlier "one graph for the whole run" guarantee is therefore stronger
 //     here, not weaker: one Generation per database for claims AND bodies.
 //   - WhiffCandidate.Body has no source on the recall wire —
 //     seam.PalaceRecallItem carries a bounded PalaceMemorySummary and "no memory
 //     content beyond the bounded summary, and no vector, ever leaves the
-//     pipeline" (palace-recall.v1.md). The body is read back from the same View
+//     pipeline". The body is read back from the same View
 //     the claims came from, inside internal/palace, so the redundancy gate keeps
 //     the candidate text it was written to compare and no content crosses the
 //     seam.
 //
 // divergences:
-//   - R47 whiff admission belongs to palace-tool-face; recall consumes
+//   - whiff admission belongs to the tool face; recall consumes
 //     candidates. This file owns the order, the quota (through
 //     whiff_token_pack.go) and nothing numeric of its own.
-//   - R1 the segment vector segmentation already paid for cannot be handed to
+//   - the segment vector segmentation already paid for cannot be handed to
 //     the retrieval call: recall is FreshnessCurrent only and its stage 0 owns
 //     the embedding capture, and seam.RecallOptions carries query TEXT, never a
 //     vector, because no vector leaves the pipeline. So one prompt costs one
 //     batched segmentation embed plus one query embed per surviving segment,
-//     where the quarry reused the batch. That is a COST divergence, not a
+//     where the earlier code reused the batch. That is a COST divergence, not a
 //     ranking one: the arms, the floors and the order are unchanged. Recorded
 //     here rather than smuggling a vector onto the wire.
-//   - R34 seam.RecallOptions is the sole request shape and exposes none of the
-//     quarry's MemoryType/Project/Tag/InstanceID retrieval filters (the same
+//   - seam.RecallOptions is the sole request shape and exposes none of the
+//     earlier MemoryType/Project/Tag/InstanceID retrieval filters (the same
 //     request recall_options.go already recorded), so WhiffPipeline.Recall
 //     carries Archive and the graph gates only. ReadOnly is gone entirely: the
-//     access bump it guarded is not ported (palace-recall.v1.md), so an
+//     access bump it guarded is not ported, so an
 //     involuntary channel leaves no droppings by construction rather than by
 //     flag.
 //   - a retrieval call that REFUSES is recorded as a WhiffDecision under stage
 //     "retrieval" with the reserved WhiffReasonDegradedFailClosed and marks the
-//     run degraded. The quarry's RecallMany could not fail, and the reserved
+//     run degraded. The earlier RecallMany could not fail, and the reserved
 //     reason vocabulary in whiff_contract.go is spec-level and not a leaf's to
 //     extend, so the closest honest reserved reason is used rather than a new
 //     one. Silence stays explicable.
 //   - the SCALE the score-reading stages weigh is resolved in
 //     whiff_arm_evidence.go's whiffArmEvidence, which states the evidence in
-//     full: the quarry fed a reciprocal-rank-fusion artifact into a cosine
+//     full: the earlier code fed a reciprocal-rank-fusion artifact into a cosine
 //     floor, where the arithmetic maximum (3/61) cannot reach 0.60, so its
 //     non-anchor admission path was unreachable. This port hands the stages the
 //     gate-normalised score of the arm that actually admitted the candidate,
-//     which is what palace-recall.v1.md's gate reads and what
-//     palace-tool-face.v1.md's admission names. The one case no accepted line
-//     covered — a lexical-only candidate — is ruled by R55 and admitted on its
-//     own arm; that ruling replaced the earlier fail-closed silence.
+//     which is what recall's gate reads and what
+//     the tool face's admission names. A lexical-only candidate is admitted
+//     on its own arm; that replaced the earlier fail-closed silence.
 package palace
 
 import (

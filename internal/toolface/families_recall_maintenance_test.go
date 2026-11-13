@@ -1,19 +1,16 @@
 package toolface
 
-// families_recall_maintenance_test.go — W-native; no quarry provenance.
+// families_recall_maintenance_test.go — Gormlin-native; nothing ported.
 //
-// docs/claude-code-palace-2d-result-2026-09-22.md records the two facts this file
-// turns into assertions. The r79 witness observed tools/list serving exactly five
-// families and wrote "no palace_recall" against it; the palace-recall refuter
-// wrote that "2 of 3 required Wire-shape consumers don't exist at all — no
-// internal/tools/palacerecall package, not on FamilyDeps", and the
-// authority-maintenance refuter called the missing palace_maintenance family "the
-// primary remaining gap".
+// This file turns two facts into assertions. A live run saw tools/list
+// serving exactly five families with no palace_recall: there was no
+// internal/tools/palacerecall package and nothing on FamilyDeps. The missing
+// palace_maintenance family was the primary remaining gap.
 //
 // So: both names must be mountable, both must appear in the served listing beside
 // the other five — SEVEN families, which is the number a witness leg now reads —
 // and each must be reported unavailable rather than mounted when its one backing
-// service is nil. Unlike palace_graph (ruling 23) and palace_index (coverage),
+// service is nil. Unlike palace_graph (context) and palace_index (coverage),
 // neither of these families has a half that survives a nil service, so the
 // unavailable report at bring-up is the observable state rather than a listing
 // whose every action refuses.
@@ -92,8 +89,8 @@ func TestKnownFamiliesIncludesTheSevenRecallEraFamilies(t *testing.T) {
 }
 
 // The listing leg: a face naming all seven serves seven tools, with palace_recall
-// and palace_maintenance among them. This is the r79 leg-1 observation with the
-// two names the witness recorded as missing.
+// and palace_maintenance among them. This is the live listing observation with the
+// two names that were missing.
 func TestToolsListShowsSevenFamiliesIncludingRecallAndMaintenance(t *testing.T) {
 	names, deps := allSevenFamilies()
 	registry, mounted, unavailable := MountFamilies(names, deps)

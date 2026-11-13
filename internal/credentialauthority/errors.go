@@ -34,26 +34,24 @@ const (
 // credential hold collapsed to the fallback "startup_operation_failed" and the
 // held shell's requalify gate closed. The operator-visible effect was a
 // rotated credential reaching the repair surface with zero repair targets,
-// even though credential-requalification.v1.md:13 requires "Unavailable
-// current material remains a typed hold" and held-startup-repair.v1.md:29
-// permits exact requalification targets in exactly that case. Diagnosed in
-// docs/claude-code-held-startup-diagnosis-2026-09-21.md, item 2.
+// even though "Unavailable current material remains a typed hold" and exact
+// requalification targets are permitted in exactly that case.
 //
 // The hold ID alone is not a sufficient discriminator: HoldHistoricalGeneration
 // is raised for a rotated fingerprint, for an unreadable fingerprint key, and
 // for pin/revision consistency failures, and only the first of those may offer
-// a same-source repair button (held-startup-repair.v1.md:29 forbids offering
-// one for a missing/corrupt key). So the cause is named at each hold site.
+// a same-source repair button (offering one for a missing/corrupt key is
+// forbidden). So the cause is named at each hold site.
 const (
 	// HoldCauseMaterialChanged: the observed credential no longer matches the
 	// pinned generation's fingerprint. Explicit same-source requalification is
-	// the remedy (credential-requalification.v1.md:11-13).
+	// the remedy.
 	HoldCauseMaterialChanged = "credential_material_changed"
 	// HoldCauseGenerationUnavailable: the requested saved generation is not
 	// readable. Same remedy; already an allowlisted startup cause.
 	HoldCauseGenerationUnavailable = "credential_unavailable"
 	// HoldCauseFingerprintKey: the fingerprint authority could not be opened.
-	// Never offers a repair button — provider-host-startup.v1.md:78 requires
+	// Never offers a repair button — it requires
 	// restoring the original key, not a new credential observation.
 	HoldCauseFingerprintKey = "fingerprint_key_unavailable"
 	// HoldCauseRequalifyUnavailable: the retained generation is not qualified

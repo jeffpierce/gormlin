@@ -1,4 +1,4 @@
-// ported from gormlin-app internal/palace/authority_common.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation.
 // ported 2026-09-21
 // seam adaptation: none; ports verbatim, header only. Shared claim predicate,
 // detaching clone and total sort key over ClassedSemanticEdge values; reads no
@@ -9,9 +9,9 @@
 // projections (heads, forks, lineage, amendments, contradictions, duplicates)
 // that land with the rest of palace-authority-maintenance. They are kept rather
 // than trimmed so those projections import one definition instead of growing a
-// private copy. Quarry tests authority_eval_test.go and
+// private copy. The earlier tests authority_eval_test.go and
 // authority_bundle_contracts_test.go are NOT carried: both assert through those
-// unported projections and the quarry Engine, so they have nothing in W to
+// unported projections and the earlier Engine, so they have nothing here to
 // assert against yet; they travel with the projections.
 package palace
 

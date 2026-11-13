@@ -1,18 +1,16 @@
 package main
 
-// palace_similarity.go — W-native; no quarry provenance. The composition root's
+// palace_similarity.go — Gormlin-native; nothing ported. The composition root's
 // one construction of the Palace similarity projection and its query-only service
-// (contracts/catalog/palace-similarity.v1.md), shared by the windowed path
+// (the similarity contract), shared by the windowed path
 // (window_normal_palace.go) and the headless path (headless.go), the same rule
 // palace_recall.go, palace_crosslink.go and palace_maintenance.go follow.
 //
-// It closes the gap docs/claude-code-palace-2e-result-2026-09-22.md records under
-// "Autonomous work still open": "Similarity feature owner (bridge + new
-// internal/tools/palacesimilarity + composition root): build the 2 bridge routes,
-// the palace_similarity tool family, wire FamilyDeps.Similarity; thread an
-// IndexCoverage read into cohort_memories/cohort_archived/other_cohorts/
-// unrecorded_provenance (hardcoded 0 today); wire SimilarityPolicyReader/
-// SimilarityCohortReader from the config authority." Before this file,
+// It closes the wiring gap for the similarity feature (bridge routes, the
+// palace_similarity tool family, FamilyDeps.Similarity, an IndexCoverage read
+// into cohort_memories/cohort_archived/other_cohorts/unrecorded_provenance,
+// and SimilarityPolicyReader/SimilarityCohortReader from the config authority).
+// Before this file,
 // NewSimilarityService and NewSimilarityProjection had zero callers outside
 // internal/palace: the algorithm was ported and tested and nothing could reach it.
 //
@@ -30,9 +28,9 @@ package main
 //     answer from, so Admin cannot show two different coverage numbers for one
 //     snapshot (see "THE COVERAGE FIELDS" below).
 //
-// ★ THE COHORT. palace-similarity.v1.md: "The cohort comes from the caller's
-// pinned embedding profile (seam.PalaceEmbeddingProfile) ... the projection never
-// invents one." The projection's own default for a nil reader is
+// ★ THE COHORT. The cohort comes from the caller's
+// pinned embedding profile (seam.PalaceEmbeddingProfile); the projection never
+// invents one. The projection's own default for a nil reader is
 // Store.captureIndexProfile, which EMBEDS A PROBE STRING against the configured
 // provider — a network call on a read path. This file supplies the reader instead,
 // and it is the same network-free source palace_maintenance.go pins coverage with:
@@ -50,8 +48,8 @@ package main
 // that could not reach its cohort. A named refusal is the observable state; an
 // empty answer would be an unobserved one.
 //
-// ★ THE POLICY. Ruling 38 puts Threshold/TopK/Margin/RequireReciprocal under
-// `palace.similarity` in config-field-catalog.v1.json, and those four rows exist
+// ★ THE POLICY. Threshold/TopK/Margin/RequireReciprocal live under
+// `palace.similarity` in the config field catalog, and those four rows exist
 // there. The Go field LANDED on 2026-09-22 (internal/config/palace_similarity.go,
 // Config.PalaceSimilarity), so the reader below now returns the CONFIGURED
 // selection at the revision it was read at, and policy_source says
@@ -67,7 +65,7 @@ package main
 // must not claim one.
 //
 // ★ THE COVERAGE FIELDS are palace_similarity_coverage.go's, a named split of this
-// file at the decorator boundary for CLAUDE.md's 300-line bound. What this file
+// file at the decorator boundary for the 300-line file limit. What this file
 // decides about them is one line of composition: the wrapper is installed ONLY when
 // a coverage service exists, and the receipt reports coverage_wired either way, so
 // with no coverage projection the seam's documented "zero-valued ... never
@@ -168,7 +166,7 @@ func similarityPolicySource(authority *config.Authority) string {
 
 // similarityPolicyReader is the SimilarityPolicyReader the projection reads at
 // rebuild start: the live `palace.similarity` selection and the exact revision it
-// was read at, which together are BuiltUnder's ConfigRevision half (ruling 4).
+// was read at, which together are BuiltUnder's ConfigRevision half.
 //
 // A FAILED authority read is returned as an error. The projection treats a failed
 // read as no change, so a built state keeps being served, and a rebuild refuses by

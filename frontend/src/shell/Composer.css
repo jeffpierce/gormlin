@@ -1,9 +1,8 @@
 @import '../tokens/index.css';
 
 /*
- * Redesign-C2-MissionControl.dc.html:165-212.
  * The two local geometry values have no shared token because they are the
- * composer-specific 820px measure and 34px icon size from that source file.
+ * composer-specific 820px measure and 34px icon size.
  * All colours come from tokens/colors.css; forced-colors uses system colors.
  */
 .gormlinComposer {
@@ -47,7 +46,7 @@
   border-color: var(--color-border-subtle);
 }
 
-/* The text area is only one part of the composed field. Draw the C2 dual
+/* The text area is only one part of the composed field. Draw the dual
  * focus ring on the whole control so its backing cannot cross the text or
  * attach/send buttons. Mouse focus stays quiet. */
 .gormlinComposer__field:has(.gormlinComposer__textarea:focus-visible) {
@@ -230,7 +229,7 @@
   min-width: 0;
 }
 
-/* Compact C2 uses the single-surface measure and smaller visuals while the
+/* Compact uses the single-surface measure and smaller visuals while the
  * target-size utility keeps controls keyboard/touch discoverable. */
 .layout[data-shell-mode='compact'] .gormlinComposer {
   --composer-measure: 940px;

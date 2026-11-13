@@ -66,7 +66,7 @@ func main() {
 	if earlyVersion(os.Args[1:], os.Stdout) {
 		os.Exit(exitOK)
 	}
-	// D4 subprocess gate: MUST be the first statement of main. CEF
+	// Subprocess gate: MUST be the first statement of main. CEF
 	// renderer/gpu/utility children are this same gormlin.exe re-executed,
 	// and RunCEFGateOrExit ends them with their own exit code before flags,
 	// config, homes, or shell touch anything. gateErr is non-fatal
@@ -103,7 +103,7 @@ func run(args []string, stdout, stderr io.Writer, gate Gate, gateErr error) int 
 	fs.BoolVar(&flags.debugList, "debug-list", false, "print the registered debug module names and exit")
 	fs.BoolVar(&flags.showVersion, "version", false, "print the version and exit")
 	fs.BoolVar(&flags.dumpTranscript, "dump-transcript", false, "print the standing main transcript as JSON and exit")
-	fs.BoolVar(&flags.noWindow, "no-window", false, "boot headless: run the wave-1 stages without opening the shell window")
+	fs.BoolVar(&flags.noWindow, "no-window", false, "boot headless: run the boot stages without opening the shell window")
 	fs.StringVar(&flags.autorunStage, "autorun-stage", "",
 		"diagnostics only: open the named Stage tab on boot (valid: browser)")
 	fs.IntVar(&flags.exitAfterSeconds, "exit-after-seconds", -1,

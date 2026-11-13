@@ -39,7 +39,7 @@
         "status": "hold"
       },
       "status": "selected-with-activation-and-distribution-holds",
-      "owner": "Q02/M09",
+      "owner": "provider route integration",
       "holds": [
         "HOLD-ANTHROPIC-DISTRIBUTION-001",
         "HOLD-ANTHROPIC-ACTIVATION-001",
@@ -83,7 +83,7 @@
         "status": "hold"
       },
       "status": "selected-with-auth-and-model-holds",
-      "owner": "Q02/M09",
+      "owner": "provider route integration",
       "holds": [
         "HOLD-OPENAI-BINARY-001",
         "HOLD-OPENAI-AUTH-001",
@@ -98,13 +98,12 @@
   },
   "pending_route_instance_work": [
     {
-      "owner": "Q01",
+      "owner": "provider census",
       "scope": "Full account/route census for Gemini, Ollama, and the remaining mandatory route types.",
       "status": "not blocking the selected first-capability contract"
     }
   ],
   "provenance": [
-    "docs/decisions/ADR-0001-provider-accounts-routes-and-billing-lanes.md lines 64-172",
     "redacted live operator config structural metadata observed 2026-09-04",
     "gormlin-app source HEAD db473fe6225d9a91db429be4e9971df576db17d7"
   ]

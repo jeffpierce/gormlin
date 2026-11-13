@@ -2,17 +2,15 @@ package seam
 
 // palace_crosslink_query.go — the canonical wire and port for the crosslink
 // READ surface: gormlin.palace.crosslink.query.v1 and
-// gormlin.palace.crosslink.follow.v1 (contracts/catalog/palace-port-manifest.v1.md
-// row 302, split from palace_crosslink.go at a type boundary for CLAUDE.md's
-// 300-line bound; that file's header governs both halves).
+// gormlin.palace.crosslink.follow.v1 (split from palace_crosslink.go at a type
+// boundary for the 300-line limit; that file's header governs both halves).
 //
-// W-native; no quarry provenance. Reference only: the quarry's
-// internal/palace/dbmanager_cross.go ListCrossDBEdges answers one flat row list
+// Gormlin-native; nothing ported. Reference only: the earlier implementation's
+// ListCrossDBEdges answers one flat row list
 // with no endpoint resolution, no Generation set and no revision, so nothing
 // here is a port.
 //
-// contracts/catalog/palace-crosslink.v1.md "Query, follow and face" is the
-// authority. Two rules are visible in the shapes below and are the reason this
+// Two rules are visible in the shapes below and are the reason this
 // is not one reply type:
 //
 //   - Query reads rows only. It names one explicit catalogued database and one
@@ -21,7 +19,7 @@ package seam
 //     no Generation set, because it read no database snapshot beyond the one it
 //     was given.
 //   - Follow resolves foreign endpoints through a ViewSet of at most 16
-//     EXPLICITLY NAMED databases and never enumerates the catalog (r52). It
+//     EXPLICITLY NAMED databases and never enumerates the catalog. It
 //     therefore carries every Generation it was computed from AND the crosslink
 //     revision. An endpoint whose database the caller did not name is reported
 //     out_of_scope, not missing: "not asked for" and "not there" are different
@@ -64,7 +62,7 @@ type PalaceCrosslinkFollow struct {
 }
 
 // PalaceCrosslinkGeneration is one member of the Generation set a cross-database
-// conclusion carries (ruling 6: the crosslink revision is reported beside this
+// conclusion carries (the crosslink revision is reported beside this
 // set and never as a field on a Generation).
 type PalaceCrosslinkGeneration struct {
 	Database string `json:"database"`
@@ -74,8 +72,8 @@ type PalaceCrosslinkGeneration struct {
 
 // PalaceCrosslinkEndpoint is one end of a crosslink row.
 //
-// Node is the canonical node identity `<database>/memory/<decimal id>` — prime's
-// phase-2c ruling 54 — so every surface names a node the one way.
+// Node is the canonical node identity `<database>/memory/<decimal id>`, so
+// every surface names a node the one way.
 //
 // The three absence facts are deliberately separate and never collapsed:
 // Resolved says a snapshot was read for this endpoint at all; OutOfScope says
@@ -100,7 +98,7 @@ type PalaceCrosslinkEndpoint struct {
 // ID is the stored provenance handle, never an address a caller may query by.
 // Strength is the exact stored number. Confidence is the type seam's lifted
 // value and StoredStrength is present only when the lift clamped a stored
-// strength above 1 to confidence 1 (ruling 22), so the original number stays
+// strength above 1 to confidence 1, so the original number stays
 // recoverable from the row without re-reading storage.
 //
 // Class carries both the stored number and its name because the enum stays OPEN

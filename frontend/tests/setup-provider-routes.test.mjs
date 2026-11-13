@@ -1,7 +1,7 @@
 /*
  * Question 1's decision, against a mocked host.
  *
- * This is the regression the project lead's r82 rejection earned: "onboarding has no route for
+ * This is the regression an earlier rejection earned: "onboarding has no route for
  * Anthropic subscription which is literally the main route here." Every route's
  * found and not-found row is asserted here, and the discovery rows travel through
  * the real gormlin.credential-discovery.v1 parser on the way in, so a wire shape

@@ -1,8 +1,7 @@
-// W-native; no quarry provenance.
+// Gormlin-native; nothing ported.
 //
 // access.go builds the access request for a decoded palace_semantic call and
-// asks the face gate before any service method runs
-// (docs/contracts/palace-face-access.md section 4). Search sends the query
+// asks the face gate before any service method runs. Search sends the query
 // text to the embedding endpoint before the catalog check, so the gate must
 // be asked here. Class table: search read, embed write.
 package palacesemantic

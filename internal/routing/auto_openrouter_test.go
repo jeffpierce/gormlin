@@ -7,7 +7,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Real OpenRouter IDs (tier-research raw/or_ids.tsv, 2026-11-05): the host
+// Real OpenRouter IDs (as listed by OpenRouter, 2026-11-05): the host
 // prefix names the maker the research recorded, the row for the chosen
 // version gives the level, and an older version is superseded, never placed.
 func TestOpenRouterIDsTakeTheirResearchedLevels(t *testing.T) {

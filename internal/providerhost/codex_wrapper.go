@@ -1,7 +1,7 @@
 package providerhost
 
 // Wrapper resolution for the Codex location search. A .cmd, .ps1 or shell
-// wrapper is never the pinned value (provider-native-enrollment.v1.md): this
+// wrapper is never the pinned value: this
 // file reads a small wrapper into a bounded buffer, extracts the path it names,
 // and discards the text. No file contents, and no unexpanded shell expression,
 // leave this file -- only a resolved path candidate does.

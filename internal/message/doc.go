@@ -2,7 +2,7 @@
 // command_id, and causal_id, validates the standing agent, conversation head,
 // message generation, exact binding, vendor model, and execution mode, and
 // only then emits gormlin.message.accepted.v1 or a typed
-// gormlin.message.error.v1 (operation-envelope.v1.md:39-50). Its contract is
+// gormlin.message.error.v1. Its contract is
 // that no dispatch happens without every coordinate resolved — a binding whose
 // vendor_model_id is a hold returns ERR-MODEL-SELECTION-HOLD before transport,
 // never a substituted model — and that the terminal result, the new

@@ -177,7 +177,7 @@ int shim_close_checked(int handle, unsigned int* win32_error) {
     return -1;
   }
   shim_owner_forget(handle);
-  /* close_browser alone never completed for an embedded WS_CHILD browser (w5b):
+  /* close_browser alone never completed for an embedded WS_CHILD browser:
    * the client destroys the window, on this owner thread, after the forced close. */
   host->close_browser(host, 1);
   if (hwnd != NULL) DestroyWindow(hwnd);

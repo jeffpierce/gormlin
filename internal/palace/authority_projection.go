@@ -1,28 +1,24 @@
-// ported from gormlin-app internal/palace/authority_stage.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation.
 // ported 2026-09-21
-// Projection half of the quarry's authority stage (port manifest, section 4,
-// row "authority_stage.go -> authority_projection.go"). The post-gate stage half
+// Projection half of the earlier authority stage. The post-gate stage half
 // is authority_stage.go plus authority_stage_collapse.go; all three carry this
-// same header, as the manifest's split rule requires for one quarry file.
+// same header, because they split one earlier file.
 //
 // seam adaptation: Engine.authorityClaims (a read lock over e.outEdges with
 // classAwareEdgeDedupKey deduplication) becomes claim adaptation over a View,
 // through GraphAndAuthorityClaims (recall_graph_stage_claims.go), which
 // View.EachEdge already yields once per logical row in deterministic order — so
 // the manual dedup is dropped as redundant rather than reimplemented, and the
-// quarry's authorityClaimFromEdge is replaced by LiftStoredEdge, the crosslink
-// owner's one identity bridge (ruling 41). Added around it: the
-// palace-projection-seam.v1.md Projection interface
+// earlier authorityClaimFromEdge is replaced by LiftStoredEdge, the crosslink
+// owner's one identity bridge. Added around it: the
+// Projection interface
 // (ProjectionName/Stamp/Rebuild/Discard/Footprint), with Stamp returning
-// BuiltUnder (ruling 4) — a cohort or config change is a discard, never a
-// stale-as-ready. The node-id mapping is kept both ways, as the manifest row
-// requires.
+// BuiltUnder — a cohort or config change is a discard, never a
+// stale-as-ready. The node-id mapping is kept both ways.
 //
 // divergences:
-//   - R1 this projection is Digest-keyed, not GraphRevision-keyed: it reads memory
-//     archive state as well as edge rows
-//     (palace-authority-maintenance.v1.md, "The projection reads memory archive
-//     state as well as edge rows, so it keys freshness on Digest").
+//   - this projection is Digest-keyed, not GraphRevision-keyed: it reads memory
+//     archive state as well as edge rows, so it keys freshness on Digest.
 package palace
 
 import (
@@ -51,15 +47,10 @@ const (
 // halves live here so a NodeRef minted by the stage always parses back to the
 // memory it names.
 //
-// database is the NodeRef namespace, which is ruling 54 and no longer a
-// divergence: "Authority node identity is `<database>/memory/<decimal id>`",
-// amending palace-authority-maintenance.v1.md:49-51, because the quarry join,
+// database is the NodeRef namespace, and no longer a divergence: authority
+// node identity is `<database>/memory/<decimal id>`, because the earlier join,
 // the crosslink lift, the recall stage and the citations MemoryRef all carry the
-// database and the contract line was the outlier. Ruling 54 also says to "remove
-// the R41/R35 divergence notes from `authority_projection.go` /
-// `authority_stage.go` headers once amended"; the notes are gone from the
-// divergences list above, and this sentence — which still pointed at one of them
-// — is corrected here (phase 2f) rather than left dangling.
+// database.
 func authorityNodeForMemory(database string, id int64) NodeRef {
 	return NodeRef{
 		Namespace: database,

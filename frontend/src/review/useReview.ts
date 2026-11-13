@@ -25,8 +25,7 @@ const same = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.st
 const SETTLING = ['approved', 'landing', 'revert_queued', 'reverting'];
 const SUPERSEDED = Symbol('review read superseded');
 const messageOf = (cause: unknown, fallback: string) => cause instanceof Error ? cause.message : (typeof cause === 'object' && cause !== null && 'message' in cause ? String((cause as { message: unknown }).message) : fallback);
-// changeset-review.v1.md, "Retained proposal pagination": at most 50 per page,
-// descending sequence order; a page bound this generous is a host anomaly, not
+// Retained proposal pagination: at most 50 per page, descending sequence order; a page bound this generous is a host anomaly, not
 // an ordinary run's history, so it stops the walk rather than looping forever.
 const OLDER_PAGE_CAP = 40;
 const mergeById = (base: readonly ReviewProposal[], incoming: readonly ReviewProposal[]): readonly ReviewProposal[] => {
@@ -71,7 +70,7 @@ export function useReview(client: HostClient, enabled: boolean, runId: string, o
   const detail = stored.view === view && stored.selected === selected ? stored : blank(view, selected, qualified && selected !== '');
   // Page 1 stays live via the poll below; older pages are walked once per view
   // and merged in so a superseding/retained lookup can see a run's full history,
-  // not just its newest 50 proposals (changeset-review.v1.md pagination).
+  // not just its newest 50 proposals.
   const proposals = list.view === view ? mergeById(list.proposals, older.view === view ? older.proposals : []) : [];
   const olderProposalsLoading = older.view === view && older.loading;
   const olderProposalsError = older.view === view ? older.error : '';
@@ -157,7 +156,7 @@ export function useReview(client: HostClient, enabled: boolean, runId: string, o
 
   /**
    * Walk cursor pages once per view to retain the run's complete proposal
-   * history (changeset-review.v1.md, "Retained proposal pagination"). Page 1
+   * history (retained proposal pagination). Page 1
    * keeps refreshing above; a later publication there never reopens this
    * older-page boundary once it is complete for this view.
    */

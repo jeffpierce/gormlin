@@ -3,12 +3,12 @@ package palace
 // citation_service.go — the seam.PalaceCitationsService adapter: query
 // dispatch and the four actions (forward, backlinks, stats, drift) that read
 // a citationProjection built fresh (or reused) by ensureCurrent, and shape its
-// state into internal/seam wire types. No provenance header: W-native, split
-// from citation_projection.go at this function boundary for CLAUDE.md's
-// 300-line rule.
+// state into internal/seam wire types. No provenance header: Gormlin-native, split
+// from citation_projection.go at this function boundary for the
+// 300-line file limit.
 //
 // include_archived filters on the SOURCE's archive state, applied only where
-// the quarry applied it (citation_backlinks.go's visibleLocked): a backlinks
+// the earlier implementation applied it (visibleLocked): a backlinks
 // posting's source may be archived and is hidden by default. forward names
 // one specific, already-identified source memory, so its own archive state
 // does not hide its postings — the caller is asking about that memory, not

@@ -1,19 +1,19 @@
-// W-native; no quarry provenance.
+// Gormlin-native; nothing ported.
 //
 // whiff_vector_math.go declares the small vector-similarity helpers
 // whiff_segmentation.go and whiff_redundancy.go both need
-// (cosine similarity, L2 norm). The quarry's package-level `l2Norm` and
+// (cosine similarity, L2 norm). The earlier implementation's package-level `l2Norm` and
 // `cosineSimilarity` (used unqualified by both ported files) live in a
-// quarry file this leaf does not own and has not ported (the similarity
+// file this leaf does not own and has not ported (the similarity
 // leaf's math is expected to land its own copy). Names here are
-// deliberately prefixed `whiff` rather than reusing the quarry's bare
+// deliberately prefixed `whiff` rather than reusing the earlier bare
 // names, so a future similarity-leaf port of the same math cannot collide
 // with this leaf's package-level declarations in `package palace`.
 //
 // Request: once the similarity or recall leaf lands a shared vector-math
 // file, this file's two functions should be deleted and their two callers
 // switched to import that shared definition instead of keeping a second
-// copy, per CLAUDE.md's "keep one authoritative definition" rule.
+// copy, to keep one authoritative definition.
 package palace
 
 import "math"

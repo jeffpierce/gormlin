@@ -1,11 +1,10 @@
-// W-native; no quarry provenance.
-// reference only: gormlin-app internal/mcp/server/server.go @
-// db473fe6225d9a91db429be4e9971df576db17d7 — its Options fields are the
+// Gormlin-native; nothing ported.
+// reference only: the earlier implementation's server — its Options fields are the
 // reference for the ones kept here (Name, Version, Instructions,
 // MaxResultChars, SpillDir, Hook, FaceLabel); its Tool map, registration
 // order, dynamic tool source, permissions.PermissionManager, VisibleBrowser,
 // OriginScopedSubjects and BearerToken are all not carried in v1, so this file
-// is W's own construction rather than a port of that one.
+// is Gormlin's own construction rather than a port of that one.
 //
 // face_server.go holds one face's construction: what it was configured to be
 // (Options), what it is (Server), and the two module names its records carry.
@@ -23,16 +22,16 @@ import (
 )
 
 // DefaultMaxResultChars is the serve-time budget for a single tool result's
-// text content, carried from the quarry: Claude Code warns at 10k tokens of
+// text content, carried from the earlier implementation: Claude Code warns at 10k tokens of
 // MCP output and hard-caps at 25k, so 80k chars stays under the hard cap with
 // room for the rest of the turn. Over-budget results are clamped with an
-// explanatory note (result.go), never errored. Each W family already bounds
+// explanatory note (result.go), never errored. Each Gormlin family already bounds
 // its own result, so this clamp is a second bound, never the first.
 const DefaultMaxResultChars = 80_000
 
 // MaxToolsBodyBytes bounds a POST body on a tools path. It is the memory
 // operator's own raw allowance for its mutate schema, REFERENCED and not
-// copied (palace-tool-face.v1.md): a per-path bound cannot be chosen before
+// copied: a per-path bound cannot be chosen before
 // the body is decoded, so the transport admits what the widest decoded owner
 // admits and every owner's decoded bounds still apply independently
 // afterwards. The hook path has its own, much smaller bound
@@ -55,8 +54,8 @@ type Options struct {
 	// stamped as tools.Origin.ID on every dispatch, named in every policy
 	// denial, and logged on every record. Empty falls back to the constant
 	// below only so a test server is legible; production wiring always
-	// supplies one, because two faces sharing an identity is the quarry
-	// defect this field exists to prevent.
+	// supplies one, because two faces sharing an identity is the earlier
+	// implementation's defect this field exists to prevent.
 	Label string
 
 	// FaceID is the face's stable id (seam.FaceConfig.ID). It names the face in
@@ -74,7 +73,7 @@ type Options struct {
 	// closed refusal, never an implicit full tier.
 	ReadPermissionTier PermissionTierReader
 
-	// Registry is the served set: W's tools-contract registry, already
+	// Registry is the served set: Gormlin's tools-contract registry, already
 	// name-sorted by Definitions(). The face serves it verbatim and
 	// assembles no second set. Nil serves no tools.
 	Registry *tools.Registry
@@ -224,8 +223,8 @@ func (s *Server) log() *slog.Logger {
 	return s.opts.Log.With(seam.LogKeyModule, moduleMCP, "face", s.opts.Label)
 }
 
-// moduleMCP and moduleHook are the two descendants palace-tool-face.v1.md
-// names under seam.ModulePalaceToolFace. A dotted descendant needs no
+// moduleMCP and moduleHook are the two descendants
+// named under seam.ModulePalaceToolFace. A dotted descendant needs no
 // registration to be ENABLED by its parent (internal/diag/handler.go), but it
 // does need one to be selected on its own; that registration belongs to the
 // Store owner of internal/seam/modules.go and is recorded as a request.

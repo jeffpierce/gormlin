@@ -1,7 +1,7 @@
 package main
 
-// hostready.go — the gormlin.host.ready.v1 payload builder and the wave-2
-// classifier stand-in, split out of window.go by the wave-2 join to keep
+// hostready.go — the gormlin.host.ready.v1 payload builder and the
+// classifier stand-in, split out of window.go to keep
 // that file under the 300-line house limit. Same package, no new seams.
 
 import (

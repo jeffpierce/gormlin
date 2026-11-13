@@ -10,7 +10,7 @@ import (
 // Diagnostic answers from host-owned state only: it takes a.mu, reads the
 // actual queued FIFO depth, and returns. It never calls an adapter, a resolver, or the store, so a
 // wedged provider call cannot block a diagnostic read
-// (browser-host-admission.v1.md rule A3, adapted to messaging admission).
+// (the browser host's diagnostic rule, adapted to messaging admission).
 func (a *Authority) Diagnostic(ctx context.Context) (seam.DiagnosticSnapshot, error) {
 	a.mu.Lock()
 	depth := a.queuedCount

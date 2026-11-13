@@ -54,7 +54,7 @@ export interface DerivedRoute {
 const ANTHROPIC_ORIGIN = 'https://api.anthropic.com';
 /**
  * The one place a discovered row becomes a route. Per
- * contracts/catalog/credential-discovery.v1.md's fixed candidate table:
+ * the fixed credential-discovery candidate table:
  * ANTHROPIC_API_KEY / CLAUDE_CODE_OAUTH_TOKEN (anthropic), OPENAI_API_KEY
  * (openai), GEMINI_API_KEY / GOOGLE_API_KEY (gemini), OLLAMA_API_KEY
  * (ollama), plus the two ollama endpoint kinds and codex's resolved exe path
@@ -104,7 +104,7 @@ export function routeForSource(source: DiscoveredCredentialSource): DerivedRoute
         case 'codex':
             // 'found' is the only state where the host has resolved a real, usable
             // path - via its known-location search (PATH entries included, per the
-            // 2026-09-21 "Known-location search and operator override" ruling) or a
+            // 2026-09-21 known-location search and operator override decision) or a
             // user-picked file the host itself resolved through the native OS file
             // picker. Either way the path is host-resolved; never typed here.
             return source.kind === 'codex-executable' && source.state === 'found' && source.endpoint
@@ -196,7 +196,7 @@ const MODELS_CAUSE: Readonly<Record<SourceModelsCause, string>> = {
 };
 /**
  * Where a source's own word is more use than the generic one. The Codex arm
- * lists by asking the program (source-models.v1.md's codex arm), so the one
+ * lists by asking the program (the codex arm), so the one
  * failure a person can act on themselves is a missing sign-in, and the word
  * names the command that fixes it. Every other cause keeps the generic word:
  * the page must not assert a reason the host did not report.
@@ -211,7 +211,7 @@ export const sourceModelsCauseText = (cause: SourceModelsCause | undefined, kind
 /**
  * One line per refusal. The diagnostics log carries the rest.
  *
- * cause_type (wire-contract.v1.md's additive refusal classification) wins
+ * cause_type (the additive refusal classification) wins
  * when the host sent one - it is a closed, host-owned vocabulary, so its
  * word is always at least as accurate as the code/message sniffing below.
  * An absent or unrecognized cause_type falls back to that existing mapping

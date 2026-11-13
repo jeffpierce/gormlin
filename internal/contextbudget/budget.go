@@ -9,7 +9,7 @@ import (
 )
 
 // DefaultPolicy implements the current operator defaults. Reserve defaults
-// combine the quarry's historical 48k blorp estimate and 10% window margin;
+// combine the earlier implementation's 48k blorp estimate and 10% window margin;
 // those are defaults, not measurements of this route or operation. A route's
 // reply maximum is incorporated by Reserve and can raise the result.
 var DefaultPolicy = FromSettings(nil)

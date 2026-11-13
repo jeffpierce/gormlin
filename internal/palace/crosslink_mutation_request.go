@@ -4,15 +4,15 @@ package palace
 // gormlin.palace.crosslink.mutate.v1. Split from crosslink_mutation.go at a
 // function boundary for the 300-line bound; that file's header governs both.
 //
-// W-native; no quarry provenance. The quarry validates none of this on its cross
-// surface — dbmanager_cross.go accepts any relation string and refuses only a
+// Gormlin-native; nothing ported. The earlier implementation validates none of
+// this on its cross surface — it accepts any relation string and refuses only a
 // zero class — so nothing here is a port.
 //
 // The registry is write admission for this surface
-// (palace-crosslink.v1.md "Relation registry"): an unregistered relation is
+// (the relation registry): an unregistered relation is
 // reported unregistered and a gated one gated, never "unknown", and neither is
-// storable as a cross claim. That does not narrow palace-graph-mutation.v1.md,
-// whose same-database command still accepts any nonblank UTF-8 relation.
+// storable as a cross claim. That does not narrow the graph-mutation command,
+// whose same-database form still accepts any nonblank UTF-8 relation.
 
 import (
 	"errors"
@@ -45,7 +45,7 @@ func validateCrosslinkMutation(in seam.PalaceCrosslinkMutation) error {
 		return errors.New("database_invalid")
 	}
 	if in.SourceDB == in.TargetDB {
-		// Same-database edges belong to palace-graph-mutation.v1.md, and this
+		// Same-database edges belong to the graph-mutation command, and this
 		// surface refuses rather than quietly writing a cross row that shadows
 		// one of its claims.
 		return errors.New("same_database_crosslink")
@@ -61,7 +61,7 @@ func validateCrosslinkMutation(in seam.PalaceCrosslinkMutation) error {
 	}
 	if in.Action == "link" {
 		if in.Strength == nil || math.IsNaN(*in.Strength) || math.IsInf(*in.Strength, 0) || *in.Strength < 0 {
-			// A strength above 1 is deliberately admitted: ruling 22 lifts it
+			// A strength above 1 is deliberately admitted: it is lifted
 			// to confidence 1 and keeps the exact number in the receipt.
 			return errors.New("strength_invalid")
 		}

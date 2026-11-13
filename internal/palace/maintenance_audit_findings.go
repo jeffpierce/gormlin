@@ -1,10 +1,9 @@
 package palace
 
-// maintenance_audit_findings.go — W-native. Reference only:
-// internal/palace/engine_maintenance.go (AllEdges) and
-// internal/agent/tools/palace/palace_maintenance.go (intraDBAnomalies, preview).
-// Named split of maintenance_audit.go at a function boundary for CLAUDE.md's
-// 300-line bound: this file carries the edge pass, the coverage delegation, the
+// maintenance_audit_findings.go — Gormlin-native; nothing ported.
+// The earlier implementation had AllEdges and intraDBAnomalies/preview helpers.
+// Named split of maintenance_audit.go at a function boundary for the
+// 300-line file limit: this file carries the edge pass, the coverage delegation, the
 // authority findings and the shared paging and preview helpers;
 // maintenance_audit.go carries the service and the memory pass. Same header: see
 // maintenance_audit.go.
@@ -85,7 +84,7 @@ func (m *MaintenanceService) auditEdges(ctx context.Context, view View, present 
 	return nil
 }
 
-// auditCoverage reads the vector half from palace-index-coverage.v1.md. A coverage
+// auditCoverage reads the vector half from the index-coverage projection. A coverage
 // read that cannot answer sets CoverageUnavailable with its cause; audit never
 // falls back to counting vectors itself, because two counts over one snapshot is
 // exactly the disagreement this delegation exists to prevent.
@@ -177,7 +176,7 @@ func maintenancePageSlice[T any](rows []T, offset, limit int) []T {
 
 // maintenancePreview returns the first n runes of s, rune-safe: content can contain
 // multi-byte characters and byte-slicing risks cutting one in half. This is the
-// quarry's preview, unchanged.
+// earlier implementation's preview, unchanged.
 func maintenancePreview(s string, n int) string {
 	runes := []rune(strings.TrimSpace(s))
 	if len(runes) <= n {

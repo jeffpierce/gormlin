@@ -2,8 +2,8 @@ package palace
 
 // crosslink_follow_freshness.go — the freshness check, the published-state read
 // and the diagnostics for crosslink's SetProjection. Split from
-// crosslink_follow_projection.go at a function boundary for CLAUDE.md's 300-line
-// bound; that file's header governs this one.
+// crosslink_follow_projection.go at a function boundary for the 300-line
+// file limit; that file's header governs this one.
 
 import (
 	"context"
@@ -16,7 +16,7 @@ import (
 // scope, whose member Generations AND whose crosslink revision still match what
 // the store reports right now. Anything else acquires a fresh ViewSet and
 // rebuilds before the caller reads, inside this one call, so the reply is shaped
-// from what was just published (ruling 1).
+// from what was just published.
 func (p *crosslinkFollowProjection) ensureCurrent(ctx context.Context, scope []string) (crosslinkRequestView, error) {
 	cached := p.snapshot()
 	fresh, err := p.freshView(ctx, cached, scope)

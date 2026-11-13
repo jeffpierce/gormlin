@@ -1,8 +1,8 @@
-// ported from gormlin-app internal/palace/whiff_eligibility_test.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation
 // ported 2026-09-21
 // seam adaptation: none for the two ported cases.
-// divergences: R11 relevance floors are contract constants in v1. The
-// quarry's TestPromptEligibilityStageUsesLiveAdmissionThreshold mutated the
+// divergences: relevance floors are contract constants in v1. The
+// earlier TestPromptEligibilityStageUsesLiveAdmissionThreshold mutated the
 // package-level AutoLinkThreshold var, which this port does not carry
 // (whiff_contract.go's WhiffAdmissionThreshold is now a fixed constant, not
 // a var). Replaced with TestPromptEligibilityStageAppliesLiveThreshold,

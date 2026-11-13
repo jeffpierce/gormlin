@@ -7,9 +7,8 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// apiKeyRoute is the provider-to-route table of
-// contracts/catalog/onboarding-api-key.v1.md. The 2026-09-21 widening adds two
-// rows. anthropic-subscription-token deliberately resolves to the subscription
+// apiKeyRoute is the provider-to-route table of onboarding api-key.
+// The 2026-09-21 widening adds two rows. anthropic-subscription-token deliberately resolves to the subscription
 // route, not RT-ANTHROPIC-API-MESSAGES: a setup-token value is a subscription
 // credential and may not qualify the API route. ollama resolves to the cloud
 // relay route it already shares a credential class with.
@@ -77,7 +76,7 @@ func protectedSourceWired(route, sourceKind string) bool {
 }
 
 // apiKeyRefusal classifies one enrollment refusal for the 2026-09-21 refusal
-// vocabulary amendment of contracts/catalog/wire-contract.v1.md. enrollment_
+// vocabulary amendment of the wire contract. enrollment_
 // validation.go stays the single owner of the typed error's shape; this only
 // copies a value from the closed seam vocabulary onto it, so a frontend can
 // render the refusal as one glyph+word without parsing the message. An

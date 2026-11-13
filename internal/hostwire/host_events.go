@@ -70,8 +70,8 @@ type HostReady struct {
 	Standing             HostReadyStanding            `json:"standing"`
 	GlobalWorkCounts     *HostReadyWorkCounts         `json:"global_work_counts,omitempty"`
 	RegisteredTools      []HostReadyTool              `json:"registered_tools"`
-	// ToolFace is the Palace tool face's own state (palace-tool-face.v1.md's
-	// named Admin consumer): enabled state, the address it ACTUALLY bound,
+	// ToolFace is the Palace tool face's own state (read by Admin):
+	// enabled state, the address it ACTUALLY bound,
 	// exposed families, hook state and the cause when a configured face is not
 	// serving. Nil means no face was configured, which the Admin row shows as
 	// unconfigured rather than as a failure. This is the legacy single member:

@@ -1,13 +1,12 @@
 package seam
 
-// palace_index_coverage.go — the wire shape for
-// contracts/catalog/palace-index-coverage.v1.md.
+// palace_index_coverage.go — the wire shape for the index-coverage
+// projection.
 //
-// W-native file: the contract computes these counts fresh over the seam's
-// View on every read; no quarry file ports into it and this carries no
-// provenance header (see the manifest, section 10). Nothing here is a View,
+// Gormlin-native file: the contract computes these counts fresh over the seam's
+// View on every read; nothing ported. Nothing here is a View,
 // a ViewSet or a Generation — internal/palace/projection.go's shapes never
-// leave internal/palace (ruling 8) — this is the bounded, typed summary a
+// leave internal/palace — this is the bounded, typed summary a
 // consumer outside internal/palace is handed instead. Strict JSON decoding,
 // bounded payloads and unknown/trailing fields rejected are the caller's
 // concern at the transport edge; this file only names the shape.
@@ -75,8 +74,8 @@ type PalaceIndexCoverageReply struct {
 	// `embedded` count, how many rows are archived. Archived above is
 	// snapshot-wide and answers a different question, which is why both are
 	// reported rather than one standing in for the other. It is the number
-	// palace-similarity.v1.md's Wire shape means by `cohort_archived`, so that
-	// contract's consumer reads it from here instead of counting a second time.
+	// the similarity projection means by `cohort_archived`, so that
+	// projection's consumer reads it from here instead of counting a second time.
 	// It is zero when no cohort is pinned, which is the same state `embedded` is
 	// zero for: an incomplete cohort could never legitimately match a stored
 	// vector, so the pinned pass does not run.

@@ -1,28 +1,26 @@
 package palace
 
 // crosslink_follow.go — gormlin.palace.crosslink.follow.v1: the crosslink read
-// surface's cross-database half (contracts/catalog/palace-port-manifest.v1.md
-// row 301, split from crosslink_query.go at a function boundary for CLAUDE.md's
-// 300-line bound; that file's header governs this one).
+// surface's cross-database half (split from crosslink_query.go at a function
+// boundary for the 300-line file limit; that file's header governs this one).
 //
-// W-native; no quarry provenance. The quarry resolves no foreign endpoint on its
-// cross surface, so there is nothing here to port.
+// Gormlin-native; nothing ported. The earlier implementation resolves no foreign
+// endpoint on its cross surface, so there is nothing here to port.
 //
-// The rules this file implements, from palace-crosslink.v1.md "Query, follow and
-// face":
+// The rules this file implements, for query, follow and face:
 //
 //   - "Follow resolves foreign endpoints through a ViewSet of at most 16
 //     explicitly named databases, never enumerating the catalog, which is what
-//     keeps it inside the r52 ruling: explicit scope only, no automatic injection
+//     keeps it inside the rule of explicit scope only, no automatic injection
 //     of unrelated memory." The scope comes from the request and nothing else;
 //     the queried database must be named in it rather than being added silently,
-//     because an implicitly injected database is exactly the read r52 forbids.
+//     because an implicitly injected database is exactly the read that rule forbids.
 //   - "It returns bounded summaries, marks a missing endpoint missing, never
 //     bumps access tracking, and carries every Generation and the crosslink
 //     revision it was computed from."
 //   - "An absent or unreadable endpoint database is an explicit refusal for that
 //     endpoint, never an empty result presented as no crosslinks." AcquireViews
-//     is all-or-nothing (ruling 7), so a named database that will not load
+//     is all-or-nothing, so a named database that will not load
 //     refuses the call with the seam's projection_unavailable cause; nothing here
 //     can answer from a partial set.
 //   - "A crosslink to a deleted memory or a deleted database becomes dangling, is
@@ -42,7 +40,7 @@ import (
 // FollowCrosslinks lists the cross rows incident to one memory with every
 // endpoint inside the explicitly named scope resolved to a bounded summary. The
 // answer is Stamped: it is shaped from the set-scoped projection this call just
-// rebuilt or confirmed, inside this one call (ruling 1).
+// rebuilt or confirmed, inside this one call.
 func (s *crosslinkService) FollowCrosslinks(ctx context.Context, in seam.PalaceCrosslinkFollow) (seam.PalaceCrosslinkFollowPage, error) {
 	started := time.Now()
 	if err := memoryContext(ctx); err != nil {
@@ -154,7 +152,7 @@ func crosslinkScopeContains(scope []string, database string) bool {
 
 // crosslinkGenerationsWire renders the built Generation set onto the wire as
 // {database, sequence, digest} — never a Generation value itself, which stays
-// Palace-internal (ruling 8).
+// Palace-internal.
 func crosslinkGenerationsWire(generations []Generation) []seam.PalaceCrosslinkGeneration {
 	out := make([]seam.PalaceCrosslinkGeneration, 0, len(generations))
 	for _, generation := range generations {

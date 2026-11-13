@@ -1,21 +1,20 @@
 package palace
 
 // crosslink_store.go — the crosslink surface's durable state: additive fields
-// on W's own `_gormlin-meta.gob` (contracts/catalog/palace-port-manifest.v1.md
-// row 298, owns_bytes yes; rulings 21 and 43).
+// on the product's own `_gormlin-meta.gob` (this file owns those bytes).
 //
-// W-native; no quarry provenance. Reference only:
-// internal/palace/metadb.go @ db473fe6225d9a91db429be4e9971df576db17d7 for the
+// Gormlin-native; nothing ported. Reference only: the earlier implementation's
+// MetaDB, for the
 // stored field set (Databases, CrossEdges, NextCrossID) and its write-to-tmp +
-// rename. Nothing is lifted: the quarry's MetaDB is a second catalog file with
+// rename. Nothing is lifted: that MetaDB is a second catalog file with
 // mailboxes, channel health, delivery telemetry and dead letters in it, and
-// none of that is adopted — messaging is E03. W has one catalog file and the
+// none of that is adopted — messaging is out of scope here. Gormlin has one catalog file and the
 // crosslink rows are fields on it.
 //
-// The rules this file implements, from palace-crosslink.v1.md "Crosslink state":
+// The rules this file implements for crosslink state:
 // gob leaves an older file's absent fields at zero and they normalize to empty
 // state at revision 0; the crosslink revision lives in this file and never on a
-// database's Generation (ruling 6); the quarry's `_meta.gob` is never written;
+// database's Generation; the earlier `_meta.gob` is never written;
 // and no crosslink write touches a per-database snapshot or changes any
 // database Generation digest — which is exactly why the rows, the revision and
 // the receipts share one flush of this one file.
@@ -43,7 +42,7 @@ type crosslinkState struct {
 	// this state, or nil for a store that opened with no crosslink bytes. It is
 	// NOT durable state and is deliberately absent from
 	// crosslinkCatalogFields, so it can never be encoded into the catalog file:
-	// ruling 13 forbids a migration file, and persisting a derived report would
+	// no migration file is allowed, and persisting a derived report would
 	// be one. crosslink_legacy_import.go owns it.
 	imported *CrosslinkImportReport
 }
@@ -59,12 +58,12 @@ func newCrosslinkState() *crosslinkState {
 // backfilled and no byte is rewritten.
 //
 // Every row goes through the one shared classify-on-read walk
-// (crosslink_legacy_import.go, ruling 44), the SAME walk the legacy `_meta.gob`
+// (crosslink_legacy_import.go), the SAME walk the legacy `_meta.gob`
 // path takes. That is not redundant: a catalog file written after an earlier
 // adoption still carries the class-0 rows that adoption quarantined, so reopening
 // cold must class what can be classed and report what cannot, rather than
-// forgetting the quarantine because the bytes are now in W's own file. Nothing is
-// written back either way — ruling 13 admits no migration file.
+// forgetting the quarantine because the bytes are now in this product's own file. Nothing is
+// written back either way, because no migration file is allowed.
 //
 // nextID is lifted past the largest stored ID as well as past the stored
 // counter, because an ID is a provenance handle and two rows must never share

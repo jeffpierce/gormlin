@@ -2,7 +2,7 @@ package palacecitations
 
 // request_test.go — the one drift guard this leaf genuinely needs.
 //
-// W-native; no quarry provenance.
+// Gormlin-native; nothing ported.
 //
 // WHY IT EXISTS. The sibling similarity leaf PROMOTES the seam's request struct, so
 // a field added to the seam reaches its decoder with no edit and cannot be lost. This
@@ -18,8 +18,7 @@ package palacecitations
 // seam and forgotten in decodeQuery fails here instead of becoming a zero at runtime.
 //
 // It asserts nothing about the VALUES of the bounds those fields carry: the scope
-// bound, the memory id, the limit and the archive filter are internal/palace's under
-// contracts/catalog/palace-citations.v1.md.
+// bound, the memory id, the limit and the archive filter are internal/palace's.
 
 import (
 	"reflect"

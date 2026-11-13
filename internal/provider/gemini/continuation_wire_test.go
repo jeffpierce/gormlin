@@ -11,7 +11,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Protects contracts/catalog/provider-part-continuation.v1.md on this wire:
+// Protects the provider-part continuation rule on this wire:
 // after a switch, another provider's or another Gemini binding's opaque state
 // is dropped (never refused, never echoed), this binding's own signature is
 // replayed exactly, and every instruction source keeps its own system part.

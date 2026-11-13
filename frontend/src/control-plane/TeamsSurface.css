@@ -30,7 +30,7 @@
 .teamsSurface__historyToolbar { position: absolute; z-index: 3; top: 42px; right: 0; display: grid; width: min(300px, calc(100vw - 24px)); gap: 6px; padding: var(--space-md); border: 1px solid var(--color-panel-border, var(--color-shell-border)); background: var(--color-surface-overlay); box-shadow: 0 18px 40px var(--color-shadow-menu); }
 .teamsSurface__historyToolbar button { min-height: 44px; padding: 0 10px; border: 1px solid var(--color-border-default); border-radius: var(--radius-control); background: var(--color-surface-raised); color: var(--color-text-primary); font: var(--font-weight-semibold) var(--font-size-12-5)/1 var(--font-sans); cursor: pointer; }
 .teamsSurface__historyToolbar button:disabled { cursor: not-allowed; opacity: .5; }
-/* C2 Teams specifies a 28px visual Events only control with a 7px radius.
+/* Teams specifies a 28px visual Events only control with a 7px radius.
    The extended target preserves the 44px input area without enlarging it. */
 .teamsSurface__eventsToggle { position: relative; display: inline-flex; flex: 0 0 auto; min-height: 28px; align-items: center; gap: 7px; padding: 0 11px; border: 0; border-radius: 7px; margin-inline-start: auto; background: oklch(.19 .008 260); color: oklch(.88 .01 260); font: var(--font-size-12-5)/1.2 var(--font-sans); cursor: pointer; }
 .teamsSurface__eventsToggle::after { content: ''; position: absolute; inset: -8px 0; }

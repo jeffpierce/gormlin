@@ -1,6 +1,6 @@
 @layer tokens {
   :root {
-    /* Exact C2 sample layers, distinct from the four legacy surfaces. */
+    /* Exact design sample layers, distinct from the four legacy surfaces. */
     --color-shell-titlebar: oklch(0.105 0.008 260);
     --color-shell-topbar: oklch(0.122 0.008 260);
     --color-shell-chat: oklch(0.145 0.008 260);

@@ -1,4 +1,4 @@
-// W-native; no quarry provenance.
+// Gormlin-native; nothing ported.
 //
 // role_tools.go makes a face serve its role's tools (project lead, 2026-11-01). The
 // face names a standing agent (FaceConfig.Role); every tools/list and

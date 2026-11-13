@@ -140,7 +140,7 @@ export type InterruptedState = StateOf<'interrupted'>;
 export type ZeroUsageProgressState = StateOf<'zero-usage-progress'>;
 export type HealthyState = StateOf<'healthy'>;
 
-/** No named packet state was left undefined; each state names what was observed. */
+/** No named design state was left undefined; each state names what was observed. */
 export const PENDING_VOCABULARY_ENTRIES = [] as const;
 
 /**

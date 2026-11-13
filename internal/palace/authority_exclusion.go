@@ -1,9 +1,9 @@
-// ported from gormlin-app internal/palace/authority_exclusion.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation.
 // ported 2026-09-21
 // seam adaptation: none; ports verbatim, header only. Classification comes from
-// the crosslink owner read-only frozen relation table via LookupRelationType
-// (rulings R20, R40); EdgeClassSemantic is the Store owner declaration in
-// types.go (R35). Never writes Memory.IsArchived.
+// the crosslink owner read-only frozen relation table via LookupRelationType;
+// EdgeClassSemantic is the Store owner declaration in
+// types.go. Never writes Memory.IsArchived.
 // divergences: none.
 package palace
 

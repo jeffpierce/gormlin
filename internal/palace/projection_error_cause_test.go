@@ -1,13 +1,13 @@
 package palace
 
-// projection_error_cause_test.go — ruling 72's regression, one case per PRODUCER
-// named in the ruling: "index-coverage, citations, crosslink-follow, authority,
-// similarity rebuild, projection_view/source, maintenance gates; recall's own
-// refusal sites and `backup_errors.go` likewise."
+// projection_error_cause_test.go — the regression for projectionError's cause
+// table, one case per PRODUCER: index-coverage, citations, crosslink-follow,
+// authority, similarity rebuild, projection_view/source, maintenance gates;
+// recall's own refusal sites and backup_errors.go likewise.
 //
 // Every case drives a REAL LEAF CALL and reads CauseType off the error that call
-// returns. That is the ruling's other sentence — "A test fabricating a TypedError on
-// a fake service is not coverage; point it at the leaf" — applied to itself: a table
+// returns. A test fabricating a TypedError on a fake service is not coverage, so
+// each case points at the leaf, and the same holds here: a table
 // test over projectionRefusalCause() alone would pass against a projectionError that
 // never wrote the field, which is exactly the defect being closed.
 //
@@ -28,7 +28,7 @@ import (
 )
 
 // causeTypeOf reads the classification a leaf refusal carries, failing the test if
-// the error is not typed at all — an untyped refusal is the state before ruling 65.
+// the error is not typed at all — an untyped refusal carries no classification.
 func projectionCauseTypeOf(t *testing.T, err error) seam.RefusalCause {
 	t.Helper()
 	if err == nil {
@@ -74,7 +74,7 @@ func TestEveryProjectionProducerClassifiesItsOwnRefusal(t *testing.T) {
 		want     seam.RefusalCause
 	}{
 		{
-			// index-coverage: the producer the 2f refuters found had no cause_type at all.
+			// index-coverage: a producer that once had no cause_type at all.
 			producer: "index-coverage (invalid request)",
 			want:     seam.RefusalMalformedRequest,
 			refuse: func(t *testing.T) error {

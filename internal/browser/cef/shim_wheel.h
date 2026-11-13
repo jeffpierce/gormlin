@@ -4,8 +4,8 @@
 /* Host-injected wheel dispatch status and its readback. CEF-free plain C so
  * Go can read it. 0 means one wheel event was handed to Chromium. Every
  * nonzero status means NOTHING was dispatched: no CEF call, no NSEvent, and
- * no DOM/JS scroll fallback (trust contract G1 refuse visibly, G2 no
- * fallback). Go maps each status to a named error (wheel_dispatch.go). */
+ * no DOM/JS scroll fallback (refuse visibly; never fall back). Go
+ * maps each status to a named error (wheel_dispatch.go). */
 enum {
   SHIM_WHEEL_OK = 0,
   SHIM_WHEEL_NO_CONTENT = 1,          /* no live content record or page NSView */

@@ -13,10 +13,9 @@ import (
 // carried separately as family/action.
 type Origin struct {
 	// Kind is one of "local-gui", "dag-task", "external", or "tool-face"
-	// (the fourth added by prime's seam ruling 26 of 2026-09-21; see
-	// palace-tool-face.v1.md). There is no registry of valid values yet;
-	// callers are expected to use these four exact strings until a later
-	// wave adds more origins.
+	// (the fourth added 2026-09-21 for the Palace tool face). There is no registry of valid values yet;
+	// callers are expected to use these four exact strings until more
+	// origins are added.
 	Kind string
 	// ID identifies the specific caller within Kind and is useful provenance for logs.
 	ID             string
@@ -90,7 +89,7 @@ func (AllowAllLocal) Decide(ctx context.Context, origin Origin, family, action s
 // seam.PalaceGate, not by this policy.
 type AllowToolFace struct {
 	// Label is this face's own operator-supplied identity (defaulting to its
-	// bound listen address per palace-tool-face.v1.md). Not consulted: Decide
+	// bound listen address). Not consulted: Decide
 	// does not compare it with Origin.ID.
 	Label string
 	// Families is the set of tool families this face's configuration names as

@@ -49,11 +49,11 @@ func (f *Family) resolveOrRefuse(ctx context.Context, action, selector string) (
 	if !target.Context.Valid() || target.ObservedAt == "" {
 		return Target{}, newError(CodeTarget, action, "qualified target measurement is unavailable", nil)
 	}
-	// JOIN RECONCILIATION (w5b): the landed measurement script classifies
+	// JOIN RECONCILIATION: the landed measurement script classifies
 	// ARIA combobox widgets as a hazard beyond the trust contract's
 	// covered/off-viewport/disabled set. A combobox is exactly how every
 	// modern search box presents (observed live: DuckDuckGo's own search
-	// field), and refusing it makes the wave's named capability impossible
+	// field), and refusing it makes the named capability impossible
 	// by construction. It is a legitimate host-injected TEXT TARGET, so it
 	// proceeds with an informational receipt; the native-select hazard
 	// (genuinely un-typeable) and every G1 class still refuse.

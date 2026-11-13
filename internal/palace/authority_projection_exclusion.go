@@ -1,7 +1,7 @@
-// ported from gormlin-app internal/palace/authority_stage.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation.
 // ported 2026-09-21
-// Named split of authority_projection.go at a function boundary for CLAUDE.md's
-// 300-line bound: this file carries the derived exclusion that stage 2 consults and
+// Named split of authority_projection.go at a function boundary for the
+// 300-line file limit: this file carries the derived exclusion that stage 2 consults and
 // the collapse-outcome probe the audit reports, and authority_projection.go carries
 // the Projection implementation itself. Same header, same divergences: see
 // authority_projection.go.
@@ -11,7 +11,7 @@ import "context"
 
 // ExcludedMemoryIDs is stage 2's derived exclusion, consulted only under
 // authority intent current (recall.go's RecallAuthorityExclusion). It rebuilds
-// per call from the claims snapshot the caller already holds — ruling 10's
+// per call from the claims snapshot the caller already holds — a
 // per-call rebuild for a filtered pool — so the exclusion the arms run under and
 // the authority stage that runs after them read exactly one graph. It never
 // writes Memory.IsArchived.

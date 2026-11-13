@@ -16,8 +16,7 @@ const fsModule = "tools.fs"
 // Move is the filesystem move action. It follows the old file tool's ordering:
 // validate both paths, preserve an existing destination unless overwrite is
 // explicit, create the destination parent, then prefer rename over copying.
-// The source implementation is ../gormlin-app/
-// internal/agent/tools/file/file_move.go:15-119; its copy helper is :121-140.
+// It ports the earlier implementation's move, including its copy helper.
 func Move(ctx context.Context, params map[string]any) (tools.ToolResult, error) {
 	rawSource, err := requireString(params, "source")
 	if err != nil {
@@ -135,7 +134,7 @@ func Move(ctx context.Context, params map[string]any) (tools.ToolResult, error) 
 }
 
 // copyFile copies src to dst and intentionally does not preserve permissions,
-// matching the quarry implementation's 0644 destination mode.
+// matching the earlier implementation's 0644 destination mode.
 func copyFile(src, dst string) error {
 	in, err := os.Open(src)
 	if err != nil {

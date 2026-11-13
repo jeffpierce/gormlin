@@ -2,10 +2,10 @@ package palacecrosslink
 
 // request.go — strict decoding and per-action field admission for
 // palace_crosslink. Same header as family.go; split at a function boundary for
-// CLAUDE.md's 300-line bound.
+// the 300-line file limit.
 //
 // "Strict decoding rejects unknown and trailing fields, and mutation requests
-// omit query fields" (palace-crosslink.v1.md). Both halves of that sentence are
+// omit query fields". Both halves of that sentence are
 // enforced below, and the second half is enforced field by field rather than by
 // ignoring what does not apply: a field that would have no effect on the chosen
 // action is a REFUSAL, because an accepted field that does nothing is an

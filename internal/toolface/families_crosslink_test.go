@@ -7,7 +7,7 @@ package toolface
 // silently skipped and not mounted as a handler that would panic — when either
 // half is missing.
 //
-// W-native; no quarry provenance.
+// Gormlin-native; nothing ported.
 
 import (
 	"context"

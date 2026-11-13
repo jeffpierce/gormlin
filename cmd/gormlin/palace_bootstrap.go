@@ -1,8 +1,8 @@
 package main
 
-// palace_bootstrap.go — W-native; no quarry provenance. The composition root's one
+// palace_bootstrap.go — Gormlin-native; nothing ported. The composition root's one
 // construction of the scoped Palace bootstrap service
-// (contracts/catalog/palace-scoped-bootstrap.v1.md), shared by the windowed path
+// (the scoped bootstrap contract), shared by the windowed path
 // (window_normal_palace.go) and the headless path (headless.go), the same rule
 // palace_recall.go, palace_crosslink.go, palace_maintenance.go,
 // palace_similarity.go, palace_backup.go and palace_citations.go follow.
@@ -77,7 +77,7 @@ func composePalaceBootstrap(palace *palacestore.Store, authority *config.Authori
 	// how its answer must be read:
 	//
 	//   - routing is explicit only, so a call naming neither profile nor scope refuses;
-	//   - there is no recall arm (ruling 25) and no mailbox arm, so an orientation is
+	//   - there is no recall arm and no mailbox arm, so an orientation is
 	//     not a search and not a message check;
 	//   - nothing is written, not even an access counter;
 	//   - a profile with six-role data routes on its stored roles; a legacy profile

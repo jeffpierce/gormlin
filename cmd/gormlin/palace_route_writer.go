@@ -1,10 +1,10 @@
 package main
 
-// palace_route_writer.go — W-native; no quarry provenance.
+// palace_route_writer.go — Gormlin-native; nothing ported.
 //
 // The bridge routes (Memory Bank, Admin, backup, index, maintenance) reach the
 // Palace Store with a request context that no tool dispatch ever stamped. The
-// contract (docs/contracts/palace-face-access.md section 1) says a path with no
+// face-access contract says a path with no
 // tool context stamps its OWN route kind and leaves Principal empty: it never
 // defaults to the prime and never borrows an agent's identity. These wrappers
 // are that stamp, applied once where the bridge's Palace dependencies are

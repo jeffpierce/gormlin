@@ -10,7 +10,7 @@ import (
 )
 
 // The provider-to-route-and-origin table is a shared wire contract
-// (contracts/catalog/onboarding-api-key.v1.md): a wrong row would pin a pasted
+// (onboarding api-key): a wrong row would pin a pasted
 // credential to another vendor's route or origin. This covers every provider in
 // the closed set, including the 2026-09-21 widening, and the refusal to guess an
 // origin for an unregistered route.
@@ -87,7 +87,7 @@ func TestProtectedSourceWiredOnlyForProtectedRoutes(t *testing.T) {
 	}
 	// The subscription route's blank-name source is still the Claude CLI credential
 	// file. Naming the pasted-token kind, and only naming it, selects the protected
-	// material this command verified (2026-09-21 ruling).
+	// material this command verified (2026-09-21 decision).
 	if protectedSourceWired(providerconfig.RouteTypeAnthropicSubscriptionMessages, "") {
 		t.Fatal("the subscription route's blank-name source is the credential file, not protected material")
 	}

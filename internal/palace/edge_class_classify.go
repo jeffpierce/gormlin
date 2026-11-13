@@ -1,31 +1,31 @@
-// ported from gormlin-app internal/palace/edge_class_backfill.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation.
 // ported 2026-09-21
-// The ONE shared legacy edge-class classifier (ruling 44), used by the crosslink
-// owner's legacy import (ruling 13) and by citations. Do not add a second
+// The ONE shared legacy edge-class classifier, used by the crosslink
+// owner's legacy import and by citations. Do not add a second
 // classifier anywhere.
 //
-// seam adaptation: the decision itself is the quarry's legacyRowClass, which lives
-// in internal/palace/graph_storage_join.go — a file the port manifest lists as
-// reference only — so the DECISION ports here, where ruling 44 puts it, together
+// seam adaptation: the decision itself is the earlier legacyRowClass, which lives
+// in internal/palace/graph_storage_join.go — a file kept as
+// reference only — so the DECISION ports here, in one shared place, together
 // with the LegacyGraphRow / AmbiguousLegacyRow vocabulary it reports through. The
-// quarry's own edge_class_backfill.go wrappers port around it: classifyStoredEdge
+// earlier edge_class_backfill.go wrappers port around it: classifyStoredEdge
 // becomes ClassifyStoredEdgeClass and backfillEdgeClasses/backfillCrossDBEdgeClasses
-// become one View-based walk, because W never stamps a class onto a stored row on
-// load. Ruling 13 is explicit: a class-3 (and every other unclassified) quarry
-// .bin/.gob row is classified ON READ into the W EdgeClass table with NO migration
-// file, so there is nothing to back-fill and nothing to persist; W's numbers match
-// the quarry's table exactly (types.go), which is what makes classify-on-read
+// become one View-based walk, because Gormlin never stamps a class onto a stored row on
+// load. The rule is explicit: a class-3 (and every other unclassified) earlier
+// .bin/.gob row is classified ON READ into the Gormlin EdgeClass table with NO migration
+// file, so there is nothing to back-fill and nothing to persist; the numbers here match
+// the earlier table exactly (types.go), which is what makes classify-on-read
 // sound. Engine.EdgeClassQuarantine's read lock over e.outEdges becomes
 // View.EachEdge, which already yields each logical row once in deterministic
-// order, so the quarry's "walk the outbound view only, to avoid an artificial
+// order, so the earlier "walk the outbound view only, to avoid an artificial
 // duplicate for the inbound index" note is satisfied by the seam itself.
 //
 // AMBIGUOUS ROWS ARE LEFT UNCLASSIFIED ON PURPOSE. The classifier refuses rather
 // than guesses: an unregistered relation, a gated relation, a creator/relation
 // conflict. Guessing a class for one of those would manufacture authority out of
 // nothing, which is the precise failure the whole class taxonomy exists to
-// prevent. They are counted and reported with their evidence and their reason
-// (ruling 13, ruling 36), and the citation drift report reads `not-observed` until
+// prevent. They are counted and reported with their evidence and their reason,
+// and the citation drift report reads `not-observed` until
 // it consumes this report.
 //
 // THE ORDER IS LOAD-BEARING. CreatedBy first, the relation registry second,
@@ -34,28 +34,28 @@
 // machine-derived rows as authored claims.
 //
 // divergences:
-//   - R22 the quarry's ClassifyLegacyRow refuses a row whose Strength is outside
+//   - the earlier ClassifyLegacyRow refuses a row whose Strength is outside
 //     [0,1] with reason strength_out_of_range. That gate is in the TYPED LIFT, not
-//     in legacyRowClass, and it is not ported at all: ruling 22 lifts a stored
-//     strength above 1 to confidence 1 and preserves the stored value, because
+//     in legacyRowClass, and it is not ported at all: a stored
+//     strength above 1 is lifted to confidence 1 and the stored value kept, because
 //     refusing would make old data unreadable. The lift and its clamp are
 //     graph_typed_edge_lift.go's (the crosslink owner's); this file decides a CLASS
 //     only and never reads Strength, so LegacyAmbiguousStrengthOutOfRange and
 //     LegacyAmbiguousMissingTimestamp port as reason constants the lift's callers
 //     can still report, with no producer here.
-//   - the quarry's legacyRowEvidence(row) is named legacyGraphRowEvidence here:
+//   - the earlier legacyRowEvidence(row) is named legacyGraphRowEvidence here:
 //     graph_typed_edge_lift.go already declares legacyRowEvidence(database, Edge)
 //     for the same purpose over a stored Edge, and two functions cannot share one
 //     name. Both render the same storage coordinates.
 //
-// Test not carried: edge_class_quarantine_test.go builds a quarry *Engine by hand
+// Test not carried: edge_class_quarantine_test.go builds an earlier *Engine by hand
 // (NewNamed, then assigning e.outEdges/e.inEdges directly) and calls Load — not
 // carried, covered by edge_class_classify_test.go, which asserts the same
 // refusal-preserved, graph-row-preserved and reason-grouped rules at value level
 // over a View. edge_class_write_contract_test.go asserts through *Engine, DBManager
 // and MetaDB write paths that do not port — not carried, covered by
 // graph_mutation.go's own class assertions in the Store owner's tests. Neither is
-// deleted from the quarry.
+// deleted from the earlier code.
 package palace
 
 import (
@@ -67,8 +67,8 @@ import (
 // matched exactly; a row whose creator is not one of these and not empty is still
 // eligible to be an authored claim.
 const (
-	// legacyCreatorAutoLink is what the quarry's autolinker stamps
-	// (engine_autolink.go, AutoLink: CreatedBy: "auto").
+	// legacyCreatorAutoLink is what the earlier autolinker stamps
+	// (AutoLink: CreatedBy: "auto").
 	legacyCreatorAutoLink = "auto"
 
 	// legacyCreatorAutoLinkPreRename is the SAME mechanism under its older tag. It
@@ -79,8 +79,8 @@ const (
 	// about a writer.
 	legacyCreatorAutoLinkPreRename = "auto_link"
 
-	// legacyCreatorExplicitRef is what the quarry's reference linker stamps on a
-	// citation edge (dbmanager_refs.go, LinkExplicitRefs: CreatedBy: "auto-ref").
+	// legacyCreatorExplicitRef is what the earlier reference linker stamps on a
+	// citation edge (LinkExplicitRefs: CreatedBy: "auto-ref").
 	legacyCreatorExplicitRef = "auto-ref"
 )
 
@@ -133,7 +133,7 @@ const (
 	LegacyAmbiguousCreatorRelationConflict = "creator_relation_conflict"
 
 	// LegacyAmbiguousStrengthOutOfRange and LegacyAmbiguousMissingTimestamp are the
-	// TYPED LIFT's refusals, not this classifier's: see this file's R22 divergence.
+	// TYPED LIFT's refusals, not this classifier's: see this file's strength divergence.
 	// They port as vocabulary so a lift caller reports the same codes.
 	LegacyAmbiguousStrengthOutOfRange = "strength_out_of_range"
 	LegacyAmbiguousMissingTimestamp   = "missing_timestamp"

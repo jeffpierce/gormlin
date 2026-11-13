@@ -14,7 +14,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// The account arm of contracts/catalog/source-models.v1.md. Admin resolves the
+// The account arm of source models. Admin resolves the
 // account's active lease, then reaches the provider's shared listing pipe.
 //
 // This arm never widens what a route can do. It selects among the arms that

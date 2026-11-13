@@ -1,9 +1,9 @@
 package bridge
 
-// route_stagerect.go -- wave-5b (w5b-join-browser): the gormlin.stage.rect.v1
+// route_stagerect.go -- the gormlin.stage.rect.v1
 // page->host event route and the gormlin.browser.state.v1 host->page poster.
 //
-// The rect event is the Browser panel geometry feed (D3): the page's
+// The rect event is the Browser panel geometry feed: the page's
 // ResizeObserver posts CSS-pixel bounds + devicePixelRatio on mount, resize,
 // and tab change; the host uses DIP for CEF Views bounds and physical pixels
 // for native Windows occlusion regions. gormlin.browser.state.v1 travels the

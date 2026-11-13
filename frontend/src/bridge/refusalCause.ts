@@ -1,6 +1,6 @@
 /**
- * The closed refusal vocabulary of contracts/catalog/wire-contract.v1.md
- * ("Refusal cause vocabulary", additive amendment of 2026-09-21).
+ * The closed refusal vocabulary of the bridge wire contract
+ * (additive amendment of 2026-09-21).
  * Mirrors internal/seam/refusal_cause.go.
  *
  * One ErrorCode covers many refusals, so a surface that wants one glyph+word

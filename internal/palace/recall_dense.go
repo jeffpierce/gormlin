@@ -1,21 +1,19 @@
 package palace
 
-// Provenance: ported from gormlin-app internal/palace/dense_candidates.go at
-// commit db473fe6225d9a91db429be4e9971df576db17d7 (2026-09-21).
-// contracts/catalog/palace-recall.v1.md, stage 4 (dense arm): "Dense scans
-// only the caller's cohort, uses raw cosine that is never centered, clamped
-// or rescaled, orders by descending cosine then ascending ID, and truncates
-// to the arm bound; a zero-norm query yields no candidates and is counted in
-// no exclusion bucket."
+// Provenance: ported from the earlier implementation (2026-09-21).
+// Recall stage 4 (dense arm): dense scans only the caller's cohort, uses raw
+// cosine that is never centered, clamped or rescaled, orders by descending
+// cosine then ascending ID, and truncates to the arm bound; a zero-norm query
+// yields no candidates and is counted in no exclusion bucket.
 //
-// Adaptation at the type seam (contracts/catalog/palace-port-manifest.v1.md):
+// Adaptation at the type seam:
 // the Engine method and its e.mu.RLock become a free function over
 // View.EachVector; DenseVectorSpace{Dims} becomes VectorCohort; the
 // model-mismatch count becomes the out-of-cohort count from
 // View.VectorCohorts, read by the caller rather than counted again here —
 // EachVector only ever yields vectors already in the requested cohort, so
 // this function has no missing/mismatch bucket left to report.
-// EachVector yields the archived flag with the vector (ruling 5), so no
+// EachVector yields the archived flag with the vector, so no
 // Memory(id) lookup is needed for an archive gate; here archive and every
 // other pool-predicate rule (stage 2) are already decided by pool
 // membership, so a vector is kept only when its ID is in the caller's pool.
@@ -37,7 +35,7 @@ type DenseCandidate struct {
 
 // DenseCandidateReport contains the dense arm's ranked candidates. Missing
 // and out-of-cohort accounting comes from the caller's own
-// View.VectorCohorts read (palace-index-coverage.v1.md), never repeated
+// View.VectorCohorts read, never repeated
 // here.
 type DenseCandidateReport struct {
 	Candidates []DenseCandidate
@@ -92,7 +90,7 @@ func DenseCandidates(ctx context.Context, view View, cohort VectorCohort, pool m
 }
 
 // denseCosine computes dot(a, b) / (aNorm * norm(b)). aNorm is pre-computed
-// for the query vector, matching the quarry's cosineSimilarity signature.
+// for the query vector, matching the earlier cosineSimilarity signature.
 func denseCosine(a, b []float32, aNorm float32) float64 {
 	bNorm := denseL2Norm(b)
 	if bNorm == 0 {

@@ -3,14 +3,14 @@ package config
 // palace_tool_face.go — one Palace tool face's stored value: its ruled default,
 // its own-field checks and its change detection.
 //
-// W-native; no quarry provenance. The quarry's MCP server bound a fixed port from
+// Gormlin-native; nothing ported. The earlier MCP server bound a fixed port from
 // a hardcoded setup path with no configuration field, no reported address and no
 // rebind; nothing is lifted.
 //
-// Authority. The shape is the prime's phase-2a ruling of 2026-09-21 21:40:
+// Authority. The default shape, decided 2026-09-21, is:
 // `{enabled: false, label: "local", listen: "127.0.0.1:0", families: [],
 // hook_enabled: false}`. The ID and Access fields, and the list they belong to,
-// arrived with docs/contracts/palace-face-access.md section 3. The list itself
+// arrived with the per-database access table. The list itself
 // lives in palace_tool_faces.go; this file owns one face's value.
 //
 // Startup precedence is composition (cmd/gormlin/toolface.go). Binding, mounting
@@ -120,8 +120,7 @@ func clonePalaceToolFace(face seam.FaceConfig) seam.FaceConfig {
 // never costs the operator a rebind.
 //
 // Access is deliberately NOT in this set. An access-only edit swaps the face's
-// policy snapshot without rebinding (docs/contracts/palace-face-access.md section
-// 3); PalaceToolFacesChanged is the list-wide diff that includes it.
+// policy snapshot without rebinding; PalaceToolFacesChanged is the list-wide diff that includes it.
 //
 // Families is compared in order as well as by membership: the order is what the
 // face reports as its mounted set, and a reordered list is a changed report even

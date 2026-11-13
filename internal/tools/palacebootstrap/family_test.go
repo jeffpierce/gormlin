@@ -3,7 +3,7 @@ package palacebootstrap
 // family_test.go — value-level cover for palace_bootstrap, driven through the real
 // Handler so what is asserted is what a tools/call actually gets back.
 //
-// W-native; no quarry provenance.
+// Gormlin-native; nothing ported.
 //
 // It protects six things and deliberately nothing else:
 //
@@ -27,7 +27,7 @@ package palacebootstrap
 //
 // It asserts nothing about how profile and scope compose, the unknown-profile
 // refusal, the database-name regex, the 0..25 bound or the 128-stub total: those
-// belong to internal/palace under contracts/catalog/palace-scoped-bootstrap.v1.md,
+// belong to internal/palace,
 // and a second assertion here would be a second definition.
 
 import (

@@ -1,8 +1,8 @@
 package palace
 
-// index_coverage.go — contracts/catalog/palace-index-coverage.v1.md's
-// projection: "how much of this database is embedded, and under which
-// cohort". W-native, no quarry file ports into it (manifest section 10).
+// index_coverage.go — the index-coverage projection: "how much of this
+// database is embedded, and under which cohort". Gormlin-native; nothing
+// ported into it.
 //
 // It answers over the seam's View only (projection.go): one EachVector pass
 // over the pinned cohort for embedded, one EachMemory pass over the same
@@ -10,7 +10,7 @@ package palace
 // non_finite. It owns no bytes, has no mutation path, bumps no access
 // counter, and never re-embeds or repairs. Rebuild is whole-view and
 // deterministic; Stamp reports BuiltUnder{Cohort, ConfigRevision} so a
-// cohort or config change is a discard, never a stale-as-ready (ruling 4).
+// cohort or config change is a discard, never a stale-as-ready.
 //
 // The pinned cohort and configuration revision a coverage read counts against
 // are configuration, not snapshot state (projection.go's VectorCohort rule), and
@@ -37,7 +37,7 @@ import (
 )
 
 // indexCoverageSampleCap bounds both the retained sample and the page a read
-// may request: contracts/catalog/palace-index-coverage.v1.md's sample_limit
+// may request: the sample_limit
 // is 0..100, so retaining more than 100 ascending IDs per category would hold
 // an ID list large enough to be a second index, which the contract forbids.
 const indexCoverageSampleCap = 100
@@ -49,11 +49,11 @@ type indexCoverageCounts struct {
 	Embedded, Missing                int
 	LegacyUnrecorded, NonFinite      int
 	// EmbeddedArchived is the archived subset OF THE PINNED COHORT, counted in
-	// the same EachVector pass Embedded is, from the archived flag ruling 5 put
-	// on that pass. Archived above is snapshot-wide and answers a different
+	// the same EachVector pass Embedded is, from the archived flag that pass
+	// carries. Archived above is snapshot-wide and answers a different
 	// question ("how much of this database is archived"); this answers "how much
 	// of what is embedded under the pinned cohort is archived", which is the
-	// number palace-similarity.v1.md's `cohort_archived` names. Before it existed
+	// number the similarity reply's `cohort_archived` names. Before it existed
 	// the EachVector pass received the flag and discarded it, so
 	// cmd/gormlin/palace_similarity_coverage.go had to fill cohort_archived with
 	// the snapshot-wide count and say so as a DIVERGENCE; this closes that.
@@ -101,7 +101,7 @@ func NewIndexCoverage(log *slog.Logger) *IndexCoverage {
 // Changing it does not itself discard already-built state — a caller that
 // wants an immediate re-count under the new pins calls Read with
 // freshness=current, matching the "cohort or config change is a discard on
-// its next Stamp comparison" rule (ruling 4), which Read enforces by
+// its next Stamp comparison" rule, which Read enforces by
 // rebuilding rather than by this setter reaching into built state.
 func (p *IndexCoverage) SetPinnedCohort(cohort VectorCohort, configRevision uint64) {
 	p.mu.Lock()
@@ -203,7 +203,7 @@ func (p *IndexCoverage) Read(ctx context.Context, source ProjectionSource, req s
 		return seam.PalaceIndexCoverageReply{}, projectionUnavailable("The Palace catalog is unavailable.", CauseProjectionUnavailable)
 	}
 	if !slices.Contains(names, database) {
-		// RULING 62 — REFUSE BEFORE PUBLISHING: an uncatalogued name gets a reply and
+		// REFUSE BEFORE PUBLISHING: an uncatalogued name gets a reply and
 		// NO p.states entry. The Unavailable marker this branch used to publish let
 		// any caller mint one map entry per arbitrary string, growing the map without
 		// bound, and nothing consumed it: the caller already holds the typed refusal.
@@ -213,8 +213,8 @@ func (p *IndexCoverage) Read(ctx context.Context, source ProjectionSource, req s
 	if freshness == string(FreshnessCurrent) {
 		view, acquireErr := source.AcquireView(ctx, database)
 		if acquireErr != nil {
-			// A CATALOGUED database whose snapshot would not load: within ruling 62's
-			// bound, and load-bearing — a later stamped read must report unavailable
+			// A CATALOGUED database whose snapshot would not load: within the
+			// one-entry bound, and load-bearing — a later stamped read must report unavailable
 			// rather than the empty state of a database that was never built.
 			p.publish(database, &indexCoverageState{state: ProjectionUnavailable})
 			return seam.PalaceIndexCoverageReply{}, projectionUnavailable("The named Palace database is unavailable.", CauseProjectionUnavailable)

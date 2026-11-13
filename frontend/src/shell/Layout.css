@@ -1,5 +1,5 @@
 /* Shell layout frame. Panels style themselves (leaf CSS); this file owns the
- * column skeleton, the chat column's interior stack, the §10 holds banner,
+ * column skeleton, the chat column's interior stack, the compact holds banner,
  * and the compact-mode seam overrides on leaf classes. The chat/stage split
  * itself is the SplitView primitive's (primitives/splitview). */
 
@@ -65,7 +65,7 @@
   min-height: 0;
 }
 
-/* §10 holds banner (README.md:348; Redesign-C2-Compact-1366.dc.html:84-92):
+/* Compact holds banner:
  * mounts in the Stage's banner slot so it survives a tab change where a
  * panel would not. Amber pair follows Composer.css's color-mix precedent for
  * state-tinted surfaces — indicator hue for the tint, -text for the words. */
@@ -104,9 +104,9 @@
   outline-offset: var(--focus-outline-offset);
 }
 
-/* ---- Compact-mode seam overrides (§10, README.md:342-352) -------------- */
+/* ---- Compact-mode seam overrides ------------------------------ */
 
-/* Compact C2: 30px caption, 42px top bar, 38px surface strip. CEF Views
+/* Compact: 30px caption, 42px top bar, 38px surface strip. CEF Views
  * receives Chromium's document draggable rectangles from shim_views_drag.c. */
 .layout[data-shell-mode='compact'] .gormlinTopBar {
   flex-basis: 42px;

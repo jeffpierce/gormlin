@@ -1,5 +1,5 @@
-// Command gormlin is the packaged host binary. As of wave 5b its FIRST
-// statement is the CEF subprocess gate (cefgate.go RunCEFGateOrExit, D4):
+// Command gormlin is the packaged host binary. Its FIRST
+// statement is the CEF subprocess gate (cefgate.go RunCEFGateOrExit):
 // CEF renderer/gpu/utility children re-execute this same exe and exit inside
 // the gate before anything else runs; a missing dist/cef engine is a typed
 // ERR-BROWSER-ENGINE-MISSING receipt: the headless modes (--no-window,
@@ -9,11 +9,11 @@
 // binding's dispatch model with a boot receipt naming binding/model/source —
 // internal/config ResolveModels), opens the homes, and runs the window
 // route (window.go): materialize the embedded frontend, construct the
-// message authority — as of wave 4 with the REAL provider registries
+// message authority — with the REAL provider registries
 // (providers.go): the Anthropic subscription-messages adapter composed with
 // its request and SSE codecs, the Codex adapter over the appserver transport
 // bridge (codextransport.go), both credential resolvers, the host tool
-// catalog driving the dispatch tool loop — as of wave 5a the full families
+// catalog driving the dispatch tool loop — the full families
 // (toolwiring.go): clock plus the consolidated exec and fs tools on the
 // rich-result seam behind the frozen permission-tier policy, the local-gui origin and
 // the resolved workspace root (tools.workspace override, else the launch
@@ -25,8 +25,8 @@
 // gormlin-artifacts virtual host — and the
 // host-owned outcome classifier (hostready.go) — then start the bridge lanes
 // and the CEF Views shell, attach the bridge router, and post
-// gormlin.host.ready.v1 to the page (reposted on navigation-completed). As
-// of wave 5b the same CEF host creates a Browser view alongside its shell
+// gormlin.host.ready.v1 to the page (reposted on navigation-completed). The
+// same CEF host creates a Browser view alongside its shell
 // view, initially hidden, and registers the browser tool family (navigate,
 // read_page, click_selector, type_into_selector host-injected, screenshot,
 // back/forward/reload) wired to the DOM measurement bridge and the artifact
@@ -34,7 +34,7 @@
 // gormlin.browser.state.v1 on engine lifecycle events, and tears the engine
 // down (BeforeClose-waited cef_shutdown plus an orphan-subprocess check)
 // after the shell window closes. The
-// page is the assembled §1 shell (frontend/src/shell/Layout.tsx); the
+// page is the assembled main shell (frontend/src/shell/Layout.tsx); the
 // composer model chip shows the resolved vendor model from host.ready, and a
 // send streams a real provider reply into the transcript.
 //
@@ -54,7 +54,7 @@
 // goroutine's stack to <data-root>/logs/goroutines-<unix>.txt N seconds
 // after boot, the Windows stand-in for SIGQUIT when the process stops making
 // progress (stacks.go). Its contract
-// is CLAUDE.md's CLI rule — `--debug=<module,...>` accepts only registered
+// is the CLI rule — `--debug=<module,...>` accepts only registered
 // names from seam.Registry, `--debug=all` is an explicit opt-in,
 // `--debug-list` prints the valid names, an unknown name is rejected, and a
 // bare `--debug` prints usage instead of enabling everything — and that

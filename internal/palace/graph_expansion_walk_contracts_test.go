@@ -1,25 +1,25 @@
-// W-native; no quarry provenance on the assertions below, which are written
-// against W's own read surface (seam.PalaceGraphContextService) rather than
-// adapted from a quarry file.
+// Gormlin-native; nothing ported in the assertions below, which are written
+// against Gormlin's own read surface (seam.PalaceGraphContextService) rather than
+// adapted from an earlier test file.
 //
-// Manifest row 294 names `graph_expansion_contracts_test.go` as a test carried
+// The earlier implementation's graph expansion contracts test was carried
 // with `graph_expansion_policy.go`. Not carried, covered by
-// graph_expansion_walk_contracts_test.go: the quarry file drives
+// graph_expansion_walk_contracts_test.go: that earlier test drives
 // `e.RecallWithVector(RecallOptions{..., ScorerVersionV2, GraphExpansionEnabled})`
 // against a locked *Engine and asserts through `RecallResult.FusionEvidence`,
 // `RRFK` and `item.GraphExpansion.Receipts` — the recall engine's fused ranking,
-// which in W belongs to palace-recall.v1.md's owner and does not exist on this
+// which here belongs to the recall owner and does not exist on this
 // contract's surface at all. Its four operative rules DO exist here, and each one
-// is asserted below at the layer W actually has: hop-and-direction policy applied
+// is asserted below at the layer that actually exists here: hop-and-direction policy applied
 // with a reason code on every decision (TestGraph_HopAndDirectionPolicyApplied),
 // a complete path receipt accounting for seed to subject plus a refused
 // incomplete one (TestGraph_ExpansionCarriesCompletePathReceipt), and
 // connectivity buying a high-degree hub nothing, because the walk does no scoring
 // (TestGraph_HighDegreeHubGetsNoQueryIndependentBoost /
 // TestGraph_ReferenceFanoutCannotChangeRankingOrDenominator, whose ranking half
-// is recall's and whose walk half is here). The quarry file is not deleted.
+// is recall's and whose walk half is here).
 //
-// Everything here runs against a fresh temporary store (ruling 51's first
+// Everything here runs against a fresh temporary store (the first
 // fixture) through the real command surface. Nothing reads the live profile.
 package palace
 
@@ -93,8 +93,8 @@ func expandRequest(seeds []int64, intent string, fanout, visited int) seam.Palac
 		FanoutCap: &fanoutCap, VisitedNodeCap: &visitedCap}
 }
 
-// TestGraph_HopAndDirectionPolicyApplied is the quarry test of the same name at
-// W's layer: the hop budget bounds the walk, both directions of every first-set
+// TestGraph_HopAndDirectionPolicyApplied is the earlier test of the same name at
+// this layer: the hop budget bounds the walk, both directions of every first-set
 // relation are enumerable with a reason code, an exclusionary relation is refused
 // under current intent and admitted under historical, and an unrecognized intent
 // yields a zero budget and walks nothing.
@@ -127,7 +127,7 @@ func TestGraph_HopAndDirectionPolicyApplied(t *testing.T) {
 	if reached[fmt.Sprintf("main/memory/%d", beyond)] {
 		t.Fatalf("walk reached the 3-hop node under a %d-hop budget", reply.HopBudget)
 	}
-	// Node identity is `<database>/memory/<decimal id>` everywhere — ruling 54.
+	// Node identity is `<database>/memory/<decimal id>` everywhere.
 	for _, path := range reply.Paths {
 		if path.Seed != fmt.Sprintf("main/memory/%d", seed) {
 			t.Fatalf("path seed = %q, want main/memory/%d", path.Seed, seed)
@@ -174,8 +174,8 @@ func TestGraph_HopAndDirectionPolicyApplied(t *testing.T) {
 	}
 }
 
-// TestGraph_ExpansionCarriesCompletePathReceipt is the quarry test of the same
-// name at W's layer: every admitted neighbor carries a receipt whose hops account
+// TestGraph_ExpansionCarriesCompletePathReceipt is the earlier test of the same
+// name at this layer: every admitted neighbor carries a receipt whose hops account
 // for the whole chain from seed to subject, with edge provenance intact — and a
 // receipt that cannot account for the chain refuses at construction rather than
 // being reported as admitted.

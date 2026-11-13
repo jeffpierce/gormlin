@@ -2,11 +2,11 @@ package palacerecall
 
 // request.go — strict decoding and the per-action field partition for
 // palace_recall's two actions. Same header as family.go; a named split at a
-// function boundary for CLAUDE.md's 300-line bound.
+// function boundary for the 300-line file limit.
 //
-// W-native; no quarry provenance.
+// Gormlin-native; nothing ported.
 //
-// ★ THE REQUEST SHAPE IS NOT DECLARED HERE. Ruling 34 is explicit:
+// ★ THE REQUEST SHAPE IS NOT DECLARED HERE. The rule is explicit:
 // "RecallOptions lives in internal/seam/palace_recall.go, owned by the recall
 // leaf ... This is the sole declaration; no other file may declare a second
 // RecallOptions." So each action embeds the seam's own request struct and adds

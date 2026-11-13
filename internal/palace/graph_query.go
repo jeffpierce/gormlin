@@ -220,7 +220,7 @@ func (s *Store) graphEdgeWire(engine *snapshotData, edge *Edge) (seam.PalaceGrap
 }
 
 // graphClassName names a stored class from the one declared table in types.go
-// — ruling 35. An unregistered value is reported as "class_<n>" with its stored number, never silently
+// An unregistered value is reported as "class_<n>" with its stored number, never silently
 // presented as one of the five.
 func graphClassName(class EdgeClass) string {
 	switch class {
@@ -242,13 +242,12 @@ func graphClassName(class EdgeClass) string {
 // graphError is the one typed error every graph, crosslink and graph-context
 // refusal is built from — crosslink_query.go's crosslinkRefused and
 // graph_context_wire.go's graphExpandRefused both call it, which is why filling
-// CauseType here covers all three stages ruling 65 names.
+// CauseType here covers all three stages.
 //
 // CauseType and UnderlyingCause.Type are DISTINCT fields
 // (internal/seam/errors.go:139-147): the second is this stage's own token and is
 // what the diagnostics log, the first is the closed wire classification
-// wire-contract.v1.md asks the producer to supply. Ruling 65: "No boundary
-// composes it." graph_error_cause.go holds the table.
+// the wire contract asks the producer to supply. No boundary composes it. graph_error_cause.go holds the table.
 func graphError(code seam.Code, phase seam.Phase, retry seam.Retryability, message, cause string) error {
 	return seam.TypedError{Code: code, Phase: phase, Retryability: retry, Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone, Presentation: seam.PresentationUserAction, Message: message, CauseType: graphRefusalCause(code, phase, cause), UnderlyingCause: seam.UnderlyingCause{Source: "internal/palace", Type: cause, Message: cause}}
 }

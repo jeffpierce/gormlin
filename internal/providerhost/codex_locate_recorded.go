@@ -1,8 +1,8 @@
 package providerhost
 
-// Recorded Codex location. Ported from quarry gormlin-app
-// internal/provider/codex/resolve.go:44-53,68-118 at db473fe (resolveBinary's
-// config tier, codexCLIPathFromConfig, unquoteTOML). Port note: the quarry
+// Recorded Codex location. Ported from the earlier implementation
+// (resolveBinary's config tier, codexCLIPathFromConfig, unquoteTOML).
+// Port note: the earlier code
 // returned an error string; this host returns a candidate for the same
 // pinnable check every other candidate gets, and logs the source so "why did
 // this resolve?" is answered by the log, not this file.

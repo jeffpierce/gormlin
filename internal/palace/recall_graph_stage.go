@@ -1,30 +1,27 @@
 package palace
 
-// Provenance: ported from gormlin-app internal/palace/graph_stage.go at
-// commit db473fe6225d9a91db429be4e9971df576db17d7 (2026-09-21).
-// contracts/catalog/palace-recall.v1.md, stage 8: "graph expansion,
-// kill-gated off by default ... walks from the top seeds under bounded
-// fanout 8, 64 visited nodes and a 4096-token pack budget, drops excluded
-// nodes and IDs already in the flat prefix, applies the soft-relevance gate,
-// and admits a neighbour only with a path receipt that validates both at
-// admission and at packing. Reranking preserves the seed prefix order. The
-// stage is additive... Any walk, receipt or packing failure logs a cause and
-// returns that prefix unchanged."
-// contracts/catalog/palace-port-manifest.v1.md: "e.outEdges/e.inEdges become
-// View.OutEdges/InEdges; the stage stays additive and kill-gated off by
-// default. Imports graph_expansion_policy.go, graph_path_walk.go and
-// graph_context.go from the crosslink owner and graph_path_receipts.go,
-// graph_node_ref.go and the authority helpers from the authority-maintenance
-// owner; redeclares none of them."
+// Provenance: ported from the earlier implementation (2026-09-21).
+// Recall stage 8: graph expansion, kill-gated off by default. It walks from
+// the top seeds under bounded fanout 8, 64 visited nodes and a 4096-token
+// pack budget, drops excluded nodes and IDs already in the flat prefix,
+// applies the soft-relevance gate, and admits a neighbour only with a path
+// receipt that validates both at admission and at packing. Reranking
+// preserves the seed prefix order. The stage is additive; any walk, receipt
+// or packing failure logs a cause and returns that prefix unchanged.
+// e.outEdges/e.inEdges become View.OutEdges/InEdges. It imports
+// graph_expansion_policy.go, graph_path_walk.go and graph_context.go from the
+// crosslink owner and graph_path_receipts.go, graph_node_ref.go and the
+// authority helpers from the authority-maintenance owner; it redeclares none
+// of them.
 //
 // Adaptation at the type seam: e.mu.RLock()/e.AllMemories() become the
 // caller-supplied pool (the stage-2 candidate pool, already archive- and
 // exclusion-filtered — the same pool recall_bm25f.go/recall_dense.go read);
 // bounded fanout/visited/token-budget are the contract's own fixed numbers
-// (8, 64, 4096 — "Stage 8" paragraph) rather than the quarry's
+// (8, 64, 4096) rather than the earlier
 // RecallOptions-overridable graphStageConfigFor, since the contract states
 // them as this stage's own compute bound, not a caller knob. RecallOptions
-// is seam.RecallOptions (ruling 34), read only for GraphTopN. The quarry's
+// is seam.RecallOptions, read only for GraphTopN. The earlier
 // SearchResult/GraphExpansionDetails (Engine-native output rows) become
 // RecallGraphExpandedItem, a type this file owns since no ported file
 // declares that shape; the caller (recall.go, the join) is expected to fold
@@ -36,12 +33,12 @@ package palace
 // NewGraphExpansionPolicy (crosslink, graph_expansion_policy.go);
 // GraphExpansionPath + WalkGraphExpansion (crosslink, graph_path_walk.go);
 // GraphPathReceipt + NewGraphPathReceiptFromWalkDecision (authority-
-// maintenance, graph_path_receipts.go, ruling 45 — recall_graph_rerank.go
+// maintenance, graph_path_receipts.go — recall_graph_rerank.go
 // and recall_graph_token_pack.go already need this same type). None of
 // these six names exist in this worktree yet (verified by `go build` at
 // port time); this file therefore cannot build or be witnessed until they
-// land. It uses their quarry names exactly as
-// contracts/catalog/palace-port-manifest.v1.md commits those leaves to, so
+// land. It uses their earlier-implementation names exactly as
+// the port commits those leaves to, so
 // integration is a build-and-fix, not a rewrite.
 
 import (
@@ -259,7 +256,7 @@ func ApplyGraphStage(ctx context.Context, view View, database string, pool map[i
 // convenience wrapper around graph_typed_edge_lift.go's memory NodeRef
 // convention (legacyNodeKind = "memory", stable ID = the decimal memory ID).
 // They are not a second identity bridge: LiftStoredEdge is still the sole
-// producer of a NodeRef from a stored edge endpoint (ruling 41); these two
+// producer of a NodeRef from a stored edge endpoint; these two
 // functions only reconstruct/read that same convention for a seed or a
 // walked node this stage already holds by memory ID.
 func recallStableID(id int64) string {

@@ -1,7 +1,7 @@
 package config
 
 // palace_similarity_test.go — targeted regression for the `palace.similarity` field
-// (ruling 38). Two of these protect a WRONG ANSWER rather than a crash, which is why
+// (similarity knobs). Two of these protect a WRONG ANSWER rather than a crash, which is why
 // they are here: a stored NaN threshold admits nothing while reporting itself as a
 // configured number, and a revision written before this field existed decodes as an
 // all-zero policy whose zero threshold admits every pair.

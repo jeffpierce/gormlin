@@ -1,9 +1,9 @@
 package palace
 
-// graph_context_order_test.go — W-native; no quarry provenance. The quarry had
-// no equivalent test because the quarry had no ordering rule here: it rendered
+// graph_context_order_test.go — Gormlin-native; nothing ported. The earlier implementation had
+// no equivalent test because it had no ordering rule here: it rendered
 // its node map in Go map order. This file is the targeted regression support for
-// ruling 60 (prime, 2026-09-22), which makes the stage itself render in
+// the ordering rule (2026-09-22), which makes the stage itself render in
 // ascending memory id, and it asserts the stage's own published order
 // (GraphContext.NodeOrder) rather than the wire's independent re-sort, so a
 // regression inside the stage cannot hide behind graph_context_wire.go's
@@ -17,7 +17,7 @@ import (
 	"testing"
 )
 
-// TestBuildGraphContext_NodeOrderIsAscendingInsideTheStage is ruling 60's
+// TestBuildGraphContext_NodeOrderIsAscendingInsideTheStage is the ordering
 // observation. The fixture links its seed to five neighbours in DESCENDING id
 // order, so insertion order, BFS discovery order and ascending id order are three
 // different orders and only one of them can be the one the stage publishes.

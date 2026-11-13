@@ -1,9 +1,9 @@
 /**
- * Flat wire shapes for the page<->host bridge (ADR-0003).
+ * Flat wire shapes for the page<->host bridge (native messaging, never CDP).
  *
  * transport.ts flattens the host string envelope into
  * {kind, schema_version, correlation_id, payload}. Names match the Go seams
- * and contracts/catalog/wire-contract.v1.md. No React dependencies.
+ * in internal/seam. No React dependencies.
  */
 import type { CorrelationId } from './wireIds';
 import { SchemaStateChanged } from './generated/stateChanged.gen';

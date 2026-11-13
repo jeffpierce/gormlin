@@ -2,8 +2,8 @@
 // PMB-Q06-FIRST-ANTHROPIC-001, over route type
 // RT-ANTHROPIC-SUBSCRIPTION-MESSAGES: direct HTTP POST /v1/messages with
 // Content-Type application/json and anthropic-version 2023-06-01, in ordinary
-// execution mode, with SSE when the command asks for a stream
-// (wire-contract.v1.md:177-190). Its contract is that the request body
+// execution mode, with SSE when the command asks for a stream.
+// Its contract is that the request body
 // preserves model, max_tokens, messages, system blocks, tools, and stream as
 // distinct fields; that a 200 response carrying an SSE error event is not
 // reported as completed, because terminal framing is required; and that the

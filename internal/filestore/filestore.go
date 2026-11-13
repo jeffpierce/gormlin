@@ -1,6 +1,6 @@
 // Package filestore is Gormlin's only storage primitive besides the Palace:
 // JSON files replaced whole and append-only JSONL files under the data root
-// (docs/storage-four-homes-2026-10-27.md). Each file has exactly one owning
+// (transcripts, settings, usage, jobs). Each file has exactly one owning
 // package, and that owner serializes its own writes; filestore adds no locks,
 // receipts or digests.
 package filestore

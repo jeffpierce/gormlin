@@ -1,15 +1,12 @@
 package palace
 
-// Provenance: ported from gormlin-app internal/palace/degraded_mode.go at
-// commit db473fe6225d9a91db429be4e9971df576db17d7 (2026-09-21).
-// contracts/catalog/palace-recall.v1.md: "Degraded mode is part of the
-// contract, not an error path. With no query vector the dense arm cannot
-// run; fusion and the gate still run over the lexical and exact-anchor
-// arms, and the page carries mode degraded_no_embedding with arms bm25f and
-// exact_anchor. A vector-less recall fails closed rather than returning
-// low-confidence guesses."
-// contracts/catalog/palace-port-manifest.v1.md: "adds the cohort-empty
-// degradation alongside degraded_no_embedding."
+// Provenance: ported from the earlier implementation (2026-09-21).
+// Degraded mode is part of the contract, not an error path. With no query
+// vector the dense arm cannot run; fusion and the gate still run over the
+// lexical and exact-anchor arms, and the page carries mode
+// degraded_no_embedding with arms bm25f and exact_anchor. A vector-less recall
+// fails closed rather than returning low-confidence guesses. The cohort-empty
+// degradation is added alongside degraded_no_embedding.
 //
 // Adaptation at the type seam: Memories moves from map[int64]*Memory to
 // map[int64]Memory (the stage-2 pool); BM25FCandidates and AnchorIndex are

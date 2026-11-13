@@ -1,19 +1,18 @@
 package palace
 
-// similarity_projection.go — W-native. No quarry provenance header: this file
-// is not a port. It declares SimilarityProjection's state and the read side
+// similarity_projection.go — Gormlin-native; nothing ported, so no provenance
+// header. It declares SimilarityProjection's state and the read side
 // of the Projection interface (Stamp, Discard, Footprint) plus the internal
 // read helpers the similarity service uses; Rebuild itself — the part that
-// keeps the pure parts of the quarry's internal/palace/dbmanager_similarity.go
+// keeps the pure parts of the earlier implementation's similarity manager
 // (finishSimilarityNeighborhood's shared ordering/TopK/margin/rank shaping and
 // projectEngineSimilarity's whole-database pipeline) — is
 // similarity_projection_rebuild.go, split at this function boundary to stay
-// at or below CLAUDE.md's 300-line file size, per
-// contracts/catalog/palace-port-manifest.v1.md §6. Not admitted: the write
+// at or below the 300-line file limit. Not admitted: the write
 // hooks (SimilarityMemoryWritten/Deleted/Archived), projectSimilaritySource's
 // per-write VectorSearch path, similarityDeliveryClock and the lock-order
 // table it guarded — there is no second writer and no nested lock left to
-// order (palace-similarity.v1.md, "State ownership").
+// order.
 
 import (
 	"context"
@@ -23,8 +22,7 @@ import (
 )
 
 // similarityMaxCohortVectors and similarityRebuildCeiling are this
-// projection's own candidate cap (palace-similarity.v1.md, "Bounds",
-// ruling 52): at most 8,000 vectors in the scanned cohort per database and a
+// projection's own candidate cap: at most 8,000 vectors in the scanned cohort per database and a
 // 60-second rebuild ceiling, whichever binds first, inside the seam's
 // 2,000,000-entry and 64 MiB retention bounds. The exact numbers are the v1
 // bound kept for measurement during the witness and re-set only by amendment.
@@ -34,9 +32,9 @@ const (
 )
 
 // similarityBytesPerRecord and similaritySourceOverheadBytes are this
-// projection's own ApproxBytes accounting (palace-projection-seam.v1.md:
-// "A projection reporting its own Entries and ApproxBytes is accounting for
-// what it holds, not measuring the snapshot"): one SimilarityRecord holds an
+// projection's own ApproxBytes accounting (a projection reporting its own
+// Entries and ApproxBytes is accounting for what it holds, not measuring the
+// snapshot): one SimilarityRecord holds an
 // int64 target, a float64 score, an int rank, a bool reciprocal and a float64
 // margin; the per-source overhead is the map bucket plus the slice header
 // for that source's records.
@@ -47,18 +45,16 @@ const (
 
 // SimilarityPolicyReader supplies the live palace.similarity.* knobs and the
 // configuration revision they were read at — the ConfigRevision half of
-// BuiltUnder (ruling 4). A nil reader falls back to DefaultSimilarityPolicy at
+// BuiltUnder. A nil reader falls back to DefaultSimilarityPolicy at
 // revision 0, which is the state before the configuration authority owner
-// wires a live palace.similarity.* reader in (see this leaf's request to that
-// owner in the port brief); a live edit under a wired reader is a discard and
-// rebuild through BuiltUnder.ConfigRevision, never a trim of a published
-// state.
+// wires a live palace.similarity.* reader in; a live edit under a wired
+// reader is a discard and rebuild through BuiltUnder.ConfigRevision, never a
+// trim of a published state.
 type SimilarityPolicyReader func(ctx context.Context) (SimilarityPolicy, uint64, error)
 
 // SimilarityCohortReader supplies the caller's pinned embedding profile as a
-// VectorCohort (palace-similarity.v1.md, "Identity": "The cohort comes from
-// the caller's pinned embedding profile ... the projection never invents
-// one"). A nil reader defaults to Store.captureIndexProfile, the same
+// VectorCohort (the cohort comes from the caller's pinned embedding profile;
+// the projection never invents one). A nil reader defaults to Store.captureIndexProfile, the same
 // pinned-profile capture semantic_search.go and the index worker already use.
 // Tests inject a fixed reader so Rebuild needs no live embedding provider.
 type SimilarityCohortReader func(ctx context.Context) (VectorCohort, error)
@@ -79,7 +75,7 @@ type similarityBuilt struct {
 
 // SimilarityProjection is the similarity leaf's Projection implementation:
 // one instance serves every database, built per database
-// (palace-similarity.v1.md, "Identity"). It holds no bytes the Store does not
+// It holds no bytes the Store does not
 // already own — every published state is rebuildable from vectors at any
 // time — and it never writes.
 type SimilarityProjection struct {
@@ -145,8 +141,7 @@ func (p *SimilarityProjection) Footprint(database string) ProjectionFootprint {
 // markStale downgrades a Ready state to Stale after the caller (the
 // similarity service) has compared the built stamp against
 // CurrentGeneration — the seam's pull-based freshness check, performed at
-// most once per served read and never in a loop
-// (palace-projection-seam.v1.md, "Rebuild is whole-view in v1").
+// most once per served read and never in a loop (rebuild is whole-view in v1).
 func (p *SimilarityProjection) markStale(database string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()

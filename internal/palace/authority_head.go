@@ -1,18 +1,17 @@
-// ported from gormlin-app internal/palace/authority_head.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation.
 // ported 2026-09-21
 // seam adaptation: none for ResolveCanonicalHeads and
 // supersessionHeadResolveTerminals; they port verbatim over
 // ClassedSemanticEdge values and read no View, no Store and no clock.
 // divergences: ResolveCanonicalHeadsFromStore is DROPPED, not stubbed
-// (contracts/catalog/palace-authority-maintenance.v1.md, "the *FromStore
-// adapters in authority_head.go, authority_amendments.go and
-// authority_lineage.go have no W counterpart in v1 — there is no
+// (the *FromStore adapters in authority_head.go, authority_amendments.go and
+// authority_lineage.go have no counterpart here in v1 — there is no
 // SemanticEdgeReadStore — and are dropped with a header note rather than
-// stubbed"). The claims snapshot a W caller passes in is
+// stubbed). The claims snapshot the caller here passes in is
 // GraphAndAuthorityClaims over View.EachEdge (recall_graph_stage_claims.go),
 // which is the whole database's authored-claim set for one Generation, so the
-// adapter's incremental per-node Query walk has no W caller to serve. The
-// quarry's "errors" import went with it.
+// adapter's incremental per-node Query walk has no caller here to serve. The
+// earlier "errors" import went with it.
 // Test carried: authority_head_test.go, minus
 // TestResolveCanonicalHeadsFromStoreUsesActiveIncomingClaims — not carried,
 // covered by TestResolveCanonicalHeadsFollowsSupersessionChain and

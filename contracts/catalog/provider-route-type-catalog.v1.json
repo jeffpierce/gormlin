@@ -8,10 +8,10 @@
       "PMB-Q06-FIRST-ANTHROPIC-001",
       "PMB-Q06-FASTFOLLOW-OPENAI-001"
     ],
-    "extension_rule": "Q01 may append route types and preserve every existing route_type_id; no row in this catalog is deleted to make the first capability appear complete."
+    "extension_rule": "Route types may be appended and every existing route_type_id preserved; no row in this catalog is deleted to make the first capability appear complete."
   },
   "authority": {
-    "primary": "docs/decisions/ADR-0001-provider-accounts-routes-and-billing-lanes.md",
+    "primary": "A route type constrains the intended billing class; it never selects or implies a billing lane.",
     "selection_receipt": "Operator selection recorded 2026-09-04 18:51-18:54 PDT: Anthropic subscription messages is first; OpenAI Codex is fast-follow.",
     "implementation_authority": false
   },
@@ -29,8 +29,7 @@
       "capability_status": "implementation-in-progress-not-live-qualified",
       "owner": "f1-compat",
       "source_evidence": [
-        "docs/research-openai-compatible-providers-2026-11-02.md",
-        "ruling 2026-11-02: Chat Completions first; OpenRouter, Fireworks and Ollama Cloud first"
+        "project lead decision 2026-11-02: Chat Completions first; OpenRouter, Fireworks and Ollama Cloud first"
       ],
       "unknowns": [
         "No live host witnessed; operator adds keys in Admin.",
@@ -75,7 +74,6 @@
       "capability_status": "first-capability-contract",
       "owner": "Q02/M09",
       "source_evidence": [
-        "ADR-0001 lines 16-27, 121-172, 174-227",
         "gormlin-app/internal/provider/anthropic/client.go lines 20-34, 270-340",
         "gormlin-app/internal/provider/anthropic/auth.go lines 81-129, 163-234"
       ],
@@ -101,7 +99,7 @@
       "capability_status": "not-selected",
       "owner": "Q01/Q02",
       "source_evidence": [
-        "ADR-0001 lines 16-27, 174-227"
+        "required route catalog, decided 2026-09-03"
       ],
       "unknowns": [
         "Current account, model, protocol qualification, and billing observation."
@@ -123,7 +121,6 @@
       "capability_status": "not-selected",
       "owner": "Q01/Q02",
       "source_evidence": [
-        "ADR-0001 lines 16-27, 121-172",
         "gormlin-app/cmd/gormlin/setup_provider.go lines 36-82, 128-181",
         "Anthropic Claude Code CLI help observed 2026-09-04"
       ],
@@ -146,7 +143,7 @@
       "capability_status": "not-selected",
       "owner": "Q01/Q02",
       "source_evidence": [
-        "ADR-0001 lines 16-27, 174-227"
+        "required route catalog, decided 2026-09-03"
       ],
       "unknowns": [
         "Current route implementation, account, model, and billing observation."
@@ -167,7 +164,6 @@
       "capability_status": "fast-follow-contract",
       "owner": "Q02/M09",
       "source_evidence": [
-        "ADR-0001 lines 16-27, 121-227",
         "gormlin-app/internal/provider/codex/provider.go lines 85-186, 210-329",
         "gormlin-app/internal/provider/codex/auth.go lines 29-114",
         "gormlin-app/internal/provider/codex/appserver/conn.go lines 116-198",
@@ -196,7 +192,7 @@
       "capability_status": "not-selected",
       "owner": "Q01/Q02",
       "source_evidence": [
-        "ADR-0001 lines 16-27, 174-227"
+        "required route catalog, decided 2026-09-03"
       ],
       "unknowns": [
         "Current endpoint, model inventory, and local isolation contract."
@@ -214,7 +210,7 @@
       "selection_status": "authorized-extension",
       "capability_status": "pending-live-qualification",
       "owner": "providerhost",
-      "source_evidence": ["contracts/catalog/ollama-local-cloud-relay.v1.md"],
+      "source_evidence": ["Ollama local cloud relay contract"],
       "unknowns": ["Packaged operator qualification and observed cloud billing."]
     },
     {
@@ -232,7 +228,7 @@
       "capability_status": "not-selected",
       "owner": "Q01/Q02",
       "source_evidence": [
-        "ADR-0001 lines 16-27, 174-227"
+        "required route catalog, decided 2026-09-03"
       ],
       "unknowns": [
         "Current account, endpoint, authentication, model, and billing observation."
@@ -246,7 +242,7 @@
       "configured_api_type": "gemini",
       "source": "Redacted live operator config structural metadata observed 2026-09-04",
       "status": "pending-full-census",
-      "owner": "Q01",
+      "owner": "provider census",
       "unknowns": [
         "Route split, account identity, transport, credential class, mode, model, and billing lane."
       ]
@@ -257,7 +253,7 @@
       "configured_api_type": "ollama",
       "source": "Redacted live operator config structural metadata observed 2026-09-04",
       "status": "pending-full-census",
-      "owner": "Q01",
+      "owner": "provider census",
       "unknowns": [
         "Whether configured models use local or cloud transport; account, credential, mode, and billing lane."
       ]
@@ -266,13 +262,13 @@
   "holds": [
     {
       "hold_id": "HOLD-ROUTE-CENSUS-001",
-      "owner": "Q01",
+      "owner": "provider census",
       "condition": "The route catalog is intentionally not a full provider census.",
       "evidence_needed": "Enumerate every current provider/account/route and retain these stable route_type_id values."
     },
     {
       "hold_id": "HOLD-ANTHROPIC-DISTRIBUTION-001",
-      "owner": "the project lead plus Q02/M09",
+      "owner": "the project lead plus provider route integration",
       "condition": "Raw subscription HTTP distribution/authentication restrictions are not resolved by local source feasibility.",
       "evidence_needed": "An explicit policy/distribution ruling for the selected Anthropic subscription HTTP route; do not substitute CLI or API."
     }
@@ -282,8 +278,6 @@
     "live_config_use": "Only provider slot, apiType, endpoint metadata, and presence of redacted fields were used."
   },
   "provenance": [
-    "docs/decisions/ADR-0001-provider-accounts-routes-and-billing-lanes.md",
-    "provenance/authority-packet-manifest.v1.json",
     "gormlin-app source HEAD db473fe6225d9a91db429be4e9971df576db17d7 (read-only reference)"
   ]
 }

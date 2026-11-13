@@ -1,11 +1,9 @@
 package palace
 
-// index_coverage_test.go — targeted regression support for
-// contracts/catalog/palace-index-coverage.v1.md's counting rules and its
-// current/stamped freshness split, against a View built from a hand-built
-// test snapshot (never the live profile). Not the witness: the contract's
-// own Witness section is the real demonstration against a fixture store
-// through the operator surface.
+// index_coverage_test.go — targeted regression support for the counting rules
+// and the current/stamped freshness split, against a View built from a
+// hand-built test snapshot (never the live profile). Not the witness: the real
+// demonstration is against a fixture store through the operator surface.
 
 import (
 	"context"
@@ -83,7 +81,7 @@ func TestIndexCoverageRebuildCounts(t *testing.T) {
 }
 
 // A cohort or configuration change is a discard and a rebuild, never a
-// stale-as-ready — ruling 4.
+// stale-as-ready.
 func TestIndexCoverageCohortChangeDiscardsBuiltState(t *testing.T) {
 	ctx := context.Background()
 	cov := NewIndexCoverage(slog.Default())

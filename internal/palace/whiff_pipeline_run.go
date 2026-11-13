@@ -1,7 +1,7 @@
-// ported from gormlin-app internal/palace/whiff_pipeline.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation's whiff_pipeline.go
 // ported 2026-09-21
-// Named split of whiff_pipeline.go at a function boundary for CLAUDE.md's
-// 300-line bound: this file carries one run's private state and the ordered
+// Named split of whiff_pipeline.go at a function boundary for the
+// 300-line file limit: this file carries one run's private state and the ordered
 // candidate gates (whiffRun, newRun, record, appendCandidateDecisions, evaluate,
 // admit, authorityStages, claimsFor), and whiff_pipeline.go carries the order
 // itself. Same header, same seam adaptation and same divergences: see
@@ -192,9 +192,9 @@ func (r *whiffRun) authorityStages(cohort []WhiffCandidate) map[string]*Authorit
 // claimsFor snapshots one database's authored authority claims, at most once per
 // run. Caching is not an optimization: it is what stops two segments of one
 // prompt resolving the same supersession against two different graphs. The
-// quarry read engine.authorityClaims() under the engine's lock; this reads the
+// the earlier implementation read engine.authorityClaims() under the engine's lock; this reads the
 // already-acquired View's edges through the one claim lift the crosslink owner
-// declares (ruling 41), and a refused View yields no claims rather than a
+// declares, and a refused View yields no claims rather than a
 // fabricated empty graph presented as authority.
 func (r *whiffRun) claimsFor(database string) []ClassedSemanticEdge {
 	if claims, cached := r.claims[database]; cached {

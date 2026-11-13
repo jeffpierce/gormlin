@@ -1,9 +1,7 @@
 package palace
 
-// Provenance: ported from gormlin-app internal/palace/similarity_margin_test.go
-// at commit db473fe6225d9a91db429be4e9971df576db17d7 (2026-09-21).
-// contracts/catalog/palace-port-manifest.v1.md §6. Ref type only:
-// SimilarityRecord.Target is now a bare int64
+// Provenance: ported from the earlier implementation (2026-09-21).
+// Ref type only: SimilarityRecord.Target is now a bare int64
 // (similarity_types.go).
 
 import (

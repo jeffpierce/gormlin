@@ -59,11 +59,8 @@ func (e *GarbageError) Unwrap() error {
 // release\ inside the repository, but tools must still stand at the project
 // root rather than among release artifacts.
 //
-// The source rationale is recorded in the read-only quarry at
-// ../gormlin-app/internal/provider/childproc/projectroot.go:8-11
-// and the per-operation precedence is recorded at
-// ../gormlin-app/internal/provider/claudecli/resolve.go:64-67,96-98;
-// the source's "workspace, when non-empty, wins" wording is at :88-90.
+// The earlier implementation applied the same rule per operation, and its
+// "workspace, when non-empty, wins" wording is kept here.
 // The boot join should emit one receipt after this call:
 // slog.InfoContext(ctx, "workspace root", "module", "tools", "path", root.Path, "source", root.Source)
 func Resolve(ctx context.Context, launchDir string) (Root, error) {

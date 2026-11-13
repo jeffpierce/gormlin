@@ -6,9 +6,9 @@
  * (Windows/Linux; macOS wheel: shim_content_wheel_darwin.m) /
  * send_key_event, plus frame load_url and execute_java_script. Nothing here
  * opens a DevTools socket, dispatches DOM events, or calls SendInput/
- * SetCursorPos — ADR-0003.
+ * SetCursorPos; CDP is never a product path.
  *
- * Ported from spikes/browser-istrusted/cef_shim_actions.c (single g_browser,
+ * Grown from the trusted-input spike's actions (single g_browser,
  * shim_click/shim_key_tap combo helpers) into a handle-addressed, full-
  * surface shape: separate move/click/wheel, and a shim_key_event that takes
  * CEF's real key-event fields instead of synthesizing a canned down+char+up
@@ -112,10 +112,10 @@ int shim_mouse_wheel(int handle, int x, int y, int delta_x, int delta_y,
  * (repeat count in bits 0-15, scan code in bits 16-23, plus the extended/
  * context/previous-state/transition bits — bit 30 set for KEYUP per the
  * Win32 convention CEF's Windows backend expects) so that the page's
- * KeyboardEvent.code has a chance to populate (D8). The Go caller is
+ * KeyboardEvent.code has a chance to populate. The Go caller is
  * expected to build that value from MapVirtualKeyW(vk, MAPVK_VK_TO_VSC),
  * shifted into bits 16-23, exactly as documented in cef_shim.h; this shim
- * does not recompute it, so a caller-supplied 0 will reproduce D8's known
+ * does not recompute it, so a caller-supplied 0 will reproduce the known
  * e.code-empty caveat rather than silently "fixing" it.
  *
  * Not for a macOS page: CEF drops send_key_event there with no error. Mac
@@ -186,7 +186,7 @@ int shim_can_go_forward(int handle) {
 }
 
 /* Measurement/read only — see shim.h: this never dispatches input and must
- * not be used to synthesize clicks/keys/values (trust contract T3). Results
+ * not be used to synthesize clicks/keys/values. Results
  * come back to Go via console.log + SHIM_EV_CONSOLE, not a return value. */
 void shim_eval_js(int handle, const unsigned short* code, int len) {
   cef_browser_t* br = shim_table_get(handle);

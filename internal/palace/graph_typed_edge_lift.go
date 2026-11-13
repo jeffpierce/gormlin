@@ -1,11 +1,11 @@
-// W-native; no quarry provenance. Reference only: internal/palace/graph_storage_join.go
-// (LegacyRowsFromEngine, ClassifyLegacyRow) is the quarry's closest analogue
+// Gormlin-native; nothing ported. Reference only: the earlier graph_storage_join.go
+// (LegacyRowsFromEngine, ClassifyLegacyRow) is the closest analogue
 // — a read-only join from persisted rows to the typed layer — but that file
 // is import-legacy machinery for the Store owner's crosslink write path
 // (requested, not built here). This file is the one-directional identity
-// bridge the port manifest's crosslink section names between a stored Edge
+// bridge between a stored Edge
 // (types.go, Store owner) and ClassedSemanticEdge (graph_semantic_edge.go,
-// this leaf), implementing this contract's "Type seam" section verbatim.
+// this leaf), implementing the type seam verbatim.
 package palace
 
 import (
@@ -14,8 +14,8 @@ import (
 	"strconv"
 )
 
-// legacyNodeKind is the NodeRef.Kind every lifted endpoint gets: both W and
-// the quarry address memories and nothing else, so the kind is a constant
+// legacyNodeKind is the NodeRef.Kind every lifted endpoint gets: both Gormlin and
+// the earlier implementation address memories and nothing else, so the kind is a constant
 // rather than something inferred per row.
 const legacyNodeKind = "memory"
 
@@ -25,11 +25,11 @@ const liftNoCreatorActor = "legacy_lift"
 
 // LiftedEdge pairs the typed claim with the exact stored strength the type
 // seam clamped away, so a caller that must preserve it on a hop or in a
-// receipt (ruling 22) never has to re-read storage to recover it.
+// receipt never has to re-read storage to recover it.
 type LiftedEdge struct {
 	ClassedSemanticEdge
 	// StoredStrength is the exact value Edge.Strength carried before any
-	// ruling-22 clamp. Equal to Confidence when no clamp applied.
+	// clamp. Equal to Confidence when no clamp applied.
 	StoredStrength float64
 	// Clamped reports whether StoredStrength exceeded 1 and Confidence was
 	// therefore lifted to 1 rather than reflecting the stored value.
@@ -38,7 +38,7 @@ type LiftedEdge struct {
 
 // LiftStoredEdge maps one stored Edge, addressed by database, into the typed
 // graph vocabulary — the sole identity bridge between a memory ID and a
-// NodeRef (ruling 41's NodeRef, imported, never redeclared here). It is
+// NodeRef (the shared NodeRef, imported, never redeclared here). It is
 // pure: the lifted value is never written back, never persisted and adds no
 // snapshot field.
 //
@@ -46,7 +46,7 @@ type LiftedEdge struct {
 // valid-from is never invented. A non-finite strength refuses, as graph
 // query already refuses it; a strength outside [0,1] but otherwise finite
 // does not refuse — it lifts as confidence 1 with the exact stored value
-// preserved on the returned LiftedEdge (ruling 22), because refusing an
+// preserved on the returned LiftedEdge, because refusing an
 // out-of-range legacy strength would make old data unreadable.
 func LiftStoredEdge(database string, edge Edge) (LiftedEdge, error) {
 	from, err := NewNodeRef(database, legacyNodeKind, strconv.FormatInt(edge.SourceID, 10))
@@ -66,7 +66,7 @@ func LiftStoredEdge(database string, edge Edge) (LiftedEdge, error) {
 
 	confidence, clamped := liftConfidenceFromStrength(edge.Strength)
 	if confidence < 0 {
-		// A negative stored strength is not covered by ruling 22 (which
+		// A negative stored strength is not covered by the lift (which
 		// only lifts values ABOVE the range): it is not a confidence at
 		// all, and inventing zero would misreport a negative claim as
 		// neutral rather than surfacing the bad row.
@@ -103,12 +103,12 @@ func LiftStoredEdge(database string, edge Edge) (LiftedEdge, error) {
 	}, nil
 }
 
-// liftConfidenceFromStrength is ruling 22's one clamp, declared once for every
+// liftConfidenceFromStrength is the one clamp, declared once for every
 // surface that has to state a confidence for a stored strength: a value above 1
 // reads as confidence 1 and reports that it was clamped, so the caller carries
 // the exact stored number on the hop or in its receipt. Nothing else is
 // adjusted — the caller has already refused a non-finite strength, and a
-// negative strength is not covered by the ruling and refuses at the caller.
+// negative strength is not covered by the clamp and refuses at the caller.
 func liftConfidenceFromStrength(strength float64) (confidence float64, clamped bool) {
 	if strength > 1 {
 		return 1, true
@@ -116,7 +116,7 @@ func liftConfidenceFromStrength(strength float64) (confidence float64, clamped b
 	return strength, false
 }
 
-// liftIsNativeCommandPath reports whether createdBy names a W-native command
+// liftIsNativeCommandPath reports whether createdBy names a Gormlin-native command
 // path rather than a legacy or migrated tag. Every native mutation command
 // this Store owns stamps CreatedBy with its own "palace.<family>.<verb>"
 // path (graph_mutation.go stamps "palace.graph.mutate"; a future

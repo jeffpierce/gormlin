@@ -1,6 +1,6 @@
 package providerhost
 
-// The additive prerequisite-executable rows of credential-discovery.v1.md. The
+// The additive prerequisite-executable rows of credential discovery. The
 // machine this runs on may or may not have node, npm or the Claude CLI, so these
 // checks exercise the deterministic half: the row identities the frontend keys off,
 // and the search's three outcomes — a resolved path, a completed search that found

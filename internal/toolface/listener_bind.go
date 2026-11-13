@@ -1,11 +1,11 @@
-// ported from gormlin-app internal/mcp/server/http.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation's MCP server HTTP transport.
 // ported 2026-09-21
 // seam adaptation: split from listener.go for the 300-line bound along the
-// quarry file's own internal boundary — the transport handler above, the
+// original file's own internal boundary — the transport handler above, the
 // listener lifecycle here. Both parts carry this header.
 // divergences: Start validates the address shape through
 // seam.ValidateFaceListen before it binds; the operator may explicitly select
-// a non-loopback interface. The quarry trusted its caller. The bound address is reported to
+// a non-loopback interface. The earlier implementation trusted its caller. The bound address is reported to
 // the caller (StartOn's Addr) because a face may be configured with port 0.
 package toolface
 
@@ -37,9 +37,9 @@ type Listening struct {
 // port surfaces here at bring-up rather than as a background log line after
 // boot has claimed success.
 //
-// Unlike the quarry's Start, this one reports the address it actually bound,
+// Unlike the earlier implementation's Start, this one reports the address it actually bound,
 // so "127.0.0.1:0" is usable: the caller learns the port it got and can tell
-// a client where to dial. That is the whole reason the quarry needed a
+// a client where to dial. That is the whole reason the earlier implementation needed a
 // separate StartOn, which is kept below for a caller that binds its own
 // listener.
 func (s *Server) Start(addr string) (Listening, error) {

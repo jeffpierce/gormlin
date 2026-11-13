@@ -25,9 +25,8 @@ function Resolve-CgoBuildInputs {
     # embeds CEF (cef_binary, C API) via cgo bindings, so a pure-Go toolchain
     # cannot link it. This is separate from internal/ledger, which
     # deliberately stays on modernc.org/sqlite (pure Go, see
-    # internal/ledger/open.go:22) -- operational-ledger-contract.v1.md allows
-    # 'or documented toolchain cost' for other subsystems, and the ledger
-    # itself is unaffected by cgo being on here.
+    # internal/ledger/open.go:22) -- other subsystems may take a documented
+    # toolchain cost, and the ledger itself is unaffected by cgo being on here.
     $ccPath = $null
     if ($env:GORMLIN_CC) {
         $ccPath = $env:GORMLIN_CC

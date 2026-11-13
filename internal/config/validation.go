@@ -140,7 +140,7 @@ func (c Config) validateBase() error {
 		}
 	}
 	// The three palace.* authority fields are validated here as well as at their
-	// apply path, because ruling 71 makes a bootstrap FILE a second door into
+	// apply path, because a bootstrap FILE is a second door into
 	// them: Seed applies a file value and then calls Validate, so a loopback rule
 	// or a bound that only ran in applyPatch would not run at boot at all. Each
 	// validator lives beside its field (palace_tool_face.go,

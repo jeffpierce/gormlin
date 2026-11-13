@@ -1,23 +1,23 @@
 package seam
 
-// palace_recall.go — the wire contract for contracts/catalog/palace-recall.v1.md.
+// palace_recall.go — the wire contract for Palace recall.
 //
-// W-native file, owned by the recall leaf (ruling 34): "RecallOptions lives
-// in internal/seam/palace_recall.go, owned by the recall leaf." This is the
+// Gormlin-native file, owned by the recall leaf: RecallOptions lives
+// in internal/seam/palace_recall.go. This is the
 // sole declaration; no other file may declare a second RecallOptions.
 //
 // The canonical port is this file, consumed by the bridge query
 // gormlin.palace.recall.query.v1, by the local agent tool palace_recall
 // (actions single and many), and by the loopback HTTP/MCP face under its
-// origin allowlist (palace-tool-face.v1.md). No View, ViewSet or Generation
-// crosses internal/palace (ruling 8): PalaceRecallGeneration below is this
+// origin allowlist. No View, ViewSet or Generation
+// crosses internal/palace: PalaceRecallGeneration below is this
 // leaf's own serializable stamp, populated by the pipeline (recall.go, the
 // opus join's top-level orchestration file — not part of this leaf) from the
 // internal/palace Generation it read, never the type itself.
 //
-// Bundle placeholders. The authority bundle (palace-authority-maintenance.v1.md,
-// ruling 33) and the graph-expansion/graph-context bundles
-// (palace-crosslink.v1.md, rulings 23/41/45) are two other contracts' wire
+// Bundle placeholders. The authority bundle (authority maintenance)
+// and the graph-expansion/graph-context bundles
+// (crosslink) are two other contracts' wire
 // shapes; this file reserves their page slots as opaque json.RawMessage
 // rather than guessing a shape this leaf does not own. Request: the
 // authority-maintenance and crosslink owners replace PalaceRecallItem's
@@ -69,8 +69,8 @@ const (
 	PalaceRecallDegradedEmptyCohort = "degraded_empty_cohort"
 )
 
-// RecallOptions is the sole declaration of the recall request shape (ruling
-// 34): every field a caller may set on a single- or multi-database call.
+// RecallOptions is the sole declaration of the recall request shape:
+// every field a caller may set on a single- or multi-database call.
 // Query is at most PalaceRecallMaxQueryBytes UTF-8 bytes, matching the
 // semantic surface. Limit is PalaceRecallMinLimit..PalaceRecallMaxLimit and
 // defaults to PalaceRecallDefaultLimit; a caller sending 0 gets the default,

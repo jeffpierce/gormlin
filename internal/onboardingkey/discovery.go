@@ -18,7 +18,7 @@ const maxDiscoveryBody = 8 << 20
 // AnthropicVersionHeader and AnthropicOAuthBetaHeader are the header values the
 // anthropic.subscription.messages route already sends. The
 // anthropic-subscription-token provider of the 2026-09-21 widening
-// (contracts/catalog/onboarding-api-key.v1.md) reads inventory with exactly this set,
+// reads inventory with exactly this set,
 // so the values live once, here, beside the request that uses them.
 const (
 	AnthropicVersionHeader   = "2023-06-01"

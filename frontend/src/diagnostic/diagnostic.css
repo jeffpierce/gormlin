@@ -1,7 +1,6 @@
 /*
- * DiagnosticView is a self-contained panel, not the §1 shell. It still
- * follows the shared token/focus/target-size/copy rules from
- * design/reference/gormlin-ui-redesign-2026-08-28/README.md.
+ * DiagnosticView is a self-contained panel, not the main shell. It still
+ * follows the shared token/focus/target-size/copy rules.
  */
 .diagnosticView {
   background: var(--color-surface-base);

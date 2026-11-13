@@ -3,7 +3,6 @@
  * Shift+Tab follow the visual order straight through all of them; F6 jumps a zone
  * at a time. Keep this primitive global so every focusable control gets the
  * same predictable indicator, including controls inside a composite widget.
- * Source: design/reference/gormlin-ui-redesign-2026-08-28/README.md:344-352.
  */
 @layer gormlin-focus {
   :where(:focus-visible),

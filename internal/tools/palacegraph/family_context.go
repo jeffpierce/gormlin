@@ -1,14 +1,14 @@
 package palacegraph
 
 // family_context.go — the `context` and `expand` action arms of palace_graph.
-// Same header as family.go; split at a function boundary for CLAUDE.md's 300-line
-// bound.
+// Same header as family.go; split at a function boundary for the 300-line file
+// limit.
 //
-// W-native; no quarry provenance. The quarry exposed neither action as a tool.
+// Gormlin-native; nothing ported. The earlier implementation exposed neither action as a tool.
 //
 // One decision is recorded here because a reader would otherwise have to infer
 // it: neither arm recomputes, renames or summarises a single field of the seam
-// reply. contracts/catalog/palace-crosslink.v1.md requires exact provenance and
+// reply. The crosslink contract requires exact provenance and
 // exact completeness answers — NodeCap is reported so nobody re-derives it,
 // Truncated is "the only answer to whether the result was complete", and
 // OmittedNodesLowerBound travels beside OmittedNodes — so the reply is carried

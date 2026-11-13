@@ -1,15 +1,14 @@
 package palace
 
-// similarity_projection_rebuild.go — W-native; split from
+// similarity_projection_rebuild.go — Gormlin-native; split from
 // similarity_projection.go at the Rebuild function boundary to stay at or
-// below CLAUDE.md's 300-line file size (named here per that rule). No quarry
-// provenance header: not a port. It keeps only the pure parts of the
-// quarry's internal/palace/dbmanager_similarity.go —
+// below the 300-line file limit. No provenance
+// header: not a port. It keeps only the pure parts of the
+// earlier implementation's similarity manager —
 // finishSimilarityNeighborhood's shared ordering/TopK/margin/rank shaping and
 // projectEngineSimilarity's whole-database pipeline — re-expressed as
 // Projection.Rebuild over a View (acquire, compute unlocked, publish under
-// the projection's own lock), with Stamp returning BuiltUnder (ruling 4), per
-// contracts/catalog/palace-port-manifest.v1.md §6.
+// the projection's own lock), with Stamp returning BuiltUnder.
 
 import (
 	"context"
@@ -28,9 +27,8 @@ func (p *SimilarityProjection) resolvePolicy(ctx context.Context) (SimilarityPol
 }
 
 // resolveCohort reads the caller's pinned embedding profile
-// (seam.PalaceEmbeddingProfile) exactly as palace-semantic-retrieval.v1.md's
-// compatibility gate does — this projection never invents one
-// (palace-projection-seam.v1.md, VectorReader).
+// (seam.PalaceEmbeddingProfile) exactly as semantic retrieval's
+// compatibility gate does — this projection never invents one.
 func (p *SimilarityProjection) resolveCohort(ctx context.Context) (VectorCohort, error) {
 	if p.cohort != nil {
 		return p.cohort(ctx)
@@ -46,16 +44,15 @@ func (p *SimilarityProjection) resolveCohort(ctx context.Context) (VectorCohort,
 }
 
 // Rebuild reads view and publishes the whole-database similarity projection
-// stamped with view's Generation, following palace-similarity.v1.md's
-// "Algorithm and determinism": walk EachVector for the pinned cohort into a
+// stamped with view's Generation: walk EachVector for the pinned cohort into a
 // candidate map (taking the archived flag from the View rather than a second
-// Memory lookup — ruling 5); run the quarry pipeline unchanged — all-pairs
+// Memory lookup); run the earlier pipeline unchanged — all-pairs
 // cosine with a zero-norm source skipped and scores at or above Threshold
 // admitted, sort score-descending then target-ID-ascending, cap at TopK,
 // ApplySimilarityMarginPolicy, rank from 1, FilterSimilarityNeighborhoods then
 // MarkReciprocal over the complete projection. Empty neighborhoods are
 // omitted. Acquire (the caller's job), compute unlocked, then take this
-// projection's own lock only to publish (palace-projection-seam.v1.md).
+// projection's own lock only to publish.
 func (p *SimilarityProjection) Rebuild(ctx context.Context, view View) error {
 	if p == nil || view == nil {
 		return projectionUnavailable("The Palace similarity projection is unavailable.", CauseProjectionUnavailable)
@@ -88,8 +85,7 @@ func (p *SimilarityProjection) Rebuild(ctx context.Context, view View) error {
 			return false
 		}
 		// Copy: the yielded slice is the snapshot's own backing array and must
-		// not be retained past Release (palace-projection-seam.v1.md,
-		// VectorReader).
+		// not be retained past Release.
 		candidates[id] = append([]float32(nil), vector...)
 		archived[id] = isArchived
 		return true
@@ -137,7 +133,7 @@ func (p *SimilarityProjection) Rebuild(ctx context.Context, view View) error {
 	elapsed := time.Since(started)
 	if elapsed > similarityRebuildCeiling {
 		// The scan already ran; a partial result is never published as
-		// complete (palace-projection-seam.v1.md, "Bounds"), so the finished
+		// complete, so the finished
 		// computation is discarded rather than trimmed or served stale.
 		err := projectionUnavailable("The Palace similarity rebuild exceeded its 60-second ceiling.", CauseProjectionBoundExceeded)
 		p.diagnostic("warn", "projection_rebuild", database, generation, started, "error", CauseProjectionBoundExceeded, "cohort_size", len(candidates))
@@ -145,7 +141,7 @@ func (p *SimilarityProjection) Rebuild(ctx context.Context, view View) error {
 	}
 	if err := memoryContext(ctx); err != nil {
 		// Cancelled: leave the previous state intact and publish nothing
-		// partial (palace-projection-seam.v1.md, "Lifetime").
+		// partial.
 		return err
 	}
 
@@ -175,7 +171,7 @@ func (p *SimilarityProjection) Rebuild(ctx context.Context, view View) error {
 // under the registered debug module palace.similarity
 // (internal/seam/modules.go), which a selection of its ancestor "palace" also
 // enables. Memory subjects, content, keywords, vectors and credential
-// material never appear (palace-similarity.v1.md, "Diagnostics").
+// material never appear.
 func (p *SimilarityProjection) diagnostic(level, operation, database string, generation Generation, started time.Time, outcome, cause string, extra ...any) {
 	if p == nil || p.log == nil {
 		return

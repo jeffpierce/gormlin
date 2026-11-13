@@ -1,8 +1,8 @@
-// ported from gormlin-app internal/palace/authority_amendments_test.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation.
 // ported 2026-09-21
 // Travels with authority_amendments.go and keeps every assertion. The two
-// BundleAmendmentsFromStore tests are not carried: they assert through the quarry
-// SemanticEdgeReadStore, which W does not have — see authority_amendments.go's
+// BundleAmendmentsFromStore tests are not carried: they assert through the earlier
+// SemanticEdgeReadStore, which Gormlin does not have — see authority_amendments.go's
 // header for the value-level tests that cover the same rules.
 package palace
 

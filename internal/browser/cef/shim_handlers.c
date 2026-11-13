@@ -5,7 +5,7 @@
  * forwards CEF's pump-scheduling requests to Go. Every callback here forwards
  * events into Go through goCefEvent — CEF host-API callbacks, not CDP.
  *
- * Ported from spikes/browser-istrusted/cef_shim_handlers.c, whose add_ref/
+ * Grown from the trusted-input spike's handlers, whose add_ref/
  * release were process-lifetime no-ops (spike comment: "nothing is freed").
  * That is not acceptable in a long-lived host process: this version gives
  * every cef_base_ref_counted_t a real atomic refcount and frees it at zero.
@@ -23,7 +23,7 @@
 #include "shim_presentation_mac.h"
 #endif
 
-/* shim_render_crash.c (D2 crash handling); shim_client_init is its only caller. */
+/* shim_render_crash.c (crash handling); shim_client_init is its only caller. */
 void shim_render_crash_install(cef_client_t* client);
 
 /* --- generic atomic ref-counting ---
@@ -101,10 +101,10 @@ static int CEF_CALLBACK on_console_message(cef_display_handler_t* self,
   if (shim_secure_browser(browser)) return 1;
   int h = shim_table_find_by_browser_id(browser->get_identifier(browser));
   if (h == 0) return 0;
-  /* aux=line, str="source|message". JOIN FIX (w5b): the original 2048-unit
-   * STACK buffer silently truncated every DOM-bridge payload over ~2 KB --
+  /* aux=line, str="source|message". A fixed 2048-unit
+   * STACK buffer would silently truncate every DOM-bridge payload over ~2 KB --
    * observed live as three identical 2029-byte snapshot results that
-   * failed JSON decode. D7's correlation channel allows payloads up to
+   * failed JSON decode. The correlation channel allows payloads up to
    * 256 KB (dom.MaxPayloadBytes gates on the Go side), so build the exact
    * size on the heap; goCefEvent only needs it live for this call. */
   size_t sl = (source != NULL) ? source->length : 0;
@@ -269,7 +269,7 @@ void shim_client_init(void) {
 
 cef_client_t* shim_client(void) { return g_client; }
 
-/* --- browser process handler: forwards pump scheduling to Go (D1/D6) --- */
+/* --- browser process handler: forwards pump scheduling to Go --- */
 
 static void CEF_CALLBACK
 on_schedule_message_pump_work(cef_browser_process_handler_t* self,

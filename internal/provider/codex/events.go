@@ -7,8 +7,8 @@ import (
 	"github.com/jeffpierce/gormlin/internal/provider/codex/appserver"
 )
 
-// The app-server wire vocabulary this adapter speaks, per doc.go and
-// wire-contract.v1.md's "OpenAI Codex subscription app-server" section. The
+// The app-server wire vocabulary this adapter speaks, per doc.go
+// and the OpenAI Codex subscription app-server route. The
 // pinned reference omits a jsonrpc field and the installed schema is
 // unproven (doc.go:9-10), so every payload here is decoded defensively: a
 // shape mismatch is ERR-PROTOCOL-UNQUALIFIED evidence, never a guess and

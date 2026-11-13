@@ -1,10 +1,10 @@
 package seam
 
-// Result is gormlin.message.result.v1 (wire-contract.v1.md:91-107).
+// Result is gormlin.message.result.v1.
 //
 // A completed result must name ActualBinding even when it equals the intended
 // binding, and must not report the intended route as actual when the provider
-// was not reached (wire-contract.v1.md:107).
+// was not reached.
 type Result struct {
 	WorkingTurns         *WorkingTurnSequence      `json:"working_turns,omitempty"`
 	FinalAssistantReport *AssistantReportReference `json:"final_assistant_report,omitempty"`

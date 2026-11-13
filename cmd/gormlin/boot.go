@@ -25,7 +25,7 @@ const (
 
 // boot runs the startup route in order, emitting a receipt=true line after
 // every stage: diag sinks -> config seed -> homes open ->
-// standing main -> window (wave 2, runWindow: assets, message authority,
+// standing main -> window (runWindow: assets, message authority,
 // lanes, shell, bridge, host.ready) -> run -> orderly reverse shutdown.
 // --dump-transcript and --no-window take the headless path instead, where
 // the message authority is not constructed. Any failure exits non-zero with
@@ -53,7 +53,7 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 	// Stage: diag sinks. The rotating file lives under the LAUNCH root (flag
 	// or default). config.Seed resolves gormlin.json from the same root; a
 	// data_root set inside that file re-roots the data folders but not this launch
-	// log, which is a wave-1 limitation worth one comment, not a second sink.
+	// log, a known limitation worth one comment, not a second sink.
 	profile, err := prepareBootProfile(ctx, flags)
 	if err != nil {
 		return failBoot(ctx, early, "profile-adoption", err, nil, nil, stderrSink, flags)
@@ -108,8 +108,8 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 	armGoroutineDump(log, logsDir, flags.dumpGoroutinesAfterSeconds)
 	crashReported := armCrashOutput(log, logsDir, sessionID, instance.Primary())
 
-	// Stage: cef-gate (w5b). The gate itself already ran as main()'s FIRST
-	// statement (D4); this is its durable receipt, plus the typed
+	// Stage: cef-gate. The gate itself already ran as main()'s FIRST
+	// statement; this is its durable receipt, plus the typed
 	// degradation cause when the engine is missing. Headless work may continue
 	// without CEF; a windowed launch requires CEF because it owns the shell.
 	log.Info("boot receipt", gate.Receipt()...)
@@ -119,7 +119,7 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 	}
 
 	// Stage: config seed. Launch flags seed the same configuration authority
-	// later Admin/AI/watched-file edits change (CLAUDE.md); Seed logs one
+	// later Admin/AI/watched-file edits change; Seed logs one
 	// line per field with its source before the receipt below.
 	cfg, sources, err := config.SeedWithOptions(config.Flags{
 		DataRoot: flags.dataRoot, DataRootSource: flags.dataRootSource(), Debug: flags.debug, DebugSet: flags.debugSet,
@@ -218,7 +218,7 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 	defer closeActivation()
 	registerDefaultBrowser(flags, launchRoot, log)
 
-	// Stage: window (wave 2). runWindow owns assets-materialize, the message
+	// Stage: window. runWindow owns assets-materialize, the message
 	// authority, bridge lanes, shell start, bridge attach, host.ready, the
 	// run wait, and its own reverse teardown; boot.go keeps homes and diag
 	// teardown. The standing coordinate converts to the seam shape exactly
@@ -266,5 +266,5 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 	return shutdown(log, l, fileSink, stderrSink, closeActivation)
 }
 
-// The --dump-transcript output path lives in dump.go (moved by the wave-2
-// join to keep this file under the 300-line house limit).
+// The --dump-transcript output path lives in dump.go (moved there to keep
+// this file under the 300-line house limit).

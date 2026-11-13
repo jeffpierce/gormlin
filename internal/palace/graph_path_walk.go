@@ -1,12 +1,11 @@
-// ported from gormlin-app internal/palace/graph_path_walk.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation
 // ported 2026-09-21
-// seam adaptation: owned by palace-crosslink (manifest resolution 10, rulings
-// R23/C4). Walks lifted ClassedSemanticEdge rows only, so it may treat an
+// seam adaptation: owned by palace-crosslink. Walks lifted ClassedSemanticEdge rows only, so it may treat an
 // unchanged GraphRevision as fresh. authorityEdgeSortKey is imported from the
 // authority-maintenance owner (authority_common.go); the GraphExpansion* value
 // types come from graph_expansion_types.go and EdgeDirection from types.go.
 // The private helpers below walkSemanticPaths are split verbatim into
-// graph_path_walk_support.go for the 300-line file bound (CLAUDE.md).
+// graph_path_walk_support.go for the 300-line file limit.
 // divergences: file split only; no behaviour change.
 package palace
 

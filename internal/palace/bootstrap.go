@@ -2,19 +2,15 @@ package palace
 
 // bootstrap.go — routing and service entry point for scoped Palace bootstrap.
 //
-// W-native file, no quarry provenance header (palace-port-manifest.v1.md,
-// palace-scoped-bootstrap.v1.md section, row 1): behavioral reference only,
-// no lines transplanted. The quarry's resolveRouting/identityOf/Bootstrap read
+// Gormlin-native file, no provenance header: behavioral reference only,
+// no lines transplanted. The earlier resolveRouting/identityOf/Bootstrap read
 // through DBManager.GetEngine/ResolveEngine; this file acquires one View per
 // named role through ProjectionSource.AcquireView (never AcquireViews, which
-// is all-or-nothing — ruling 7), releases every View before returning, and
+// is all-or-nothing), releases every View before returning, and
 // stamps each arm with its Generation, reported out as the copied
-// {database, digest, sequence} form (ruling 8). The legacy stem derivation
+// {database, digest, sequence} form. The legacy stem derivation
 // and the identityOf fallback to the calling agent's identity are dropped:
-// the automatic selection r52 forbids both.
-//
-// contracts/catalog/palace-scoped-bootstrap.v1.md is the authoritative rule
-// set for everything in this file.
+// automatic selection is forbidden.
 
 import (
 	"context"
@@ -36,7 +32,7 @@ type ProfileSource interface {
 
 // BootstrapService implements seam.PalaceBootstrapService over the projection
 // seam and an injected profile source. It owns no bytes, no derived state and
-// no receipt (the project lead's Palace ruling 1, Option C).
+// no receipt.
 type BootstrapService struct {
 	source   ProjectionSource
 	profiles ProfileSource
@@ -122,7 +118,7 @@ func (b *BootstrapService) Bootstrap(ctx context.Context, req seam.PalaceBootstr
 // resolveRoute combines profile and scope into one routing, exactly two ways
 // in that compose: a named profile supplies the baseline, an explicit scope
 // object overrides individual roles, explicit always wins. Naming neither is
-// a hard refusal; there is no derived default (r52).
+// a hard refusal; there is no derived default.
 func (b *BootstrapService) resolveRoute(ctx context.Context, req seam.PalaceBootstrapRequest) (ScopeProfile, uint64, error) {
 	explicit := scopeFromWire(req.Scope)
 	if err := explicit.validate(); err != nil {

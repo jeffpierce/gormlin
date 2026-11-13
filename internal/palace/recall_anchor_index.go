@@ -1,8 +1,7 @@
 package palace
 
-// Provenance: ported from gormlin-app internal/palace/anchor_index.go at
-// commit db473fe6225d9a91db429be4e9971df576db17d7 (2026-09-21).
-// contracts/catalog/palace-recall.v1.md, stage 3 (corpus artifacts). Included
+// Provenance: ported from the earlier implementation (2026-09-21).
+// Recall stage 3 (corpus artifacts). Included
 // alongside the leaf's named files for the same reason as
 // recall_anchor_parser.go: recall_fusion.go, recall_gate.go and
 // recall_degraded.go depend on AnchorIndex/AnchorKind and cannot build
@@ -10,7 +9,7 @@ package palace
 //
 // Adaptation at the type seam: Rebuild over the call's pool only; the
 // incremental Set/Update/Delete/removeID hooks are dropped, since a
-// projection has no mutation path (ruling 10 — per-call rebuild for filtered
+// projection has no mutation path (per-call rebuild for filtered
 // pools; published per-Generation artifacts exist only for the unfiltered
 // active corpus). Rebuild's input changes from []*Memory to []Memory, the
 // value type a View's EachMemory yields.

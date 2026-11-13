@@ -1,11 +1,11 @@
 package palace
 
 // bootstrap_test.go — targeted regression support for scoped Palace
-// bootstrap's W-native surface: the handoff content-range chase, limit
+// bootstrap's Gormlin-native surface: the handoff content-range chase, limit
 // bounds, archived exclusion, deterministic ordering, per-role provenance and
-// the no-write invariant. None of this exists in the quarry (bootstrap.go and
-// bootstrap_assemble.go carry no provenance header — see their file headers),
-// so these tests have no quarry counterpart to port.
+// the no-write invariant. None of this exists in the earlier implementation
+// (bootstrap.go and bootstrap_assemble.go carry no provenance header), so
+// these tests have no counterpart to port.
 
 import (
 	"context"

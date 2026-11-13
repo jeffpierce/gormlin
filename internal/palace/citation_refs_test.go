@@ -1,4 +1,4 @@
-// ported from gormlin-app internal/palace/refs_test.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation.
 //
 // Ports verbatim: only MemoryRef.DB is renamed to MemoryRef.Database.
 package palace

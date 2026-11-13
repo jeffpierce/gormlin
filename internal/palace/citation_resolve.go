@@ -1,15 +1,15 @@
-// ported from gormlin-app internal/palace/citation_resolve.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation.
 //
-// Ports verbatim (contracts/catalog/palace-port-manifest.v1.md §5): Subject
+// Ports verbatim: Subject
 // then Content, dedup across both, self-refs counted and excluded, resolved
 // versus dangling split. The exists callback is satisfied by Memory(id) on
 // the sibling View inside the caller's ViewSet in citation_rebuild.go, rather
-// than Engine.Exists, which makes the quarry's dm.mu/ci.mu deadlock
+// than Engine.Exists, which makes the earlier dm.mu/ci.mu deadlock
 // unwriteable because a View needs no lock at all. ResolveRefs itself does not
 // know about ViewSet scope: citation_rebuild.go's exists callback answers
 // false for a ref outside scope, which lands it in Dangling here, and
 // citation_rebuild.go reclassifies that slice into true Dangling versus
-// OutOfScope afterward (palace-citations.v1.md, "Identity").
+// OutOfScope afterward.
 package palace
 
 // ResolveRefs extracts the references written in a memory's subject and

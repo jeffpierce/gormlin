@@ -1,9 +1,9 @@
 /*
- * Route setup in the C2 Lanes / Primary agent / Review shell. It reuses the
+ * Route setup in the Lanes / Primary agent / Review shell. It reuses the
  * onboarding tokens and 44px controls; the route screen shows one field,
  * one observed state row, and a consent panel when a command needs approval.
  *
- * Packet C2: every interactive target is at least 44px, colour is never the only
+ * Every interactive target is at least 44px, colour is never the only
  * state channel (StatusIndicator carries the glyph and the word), forced-colors
  * keeps its own borders, and reduced motion removes the one transition.
  */

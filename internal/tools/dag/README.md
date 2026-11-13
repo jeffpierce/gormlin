@@ -42,9 +42,6 @@ Background exec commands use `exec` with `background=true`, with retained
 output/status/cancellation through the separate `jobs` tool. They are not the
 Jobs system and do not replace dependency orchestration.
 
-The authoritative execution contract is
-[dag-execution.v1.md](../../../contracts/catalog/dag-execution.v1.md).
-
 ## Worker reports and worktrees
 
 A worker records what it finished with `log_completed` and what it suggests next

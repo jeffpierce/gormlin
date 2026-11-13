@@ -13,7 +13,7 @@ import "encoding/json"
 // different one. It is a registered source kind identifier such as
 // "anthropic.subscription-protected-token.v1", never key material, a file path
 // or an environment variable name. Omitting it keeps each route's documented
-// blank-name default (contracts/catalog/provider-enrollment.v1.md source table),
+// blank-name default,
 // so every caller written before this field behaves exactly as before. An
 // unregistered value, or one not registered for the named route, is refused:
 // it never falls back to the default.

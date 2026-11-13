@@ -1,8 +1,7 @@
-// This clean-room port follows the read-only quarry at
-// ../gormlin-app/internal/provider/codex/auth.go, revision
-// db473fe6225d9a91db429be4e9971df576db17d: the auth-file fields (10-27),
-// CODEX_HOME resolution and auth.json read (29-53), and the subscription
-// predicate (56-114). Only the non-secret account_id is additionally read to
+// This clean-room port follows the earlier implementation's Codex auth
+// code: the auth-file fields,
+// CODEX_HOME resolution and auth.json read, and the subscription
+// predicate. Only the non-secret account_id is additionally read to
 // bind continuation to the selected profile; tokens are never modeled. The
 // old application is not imported.
 

@@ -1,19 +1,18 @@
 package palace
 
-// index_coverage_compute.go — the ONE rebuild pass behind
-// contracts/catalog/palace-index-coverage.v1.md: two walks over one View producing
-// every count that projection publishes.
+// index_coverage_compute.go — the ONE rebuild pass behind the index-coverage
+// projection: two walks over one View producing every count it publishes.
 //
-// W-native, no quarry file ports into it (manifest section 10).
+// Gormlin-native; nothing ported into it.
 //
 // Named split of internal/palace/index_coverage.go at the compute boundary, for
-// CLAUDE.md's 300-line bound. index_coverage.go keeps the projection's state, its
+// the 300-line file limit. index_coverage.go keeps the projection's state, its
 // Projection methods and Read; this file is the counting.
 //
 // The two passes are not interchangeable and the split makes that visible:
 //
 //   - EachVector over the PINNED COHORT counts `embedded` and, with the archived
-//     flag ruling 5 puts on that pass, `embedded_archived`. It is the only place
+//     flag that pass carries, `embedded_archived`. It is the only place
 //     that knows "in the pinned cohort" and "archived" at once, which is why a
 //     cohort-scoped archived count has to be taken here or not at all.
 //   - EachMemory over the WHOLE VIEW counts memories, archived, foundational,
@@ -36,7 +35,7 @@ func computeIndexCoverage(ctx context.Context, view View, cohort VectorCohort) (
 	var counts indexCoverageCounts
 	if pinned {
 		// The archived flag is taken HERE, in the pinned pass, rather than by a
-		// Memory lookup per candidate — ruling 5's whole point. It is the one place
+		// Memory lookup per candidate — the whole point. It is the one place
 		// in this projection that knows both "this vector is in the pinned cohort"
 		// and "this memory is archived" at once, which is why cohort-scoped archived
 		// coverage has to be counted here or not at all.

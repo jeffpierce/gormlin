@@ -1,10 +1,10 @@
 package main
 
-// claude_code_setup.go -- the composition of contracts/catalog/claude-code-setup.v1.md
+// claude_code_setup.go -- the composition of the Claude Code setup contract
 // (internal/claudecode) onto the two bridge callbacks
 // (internal/bridge/route_claude_code.go, route_claude_code_signin.go).
 //
-// This is the host side of the project lead's 12:49 ruling of 2026-09-21: the Claude
+// This is the host side of the project lead's 2026-09-21 decision: the Claude
 // subscription route is the Claude Code sign-in file, so when nobody is signed in
 // the app offers to install the CLI through npm with explicit consent, then lets
 // the operator launch sign-in directly from the provider question.

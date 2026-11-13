@@ -13,7 +13,7 @@ import './Stage.css';
 export type { StageTab, SurfaceTab } from './StageTabBar';
 
 /**
- * §10 compact contract (README.md:342-352): Chat joins the strip as a peer
+ * Compact layout: Chat joins the strip as a peer
  * tab and its surface renders in the stage's own tabpanel. The shell owns
  * the node; the Stage only mounts it while the Chat tab is selected.
  */
@@ -28,12 +28,12 @@ export interface StageProps {
   /** Controlled selection, shared with the tab bar. */
   stageTab: StageTab;
   onSelect: (tab: StageTab) => void;
-  /** Present only in the compact shell; also switches the bar to its §10 variant. */
+  /** Present only in the compact shell; also switches the bar to its compact variant. */
   chatTab?: StageChatTab;
   /**
-   * Shell-owned banner slot between the tab bar and the surface — §10's
-   * holds banner mounts here so it survives a tab change where a panel
-   * would not (README.md:348).
+   * Shell-owned banner slot between the tab bar and the surface — the
+   * compact holds banner mounts here so it survives a tab change where a
+   * panel would not.
    */
   banner?: ReactNode;
   /** Reports the tab bar's natural width for the measured collapse point. */
@@ -55,14 +55,14 @@ export interface StageProps {
   help?: ReactNode;
   boardProbeGeneration?: number;
   /**
-   * Admin slot: the join mounts the wave-2 DiagnosticView (or any future
+   * Admin slot: the caller mounts the DiagnosticView (or any future
    * admin surface) here. Only rendered while `stageTab === 'admin'`.
    */
   children?: ReactNode;
 }
 
 /**
- * Copy policy (README.md:113-116): state only what is observably true —
+ * Copy policy: state only what is observably true —
  * that this build does not carry the surface — and make no claim about
  * timing ("coming soon") or capability.
  */
@@ -79,7 +79,7 @@ function panelClassName(active: SurfaceTab): string {
 
 /**
  * Stage — the right-hand pane of the wide shell and the whole content region
- * of the compact shell (README.md:117-119,342-352). The shell supplies the
+ * of the compact shell. The shell supplies the
  * shared Board, Jobs and Teams projection and retained command jobs.
  */
 export function Stage({
@@ -125,7 +125,7 @@ export function Stage({
           role="tabpanel"
           aria-labelledby={active === 'help' ? undefined : stageTabDomId(active)}
           aria-label={active === 'help' ? 'Help' : undefined}
-          // Wave-3 join: SkipLinks' "Skip to stage" targets
+          // SkipLinks' "Skip to stage" targets
           // [data-stage-content], which its doc assigns to the stage's own
           // content region; no landed leaf rendered it, so the link no-oped.
           data-stage-content=""

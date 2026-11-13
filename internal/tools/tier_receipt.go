@@ -104,7 +104,7 @@ func tierRefusalSentence(origin Origin, tier seam.ResolvedPermissionTier, family
 	}
 	required := requiredTierOptions(tier.Tier, family, action, class, reason)
 	if origin.Kind == seam.FaceOriginKind {
-		// There is no Admin selector for the default tier yet (tiers wave 2), so
+		// There is no Admin selector for the default tier yet, so
 		// name the setting that really exists: the watched settings file key.
 		return fmt.Sprintf("tool face %q refused %s %s: Gormlin's permission mode is %s, which %s; %s needs %s. The operator chooses the mode with default_permission_tier in Gormlin's settings file (gormlin.json).",
 			origin.ID, family, action, tier.Tier, permissionModeDescription(tier.Tier), action, required)

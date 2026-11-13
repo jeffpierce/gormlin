@@ -4,9 +4,9 @@
 // vendor model, or execution mode from those files is copied into a Go
 // constant here, so editing a catalog changes the product.
 //
-// The two Q06 bindings are PMB-Q06-FIRST-ANTHROPIC-001 (first, ordinary) and
-// PMB-Q06-FASTFOLLOW-OPENAI-001 (fast-follow, native_agent). Their vendor
-// models are read from provider-model-binding-catalog.v1.json.
+// The two first-capability bindings are PMB-Q06-FIRST-ANTHROPIC-001 (first, ordinary) and
+// PMB-Q06-FASTFOLLOW-OPENAI-001 (fast-follow, native_agent). Their vendor models
+// are read from provider-model-binding-catalog.v1.json.
 //
 // A binding whose vendor_model_id is null loads with ModelSelectionHold set,
 // never with a substituted default. internal/config/models.go layers a
@@ -224,7 +224,7 @@ var loadBindings = sync.OnceValues(func() ([]ModelBinding, error) {
 		}
 		// A null or empty vendor_model_id is an explicit hold, never a
 		// default. VendorModelID stays empty so no caller can mistake a
-		// placeholder for a model. As of commit 6bc0e06 neither Q06 binding
+		// placeholder for a model. As of commit 6bc0e06 neither of those bindings
 		// hits this branch (both have an explicit vendor_model_id), but the
 		// check remains live for any future binding the catalog adds unresolved.
 		if row.VendorModelID == nil || *row.VendorModelID == "" {

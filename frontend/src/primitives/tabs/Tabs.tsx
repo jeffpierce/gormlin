@@ -8,7 +8,7 @@ import { domSafePart, firstEnabledTab, getVisibleTabs, joinClassNames } from './
 
 const OVERFLOW_CONTROL_WIDTH = 66;
 
-/** C2 widths plus APG roving focus; manual Enter activates the focused tab. */
+/** Tab widths plus APG roving focus; manual Enter activates the focused tab. */
 export function Tabs({
   tabs,
   activeTabId,
@@ -288,7 +288,7 @@ export function Tabs({
   );
 }
 
-/** Alias used by the design-system packet and later workspace surfaces. */
+/** Alias used by the design system and later workspace surfaces. */
 export const TabBar = Tabs;
 export type {
   ConversationTab,

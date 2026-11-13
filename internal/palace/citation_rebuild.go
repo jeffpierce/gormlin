@@ -1,15 +1,14 @@
-// ported from gormlin-app internal/palace/citation_rebuild.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation.
 //
-// Divergences (contracts/catalog/palace-citations.v1.md "Identity", "Lifetime";
-// palace-port-manifest.v1.md §5): the deterministic walk ports — ascending
+// Divergences: the deterministic walk ports — ascending
 // memory ID (already the order View.EachMemory yields), ResolveRefs per
 // memory, local versus cross split, per-database drift then cross drift,
 // stats last. Replaced wholesale: dm.ListDBs() enumeration becomes the
 // caller's named ViewSet scope; dm.rebuildEngine/GetEngine/Load become
-// AcquireViews, already done by the caller and handed in all-or-nothing
-// (ruling 7); the CitationApply branch, the phantom cleanup
+// AcquireViews, already done by the caller and handed in all-or-nothing;
+// the CitationApply branch, the phantom cleanup
 // (SourcesWithoutMemory/RemoveMemory) and mode selection are removed, so the
-// only mode is the quarry's dry run — a whole-view rebuild cannot produce a
+// only mode is the earlier dry run — a whole-view rebuild cannot produce a
 // phantom source, so that class of defect is structurally absent rather than
 // reimplemented. Bound checks (2,000,000 entries, 64 MiB) are the seam's own
 // and are enforced by the caller (citation_projection.go) after this walk
@@ -20,9 +19,8 @@
 // database is not in the caller's ViewSet answers exists()=false the same as
 // a ref whose database IS in scope but whose id is absent, so this file
 // re-examines each Dangling ref's Database against the ViewSet's own
-// membership to tell the two apart (ruling: palace-citations.v1.md,
-// "Identity", "A reference to a catalogued database outside scope is
-// reported out_of_scope").
+// membership to tell the two apart (a reference to a catalogued database
+// outside scope is reported out_of_scope).
 package palace
 
 import (
@@ -32,8 +30,8 @@ import (
 
 // citationRebuildResult is what one RebuildSet pass produces. resolved answers
 // "does this exact posting's target currently exist", per posting, for the
-// query layer's per-posting resolved flag (palace-citations.v1.md, "Wire
-// shape"); ResolveRefs only yields the aggregate Resolved/Dangling split
+// query layer's per-posting resolved flag;
+// ResolveRefs only yields the aggregate Resolved/Dangling split
 // inside one memory's walk, so this map is this file's own addition to carry
 // that answer forward into the published index.
 type citationRebuildResult struct {
@@ -46,7 +44,7 @@ type citationRebuildResult struct {
 
 // rebuildCitations walks every database in views, in ascending memory-ID
 // order within each, deriving citation postings from the current memory
-// text. It never writes: this is the quarry's dry run, and v1's only mode.
+// text. It never writes: this is the earlier dry run, and v1's only mode.
 func rebuildCitations(ctx context.Context, vocabulary []string, views ViewSet) (citationRebuildResult, error) {
 	names := append([]string(nil), views.Databases()...)
 	sort.Strings(names)

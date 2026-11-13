@@ -1,8 +1,7 @@
 // Operation/command sequence tracking for the message wire contract.
 //
-// See contracts/catalog/wire-contract.v1.md:68-107 (stream event sequence
-// semantics: sequence starts at 0 and increases by exactly one per stream;
-// result/error are terminal). This module has no deps and no React; it is a
+// Stream event sequence semantics: sequence starts at 0 and increases by
+// exactly one per stream; result/error are terminal. This module has no deps and no React; it is a
 // pure, host-agnostic tracker the bridge layer can drive with whatever
 // transport it uses.
 

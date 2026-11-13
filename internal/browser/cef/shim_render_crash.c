@@ -1,6 +1,6 @@
 //go:build windows || darwin || linux
 
-/* Renderer-process termination reporting (D2: renderer crash handling).
+/* Renderer-process termination reporting (renderer crash handling).
  *
  * CEF reports a dead renderer through cef_request_handler_t's
  * on_render_process_terminated, on the browser-process UI thread. Without it
@@ -10,8 +10,8 @@
  *
  * This file only REPORTS. The typed refusal, the fence and the pending-read
  * cleanup are Go-side decisions (crash.go), so nothing here touches CEF state
- * from inside a crash callback — browser-host-admission.v1.md S3: engine event
- * callbacks return promptly and schedule dependent work elsewhere.
+ * from inside a crash callback: engine event callbacks return promptly and
+ * schedule dependent work elsewhere.
  *
  * The cef_request_handler_t struct itself is allocated by shim_navigation.c
  * (its g_request is file-static). shim_render_crash_install fills in the one

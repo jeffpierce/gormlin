@@ -1,8 +1,8 @@
 package palace
 
 // crosslink_follow_test.go — the follow action's half of the crosslink read
-// cover. Split from crosslink_query_test.go at a function boundary for CLAUDE.md's
-// 300-line bound; that file's header governs both halves and holds the shared
+// cover. Split from crosslink_query_test.go at a function boundary for the
+// 300-line file limit; that file's header governs both halves and holds the shared
 // fixture.
 
 import (
@@ -73,7 +73,7 @@ func TestCrosslinkFollowSeparatesOutOfScopeFromMissing(t *testing.T) {
 // TestCrosslinkFollowScopeRefusals covers the explicit-scope rules: no scope, a
 // scope past the ViewSet bound, a duplicate name, and a scope that does not name
 // the database being followed — which would otherwise let follow read a database
-// the caller never asked for, the exact injection r52 forbids.
+// the caller never asked for, the exact injection the explicit-scope rule forbids.
 func TestCrosslinkFollowScopeRefusals(t *testing.T) {
 	ctx, _, service := crosslinkReadFixture(t)
 
@@ -110,7 +110,7 @@ func TestCrosslinkFollowScopeRefusals(t *testing.T) {
 	}
 
 	// An absent database named in the scope refuses the whole call: AcquireViews is
-	// all-or-nothing (ruling 7), so nothing can answer from a partial set.
+	// all-or-nothing, so nothing can answer from a partial set.
 	_, err = service.FollowCrosslinks(ctx, seam.PalaceCrosslinkFollow{Database: "prime", MemoryID: 1,
 		Databases: []string{"prime", "ghost"}})
 	if err == nil {
@@ -121,7 +121,7 @@ func TestCrosslinkFollowScopeRefusals(t *testing.T) {
 	}
 }
 
-// TestCrosslinkSetProjectionStampsEveryGenerationAndRevision is ruling 3 in one
+// TestCrosslinkSetProjectionStampsEveryGenerationAndRevision is the set-projection rule in one
 // assertion pair: StampSet reports the whole built set, Footprint.BuiltSet names
 // it, and a crosslink write invalidates the build even though it moves no
 // Generation digest.

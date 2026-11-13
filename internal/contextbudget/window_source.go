@@ -8,7 +8,7 @@ import (
 
 // DefaultWindowTokens is Gormlin's conservative window for a model whose
 // limit is reported by neither the provider nor its documentation, and that
-// the operator has not configured. It is the quarry's historical default
+// the operator has not configured. It is the earlier implementation's default
 // session window and message's unobserved preparation budget. Compacting
 // earlier than a large model needs is acceptable; never compacting is not.
 const DefaultWindowTokens int64 = 200_000

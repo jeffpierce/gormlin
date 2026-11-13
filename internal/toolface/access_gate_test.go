@@ -1,4 +1,4 @@
-// W-native; no quarry provenance.
+// Gormlin-native; nothing ported.
 //
 // Regression rows for the per-call gate and the context the face builds for it:
 // the contract's refusal wording, the none-is-invisible rule, the fail-closed

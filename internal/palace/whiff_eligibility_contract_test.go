@@ -1,9 +1,9 @@
-// ported from gormlin-app internal/palace/whiff_eligibility_contract_test.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation
 // ported 2026-09-21
 // seam adaptation: none; both cases exercise stages already ported with no
 // Engine/View/Store dependency (PromptEligibilityStage,
 // ContextRedundancyStage with a nil Embedder).
-// divergences: R47 whiff admission belongs to palace-tool-face; recall
+// divergences: whiff admission belongs to palace-tool-face; recall
 // consumes candidates.
 package palace
 

@@ -1,7 +1,7 @@
 package palace
 
 // similarity_service_test.go — split from similarity_projection_test.go to
-// stay at or below CLAUDE.md's 300-line file size. Exercises
+// stay at or below the 300-line file limit. Exercises
 // SimilarityService request validation and the freshness=current /
 // freshness=stamped behavior against a real Store fixture (fixture helpers
 // live in similarity_projection_test.go, same package).

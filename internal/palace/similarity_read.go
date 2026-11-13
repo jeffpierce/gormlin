@@ -2,14 +2,12 @@ package palace
 
 import "sort"
 
-// Provenance: ported from gormlin-app internal/palace/similarity_record.go at
-// commit db473fe6225d9a91db429be4e9971df576db17d7 (2026-09-21).
-// contracts/catalog/palace-port-manifest.v1.md §6. Read half only: the
-// quarry's *SimilarityIndex.Neighborhood ordering,
+// Provenance: ported from the earlier implementation (2026-09-21).
+// Read half only: its
+// *SimilarityIndex.Neighborhood ordering,
 // archive hiding on either endpoint, MinScore, ReciprocalOnly and Limit.
 // SetNeighborhood, RemoveMemory, SetArchived and the per-source revision map
-// are not admitted — a projection never writes (palace-similarity.v1.md,
-// "State ownership"). This is now a pure function over the projection's own
+// are not admitted — a projection never writes. This is now a pure function over the projection's own
 // built state (a source's admitted records plus the View's archived flags)
 // rather than a method on a mutable index; publication is the projection's
 // own lock in similarity_projection.go.

@@ -4,7 +4,7 @@ import "errors"
 
 // CodeContextOverflow: phase provider, explicit_policy_only, user_action. A
 // provider rejected a request because the conversation no longer fits one of
-// the selected model's per-request limits (F01 amendment proposal).
+// the selected model's per-request limits.
 const CodeContextOverflow Code = "ERR-CONTEXT-OVERFLOW"
 
 var contextOverflowCodeDefault = CodeDefault{Code: CodeContextOverflow, Status: CodeStatusAmendmentProposal,

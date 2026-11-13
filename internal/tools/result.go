@@ -12,9 +12,8 @@ import (
 // Block is one ordered part of a rich tool result. Data remains raw bytes in
 // process; the seam conversion at the message join owns the wire format.
 //
-// The fields are the clean-room equivalent of the quarry's ContentBlock
-// (../gormlin-app/internal/agent/tools/result.go:11-30),
-// narrowed to the text, JSON, and image payloads this registry exposes.
+// The fields are the clean-room equivalent of the earlier implementation's
+// ContentBlock, narrowed to the text, JSON, and image payloads this registry exposes.
 type Block struct {
 	Type      string               `json:"type"`
 	Text      string               `json:"text,omitempty"`
@@ -33,8 +32,8 @@ const (
 )
 
 // MarshalResult is the canonical JSON serializer for tool results. The
-// SetEscapeHTML(false) choice and newline trim are ported from the quarry's
-// result.go:40-61. Ticket #118 established that HTML escaping is wasteful for
+// SetEscapeHTML(false) choice and newline trim are ported from the earlier
+// implementation. Ticket #118 established that HTML escaping is wasteful for
 // this non-HTML context; Encoder.Encode's newline is removed to retain the
 // pre-existing byte shape.
 func MarshalResult(v any) (string, error) {

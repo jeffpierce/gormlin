@@ -4,13 +4,13 @@ package seam
 // queue, gate, or executor lives in the seam. The host that owns a lane
 // implements the behavior; this file gives every leaf one vocabulary.
 
-// AdmissionLane is one of the three independent admission lanes of rule A2
-// (browser-host-admission.v1.md:105-109).
+// AdmissionLane is one of the three independent admission lanes
+// (rule A2).
 //
 // Capacity is independent per lane: cancel and diagnostic admission never
 // queue behind command admission, and a full or stalled command queue cannot
 // consume the capacity that admits a cancel or a diagnostic. Rule A1 is the
-// companion constraint F01 depends on: chat is not routed through the Browser
+// companion constraint chat depends on: chat is not routed through the Browser
 // host at all, so a wedged Browser operation leaves NEW-message acceptance
 // responsive.
 type AdmissionLane string
@@ -35,8 +35,8 @@ func (l AdmissionLane) Valid() bool {
 	return false
 }
 
-// Admission behavior after SEND-L14, the current ruling, and PAPER-I26's
-// export map supersedes the earlier bounded-queue contract:
+// The current admission behavior supersedes the earlier bounded-queue
+// contract:
 //
 //	Q1. Valid work appends to an unbounded FIFO without waiting for its drainer.
 //	    Capacity is never a refusal reason; queue depth and wait are observed.
@@ -96,7 +96,7 @@ type Rejection struct {
 }
 
 // CancelOutcome is the exact set of observable cancel outcomes
-// (browser-host-admission.v1.md:172-176, rule C5).
+// (rule C5).
 //
 // A cancel CAN promise removal of work that has not started, no new dependent
 // effects after acknowledgement, and a terminal typed event for the target. It

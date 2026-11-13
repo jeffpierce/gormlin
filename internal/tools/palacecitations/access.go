@@ -1,8 +1,7 @@
-// W-native; no quarry provenance.
+// Gormlin-native; nothing ported.
 //
 // access.go builds the access request for a decoded palace_citations call and
-// asks the face gate before the projection runs
-// (docs/contracts/palace-face-access.md section 4). Class table: every action
+// asks the face gate before the projection runs. Class table: every action
 // is a read, on databases[] and on the queried database. The request is built
 // from the seam query decodeQuery produced, which is what the service executes.
 //

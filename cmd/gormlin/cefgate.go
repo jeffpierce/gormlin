@@ -22,7 +22,7 @@ const (
 	ErrCodeBrowserEngineMissing = "ERR-BROWSER-ENGINE-MISSING"
 )
 
-// **[Amended 2026-09-24: J7 §7]** EngineMissing means the CEF release cannot
+// EngineMissing means the CEF release cannot
 // load. The window is a CEF host, so the windowed boot stops with
 // ERR-BROWSER-ENGINE-MISSING; headless modes (--no-window, --dump-transcript)
 // still run.
@@ -116,7 +116,7 @@ func RunCEFGateOrExit() (Gate, error) {
 			fmt.Errorf("%s is a directory", libcefPath))
 	}
 
-	// **[Amended 2026-09-24: J7 §7]** JOIN (w5b): the landed cef.Bootstrap
+	// JOIN: the landed cef.Bootstrap
 	// returns (rc, error) -- the cefgate_standin.go seam this file was written
 	// against returned a bare int. rc >= 0 is a finished CEF subprocess (exit
 	// NOW, unconditionally); an ErrEngineMissing error is returned to boot, where
@@ -161,7 +161,7 @@ func missingEngineGate(releaseDir, libcefPath string, cause error) (Gate, error)
 //   // Gate is the result of the CEF process gate. EngineMissing is a deliberate
 //   // degraded mode: the rest of the application may continue without a browser.
 // - Replaced cmd/gormlin/cefgate.go:104-110:
-//   // JOIN (w5b): the landed cef.Bootstrap returns (rc, error) -- the
+//   // JOIN: the landed cef.Bootstrap returns (rc, error) -- the
 //   // cefgate_standin.go seam this file was written against returned a bare
 //   // int. rc >= 0 is a finished CEF subprocess (exit NOW, unconditionally);
 //   // an ErrEngineMissing error (rc <= -1000) degrades to the same

@@ -1,4 +1,4 @@
-// ported from gormlin-app internal/palace/whiff_segmentation.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation's whiff_segmentation.go
 // ported 2026-09-21
 // seam adaptation: split from whiff_segmentation.go for the 300-line bound;
 // this part carries sentence splitting, block coalescing and TextTiling.

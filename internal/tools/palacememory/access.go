@@ -1,8 +1,7 @@
-// W-native; no quarry provenance.
+// Gormlin-native; nothing ported.
 //
 // access.go builds the access request for a decoded palace_memory call and
-// asks the face gate before any service method runs
-// (docs/contracts/palace-face-access.md section 4). The request is built from
+// asks the face gate before any service method runs. The request is built from
 // the same decoded struct the handler executes, so the database the gate sees
 // is the database the service acts on.
 package palacememory

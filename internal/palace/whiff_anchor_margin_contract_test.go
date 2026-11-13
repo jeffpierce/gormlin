@@ -1,8 +1,8 @@
-// ported from gormlin-app internal/palace/whiff_anchor_margin_contract_test.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation
 // ported 2026-09-21
 // seam adaptation: none beyond the threshold-mutation removal below.
-// divergences: R11 relevance floors are contract constants in v1. The
-// quarry mutated the package-level AutoLinkThreshold var to move the floor
+// divergences: relevance floors are contract constants in v1. The
+// earlier code mutated the package-level AutoLinkThreshold var to move the floor
 // around three different values per test; this port instead reads the one
 // live WhiffAdmissionThreshold() and builds each fixture's scores relative
 // to it, which exercises the same relative-to-the-live-floor assertions

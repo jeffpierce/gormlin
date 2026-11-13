@@ -4,8 +4,8 @@
  * A11-02 (spec audit 2, area 11): every CSS file under src that declares a
  * `transition` or `animation` already carries its own local
  * `@media (prefers-reduced-motion: reduce)` branch next to that declaration
- * (a recursive grep over every frontend src CSS file confirms this; see the
- * audit brief item for the file list). Two local branches (ToolCallRow.css,
+ * (a recursive grep over every frontend src CSS file confirms this).
+ * Two local branches (ToolCallRow.css,
  * and the diagnostic and Transcript "scale durations to 0.01ms" pattern)
  * intentionally shrink duration instead of setting `none`, so a
  * transitionend or animationend event still fires and dependent state does
@@ -19,9 +19,7 @@
  * component that forgets its local branch still gets a safe default here
  * instead of silently shipping unchecked motion.
  *
- * Packet: reduced motion is a shared acceptance requirement -
- * design/prior/gormlin-ui-redesign-implementation-plan-2026-08-28.md lines
- * 541-559 and 1281-1291.
+ * Reduced motion is a shared acceptance requirement.
  */
 @media (prefers-reduced-motion: reduce) {
   :where(*, *::before, *::after) {

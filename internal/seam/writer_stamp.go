@@ -1,7 +1,6 @@
-// W-native; no quarry provenance.
+// Gormlin-native; nothing ported.
 //
-// writer_stamp.go is the one definition of who wrote a Palace record
-// (docs/contracts/palace-face-access.md section 1). The host builds the stamp
+// writer_stamp.go is the one definition of who wrote a Palace record. The host builds the stamp
 // at dispatch and carries it on the context. The Store reads it from there and
 // nowhere else. Nothing a caller sends can supply or override a stamp, so
 // stamped output types and request input types stay separate structs.

@@ -1,8 +1,8 @@
 package main
 
-// palace_similarity_coverage_test.go — W-native; no quarry provenance. A NAMED SPLIT of
-// palace_similarity_backup_test.go at the decorator boundary, for CLAUDE.md's 300-line
-// bound, matching the production split (palace_similarity_coverage.go). Same header as
+// palace_similarity_coverage_test.go — Gormlin-native; nothing ported. A NAMED SPLIT of
+// palace_similarity_backup_test.go at the decorator boundary, for the 300-line
+// file limit, matching the production split (palace_similarity_coverage.go). Same header as
 // that file; the stubs are shared from it.
 //
 // It carries TRAP 2 in full: the four cohort-coverage fields come from the

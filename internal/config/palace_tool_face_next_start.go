@@ -1,13 +1,13 @@
 package config
 
-// palace_tool_face_next_start.go — ruling 70: "Enabling a face by live edit on a
+// palace_tool_face_next_start.go — the rule: "Enabling a face by live edit on a
 // boot that came up with no face is next-boot. `startToolFace`
 // (cmd/gormlin/toolface.go:161-175) stands: a boot that composed no FamilyDeps
 // has no services to serve. The Admin panel and the config authority's reply
 // must SHOW that state ('takes effect at next start') rather than silently accept
 // the edit."
 //
-// W-native; no quarry provenance. The quarry had no configuration authority for
+// Gormlin-native; nothing ported. The earlier implementation had no configuration authority for
 // its MCP face at all, so there is no reply to lift.
 //
 // Named split of internal/config/palace_tool_face.go at the receipt boundary: that
@@ -26,7 +26,7 @@ package config
 
 import "github.com/jeffpierce/gormlin/internal/seam"
 
-// PalaceToolFaceNextStartNote is the exact sentence ruling 70 requires, declared
+// PalaceToolFaceNextStartNote is the exact required sentence, declared
 // once. cmd/gormlin/toolface.go renders the same constant on the bring-up
 // receipt, so the config reply and the face receipt cannot drift into two
 // spellings of one state.
@@ -81,7 +81,7 @@ func (a *Authority) palaceToolFaceEnableIsNextStart(before, after seam.FaceConfi
 // its own effect on this boot: the ruled sentence, or empty when enabling takes
 // effect live (a face is composed) or when no composition root has reported.
 //
-// It exists because ruling 70 names TWO surfaces — "The Admin panel and the config
+// It exists because the rule names TWO surfaces — "The Admin panel and the config
 // authority's reply" — and the panel needs the answer BEFORE the operator makes the
 // edit, not on the receipt afterwards. One function answers both, so the panel
 // cannot render a different claim from the receipt that follows it.
@@ -97,7 +97,7 @@ func (a *Authority) ApplyNoteForPalaceToolFaceEnable() string {
 	return ""
 }
 
-// notePalaceToolFacesNextStart is ruling 70 for the whole list. It appends the
+// notePalaceToolFacesNextStart applies that rule to the whole list. It appends the
 // sentence ONCE to an applied receipt when the edit enables at least one face that
 // was absent or disabled before it, matched by ID. Faces the edit only keeps,
 // disables, relabels or re-addresses get no note.

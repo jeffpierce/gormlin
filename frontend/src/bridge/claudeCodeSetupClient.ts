@@ -1,5 +1,5 @@
 /**
- * Page side of contracts/catalog/claude-code-setup.v1.md.
+ * Page side of the Claude Code setup contract.
  *
  * Install takes the exact command line the screen showed as consent (the host
  * refuses any other); sign-in sends only a command identity and the host

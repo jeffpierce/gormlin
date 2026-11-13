@@ -2,8 +2,8 @@
 
 package providerhost
 
-// The macOS/Linux half of the prerequisite-executable location list in
-// contracts/catalog/credential-discovery.v1.md (2026-09-22 additive rows): each
+// The macOS/Linux half of the prerequisite-executable location list
+// (2026-09-22 additive rows): each
 // PATH entry, the usual system and Homebrew binary directories, the npm and volta
 // global prefixes, the nvm per-version bin directories, and the documented Claude
 // Code installer locations ~/.local/bin and ~/.claude/local. The list is

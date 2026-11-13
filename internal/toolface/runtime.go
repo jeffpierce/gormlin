@@ -1,6 +1,5 @@
-// W-native; no quarry provenance.
-// reference only: gormlin-app internal/mcp/server/http.go and
-// cmd/gormlin/setup_mcpserver.go @ db473fe6225d9a91db429be4e9971df576db17d7,
+// Gormlin-native; nothing ported.
+// Reference only: the earlier implementation's MCP HTTP server and its setup,
 // where bring-up bound a fixed port with no reported address, no state anyone
 // could read back, and no rebind path at all.
 //

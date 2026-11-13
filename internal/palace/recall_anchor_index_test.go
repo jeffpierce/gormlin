@@ -1,7 +1,6 @@
 package palace
 
-// Provenance: ported from gormlin-app internal/palace/anchor_index_test.go at
-// commit db473fe6225d9a91db429be4e9971df576db17d7 (2026-09-21). Same header
+// Provenance: ported from the earlier implementation (2026-09-21). Same header
 // as recall_anchor_index.go. Adaptation: incremental-vs-rebuild equivalence
 // cases are dropped along with Set/Update/Delete; the deterministic-rebuild
 // and lookup cases port using []Memory pools instead of []*Memory.

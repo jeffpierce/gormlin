@@ -2,11 +2,10 @@ package palace
 
 // projection_source.go — the Store's half of the projection seam.
 //
-// W-native file, written by the Store owner. projection.go declares the shapes
-// and contracts/catalog/palace-projection-seam.v1.md is the authoritative rule
-// set; this file is the only implementation of ProjectionSource, and the view
-// it hands out is in projection_view.go. Seam rulings 2 (DatabaseNames) and 7
-// (AcquireViews stays all-or-nothing) are implemented here.
+// Gormlin-native file, written by the Store owner. projection.go declares the shapes
+// and the rules; this file is the only implementation of ProjectionSource, and
+// the view it hands out is in projection_view.go. DatabaseNames and
+// AcquireViews (all-or-nothing) are implemented here.
 //
 // Three properties are load-bearing and each one is visible in the code below.
 // A view never shares structure with the Store: the acquisition reads the
@@ -36,10 +35,10 @@ import (
 var _ ProjectionSource = (*Store)(nil)
 
 // DatabaseNames is the catalog's vocabulary, sorted, read under the catalog
-// lock alone — ruling 2. It loads no snapshot, acquires nothing, and creates
+// lock alone. It loads no snapshot, acquires nothing, and creates
 // nothing, so a citation parser can know a name is spellable without any
-// database being read: r52 still governs what is read, which is only what a
-// caller explicitly names.
+// database being read: what is read is still only what a caller explicitly
+// names.
 func (s *Store) DatabaseNames(ctx context.Context) ([]string, error) {
 	if s == nil {
 		return nil, projectionUnavailable("The Palace projection source is unavailable.", "store_unavailable")
@@ -77,7 +76,7 @@ func (s *Store) AcquireView(ctx context.Context, database string) (View, error) 
 
 // AcquireViews acquires several databases inside one mutex hold, so every
 // member's Generation was current at the same instant. It is all-or-nothing —
-// ruling 7: one unavailable member releases the views already taken and the
+// one unavailable member releases the views already taken and the
 // whole call fails, and a consumer that wants per-role provenance calls
 // AcquireView per role instead. Names are deduplicated and sorted, so the set
 // a projection iterates is deterministic.

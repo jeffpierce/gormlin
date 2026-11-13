@@ -1,19 +1,19 @@
-// ported from gormlin-app internal/palace/authority_write_collision.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation.
 // ported 2026-09-21
-// seam adaptation: none; ports verbatim, TYPES ONLY (contradiction 2, ruling 33).
+// seam adaptation: none; ports verbatim, TYPES ONLY.
 // This owner declares the write-fork receipt vocabulary; EMITTING it on the graph
-// write path stays with contracts/catalog/palace-graph-mutation.v1.md, and v1
+// write path stays with the graph mutation path, and v1
 // only reports the fork condition through the maintenance audit
 // (maintenance_audit.go's write-fork findings), which is why nothing in this
-// file has a W writer yet. AuthorityActionWriteFork is authority_receipts.go's
+// file has a writer here yet. AuthorityActionWriteFork is authority_receipts.go's
 // constant, not redeclared here.
 // divergences: none.
-// Test not carried: authority_write_collision_test.go asserts through the quarry
+// Test not carried: authority_write_collision_test.go asserts through the earlier
 // SemanticEdgeStore.WriteWithResult, which does not port (there is no second
-// writer in W — the Store owns every byte) — not carried, covered by
+// writer here — the Store owns every byte) — not carried, covered by
 // maintenance_audit.go's write-fork finding assertions in
 // maintenance_audit_test.go, which exercise this vocabulary at value level
-// through the only v1 producer of it. Never deleted from the quarry.
+// through the only v1 producer of it. Never deleted from the earlier code.
 package palace
 
 // SemanticWriteStatus summarizes the committed outcome of a detailed

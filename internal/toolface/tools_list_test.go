@@ -1,11 +1,10 @@
-// ported from gormlin-app internal/mcp/server/tools_list_no_truncation_test.go
-// and internal/mcp/server/tools_list_schema_drop_test.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation's no-truncation and schema-drop tests.
 // ported 2026-09-21
-// seam adaptation: the real served set is W's four Palace families' own
-// ToolDefinition constructors rather than the quarry's two palace Tool
+// seam adaptation: the real served set is Gormlin's four Palace families' own
+// ToolDefinition constructors rather than the earlier two palace Tool
 // constructors, and the drop branch fires on an InputSchema that is not valid
 // JSON rather than on a Schema() that will not marshal — the same defect one
-// step earlier in W's pipeline, since W marshals a schema at registration.
+// step earlier in Gormlin's pipeline, since Gormlin marshals a schema at registration.
 // divergences: none; both files' assertions are kept, including the loud-drop
 // counter and its negative baseline.
 package toolface

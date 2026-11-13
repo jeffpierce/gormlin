@@ -2,7 +2,7 @@ package seam
 
 import "math"
 
-// ContextCompactionSettings is the operator-configurable WF-C21 F policy.
+// ContextCompactionSettings is the operator-configurable compaction policy.
 // Zero is a meaningful reserve, so absence is represented by nil in Config.
 type ContextCompactionSettings struct {
 	BlorpReserveTokens   int64   `json:"blorp_reserve_tokens"`

@@ -5,7 +5,7 @@
  * headers (third_party/cef154/include via -I third_party/cef154). libcef.dll is
  * loaded dynamically (LoadLibrary/GetProcAddress) so no import library is
  * needed; everything else goes through function pointers embedded in the CEF
- * structs themselves — ported from spikes/browser-istrusted/cef_shim_internal.h.
+ * structs themselves, as in the trusted-input spike.
  */
 
 #if defined(_WIN32) && !defined(__APPLE__)
@@ -276,7 +276,7 @@ shim_app_get_browser_process_handler(cef_app_t* self);
 
 /* cef_app_t.on_before_command_line_processing callback (shim_handlers.c):
  * appends disable-gpu switches -- see its comment for the observed GPU
- * crash-loop this works around (w5b join). */
+ * crash-loop this works around. */
 void CEF_CALLBACK shim_app_on_before_command_line_processing(
     cef_app_t* self, const cef_string_t* process_type,
     struct _cef_command_line_t* command_line);

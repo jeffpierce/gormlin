@@ -1,8 +1,8 @@
-// ported from gormlin-app internal/palace/graph_edge_class_test.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation
 // ported 2026-09-21
 // seam adaptation: none to the four ported cases; assertions unchanged.
-// divergences: R35 an additional TestEdgeClassUnclassified* set below covers
-// W's real zero value, which the quarry's closed enum had no room for.
+// divergences: an additional TestEdgeClassUnclassified* set below covers
+// the real zero value, which the earlier closed enum had no room for.
 package palace
 
 import (
@@ -123,8 +123,8 @@ func TestEdgeClassJSONRepresentation(t *testing.T) {
 	}
 }
 
-// TestEdgeClassUnclassifiedIsARealValue covers W's divergence from the
-// quarry: EdgeClassUnclassified (0) is a real, storable legacy value with
+// TestEdgeClassUnclassifiedIsARealValue covers the divergence from the
+// earlier implementation: EdgeClassUnclassified (0) is a real, storable legacy value with
 // its own canonical name, not an invalid enum member.
 func TestEdgeClassUnclassifiedIsARealValue(t *testing.T) {
 	if got := EdgeClassUnclassified.String(); got != "unclassified" {

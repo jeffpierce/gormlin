@@ -15,7 +15,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// The Ollama listing half of contracts/catalog/source-models.v1.md. One bounded
+// The Ollama listing half of source models. One bounded
 // read-only listing of /api/tags against either the host-observed loopback daemon or the fixed
 // cloud origin, with proxies and redirects disabled. No inference request, no
 // completion, no other endpoint. A bearer credential is placed on the request

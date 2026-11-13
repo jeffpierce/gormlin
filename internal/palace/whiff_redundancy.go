@@ -1,16 +1,16 @@
-// ported from gormlin-app internal/palace/whiff_redundancy.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation's whiff_redundancy.go
 // ported 2026-09-21
-// seam adaptation: the quarry's package-level `l2Norm`/`cosineSimilarity`
+// seam adaptation: the earlier implementation's package-level `l2Norm`/`cosineSimilarity`
 // become `whiffL2Norm`/`whiffCosineSimilarity` (whiff_vector_math.go — see
 // its header for why the name is prefixed). The `Embedder` interface this
 // file depends on is declared in whiff_segmentation.go, not here, since
-// that is where the quarry's own equivalent (internal/palace/engine.go)
-// declared it; this file only consumes it.
-// divergences: R47 whiff admission belongs to palace-tool-face; recall
-// consumes candidates. The quarry's `Embedder` came from `*Engine`, which
+// that is where the earlier implementation declared its own equivalent
+// (beside its Engine); this file only consumes it.
+// divergences: whiff admission belongs to palace-tool-face; recall
+// consumes candidates. The earlier `Embedder` came from `*Engine`, which
 // does not port (the seam replaces Engine with View); this file's stage
 // takes an Embedder directly with no engine binding, exactly as the
-// quarry's own constructor already allowed (`NewContextRedundancyStage`
+// the earlier constructor already allowed (`NewContextRedundancyStage`
 // never required an Engine).
 package palace
 

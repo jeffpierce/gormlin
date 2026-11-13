@@ -11,13 +11,13 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// The Claude sign-in half of contracts/catalog/source-models.v1.md. The host
+// The Claude sign-in half of source models. The host
 // resolves the credential itself from the configured sign-in file the existing
 // anthropic.vendor-oauth-observer.v1 source reads, then performs one bounded
 // read-only listing of /v1/models against Anthropic's fixed official origin. No inference, no
 // completion, no other endpoint, proxies and redirects disabled.
 //
-// Prime ruling (not a contract change): the listing call uses exactly the
+// Design choice (not a contract change): the listing call uses exactly the
 // headers and token handling the anthropic.subscription.messages runtime route
 // already uses for its requests — anthropic-version from
 // internal/provider/anthropic/client.go:74, and Authorization: Bearer plus

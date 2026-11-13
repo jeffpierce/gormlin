@@ -3,7 +3,7 @@ package config
 // palace_tool_faces_migrate.go — the migration from the retired single
 // `palace_tool_face` object to the `palace_tool_faces` list.
 //
-// Rules (docs/contracts/palace-face-access.md section 3):
+// Rules:
 //   - The legacy object becomes the ONE list entry: every field kept, its listen
 //     address kept.
 //   - Its ID is its label when the label is a valid token, otherwise "legacy".

@@ -5,13 +5,13 @@ package palace
 // promoted to an authored claim, and a legacy file rewritten by the act of
 // reading it.
 //
-// W-native; no quarry provenance. The quarry's edge-class tests assert through an
+// Gormlin-native; nothing ported. The earlier edge-class tests assert through an
 // *Engine and a MetaDB write path that do not port, and its own load-time
-// BACKFILL is not ported at all (ruling 13), so nothing is carried: not carried,
+// BACKFILL is not ported at all, so nothing is carried over:
 // covered by the value-level assertions here over the exact bytes on disk and the
 // report the adoption produced.
 //
-// Everything here runs against a fresh temporary store (ruling 51's first
+// Everything here runs against a fresh temporary store (the first
 // fixture) whose legacy `_meta.gob` this test writes itself. Nothing reads the
 // live profile.
 
@@ -25,9 +25,9 @@ import (
 	"time"
 )
 
-// legacyMetaFixture is the shape a quarry `_meta.gob` has, INCLUDING the fields W
+// legacyMetaFixture is the shape an earlier `_meta.gob` has, INCLUDING the fields Gormlin
 // must not adopt. It is declared here rather than reused from the production code
-// precisely so the test proves the decoder drops them: if W's
+// precisely so the test proves the decoder drops them: if the production
 // legacyCrosslinkSnapshot ever grew a Mailboxes field, this fixture would still
 // encode one and the assertion below would still be the only thing checking.
 type legacyMetaFixture struct {
@@ -61,8 +61,8 @@ func legacyCrossRow(id int64, relation, createdBy string, class EdgeClass, stren
 		CreatedAt: time.Date(2026, 2, 23, 1, 2, 3, 0, time.UTC), CreatedBy: createdBy}
 }
 
-// TestLegacyCrosslinkImportClassifiesOnReadAndQuarantines is the whole of ruling
-// 13 in one adoption: a stored class-3 similarity row keeps its meaning, a
+// TestLegacyCrosslinkImportClassifiesOnReadAndQuarantines is the whole of the
+// classify-on-read rule in one adoption: a stored class-3 similarity row keeps its meaning, a
 // class-0 row the shared classifier can class gets that class, a class-0 row it
 // refuses stays at class 0 and is reported with its evidence, an unknown stored
 // number stays visible with its value, and nothing about the legacy file changes.
@@ -75,7 +75,7 @@ func TestLegacyCrosslinkImportClassifiesOnReadAndQuarantines(t *testing.T) {
 			"vault": {Name: "vault", Description: "legacy vault"},
 		},
 		CrossEdges: []*CrossDBEdge{
-			// Stored class 3: the quarry's similarity number, which is W's too.
+			// Stored class 3: the earlier similarity number, which is the same here.
 			legacyCrossRow(4, RelationRelatesTo, legacyCreatorAutoLink, EdgeClassSimilarity, 0.4),
 			// Class 0 with the pre-rename autolinker tag: classifiable as similarity.
 			legacyCrossRow(7, RelationRelatesTo, legacyCreatorAutoLinkPreRename, EdgeClassUnclassified, 0.5),

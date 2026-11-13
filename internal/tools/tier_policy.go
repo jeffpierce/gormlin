@@ -28,7 +28,7 @@ type TierPolicy struct {
 	// is refused for every agent outside it, at every tier.
 	ComputerUseHolders func() []string
 	// MCPToolRead reports a remote tool whose reviewed descriptor row says read
-	// (contracts/mcp-remote-reviewed.json); such a call counts as a read action.
+	// (contracts/catalog/mcp-remote-reviewed.v1.json); such a call is a read.
 	MCPToolRead func(server, tool string) bool
 }
 

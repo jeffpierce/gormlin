@@ -57,9 +57,9 @@ func (s *PageSink) Emit(ev seam.StreamEvent) error {
 // pageStreamView renders one stream event for the page: every envelope field
 // marshals as-is, but delta is replaced with the FLAT per-event-type payload
 // the frontend contract expects (frontend/src/bridge/schemas.ts StreamDelta,
-// mirroring wire-contract.v1.md's tool event payloads: content/reasoning
+// mirroring the wire contract's tool event payloads: content/reasoning
 // deltas carry {text}; tool.started {tool_call_id,name,arguments,action,target};
-// tool.completed {tool_call_id,result,error,duration_ms}). JOIN FIX (wave-4):
+// tool.completed {tool_call_id,result,error,duration_ms}). JOIN FIX:
 // the host side posted seam.StreamEvent verbatim, whose delta is canonical
 // {blocks:[...]} — the page's parser returned null for every delta and no
 // streamed text or tool row ever rendered. Flattening is presentation for

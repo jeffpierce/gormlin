@@ -1,13 +1,10 @@
 package config
 
-// seed_authority_fields_test.go — ruling 71's regression. It protects a
-// demonstrated expensive failure: a `gormlin.json` merely NAMING
-// `palace_tool_face` failed the ENTIRE boot at stage=config-seed, which
-// docs/claude-code-palace-2f-result-2026-09-22.md's "Boot 2" reproduced and which
-// cost that round its whole witness stage (`pkg.green=false`, 0 of 10 contracts
-// witnessed).
+// seed_authority_fields_test.go — regression for a demonstrated expensive failure:
+// a `gormlin.json` merely NAMING `palace_tool_face` failed the ENTIRE boot at
+// stage=config-seed, which cost that round its whole witness stage.
 //
-// The first test is the ruling's own sentence turned into an assertion: one file
+// The first test is the rule's own sentence turned into an assertion: one file
 // naming EVERY authority field the seed accepts boots without error. It is written
 // as one file rather than one per key deliberately — the defect was that the
 // PRESENCE of an unnamed key rejected the whole file, so a per-key test would pass
@@ -32,7 +29,7 @@ import (
 // string: those two are paired by Config.validateBase's own invariant
 // (ProviderOrigin is only valid alongside a non-nil Providers), and populating
 // them is the provider ENROLLMENT path's output, not a hand-authored boot value.
-// What ruling 71 requires of them is that naming the key does not kill the boot,
+// What is required of them is that naming the key does not kill the boot,
 // which is exactly what these two values assert.
 func authorityBootFile() map[string]any {
 	window := time.Date(2026, 9, 22, 0, 0, 0, 0, time.UTC)

@@ -101,8 +101,7 @@ func runHeadless(ctx context.Context, flags cliFlags, stdout io.Writer, db *home
 		// The tool face, through the SAME startToolFace the windowed path calls
 		// (toolface.go). `--tool-face` therefore binds with no window, which is
 		// what the Claude Code hook and the headless witness need; before this
-		// call the flags parsed, validated and then bound nothing
-		// (docs/claude-code-palace-witness-r77-2026-09-21.md).
+		// call the flags parsed, validated and then bound nothing.
 		//
 		// This defer is registered AFTER closePalace's, so LIFO stops the face
 		// before the store it serves closes — the same order closePalaceOwners
@@ -149,8 +148,7 @@ func runHeadless(ctx context.Context, flags cliFlags, stdout io.Writer, db *home
 // recall/whiff wiring the windowed path owns (window_normal.go), because the
 // diagnostic and hook consumers of recall are not window-scoped: the tool face
 // serves the Claude Code hook with no window at all, and until this call existed
-// `--no-window` had no palace.Store to serve it from
-// (docs/claude-code-palace-witness-r77-2026-09-21.md records that gap).
+// `--no-window` had no palace.Store to serve it from.
 //
 // It is deliberately the same three steps window_normal.go takes, in the same
 // order — Open, ConfigureEmbedding, SetEmbeddingConfigReader — so a later live

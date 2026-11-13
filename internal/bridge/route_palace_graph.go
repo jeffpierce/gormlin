@@ -60,9 +60,8 @@ func (r *Router) routePalaceGraph(env Envelope, deps Deps, log *slog.Logger) {
 	// This boundary's OWN two refusals classify themselves, mirroring
 	// route_palace_crosslink.go:191-203. replyError derives cause_type from the code
 	// alone, and ERR-ROUTE-UNAVAILABLE covers many refusals at this layer
-	// (refusal_cause_map.go:12-17), so it reached the page unclassified — the gap
-	// docs/claude-code-palace-2f-result-2026-09-22.md records against these two
-	// lines. Neither refusal has a host error to read: a nil dependency is this
+	// (refusal_cause_map.go:12-17), so it reached the page unclassified.
+	// Neither refusal has a host error to read: a nil dependency is this
 	// composition's state and a decode failure is this decoder's own verdict, so the
 	// route is the producer and says which one it is.
 	if deps.PalaceGraph == nil || deps.Lanes == nil {

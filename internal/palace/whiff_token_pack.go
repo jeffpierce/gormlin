@@ -1,7 +1,7 @@
-// ported from gormlin-app internal/palace/whiff_token_pack.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation's whiff_token_pack.go
 // ported 2026-09-21
 // seam adaptation: none; pure over an already-ranked WhiffCandidate stream.
-// divergences: R47 whiff admission belongs to palace-tool-face; recall
+// divergences: whiff admission belongs to palace-tool-face; recall
 // consumes candidates.
 package palace
 
@@ -94,8 +94,8 @@ func PackWhiffPayload(candidates []WhiffCandidate) WhiffPayload {
 				Snippet:    whiffBodySnippet(candidate.Body),
 				Score:      candidate.Score,
 				AdmittedBy: decision.Reason,
-				// Retrieval provenance travels to the rendered hit unchanged
-				// (R57): the arm recall's gate accepted by and that arm's own
+				// Retrieval provenance travels to the rendered hit unchanged:
+				// the arm recall's gate accepted by and that arm's own
 				// match list. An empty Arm here means the candidate carried no
 				// per-arm evidence, which is the one unknown the face may render.
 				Arm:           candidate.Arm,

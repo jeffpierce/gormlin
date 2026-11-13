@@ -91,7 +91,7 @@
 }
 @media (forced-colors: active) { .browser-chrome__icon-button, .browser-chrome__send, .browser-chrome__new-tab, .browser-chrome__mode, .browser-chrome__menu summary, .browser-chrome__menu-panel button { border: 1px solid CanvasText; } }
 
-/* C2 computed typing/resting values; focus still uses the shared two-ring recipe. */
+/* Computed typing/resting values; focus still uses the shared two-ring recipe. */
 .browser-chrome__chatbar[data-editing='true'] { border-color: oklch(.52 .16 275); box-shadow: 0 0 0 4px oklch(.52 .16 275 / .18); }
 .browser-chrome__chatbar[data-editing='true'] .browser-chrome__mode { background: oklch(.36 .16 275); color: oklch(.98 .01 275); }
 .browser-chrome__chatbar[data-editing='true'] input { color: oklch(.97 .01 260); }

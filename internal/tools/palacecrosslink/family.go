@@ -2,10 +2,10 @@
 // one tool family: the two read actions (query, follow) and the two write actions
 // (link, unlink).
 //
-// W-native; no quarry provenance. Reference only: the quarry's MCP server exposed
+// Gormlin-native; nothing ported. The earlier implementation's MCP server exposed
 // no cross-database tool at all, so nothing here is a port.
 //
-// contracts/catalog/palace-crosslink.v1.md "Query, follow and face" is the
+// The crosslink contract is the
 // authority: "Tool palace_crosslink has actions query, follow, link and unlink.
 // … Strict decoding rejects unknown and trailing fields, and mutation requests
 // omit query fields. Tool output is bounded typed data with
@@ -13,7 +13,7 @@
 // index. Required service composition is direct at compile time; no alternate
 // store writer and no SQLite graph mirror."
 //
-// Prime's phase-2c ruling 58 puts a family leaf under internal/tools/<family>/
+// A family leaf lives under internal/tools/<family>/
 // with that family's contract owner, which is why this package exists here and
 // why nothing in internal/tools' core (policy.go, registry.go) or the
 // standingagent package is touched by it.

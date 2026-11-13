@@ -1,6 +1,5 @@
-// W-native; no quarry provenance. New tests for LiftStoredEdge, the type
-// seam's identity bridge (contracts/catalog/palace-crosslink.v1.md "Type
-// seam").
+// Gormlin-native; nothing ported. New tests for LiftStoredEdge, the type
+// seam's identity bridge.
 package palace
 
 import (
@@ -41,7 +40,7 @@ func TestLiftStoredEdgeOrdinaryRow(t *testing.T) {
 	}
 }
 
-// TestLiftStoredEdgeClampsStrengthAboveOne pins ruling 22: a stored strength
+// TestLiftStoredEdgeClampsStrengthAboveOne pins the clamp: a stored strength
 // above 1 lifts as confidence 1 with the exact stored value preserved,
 // never refused.
 func TestLiftStoredEdgeClampsStrengthAboveOne(t *testing.T) {

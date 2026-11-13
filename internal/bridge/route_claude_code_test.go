@@ -1,6 +1,6 @@
 package bridge
 
-// The consent gate of contracts/catalog/claude-code-setup.v1.md, checked at the
+// The Claude Code setup consent gate, checked at the
 // boundary it has to hold at. Installing software on someone's machine is the one
 // command in this product that runs a package manager, so "the page showed the user
 // exactly this line" is a REQUEST FIELD the host verifies, not a UI convention we

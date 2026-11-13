@@ -1,22 +1,21 @@
-// ported from gormlin-app internal/mcp/server/http.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation's MCP server HTTP transport.
 // ported 2026-09-21
-// seam adaptation: the served set is W's tools-contract *tools.Registry and
-// the gate is W's tools.Policy, so the quarry's Tool map, dynamic tool source
+// seam adaptation: the served set is Gormlin's tools-contract *tools.Registry and
+// the gate is Gormlin's tools.Policy, so the earlier implementation's Tool map, dynamic tool source
 // and permissions.PermissionManager are gone from Options; the hook endpoint
 // is mounted as a plain http.Handler (internal/toolface/hook.go's
 // *HookHandler) instead of a *Server method, so this transport never imports
 // internal/palace.
-// The file is split for the 300-line bound along the quarry file's own
+// The file is split for the 300-line bound along the original file's own
 // internal boundaries: the transport here, the listener lifecycle in
-// listener_bind.go (same header), and one face's construction in the W-native
+// listener_bind.go (same header), and one face's construction in the Gormlin-native
 // face_server.go.
-// divergences: R2 (the project lead's Palace ruling 2) the quarry's bearer check is NOT
+// divergences: the earlier implementation's bearer check is NOT
 // ported: v1 has no caller authentication, the origin allowlist is a
 // DNS-rebinding defence and nothing else, and the per-face token is later
 // hardening whose shape is reserved by keeping this one pre-routing gate point
-// (see gateRequest) rather than by shipping an unused field. Dropped quarry
-// symbols: bearerAllowed/writeUnauthorized (bearer_auth.go, reference only,
-// not ported).
+// (see gateRequest) rather than by shipping an unused field. Dropped
+// symbols: bearerAllowed/writeUnauthorized (reference only, not ported).
 package toolface
 
 import (
@@ -44,7 +43,7 @@ func (s *Server) HTTPHandler() http.Handler {
 				return
 			}
 			// The hook never serves on a face where any database can resolve to
-			// none (palace-face-access.md section 3). Checked per request against
+			// none. Checked per request against
 			// the ACTIVE table, so an access-only edit that adds a none database
 			// closes the hook at once, with no rebind.
 			if snap := s.access.Load(); snap.access.HasNone() {
@@ -114,7 +113,7 @@ func (s *Server) handlePost(w http.ResponseWriter, r *http.Request) {
 }
 
 // writeJSON is this package's one outbound serialization step.
-// SetEscapeHTML(false) is deliberate and carried from the quarry: the default
+// SetEscapeHTML(false) is deliberate and carried from the earlier implementation: the default
 // escapeHTML=true rewrites '<', '>' and '&' into six-byte escapes in every
 // string field, which is transparent to a conforming parser but pointlessly
 // mangles readable tool output, and this content is never embedded in

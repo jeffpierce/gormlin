@@ -1,8 +1,7 @@
-// W-native; no quarry provenance.
+// Gormlin-native; nothing ported.
 //
 // access.go builds the access request for a decoded palace_maintenance action
-// and asks the face gate before any service method runs
-// (docs/contracts/palace-face-access.md section 4). Class table: audit is a
+// and asks the face gate before any service method runs. Class table: audit is a
 // read. A repair is a read (a preview, which "writes nothing and leaves no
 // artifact", internal/palace/maintenance_repair.go) unless the call would
 // apply: dry_run false AND confirm true, which is the necessary condition for

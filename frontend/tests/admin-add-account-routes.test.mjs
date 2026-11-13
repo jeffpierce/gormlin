@@ -1,7 +1,7 @@
 /*
  * Admin add account, route -> control, through the form.
  *
- * The project lead rejected r82's onboarding for asking people to read a source table instead
+ * The project lead rejected an earlier onboarding build for asking people to read a source table instead
  * of answering a question, and Admin's add-account form had the same shape plus a
  * payer defect: its paste fallback cast the DISCOVERY provider straight into an
  * api-key provider, so "Claude" with nothing discoverable offered a field that

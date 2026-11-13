@@ -1,7 +1,7 @@
-// W-native; no quarry provenance.
+// Gormlin-native; nothing ported.
 //
 // access_aware.go is the ONE place that names the families allowed to mount on a
-// face (docs/contracts/palace-face-access.md section 4, "Fail closed"). A family
+// face (fail closed). A family
 // is on this list only when its handler builds a seam.PalaceAccessRequest from
 // the decoded call and asks seam.AuthorizePalace before it calls any service
 // method. A family that is not listed is refused at mount with a named cause in

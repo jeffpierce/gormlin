@@ -1,6 +1,6 @@
 package main
 
-// browserwiring.go -- wave-5b join: composition of the browser capability.
+// browserwiring.go -- composition of the browser capability.
 // Uses the Browser view attached by the CEF-owned shell, the browser tool
 // family's registration, the ONE consumer of cef.Host.Events() and its
 // fan-out, gormlin.browser.state.v1 posting, and the stage-rect handler.

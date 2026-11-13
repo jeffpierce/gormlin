@@ -94,7 +94,7 @@ export function Titlebar({ firstRun = false }: { readonly firstRun?: boolean }) 
       onDoubleClick={handleDragDoubleClick}
     >
       <div className="titlebar__brand">
-        {/* Geometry sourced from design/reference/gormlin-ui-redesign-2026-08-28/assets/raccoon.svg. */}
+        {/* The raccoon mark. */}
         <img className="titlebar__mark" src={raccoon} alt="" />
         <span className="titlebar__wordmark">Gormlin</span>
         {firstRun && <span className="titlebar__firstRun">· first run</span>}

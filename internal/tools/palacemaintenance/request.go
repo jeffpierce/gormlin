@@ -1,9 +1,9 @@
 package palacemaintenance
 
 // request.go — strict decoding and the per-action field partition. Same header as family.go; a named split at a function boundary
-// for CLAUDE.md's 300-line bound.
+// for the 300-line file limit.
 //
-// W-native; no quarry provenance.
+// Gormlin-native; nothing ported.
 //
 // ★ THE REPAIR'S OWN ACTION IS SPELLED `repair_action` ON THE WIRE.
 // The contract's repair request field is named `action`

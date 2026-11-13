@@ -47,15 +47,14 @@ func (e *ModelSelectionError) Error() string {
 //
 //  1. operatorOverride — the binding's config-file value (empty string means
 //     unset). This is the SAME field first-boot/onboarding will write later
-//     (project lead, operator ruling 2026-09-16 16:20: "default models should be
+//     (project lead, 2026-09-16: "default models should be
 //     chosen during first-boot/onboarding"); until onboarding exists, an
 //     operator may set it by hand in the gormlin config file. See
-//     configKeyFor for the exact key per binding, registered in
-//     contracts/catalog/config-field-catalog.v1.json.
+//     configKeyFor for the exact key per binding.
 //  2. the catalog's operator-selected vendor_model_id — whatever
 //     catalog.FirstBinding()/catalog.FastFollowBinding() already return from
 //     contracts/catalog/provider-model-binding-catalog.v1.json. As of commit
-//     6bc0e06 both Q06 bindings carry an explicit, non-null value here
+//     6bc0e06 both bindings carry an explicit, non-null value here
 //     (claude-sonnet-5, gpt-5.6-luna), so this layer is normally sufficient
 //     on its own.
 //  3. neither is set: a typed *ModelSelectionError naming the binding and its
@@ -83,9 +82,8 @@ func ResolveModel(binding catalog.SelectionOrder, operatorOverride string) (Reso
 }
 
 // configKeyFor returns the gormlin config file key that carries the operator
-// override for binding. Registered as FLD-MODEL-OVERRIDE-FIRST and
-// FLD-MODEL-OVERRIDE-FASTFOLLOW in
-// contracts/catalog/config-field-catalog.v1.json.
+// override for binding (field ids FLD-MODEL-OVERRIDE-FIRST and
+// FLD-MODEL-OVERRIDE-FASTFOLLOW).
 func configKeyFor(binding catalog.SelectionOrder) (string, error) {
 	switch binding {
 	case catalog.SelectionFirst:

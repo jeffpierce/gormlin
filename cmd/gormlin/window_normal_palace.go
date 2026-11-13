@@ -1,7 +1,7 @@
 package main
 
-// window_normal_palace.go — W-native; no quarry provenance. A NAMED SPLIT of
-// window_normal.go at the Palace boundary, for CLAUDE.md's 300-line bound:
+// window_normal_palace.go — Gormlin-native; nothing ported. A NAMED SPLIT of
+// window_normal.go at the Palace boundary, for the 300-line file limit:
 // composeNormal stood at 299 lines with six Palace composition lines and six Palace
 // lines inside its bridge.Deps literal, and the similarity and backup wiring this
 // step adds would have carried it past the bound. Nothing moved out of it but those
@@ -18,7 +18,7 @@ package main
 // because something earlier produces what it needs:
 //
 //  1. composePalaceSurfaces first, because it builds recall's AuthorityProjection
-//     and steps 2 and 3 must share that ONE instance (ruling 33: two projections
+//     and steps 2 and 3 must share that ONE instance (two projections
 //     over one graph is the disagreement single ownership exists to prevent).
 //  2. composePalaceMaintenance, because its index-coverage projection is what
 //     palace_index's `coverage` action and step 3's cohort-coverage fields both read.

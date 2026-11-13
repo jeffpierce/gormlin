@@ -1,12 +1,12 @@
 package main
 
 // toolface_composition.go — how a boot path's Palace surfaces become one face's
-// family set. W-native; no quarry provenance, and carrying toolface.go's header by
+// family set. Gormlin-native; nothing ported, and carrying toolface.go's header by
 // reference: that file says what the face IS and how its selection is read, and
 // this file is the two functions that fill it.
 //
-// NAMED SPLIT of toolface.go at the composition boundary, for CLAUDE.md's 300-line
-// bound. The citations/bootstrap wiring step took that file to 311 lines, and this
+// NAMED SPLIT of toolface.go at the composition boundary, for the 300-line
+// file limit. The citations/bootstrap wiring step took that file to 311 lines, and this
 // is the seam that splits cleanly: toolface.go keeps the faceComposition struct
 // (the contract: what a face needs and why each member may be zero), the bring-up
 // in startToolFace, and the lifetime helpers; this file keeps the two translations
@@ -66,7 +66,7 @@ func (c faceComposition) familyDeps() toolface.FamilyDeps {
 	// without a second nil-pointer dance. The graph context service is the same
 	// shape: already an interface, nil when no store was opened, and a nil one
 	// degrades palace_graph's `context` and `expand` actions only — the family still
-	// mounts on query, link and unlink (ruling 23; internal/toolface/families.go).
+	// mounts on query, link and unlink (internal/toolface/families.go).
 	deps.CrosslinkQuery = c.surfaces.crosslink
 	deps.CrosslinkMutation = c.surfaces.crosslinkOut
 	deps.GraphContext = c.surfaces.graphContext

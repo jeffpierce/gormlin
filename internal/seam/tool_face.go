@@ -1,20 +1,18 @@
-// W-native; no quarry provenance. reference only: the quarry's
-// internal/mcp/server/server.go Options carried the same settings as
+// Gormlin-native; nothing ported. reference only: the earlier implementation's
+// server Options carried the same settings as
 // bring-up arguments with no configuration authority behind them.
 //
 // tool_face.go is the canonical definition of the Palace tool face's
 // configuration and of the state every consumer reads back
-// (palace-tool-face.v1.md; port manifest section 9 row "none (written fresh
-// in W, no provenance header) -> internal/seam/tool_face.go"). It holds the
+// (written fresh here, nothing ported). It holds the
 // config shape, the face identity rule, listen-address validation and the
 // observable face state. It holds no transport: internal/toolface owns that,
 // and nothing here imports it.
 //
-// The hook request and response shapes the manifest also lists for this file
-// live in internal/toolface/hook_payload.go, written there by the hook leaf
+// The hook request and response shapes live in internal/toolface/hook_payload.go, written there by the hook leaf
 // before this file existed. They are wire-local to the hook endpoint and have
 // exactly one reader, so they are referenced rather than copied here: one
-// authoritative definition, per CLAUDE.md.
+// authoritative definition.
 package seam
 
 import (
@@ -25,18 +23,18 @@ import (
 
 // DefaultFaceListen is the configured default: loopback, ephemeral port. Port
 // 0 is usable because the face binds its own listener and reports the address
-// it actually got (palace-tool-face.v1.md).
+// it actually got.
 const DefaultFaceListen = "127.0.0.1:0"
 
 // DefaultFaceLabel is the default operator-supplied label, matching the
-// `palace.tool_face` config shape ruled by prime on 2026-09-21 21:40:
+// `palace.tool_face` config shape, set on 2026-09-21:
 // `{enabled: false, label: "local", listen: "127.0.0.1:0", families: [],
 // hook_enabled: false}`.
 const DefaultFaceLabel = "local"
 
 // FaceOriginKind is the tools.Origin Kind every dispatch from a face carries.
 // The Kind and its Policy are implemented by the tools owner in
-// internal/tools/policy.go (ruling 26, and ruling 50: that package is touched
+// internal/tools/policy.go (that package is touched
 // by that owner alone); this constant is the one spelling both sides agree on.
 const FaceOriginKind = "tool-face"
 
@@ -46,8 +44,7 @@ const FaceOriginKind = "tool-face"
 // and the hook is a separate capability, so HookEnabled with an empty
 // Families is a valid face that serves the hook and no tool.
 //
-// ID and Access arrived with the faces list (docs/contracts/
-// palace-face-access.md section 3). ID is the stable identity, separate from
+// ID and Access arrived with the faces list. ID is the stable identity, separate from
 // Label and Listen, and is what the writer stamp's face principal names.
 // Access is the face's database table; the zero value means default read.
 type FaceConfig struct {
@@ -71,7 +68,7 @@ type FaceConfig struct {
 // defaulting to its configured listen address. It is presented as
 // tools.Origin{Kind: FaceOriginKind, ID: Identity()} on every dispatch.
 //
-// A shared constant identity is refused: the quarry's every-face-one-
+// A shared constant identity is refused: the earlier implementation's every-face-one-
 // pseudo-agent defect made a per-agent grant written for one port apply to
 // all of them, and one face's cached allow verdict become every face's
 // permanently. No caller-supplied identity is ever accepted here.

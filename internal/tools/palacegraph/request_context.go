@@ -1,10 +1,10 @@
 package palacegraph
 
 // request_context.go — strict decoding and the per-action field partition for the
-// two read-only actions ruling 23 adds to palace_graph. Same header as family.go;
-// split at a function boundary for CLAUDE.md's 300-line bound.
+// two read-only actions palace_graph adds. Same header as family.go;
+// split at a function boundary for the 300-line file limit.
 //
-// W-native; no quarry provenance.
+// Gormlin-native; nothing ported.
 //
 // Two rules are enforced here and nothing else is:
 //
@@ -17,8 +17,7 @@ package palacegraph
 //     does nothing is an unobserved state.
 //   - Nothing semantic. The database name, the seed set, depth, mode, intent and
 //     the two required caps have exactly one authority —
-//     internal/palace/graph_context_wire.go, under
-//     contracts/catalog/palace-crosslink.v1.md — and its typed cause is what a
+//     internal/palace/graph_context_wire.go — and its typed cause is what a
 //     caller gets. Restating any of those rules here would create a second
 //     definition that can drift, and a refusal whose cause is this leaf's guess
 //     rather than the stage's fact.

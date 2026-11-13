@@ -1,20 +1,19 @@
 package config
 
-// seed_authority_fields.go — ruling 71: "**A boot file naming a real field never
+// seed_authority_fields.go — the rule: "**A boot file naming a real field never
 // fails the boot.** `internal/config/seed.go` gains `palace_tool_face` (and every
 // other field the authority already owns and the seed lacks; audit the list)."
 //
-// W-native; no quarry provenance. The quarry had one TOON config struct with no
+// Gormlin-native; nothing ported. The earlier implementation had one TOON config struct with no
 // separate bootstrap layer, so there is no "seed accepts a subset of the
 // authority" shape to lift.
 //
 // Named split of internal/config/seed.go at the authority-field boundary, for
-// CLAUDE.md's 300-line bound. seed.go keeps the decode table and the layering;
+// the 300-line file limit. seed.go keeps the decode table and the layering;
 // this file holds the audit that decides what belongs in that table, the file
 // schema for the keys it was missing, and their apply.
 //
-// THE DEFECT THIS CLOSES, exactly as the package agent reproduced it
-// (docs/claude-code-palace-2f-result-2026-09-22.md, "Boot 2"): a `gormlin.json`
+// THE DEFECT THIS CLOSES, exactly as it was reproduced on 2026-09-22: a `gormlin.json`
 // merely NAMING `palace_tool_face` failed the ENTIRE boot with
 // `stage=config-seed`, `error="palace_tool_face: unknown field"`, because
 // seed.go's UnmarshalJSON default branch returns a FieldError for any key it does
@@ -38,13 +37,12 @@ package config
 // Authority-owned value fields the seed LACKED, added here, one line each on why
 // the authority owns it:
 //
-//   - `palace_tool_faces` — Config.PalaceToolFaces, the face list (contract section
-//     3). Ruling 71 named the face; the list replaced the single object.
+//   - `palace_tool_faces` — Config.PalaceToolFaces, the face list.
+//     The list replaced the single face object.
 //   - `palace_tool_face` — the RETIRED single object. Read only to migrate it into
 //     the list when the file names no list (palace_tool_faces_migrate.go).
-//   - `palace_similarity` — Config.PalaceSimilarity. Ruling 38.
-//   - `palace_profiles` — Config.PalaceProfiles. Ruling 24 and the prime's phase-2a
-//     shape.
+//   - `palace_similarity` — Config.PalaceSimilarity.
+//   - `palace_profiles` — Config.PalaceProfiles.
 //   - `request_limits` — Config.RequestLimits.
 //   - `time_limits` — Config.TimeLimits.
 //   - `money_limits` — Config.MoneyLimits.

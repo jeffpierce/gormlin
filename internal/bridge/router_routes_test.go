@@ -1,6 +1,6 @@
 package bridge
 
-// router_routes_test.go — W-native; no quarry provenance. The regression guard for
+// router_routes_test.go — Gormlin-native; nothing ported. The regression guard for
 // the router.go -> router_routes.go split: a mechanical move of ~50 dispatch cases
 // is exactly the change that loses one silently, and a lost case does not fail to
 // compile — it turns a working surface into an unknown-schema refusal at runtime.

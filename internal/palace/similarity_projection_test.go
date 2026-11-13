@@ -1,17 +1,16 @@
 package palace
 
 // similarity_projection_test.go — targeted regression support for the
-// similarity leaf's W-native Rebuild/Stamp/Footprint/Discard and the
+// similarity leaf's Gormlin-native Rebuild/Stamp/Footprint/Discard and the
 // SimilarityService freshness handling, against a real Store fixture (the
 // pattern in projection_seam_test.go: Open a temporary store, mutate memories
-// through it, AcquireView). It is not the witness (palace-similarity.v1.md,
-// "Witness"); that runs against the real operator surface with a live
+// through it, AcquireView). It is not the witness; that runs against the real operator surface with a live
 // embedder. Vectors are written directly onto the snapshot the same way
 // semantic_embed.go's EmbedMemory persists one (cloneSnapshot, detached,
 // saveSnapshotLocked), so these cases exercise the real disk-backed View
 // without a live Ollama endpoint — a SimilarityCohortReader is injected with
 // the exact cohort those vectors were stamped under, standing in for the
-// pinned embedding profile capture (palace-similarity.v1.md, "Identity").
+// pinned embedding profile capture.
 
 import (
 	"context"
@@ -81,7 +80,7 @@ func similarityTestSetVector(t *testing.T, store *Store, database string, id int
 }
 
 // similarityTestNormalize returns a 2-D unit vector whose cosine similarity
-// to (1,0) is exactly sim, mirroring the quarry contract gate's helper.
+// to (1,0) is exactly sim, mirroring the earlier contract gate's helper.
 func similarityTestNormalizeVec(sim float64) []float32 {
 	return []float32{float32(sim), float32(math.Sqrt(1 - sim*sim))}
 }

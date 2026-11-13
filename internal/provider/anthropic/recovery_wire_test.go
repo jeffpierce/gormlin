@@ -22,7 +22,7 @@ func (betaCredential) Apply(r *http.Request) error {
 // boundBody is the vendor's first-attempt message in its full envelope: with
 // the beta-header sentence, a trailing sentence naming the first changed
 // message and the request id it is over 512 bytes, so a classifier that only
-// parses a 512-byte prefix misses it (model-migration.md, preserved thinking).
+// parses a 512-byte prefix misses it (preserved thinking).
 const boundBody = `{"type":"error","error":{"type":"invalid_request_error","message":"messages.13.content.0: Invalid ` +
 	"`signature` in `thinking` block. The block is bound to a different conversation. Remove the block, or set " +
 	"`thinking.block_binding.prefix_mismatch_behavior` to \\\"drop_block\\\". That setting requires the " +

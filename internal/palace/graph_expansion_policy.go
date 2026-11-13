@@ -1,10 +1,10 @@
-// ported from gormlin-app internal/palace/graph_expansion_policy.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation
 // ported 2026-09-21
 // seam adaptation: none; ports verbatim, header only. AuthorityIntent and
 // DefaultAuthorityIntent are imported from the authority-maintenance owner
-// (authority_intent.go, ruling R33) and not redeclared; walkMaxHops comes from
+// (authority_intent.go) and not redeclared; walkMaxHops comes from
 // graph_path_walk.go, which ports with this same crosslink owner. The registry
-// read is LookupRelationType against the frozen relation table (R20, R40), so
+// read is LookupRelationType against the frozen relation table, so
 // an unlisted or newly added relation still cannot become walkable by default.
 // divergences: none.
 package palace

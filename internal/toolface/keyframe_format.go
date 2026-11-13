@@ -1,17 +1,17 @@
-// ported from gormlin-app internal/mcp/server/keyframe.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation's MCP server keyframe code.
 // ported 2026-09-21
 // seam adaptation: split from keyframe_parse_claude.go/keyframe_parse_codex.go
 // for the 300-line bound; this part carries the rendering helpers.
-// divergences: the quarry's `keyframeBuild = version.Short` read the running
+// divergences: the earlier implementation's `keyframeBuild = version.Short` read the running
 // binary's git-describe stamp from an internal/version package. No such
 // package exists yet anywhere in this worktree (confirmed: no `package
 // version` and no `func Short` under internal/ or cmd/), so this is a
 // genuine missing dependency, not a type-seam choice. keyframeBuild here
 // defaults to a function returning "", which FormatKeyframe already treats
-// as "no build stamp available" (the quarry's own zero-value path, since
+// as "no build stamp available" (its own zero-value path, since
 // version.Short could itself return ""). A future internal/version package
 // (or an ldflags-injected build var) should reassign keyframeBuild the same
-// way the quarry wired version.Short; flagged as a request.
+// way the earlier implementation wired version.Short; flagged as a request.
 package toolface
 
 import (

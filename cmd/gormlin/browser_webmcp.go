@@ -82,7 +82,7 @@ func (b *browserWiring) admitWebMCPInteraction(handle cef.Handle, action string,
 		": a page on this tab is waiting for the operator in the Browser; try again after they answer it")
 }
 
-// webmcpPagePort is the J1 adapter: the service speaks int32 handles, cef its
+// webmcpPagePort is the adapter: the service speaks int32 handles, cef its
 // own Handle type.
 type webmcpPagePort struct{ host *cef.Host }
 

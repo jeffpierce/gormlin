@@ -14,7 +14,7 @@
  *  - mocked: the host and React state. useAddAccount owns effects and a live host,
  *    which this runner has no DOM for, so the controller it returns is built here
  *    from the same pure pieces the hook feeds the form. The hook's own wiring of
- *    those pieces is what the r83 click-through witnesses.
+ *    those pieces is what a live click-through witnesses.
  */
 import { renderToStaticMarkup } from 'react-dom/server';
 import { ProviderAddAccountForm } from '../../src/admin/ProviderAddAccountForm';

@@ -1,6 +1,6 @@
-// W-native; no quarry provenance. Split from
-// graph_expansion_walk_contracts_test.go at a function boundary for CLAUDE.md's
-// 300-line bound; that file's header carries the manifest row-294 not-carried
+// Gormlin-native; nothing ported. Split from
+// graph_expansion_walk_contracts_test.go at a function boundary for the
+// 300-line file limit; that file's header carries the not-carried
 // note that governs both halves. This half holds the cap/no-scoring assertions
 // and the graph-context wire assertions.
 package palace
@@ -12,8 +12,8 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// TestGraph_HighDegreeHubGetsNoQueryIndependentBoost is the quarry test of the
-// same name at W's layer. The walk does no scoring and no relevance judgment, so
+// TestGraph_HighDegreeHubGetsNoQueryIndependentBoost is the earlier test of the
+// same name at this layer. The walk does no scoring and no relevance judgment, so
 // connectivity buys a hub nothing: it is admitted or not by relation policy
 // alone, its neighbors are ordered by the canonical node string rather than by
 // degree, and every cap it hits records its candidate and taken counts — with a

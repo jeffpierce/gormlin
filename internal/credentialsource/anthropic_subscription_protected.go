@@ -20,8 +20,7 @@ import (
 //
 // This observer is a ready-to-select source kind. Which route/no-name request
 // resolves to it is a route-resolution decision owned by enrollment_route.go,
-// not by this file: contracts/catalog/provider-native-enrollment.v1.md's
-// subscription route already has an established default (the native Claude CLI
+// not by this file: the subscription route already has an established default (the native Claude CLI
 // credential file, read with no environment name) that this file must not
 // silently reinterpret.
 const AnthropicSubscriptionProtectedTokenSource = "anthropic.subscription-protected-token.v1"

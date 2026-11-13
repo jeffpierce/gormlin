@@ -11,8 +11,7 @@ package main
 //     authority that can resolve it, holding it if the authority is not composed
 //     yet. A held activation is delivered, not dropped.
 //
-// contracts/catalog/single-instance.v1.md and the activation-lifecycle section
-// of contracts/catalog/alerts-ceilings.v1.md are the contracts.
+// The single-instance and alerts activation-lifecycle rules are the contracts.
 
 import (
 	"context"

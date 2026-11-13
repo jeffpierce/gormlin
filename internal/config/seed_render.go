@@ -3,14 +3,14 @@ package config
 // seed_render.go — the BOOT RECEIPT: one line per effective configuration field,
 // naming its value and the layer that supplied it.
 //
-// W-native; no quarry provenance. The quarry logged no per-field configuration
-// receipt at all, which is the gap CLAUDE.md's "Debug logging must be extensive
+// Gormlin-native; nothing ported. The earlier implementation logged no per-field configuration
+// receipt at all, which is the gap the rule that "debug logging must be extensive
 // enough that needing to read code to diagnose an ordinary issue is a smell"
 // closes here: an operator asking "why is this value what it is" reads the layer
 // off this receipt instead of reconstructing Seed's precedence from source.
 //
 // Named split of internal/config/seed.go at the rendering boundary, for
-// CLAUDE.md's 300-line bound. The three palace.* renderers this file calls live in
+// the 300-line file limit. The three palace.* renderers this file calls live in
 // seed_authority_fields_render.go beside the audit that added those rows.
 //
 // Nothing secret is rendered. Every field below is a path, a mode word, a number
@@ -59,7 +59,7 @@ func renderedSources(cfg Config, from map[string]string) []Source {
 		{field: "MemoryEmbeddingKeepAlive", value: cfg.MemoryEmbeddingKeepAlive},
 		{field: "MemoryEmbeddingTimeout", value: fmt.Sprintf("%d", cfg.MemoryEmbeddingTimeout)},
 		{field: "Bindings", value: fmt.Sprintf("%v", cfg.Bindings)},
-		// The three palace.* fields ruling 71 added to this layer report their
+		// The three palace.* fields added to this layer report their
 		// effective value beside the layer that supplied it, exactly as every row
 		// above does. None carries a secret: the face's rendered value is its
 		// enabled flag, label, configured listen address and family names (the

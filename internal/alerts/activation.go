@@ -13,7 +13,7 @@ const (
 	// ToastActivationScheme is the protocol this host registers under HKCU and
 	// the scheme a delivered notification activates. It replaces the earlier
 	// placeholder `gormlin-alert:` prefix, which no receiver could ever accept
-	// because nothing registered it (alerts-ceilings.v1.md, activation lifecycle).
+	// because nothing registered it.
 	ToastActivationScheme = "gormlin"
 	// ToastActivationAuthority routes an activation to the Alerts surface. A
 	// future operational route uses its own authority word rather than
@@ -30,7 +30,7 @@ const ActivationPrefix = ToastActivationScheme + "://" + ToastActivationAuthorit
 //
 // HoldGenerationSet distinguishes "the notification named generation 0" from
 // "the notification named no generation at all", because substituting a
-// generation is exactly what alerts-ceilings.v1.md forbids.
+// generation is forbidden.
 type Activation struct {
 	EventID           string
 	EventKind         seam.AlertEventKind
@@ -51,8 +51,8 @@ type Activation struct {
 // ToastLaunchArgument is the activation identity carried by a delivered toast:
 // a `gormlin://alert/open?` URI whose query is the exact event identity.
 //
-// alerts-ceilings.v1.md requires that opening an event select the exact hold
-// generation, and that a settled or replaced hold never be silently
+// Opening an event must select the exact hold
+// generation, and a settled or replaced hold never be silently
 // substituted. So the query names the event, its kind, and - for an operator
 // hold - the hold id together with the generation the creation event carried.
 // Run, task and attempt coordinates are included when the event has them.

@@ -2,15 +2,13 @@ package palace
 
 // bootstrap_scope_test.go — routing tests for scoped Palace bootstrap.
 //
-// PROVENANCE: adapted from
-// internal/agent/tools/palace/palace_bootstrap_scope_test.go at gormlin-app
-// commit db473fe6225d9a91db429be4e9971df576db17d7, 2026-09-21, minus every
-// legacyScope case (palace-port-manifest.v1.md, palace-scoped-bootstrap.v1.md
-// section, row 2):
+// PROVENANCE: adapted from the earlier implementation's
+// palace_bootstrap_scope_test.go, 2026-09-21, minus every
+// legacyScope case:
 //
 //   - TestBootstrapTool_ScopedCallReadsProjectHandoffNotPersonal used a legacy
 //     (no scope, no profile) call to arm its positive control. Legacy mode
-//     does not exist in W (r52), so
+//     does not exist here, so
 //     TestBootstrap_ScopedHandoffNeverLeaksAnotherProjectsHandoff below arms
 //     with two independent single-role scope calls instead, preserving the
 //     same "prove both handoffs exist, are distinguishable and are reachable
@@ -18,31 +16,30 @@ package palace
 //   - TestBootstrapTool_LegacyModeStillDerivesSideDatabases tested legacy mode
 //     exclusively and does not port.
 //   - TestBootstrapTool_ScopedMailboxBelongsToPersonalNotProject does not
-//     port: there is no mailbox arm in v1 (E03; palace-scoped-bootstrap.v1.md
-//     "Messaging is not carried in v1").
+//     port: there is no mailbox arm in v1 (messaging is not carried in v1).
 //   - TestBootstrapTool_UnreadableDatabasesAreNotReportedAbsent ports as
 //     TestBootstrap_UnreadableDatabaseIsNotReportedAbsent, with one further
-//     divergence: the quarry asserted the note contains the corrupt
+//     divergence: the earlier test asserted the note contains the corrupt
 //     database's filesystem path. The projection seam's View/ProjectionSource
 //     never exposes a path to a projection (projection.go declares no such
 //     accessor), so that assertion cannot port; this leaf instead asserts the
 //     role, the database name and "could not be read" appear, and reports the
-//     path assertion as a needs-ruling divergence rather than reinterpreting
+//     path assertion as a divergence needing a decision rather than reinterpreting
 //     it silently.
 //   - TestBootstrapTool_ScopeRejectsUnusableInput ports only its database-name
 //     regex case (TestScopeProfile_ValidateRejectsUnusableNames and
 //     TestBootstrap_RefusesInvalidScopeDatabaseName below). Its unknown-role-
-//     key and wrong-JSON-shape cases exercised the quarry's raw
-//     map[string]interface{} decode; W's routing input is the typed
+//     key and wrong-JSON-shape cases exercised the earlier raw
+//     map[string]interface{} decode; the routing input is the typed
 //     seam.PalaceBootstrapScope wire struct, so that rejection is strict JSON
 //     decoding's job at the bridge/tool wire boundary (outside this leaf's
-//     manifest row), not a runtime check here.
+//     file), not a runtime check here.
 //
 // The profile-routing ports (TestBootstrap_ScopeRoutesEachRoleToItsOwnDatabase,
 // TestBootstrap_UnknownProfileErrorsRatherThanFallingBack,
 // TestBootstrap_ScopeOverridesProfilePerRole,
 // TestBootstrap_ScopedModeCreatesNothing) live in bootstrap_profile_test.go,
-// split out at CLAUDE.md's 300-line bound; this file's fixtures are shared
+// split out at the 300-line file limit; this file's fixtures are shared
 // with it by package visibility.
 
 import (

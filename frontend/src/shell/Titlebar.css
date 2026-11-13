@@ -1,4 +1,4 @@
-/* C2: 32px/46px wide caption; 30px/42px Compact caption. Chromium sends
+/* 32px/46px wide caption; 30px/42px Compact caption. Chromium sends
  * these actual DOM drag rectangles to the CEF Views window. */
 .titlebar {
   --caption-height: 32px;

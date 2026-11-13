@@ -1,8 +1,8 @@
 package palacebootstrap
 
 // family_refusal_test.go — what palace_bootstrap REFUSES, and what a refusal looks
-// like when it arrives. W-native; no quarry provenance, and a NAMED SPLIT of
-// family_test.go at the refusal boundary for CLAUDE.md's 300-line bound (that file
+// like when it arrives. Gormlin-native; nothing ported, and a NAMED SPLIT of
+// family_test.go at the refusal boundary for the 300-line file limit (that file
 // stood at 337 lines). It carries family_test.go's header by reference and shares its
 // helpers — recordingBootstrap, callBootstrap, refusal and decodeResult — because both
 // files drive the same real Handler.
@@ -143,7 +143,7 @@ func TestNoRoutingReturnsMissingRolesWithoutCallingTheService(t *testing.T) {
 // A profile whose per-role routing the stored shape does not carry refuses with the
 // leaf's own cause (seam.PalaceProfileRoleRoutingUnresolved), and that cause reaches
 // the caller with the service's typed code rather than being reclassified here. It is
-// the open prime ruling recorded in internal/seam/palace_profiles.go, and this
+// the open question recorded in internal/seam/palace_profiles.go, and this
 // asserts the family does not paper over it.
 func TestAProfileWithNoRoutingRefusesWithTheLeafsOwnCause(t *testing.T) {
 	service := &recordingBootstrap{failWith: seam.TypedError{

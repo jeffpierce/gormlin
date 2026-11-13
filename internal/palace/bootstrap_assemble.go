@@ -2,9 +2,8 @@ package palace
 
 // bootstrap_assemble.go — payload assembly for scoped Palace bootstrap.
 //
-// W-native file, no quarry provenance header (palace-port-manifest.v1.md,
-// palace-scoped-bootstrap.v1.md section, row 3): reference for payload shape
-// only, rewritten against the projection seam. The quarry's
+// Gormlin-native file, no provenance header: reference for payload shape
+// only, rewritten against the projection seam. The earlier
 // addHandoff/addStubList/addRecent call Engine.Recent under the engine's own
 // lock; this file computes each arm as a deterministic recency selection over
 // a View acquired through ProjectionSource.AcquireView, unlocked, and stamps
@@ -15,13 +14,13 @@ package palace
 // and a full-content SHA-256 (see internal/seam/palace_bootstrap.go; no such
 // vocabulary exists elsewhere in this codebase yet to reuse, so it is defined
 // there and not duplicated here — flagged in this leaf's report as a future
-// dedup request to the memory-operator owner). addMailbox is dropped: E03.
-// The quarry's "first session for this workspace?" note is dropped: absence
+// dedup request to the memory-operator owner). addMailbox is dropped: messaging is not carried in v1.
+// The earlier "first session for this workspace?" note is dropped: absence
 // is reported as absence. The recall arm is removed entirely from v1 —
-// bootstrap is explicit scope only (ruling 25).
+// bootstrap is explicit scope only.
 //
 // acquireRole distinguishes "no such database" from "database exists but
-// could not be read" using only ProjectionSource.DatabaseNames (ruling 2, a
+// could not be read" using only ProjectionSource.DatabaseNames (a
 // catalog-name read, no snapshot load) plus AcquireView's opaque
 // projection_unavailable — never a Store-internal detail such as a
 // filesystem path, which the projection seam does not expose to a projection
@@ -48,7 +47,7 @@ type bootstrapBuild struct {
 
 // acquireRole acquires the named role's View, or reports why it could not.
 // catalogued is read from a single DatabaseNames call the caller made before
-// any role was acquired (ruling 2), so "no such database" and "exists but
+// any role was acquired, so "no such database" and "exists but
 // could not be read" are told apart without a second Store-internal signal.
 func (b *bootstrapBuild) acquireRole(ctx context.Context, role, database string) (View, *seam.PalaceBootstrapProvenance, string) {
 	view, err := b.source.AcquireView(ctx, database)
@@ -102,7 +101,7 @@ func (b *bootstrapBuild) addHandoff(ctx context.Context, resp *seam.PalaceBootst
 // addStubs attaches one stub arm, or a per-role notice if the database could
 // not be read. A role naming no database is skipped silently: it was not
 // asked for. withType carries memory_type on arms whose entries differ in
-// kind; the quarry's sessions arm is the one exception (homogeneous type).
+// kind; the earlier sessions arm is the one exception (homogeneous type).
 func (b *bootstrapBuild) addStubs(ctx context.Context, resp *seam.PalaceBootstrapResponse, role, database string, limit int, useUpdatedAt, withType bool) error {
 	if database == "" {
 		return nil

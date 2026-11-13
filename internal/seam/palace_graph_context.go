@@ -1,25 +1,23 @@
 package seam
 
 // palace_graph_context.go — the canonical wire and port for the two read-only
-// actions prime's seam ruling 23 adds to the existing palace_graph tool:
-// `context` and `expand` (contracts/catalog/palace-port-manifest.v1.md row 303).
+// actions added to the existing palace_graph tool:
+// `context` and `expand`.
 //
-// W-native; no quarry provenance. Reference only: the quarry called
+// Gormlin-native; nothing ported. Reference only: the earlier code called
 // BuildGraphContext and its expansion walk directly on a locked *Engine and had
 // no wire boundary for either, so nothing here is a port.
 //
-// contracts/catalog/palace-crosslink.v1.md "Graph context" and "Expansion
-// policy, walk and path receipts" are the authority. Ruling 23 amends
-// palace-graph-query.v1.md's "one explicit action" rule to "one explicit action
-// per call", which is what it meant; these two actions change nothing about
+// The graph query's "one explicit action" rule means one explicit action
+// per call; these two actions change nothing about
 // palace_graph's query, link or unlink actions.
 //
-// Four rules from that contract are visible in the shapes below, because each
+// Four rules are visible in the shapes below, because each
 // one is a thing a consumer would otherwise have to guess:
 //
-//   - The context node cap is 30 PLUS the seed count — the quarry's exact
-//     number and the one every consumer including palace-recall.v1.md cites
-//     (contradiction 5). NodeCap reports the effective number that call used, so
+//   - The context node cap is 30 PLUS the seed count — the earlier implementation's exact
+//     number and the one every consumer, including recall, cites.
+//     NodeCap reports the effective number that call used, so
 //     nobody re-derives it.
 //   - Truncated is EXACT and is the only answer to whether the result was
 //     complete. OmittedNodes is exact only at depth 1 and is otherwise a lower
@@ -49,7 +47,7 @@ type PalaceGraphContextService interface {
 // PalaceGraphGeneration is the seam-safe provenance triple for one database's
 // published state — {database, digest, sequence} plus the snapshot's own graph
 // revision. A View, a ViewSet and a Generation never cross out of
-// internal/palace (ruling 8); this is what crosses instead.
+// internal/palace; this is what crosses instead.
 type PalaceGraphGeneration struct {
 	Database      string `json:"database"`
 	Sequence      uint64 `json:"sequence"`
@@ -67,7 +65,7 @@ type PalaceGraphContextQuery struct {
 }
 
 // PalaceGraphContextNode is one node in the expanded neighborhood. Node is the
-// canonical identity `<database>/memory/<decimal id>` (ruling 54) and Summary is
+// canonical identity `<database>/memory/<decimal id>` and Summary is
 // the bounded rendering the mode asked for, never a memory body.
 type PalaceGraphContextNode struct {
 	MemoryID int64  `json:"memory_id"`
@@ -93,7 +91,7 @@ type PalaceGraphContextReply struct {
 	Depth      int                   `json:"depth"`
 	SeedIDs    []int64               `json:"seed_ids"`
 	// NodeCap is the effective cap this call ran under: 30 plus the number of
-	// seeds that existed in the snapshot (contradiction 5).
+	// seeds that existed in the snapshot.
 	NodeCap    int                      `json:"node_cap"`
 	Nodes      []PalaceGraphContextNode `json:"nodes"`
 	Edges      []PalaceGraphContextEdge `json:"edges"`

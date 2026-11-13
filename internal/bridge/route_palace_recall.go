@@ -1,11 +1,10 @@
 package bridge
 
-// route_palace_recall.go — the bridge query contracts/catalog/palace-recall.v1.md
-// names as a consumer: gormlin.palace.recall.query.v1, decoded strictly into
+// route_palace_recall.go — the palace recall bridge query: gormlin.palace.recall.query.v1, decoded strictly into
 // internal/seam's PalaceRecall* request shapes and answered by
 // seam.PalaceRecallService.
 //
-// W-native file, no quarry provenance: the quarry has no bridge query for
+// Gormlin-native file, nothing ported: the earlier implementation had no bridge query for
 // recall. It follows route_palace_semantic.go's established pattern exactly —
 // one schema registration, a bounded strict decode that refuses unknown and
 // trailing fields, one admission lane, and a typed reply.

@@ -1,6 +1,6 @@
 // Package bridge is the in-process typed DOM bridge the host installs at
 // document creation, carrying messages between Go and the shell page over the
-// native engine's own script and web-message APIs. Its contract is ADR-0003:
+// native engine's own script and web-message APIs. Its contract:
 // the native engine plus this bridge is the whole control path, and CDP is not
 // a transport, control path, inspection path, or fallback — no DevTools relay,
 // no external CDP tool server, and no CallDevToolsProtocolMethod, not even as

@@ -2,7 +2,7 @@
 
 package cef
 
-// ADR-0004 A4-01 as an automated check: host-injected click and key events
+// Trust gate as an automated check: host-injected click and key events
 // (the same ClickContext / KeySequenceContext / TextKeyContext the browser
 // tool family drives) must reach a real document as isTrusted === true.
 //

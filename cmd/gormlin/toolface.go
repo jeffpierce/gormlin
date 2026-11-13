@@ -1,21 +1,21 @@
 package main
 
 // toolface.go — the Palace tool face's launch flags and startup wiring
-// (palace-tool-face.v1.md; prime's seam rulings 26/46/50 of 2026-09-21).
+// (the tool-face contract, 2026-09-21).
 // Composition only: it reads the face's selection, mounts exactly the families
 // that selection names over the Palace seam services window_normal.go already
 // built, binds one listener synchronously, and reports the EFFECTIVE
 // address through the face's own diagnostics module and through
 // gormlin.host.ready.v1 for the Admin > Integrations row.
 //
-// R50/config: `palace_tool_faces` IS the configuration authority's field (a LIST
+// Config: `palace_tool_faces` IS the configuration authority's field (a LIST
 // of faces, one per client, each with its own listener and database access
-// table; internal/config/palace_tool_faces.go, docs/contracts/palace-face-access.md
-// section 3). The legacy single `palace.tool_face` object is migrated into that
+// table; internal/config/palace_tool_faces.go). The legacy single
+// `palace.tool_face` object is migrated into that
 // list inside internal/config. This file is the list's reader, and the
-// precedence is CLAUDE.md's: "Launch flags seed the same configuration
+// precedence is: launch flags seed the same configuration
 // authority used by Admin, AI, and watched-file edits. Later explicit live edits
-// may change the selection; startup flags are not silently re-applied."
+// may change the selection; startup flags are not silently re-applied.
 //
 //	--tool-face given    -> ONE face from the flags (default read access),
 //	                        source "launch-flag"; the stored list is not merged.
@@ -47,8 +47,7 @@ import (
 // window_normal.go (windowed) and headless.go (`--no-window`) both build one of
 // these and call the SAME startToolFace below, so there is exactly one face
 // construction in the product and a headless face cannot drift from a windowed
-// one. The gap this shape closes is measured in
-// docs/claude-code-palace-witness-r77-2026-09-21.md: `--no-window` took a boot
+// one. The gap this shape closes: `--no-window` took a boot
 // branch that never opened a Palace store and never called startToolFace at
 // all, so `--tool-face` parsed, validated, and then bound nothing.
 type faceComposition struct {
@@ -118,7 +117,7 @@ type faceComposition struct {
 // refusal is synchronous at bring-up and reported, not that the host dies with
 // it. A face that is not configured is silent.
 func startToolFace(c faceComposition, log *slog.Logger) *toolface.FaceSet {
-	// Ruling 70 made the no-face path emit a receipt, so this path now logs where it
+	// The no-face path emits a receipt, so this path logs where it
 	// used to return in silence, and every caller that passed nil (the headless face
 	// tests, and any composition with no logger yet) would panic on it. The default
 	// logger is the honest substitute: the receipt exists either way.
@@ -130,11 +129,11 @@ func startToolFace(c faceComposition, log *slog.Logger) *toolface.FaceSet {
 		// Nothing is watching either: a live edit that ENABLES a face asks for a
 		// listener this boot never composed the deps for, and binding one from a
 		// consumer callback would produce a face with no Palace services behind
-		// it. Enabling a face is a restart — ruling 70 confirms this code stands.
+		// it. Enabling a face is a restart.
 		//
-		// RULING 70's OTHER HALF: "The Admin panel and the config authority's reply
-		// must SHOW that state ('takes effect at next start') rather than silently
-		// accept the edit." Returning nil here was the silence. Both halves are
+		// The Admin panel and the config authority's reply must SHOW that state
+		// ('takes effect at next start') rather than silently
+		// accept the edit. Returning nil here was the silence. Both halves are
 		// closed in these three lines: the composition fact reaches the
 		// configuration authority, which appends the note to the receipt of an
 		// enabling edit (internal/config/palace_tool_face_next_start.go), and the
@@ -215,8 +214,8 @@ func facePermissionTierReader(authority *config.Authority) toolface.PermissionTi
 }
 
 // reportToolFaceRuntime hands the configuration authority the one composition fact
-// it cannot observe for itself: whether THIS boot composed a face runtime (ruling
-// 70). A nil authority reports nothing, which leaves the authority in its
+// it cannot observe for itself: whether THIS boot composed a face runtime.
+// A nil authority reports nothing, which leaves the authority in its
 // "unreported" state rather than its "no face" state — the two are different
 // claims, and internal/config/palace_tool_face_next_start.go adds the note only for
 // the second.

@@ -1,16 +1,16 @@
 package main
 
-// toolface_next_start_test.go — ruling 70's regression on the FACE side: a boot
+// toolface_next_start_test.go — the next-start regression on the FACE side: a boot
 // that composed no face states, on its own bring-up receipt, what a later enabling
 // edit will and will not do, and reports that composition fact to the configuration
 // authority so the authority's reply can say the same thing.
 //
-// W-native; no quarry provenance. The quarry's MCP face had no configuration
+// Gormlin-native; nothing ported. The earlier MCP face had no configuration
 // authority and no bring-up receipt.
 //
-// Named split of cmd/gormlin/toolface_headless_test.go at the ruling-70 boundary,
-// for CLAUDE.md's 300-line bound. That file keeps the composition and lifecycle
-// assertions; this one carries the two halves of ruling 70's "SHOW that state".
+// Named split of cmd/gormlin/toolface_headless_test.go at the next-start boundary,
+// for the 300-line file limit. That file keeps the composition and lifecycle
+// assertions; this one carries the two halves of "SHOW that state".
 //
 // The failure being protected is silence. startToolFace used to `return nil` on a
 // disabled selection, so a no-face boot left NOTHING in the log about the face at
@@ -73,7 +73,7 @@ func TestANoFaceBootReceiptShowsTheNextStartEffect(t *testing.T) {
 }
 
 // The composition fact reaches the authority, which is what makes the CONFIG half of
-// ruling 70 fire at all. The observation is the authority's own reply: an enabling
+// the next-start note fire at all. The observation is the authority's own reply: an enabling
 // edit's receipt carries the note after this call and not before it.
 func TestANoFaceBootReportsItsCompositionToTheAuthority(t *testing.T) {
 	authority := config.NewAuthority(config.Defaults(), slog.New(slog.DiscardHandler))

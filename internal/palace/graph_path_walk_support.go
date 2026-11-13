@@ -1,8 +1,8 @@
-// ported from gormlin-app internal/palace/graph_path_walk.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation
 // ported 2026-09-21
-// seam adaptation: named split of the quarry graph_path_walk.go for the
-// project's 300-line file bound (CLAUDE.md), mirroring the quarry's own
-// graph_path_receipts.go/graph_path_receipt_support.go pair. It holds the
+// seam adaptation: named split of the earlier graph_path_walk.go for the
+// project's 300-line file limit, mirroring the same split already made for
+// graph_path_receipts.go/graph_path_receipt_support.go. It holds the
 // walker's private seed/adjacency/hop helpers verbatim; the walk entry points
 // and the breadth-first loop stay in graph_path_walk.go. No behaviour,
 // signature or order changes. authorityEdgeSortKey is imported from the

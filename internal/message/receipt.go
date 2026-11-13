@@ -12,9 +12,7 @@ import (
 // result and receipt as one unit through seam.MessageStore.CommitCompleted. A
 // commit conflict does not invent a completed outcome; it demotes to failed
 // with CodeCommitConflict and falls back to RecordReceipt so the provider
-// evidence is retained without advancing the local head
-// (identity-coordinates.v1.md:49-52, operation-envelope.v1.md's causal
-// relationships section).
+// evidence is retained without advancing the local head.
 func (a *Authority) commitCompleted(job *dispatchJob, actual seam.BindingCoordinate, handle seam.CredentialHandle,
 	outcome seam.DispatchOutcome, timing seam.Timing, lastSeq *int64, streamID seam.OpaqueID,
 	response *seam.Content, log *slog.Logger) {
@@ -38,8 +36,8 @@ func (a *Authority) commitCompleted(job *dispatchJob, actual seam.BindingCoordin
 		Outcome:              seam.OutcomeCompleted,
 		// Response is the ONE assistant row for this operation generation:
 		// dispatch.go assembles it from the sink's coalesced text runs
-		// interleaved with the tool loop's tool_call/tool_result parts (D2:
-		// one assistant row per generation, no schema change). Nil only when
+		// interleaved with the tool loop's tool_call/tool_result parts (one
+		// assistant row per generation, no schema change). Nil only when
 		// the stream carried no assistant content at all.
 		Response:               response,
 		ConversationHeadID:     cmd.ConversationHeadID,
@@ -159,7 +157,7 @@ func (a *Authority) recordNonCompleted(job *dispatchJob, actualBinding *seam.Bin
 }
 
 // buildReceipt fills every gormlin.message.receipt.v1 field, explicit null or
-// unknown where the F01 phase genuinely has nothing to report.
+// unknown where this phase genuinely has nothing to report.
 func (a *Authority) buildReceipt(job *dispatchJob, actualBinding *seam.BindingCoordinate, handle seam.CredentialHandle,
 	outcome seam.Outcome, dispatchOutcome seam.DispatchOutcome, typedErr *seam.TypedError, timing seam.Timing) seam.Receipt {
 

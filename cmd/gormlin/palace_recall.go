@@ -1,13 +1,13 @@
 package main
 
-// palace_recall.go — W-native; no quarry provenance. The composition root's one
+// palace_recall.go — Gormlin-native; nothing ported. The composition root's one
 // construction of the Palace recall pipeline and the whiff pipeline that reads
 // it, shared by the windowed path (window_normal.go) and the headless path
 // (headless.go) so both own the same shape rather than two drifting copies.
 //
 // It is composition only. Every algorithm lives in internal/palace under
-// contracts/catalog/palace-recall.v1.md (the arms, the fusion, the gate) and
-// contracts/catalog/palace-tool-face.v1.md (whiff admission, ruling 47); nothing
+// the recall contract (the arms, the fusion, the gate) and
+// the tool-face contract (whiff admission); nothing
 // here decides a floor, a quota or a stage order. What this file decides is what
 // gets wired to what, once:
 //
@@ -17,7 +17,7 @@ package main
 //     recall scans the cohort the operator's configuration pins and a
 //     configuration failure degrades the call rather than inventing a vector;
 //   - the authority stage and the stage-2 derived exclusion are the SAME
-//     AuthorityProjection instance (ruling 33 owns both halves, and
+//     AuthorityProjection instance (one owner holds both halves, and
 //     authority_projection_exclusion.go is that projection's own method), so the
 //     exclusion the arms run under and the authority stage that runs after them
 //     read one graph. They were nil until phase 2's authority projections landed;
@@ -25,19 +25,19 @@ package main
 //   - the whiff pipeline reads that recall service, the same Store as its
 //     projection source, and the Store's embedder for segmentation.
 //
-// Whiff scope is the configured default database, named explicitly. r52 keeps
-// every scope explicit and palace-recall.v1.md forbids enumerating the catalog,
+// Whiff scope is the configured default database, named explicitly. Every scope
+// is explicit and the recall contract forbids enumerating the catalog,
 // so the face whiffs from the one database the configuration names and no other.
-// `palace.profiles` (ruling 24/31) is the later multi-database selection and is
+// `palace.profiles` is the later multi-database selection and is
 // owned by the configuration authority, not by this file; when it lands, the
 // profile's databases replace this one name here and nowhere else.
 //
 // Cross-turn whiff habituation is deliberately NOT owned here.
 // WhiffHabituationStage keeps one record per (prompt shape, database, memory id)
 // with no prune, so a process-lived instance would grow without bound for the
-// lifetime of the host. The window palace-tool-face.v1.md actually names — "a
+// lifetime of the host. The window the tool-face contract actually names — a
 // 20-minute per-session habituation window keyed session plus database plus
-// memory id" — is the face's own sessionHabituation record
+// memory id — is the face's own sessionHabituation record
 // (internal/toolface/whiff_render.go), which is bounded by live sessions,
 // opportunistically pruned and lost on restart by design. Leaving the pipeline's
 // stage nil gives within-prompt suppression only, which is what the pipeline
@@ -121,10 +121,9 @@ func (w palaceRecallWiring) recallService() seam.PalaceRecallService {
 }
 
 // registerRecallTool mounts the palace_recall agent tool on one registry.
-// contracts/catalog/palace-recall.v1.md names "the palace_recall agent tool" as a
-// consumer beside the bridge query and the loopback face, and
-// docs/claude-code-palace-2d-result-2026-09-22.md records its absence as the
-// reason that contract stayed open ("no internal/tools/palacerecall package").
+// The recall contract names "the palace_recall agent tool" as a
+// consumer beside the bridge query and the loopback face; its absence was the
+// reason that contract stayed open (no internal/tools/palacerecall package).
 //
 // It lives here, beside the one construction of the service, for the same reason
 // palace_crosslink.go mounts its own families: a registration made anywhere else

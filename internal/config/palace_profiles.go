@@ -3,19 +3,19 @@ package config
 // palace_profiles.go — the `palace.profiles` configuration field: its default,
 // its validation and its live-apply path.
 //
-// W-native; no quarry provenance header. The quarry's own row is
+// Gormlin-native; nothing ported. The earlier implementation's own row is
 // `PalaceProfile{name, personal, shared, about, project, sessions, handoff}`
-// (quarry internal/config/schema.go:479-487) read once at MCP face bring-up
+// read once at MCP face bring-up
 // with no live edit and no revision ("Adding or renaming a profile requires a
-// gormlin restart", quarry schema.go:455-457). Nothing is lifted: the shape
+// gormlin restart", it said). Nothing is lifted: the shape
 // differs by the prime's ruling and the field is live-editable here.
 //
 // Named split of internal/config/config.go and control.go at the field
 // boundary, the same shape palace_tool_face.go and palace_similarity.go take,
-// for CLAUDE.md's 300-line bound.
+// for the 300-line file limit.
 //
-// Authority. contracts/catalog/palace-face-access.md §5 adds optional six-role
-// routing to each profile while preserving the existing databases and standing
+// Authority. Each profile carries optional six-role
+// routing while preserving the existing databases and standing
 // fields. This file owns admissibility and whole-list replacement; the bootstrap
 // reader consumes the exact optional role object.
 

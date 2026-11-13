@@ -1,12 +1,11 @@
-// W-native; no quarry provenance. Reference only: the quarry has no
+// Gormlin-native; nothing ported. Reference only: the earlier implementation has no
 // service-layer equivalent — BuildGraphContext was called directly on a
-// locked *Engine. This file is the seam-facing surface the port manifest's
-// crosslink section names: acquire a View, compute unlocked, copy the
+// locked *Engine. This file is the seam-facing surface the crosslink
+// section needs: acquire a View, compute unlocked, copy the
 // result, Release. internal/seam/palace_graph_context.go (the bridge wire
-// types and the palace_graph tool's context/expand actions, ruling 23) and
+// types and the palace_graph tool's context/expand actions) and
 // its registration into the tool dispatcher are requested from the
-// tool-face/bridge owner rather than built here — see this leaf's reported
-// requests.
+// tool-face/bridge owner rather than built here.
 package palace
 
 import (
@@ -18,7 +17,7 @@ import (
 // GraphContextService is the crosslink owner's Palace-side surface for graph
 // context, independent of any bridge or tool wiring. It depends only on the
 // seam's ProjectionSource, never on *Store directly, so a caller cannot hold
-// a View or a Generation past this call — ADR-0002's rule that non-Palace
+// a View or a Generation past this call — the rule that non-Palace
 // modules never read Palace snapshots or in-memory structures.
 type GraphContextService struct {
 	source ProjectionSource
@@ -34,7 +33,7 @@ func NewGraphContextService(source ProjectionSource, log *slog.Logger) *GraphCon
 // GraphContextResult pairs a built GraphContext with the internal/seam
 // provenance form the seam requires for anything that crosses out of
 // internal/palace — {database, digest, sequence}, never a View or a
-// Generation (ruling 8).
+// Generation.
 type GraphContextResult struct {
 	Context           *GraphContext
 	Database          string

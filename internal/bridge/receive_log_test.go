@@ -1,10 +1,10 @@
 package bridge
 
-// receive_log_test.go -- the one regression check behind the project lead's 12:41 rejection of
-// r82 and the 12:45 reading of its logs.
+// receive_log_test.go -- the one regression check behind the project lead's rejection of
+// a run and the reading of its logs.
 //
-// WHAT ACTUALLY HAPPENED, so nobody hunts a defect that is not there. The project lead's r82
-// run (.tmp/user-r82/logs) held 332 lines: the page posted 141 messages and not one
+// WHAT ACTUALLY HAPPENED, so nobody hunts a defect that is not there. The project lead's
+// run held 332 log lines: the page posted 141 messages and not one
 // `bridge: receive` line appeared. That is NOT a router defect. His pasted command
 // split across two lines, so the --debug flag never reached the process and no
 // module was selected — and internal/diag/handler.go drops an ordinary record from a
@@ -20,9 +20,9 @@ package bridge
 //     fields a reader needs to correlate a page post with what the host did.
 //  2. With nothing selected, that record does not reach the sink at all. It is a
 //     debug record in every sense that matters to an operator, which is exactly what
-//     r82's logs show.
+//     the logs show.
 //  3. The credential-discovery RECEIPT reaches the sink either way, because a
-//     required durable operation receipt is never filtered (CLAUDE.md). That is the
+//     required durable operation receipt is never filtered. That is the
 //     line that answers "did discovery run, and what did it see?" without --debug.
 
 import (
@@ -163,7 +163,7 @@ func TestBridgeReceiveLineIsADebugRecordCarryingKindSchemaAndCorrelation(t *test
 		}
 	}
 
-	// Leg 2: nothing selected — r82's actual condition. The receive line disappears
+	// Leg 2: nothing selected — the actual condition. The receive line disappears
 	// and the receipt survives, which is precisely what his 332 lines showed.
 	handler.SetModules(nil)
 	sendDiscoveryQuery(t, page, "corr-unselected")

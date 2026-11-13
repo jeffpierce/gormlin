@@ -1,29 +1,27 @@
-// W-native; no quarry provenance.
-// reference only: gormlin-app internal/mcp/server/permission_gate.go,
-// permission_gate_request.go, face_identity_test.go and bearer_auth.go @
-// db473fe6225d9a91db429be4e9971df576db17d7 — read as the record of a defect,
-// not lifted as code.
+// Gormlin-native; nothing ported.
+// reference only: the earlier implementation's permission gate, face identity
+// and bearer auth — read as the record of a defect, not lifted as code.
 //
-// The quarry gated a face through permissions.PermissionManager.Check under a
+// The earlier implementation gated a face through permissions.PermissionManager.Check under a
 // PSEUDO-AGENT IDENTITY that defaulted to empty, so two faces that left
 // FaceLabel unset shared one identity — and therefore one per-agent policy tier
 // and one decision cache. A grant written for one port applied to all of them,
 // and one face's cached allow verdict became every face's permanently
-// (quarry permission_gate.go's facePermissionIdentity; its own
-// face_identity_test.go is the test that pinned the defect's shape).
+// (its facePermissionIdentity; its own face identity
+// test pinned the defect's shape).
 //
-// W's answer, per prime's seam ruling 26 and the project lead's Palace ruling 2: the
+// Gormlin's answer: the
 // admitting Policy is tools.AllowToolFace, implemented by the tools owner, ONE
 // INSTANCE PER FACE, carrying that face's own Label and its own explicit family
 // allowlist, and deny for anything unnamed. It is never a widening of
 // AllowAllLocal, and nothing in this package constructs a Policy of its own or
-// edits internal/tools (ruling 50). This file is the single place that turns a
+// edits internal/tools. This file is the single place that turns a
 // face's configuration into that instance.
 //
 // Caller authentication is honestly absent in v1. The origin allowlist in
 // listener.go is a DNS-rebinding defence and nothing else; every local process
-// passes it, so this face's caller story is "reached the port". Per the project lead's
-// ruling 2 the per-face bearer token is deferred hardening with its shape
+// passes it, so this face's caller story is "reached the port". The
+// per-face bearer token is deferred hardening with its shape
 // reserved — an optional bearer compared in constant time, checked ahead of
 // path routing so it covers the hook endpoint and every future path, empty
 // meaning no requirement. It is NOT implemented here, and the reservation is a

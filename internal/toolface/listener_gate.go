@@ -1,4 +1,4 @@
-// W-native; no quarry provenance.
+// Gormlin-native; nothing ported.
 //
 // listener_gate.go is the pre-routing gate for the MCP path (project lead,
 // 2026-11-01). The face has no caller credential, so it refuses the three

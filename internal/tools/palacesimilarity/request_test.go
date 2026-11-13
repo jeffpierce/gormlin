@@ -1,7 +1,7 @@
 package palacesimilarity
 
-// request_test.go — W-native; no quarry provenance. A NAMED SPLIT of family_test.go at
-// the refusal boundary, for CLAUDE.md's 300-line bound, matching the production split
+// request_test.go — Gormlin-native; nothing ported. A NAMED SPLIT of family_test.go at
+// the refusal boundary, for the 300-line file limit, matching the production split
 // (request.go). Same header as family_test.go; the recording service, the call helper
 // and the refusal helper are shared from it.
 //

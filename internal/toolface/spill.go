@@ -1,7 +1,7 @@
-// ported from gormlin-app internal/mcp/server/spill.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation's MCP server.
 // ported 2026-09-21
 // seam adaptation: only the logger — records go to this face's own logger under
-// module palace.toolface.mcp instead of the quarry's package-level slog, so a
+// module palace.toolface.mcp instead of the earlier package-level slog, so a
 // spill is traceable through `gormlin --debug=palace.toolface` with no source
 // edit. The write, the pretty-print, the naming and the 24-hour sweep are
 // unchanged.

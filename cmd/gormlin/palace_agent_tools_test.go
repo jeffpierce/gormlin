@@ -1,6 +1,6 @@
 package main
 
-// palace_agent_tools_test.go — W-native; no quarry provenance. Targeted
+// palace_agent_tools_test.go — Gormlin-native; nothing ported. Targeted
 // regression cover for the two composition-root registrars this step added
 // (palace_recall.go, palace_maintenance.go) and for the one trap they exist to
 // avoid.

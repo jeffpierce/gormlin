@@ -14,8 +14,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Credential discovery implements contracts/catalog/credential-discovery.v1.md:
-// the app discovers machine facts itself so no surface asks the operator for
+// Credential discovery: the app discovers machine facts itself so no surface asks the operator for
 // one. Rows expose only bounded source or host facts. No credential value,
 // length, prefix, or fingerprint reaches a row, a log line, or a diagnostic,
 // and nothing here enrolls a source, refreshes a vendor profile, or changes a

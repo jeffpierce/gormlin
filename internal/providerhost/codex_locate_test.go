@@ -1,7 +1,7 @@
 package providerhost
 
-// What these checks protect, from the 2026-09-21 ruling in
-// contracts/catalog/provider-native-enrollment.v1.md: a wrapper is never the
+// What these checks protect, from the 2026-09-21 decision on
+// known-location search: a wrapper is never the
 // pinned value, a path an operator pointed at is validated exactly like a
 // searched one, and a resolved path that differs from an already prepared
 // executable is still an explicit qualification hold rather than a silent swap

@@ -1,9 +1,9 @@
 package palace
 
 // index_coverage_diagnostics.go — the wire reply builder and the two
-// diagnostics contracts/catalog/palace-index-coverage.v1.md's Diagnostics
-// section requires, split out of index_coverage.go for the 300-line rule.
-// W-native, no quarry provenance.
+// diagnostics the projection requires, split out of index_coverage.go for the
+// 300-line file limit.
+// Gormlin-native; nothing ported.
 //
 // Subjects, content, keywords, vector components and credential material
 // never appear here; memory IDs are operation-scoped fields on the reply

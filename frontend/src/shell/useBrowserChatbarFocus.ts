@@ -1,7 +1,7 @@
 import { useCallback } from 'react';
 
 /**
- * README.md:365 / Gormlin A11y Pass.dc.html:434 -- Ctrl+6 is "Stage ->
+ * Ctrl+6 is "Stage ->
  * Browser, land on the chatbar", not the generic [data-stage-tabs] stage-
  * zone entry every other Ctrl+<tab> shortcut uses (useFocusZones.ts). The
  * chatbar input itself is owned by the Browser surface

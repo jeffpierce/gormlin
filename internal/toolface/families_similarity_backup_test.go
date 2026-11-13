@@ -1,19 +1,17 @@
 package toolface
 
-// families_similarity_backup_test.go — W-native; no quarry provenance.
+// families_similarity_backup_test.go — Gormlin-native; nothing ported.
 //
-// docs/claude-code-palace-2e-result-2026-09-22.md records the two facts this file
-// turns into assertions. The palace-similarity verdict: "Wire-shape/Consumer sections
-// wholly unimplemented (no bridge, no tool family, no composition-root
-// construction)". The palace-authority-maintenance verdict: "palace.backup **is**
-// implemented (1859 lines) but has zero runtime consumer". The r80 witness observed
-// tools/list serving exactly seven families.
+// This file turns two facts into assertions. Palace similarity had no bridge,
+// no tool family and no composition-root construction. palace.backup was
+// implemented but had zero runtime consumer. A live run saw tools/list
+// serving exactly seven families.
 //
 // So: both names must be mountable, both must appear in the served listing beside the
 // other seven — NINE families, which is the number a witness leg now reads — and each
 // must be reported unavailable rather than mounted when its one backing service is
 // nil. Neither family has a half that survives a nil service (unlike palace_graph's
-// ruling-23 actions or palace_index's coverage), so the unavailable report at
+// context actions or palace_index's coverage), so the unavailable report at
 // bring-up is the observable state rather than a listing whose every action refuses.
 //
 // THE EXCLUSIVITY ASSERTION MOVED AGAIN, for the same reason and in the same shape
@@ -92,8 +90,8 @@ func TestKnownFamiliesIncludesTheNineSimilarityEraFamilies(t *testing.T) {
 }
 
 // The listing leg: a face naming all nine serves nine tools, with palace_similarity
-// and palace_backup among them. This is the r80 leg-1 observation with the two names
-// the 2e verdicts recorded as having no consumer at all.
+// and palace_backup among them. This is the live listing observation with the two names
+// that had no consumer at all.
 func TestToolsListShowsNineFamiliesIncludingSimilarityAndBackup(t *testing.T) {
 	names, deps := allNineFamilies()
 	registry, mounted, unavailable := MountFamilies(names, deps)

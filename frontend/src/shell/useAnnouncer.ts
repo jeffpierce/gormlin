@@ -29,9 +29,8 @@ export interface UseAnnouncerResult {
  * where in the tree <Announcer /> happens to be mounted, only that it is
  * mounted once, somewhere, before the first announce() call.
  *
- * Source: design/reference/gormlin-ui-redesign-2026-08-28/README.md:379-383
- * ("Announcing clears the text then re-sets it on the next frame so an
- * identical string still re-reads.").
+ * Announcing clears the text then re-sets it on the next frame so an
+ * identical string still re-reads.
  */
 export function useAnnouncer(): UseAnnouncerResult {
   const frameRef = useRef<number | null>(null);

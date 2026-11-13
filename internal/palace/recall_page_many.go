@@ -1,22 +1,21 @@
 package palace
 
-// Provenance: ported from gormlin-app internal/palace/recall_many.go at commit
-// db473fe6225d9a91db429be4e9971df576db17d7 (2026-09-21). Named split of
+// Provenance: ported from the earlier implementation (2026-09-21). Named split of
 // recall_page.go at a function boundary for the 300-line bound: the
 // cross-database global merge and its page shaping. recall.go carries this
 // file's divergence list; the one that belongs here is repeated below.
 //
 // Adaptation at the type seam: []*Engine becomes a ViewSet of explicitly named
-// databases and recallManySyntheticMemory is dropped — a W arm candidate carries
+// databases and recallManySyntheticMemory is dropped — an arm candidate here carries
 // an ID, not a *Memory, so a cross-database call only has to remap IDs onto the
 // synthetic identity space global fusion needs.
 //
 // divergence: a multi-database call runs stages 0 through 6 and stops, exactly
-// as the quarry's RecallMany does: it has no authority stage and no graph
+// as the earlier RecallMany does: it has no authority stage and no graph
 // expansion. Stage 7 reads one database's claims snapshot and stage 8 walks one
 // database's graph from its own seeds, so composing either across a globally
-// fused page is a decision no contract makes. Recorded as a request for a
-// ruling rather than invented here.
+// fused page is a decision no contract makes; it is left open rather than
+// invented here.
 
 import (
 	"context"

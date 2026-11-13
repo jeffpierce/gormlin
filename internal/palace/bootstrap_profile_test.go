@@ -1,13 +1,12 @@
 package palace
 
 // bootstrap_profile_test.go — profile-routing tests for scoped Palace
-// bootstrap, split out of bootstrap_scope_test.go at CLAUDE.md's 300-line
-// bound (see that file's header for the full provenance/adaptation note this
+// bootstrap, split out of bootstrap_scope_test.go at the 300-line file
+// limit (see that file's header for the full adaptation note this
 // split shares).
 //
-// PROVENANCE: adapted from
-// internal/agent/tools/palace/palace_bootstrap_scope_test.go at gormlin-app
-// commit db473fe6225d9a91db429be4e9971df576db17d7, 2026-09-21, minus every
+// PROVENANCE: adapted from the earlier implementation's
+// palace_bootstrap_scope_test.go, 2026-09-21, minus every
 // legacyScope case. TestBootstrapTool_ScopeRoutesEachRoleToItsOwnDatabase,
 // TestBootstrapTool_UnknownProfileErrorsRatherThanFallingBack,
 // TestBootstrapTool_ScopeOverridesProfilePerRole and

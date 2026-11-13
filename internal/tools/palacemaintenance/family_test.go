@@ -3,12 +3,12 @@ package palacemaintenance
 // family_test.go — value-level cover for palace_maintenance, driven through the
 // real Handler so what is asserted is what a tools/call actually gets back.
 //
-// W-native; no quarry provenance.
+// Gormlin-native; nothing ported.
 //
 // This file carries the `audit` action and the helpers both halves share;
 // repair_test.go carries `repair`, the four gate arguments and the field
-// partition — a named split at a function boundary for CLAUDE.md's 300-line
-// bound.
+// partition — a named split at a function boundary for the 300-line file
+// limit.
 //
 // Together they protect five things and deliberately nothing else:
 //
@@ -26,7 +26,7 @@ package palacemaintenance
 //
 // They assert nothing about which gate should hold, how a preview_digest is
 // computed, or what a mechanical Subject looks like: those belong to the
-// maintenance service under palace-authority-maintenance.v1.md.
+// maintenance service.
 
 import (
 	"context"

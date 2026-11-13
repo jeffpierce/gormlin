@@ -1,8 +1,7 @@
 package palace
 
-// Provenance: ported from gormlin-app internal/palace/recall_v2.go
-// (recallSingleWithClaims) and internal/palace/engine_recall_v2_wire.go
-// (recallV2) at commit db473fe6225d9a91db429be4e9971df576db17d7 (2026-09-21).
+// Provenance: ported from the earlier implementation (recallSingleWithClaims
+// and recallV2, 2026-09-21).
 // Named split of recall.go at a function boundary for the 300-line bound: this
 // file holds stages 1 through 8 for one View, recall.go holds the service and
 // the two entry points, and recall_options.go holds stage 0 and the pool

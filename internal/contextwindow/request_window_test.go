@@ -11,7 +11,7 @@ import (
 
 // The Ollama adapter reports the runtime context a request ran with as the
 // usage fact model_context_window. The meter must budget against it, not the
-// inventory's trained maximum (audit gap 26: 3,000 tokens read as 1% of
+// inventory's trained maximum (an audit found 3,000 tokens read as 1% of
 // 262,144 while the daemon ran 4,096 and was 73% full).
 func TestMeasureBudgetsAgainstRequestReportedWindow(t *testing.T) {
 	choice := seam.RouteModelIntent{AccountID: "account", RouteInstanceID: "route", RouteTypeID: "RT-OLLAMA-LOCAL-PROXY",

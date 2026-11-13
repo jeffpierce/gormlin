@@ -1,16 +1,15 @@
 package main
 
-// palace_maintenance.go — W-native; no quarry provenance. The composition root's
+// palace_maintenance.go — Gormlin-native; nothing ported. The composition root's
 // one construction of the Palace maintenance service
-// (contracts/catalog/palace-authority-maintenance.v1.md) and the index-coverage
+// (the authority-maintenance contract) and the index-coverage
 // projection it delegates its vector counts to
-// (contracts/catalog/palace-index-coverage.v1.md), shared by the windowed path
+// (the index-coverage contract), shared by the windowed path
 // (window_normal.go) and the headless path (headless.go), the same rule
 // palace_recall.go and palace_crosslink.go follow.
 //
-// It closes the gap docs/claude-code-palace-2c-result-2026-09-22.md records under
-// "Cross-owner wiring left undone": phase 2c built both surfaces and wired
-// neither, so gormlin.palace.maintenance.audit.v1 and .repair.v1 replied
+// It closes a cross-owner wiring gap: both surfaces were built and wired
+// to neither, so gormlin.palace.maintenance.audit.v1 and .repair.v1 replied
 // ERR-ROUTE-UNAVAILABLE and every audit that did run would have reported
 // `coverage_unavailable=index_coverage_unwired`.
 //
@@ -22,8 +21,8 @@ package main
 //   - the AuthorityProjection is the SAME instance recall already built
 //     (palace_recall.go). NewMaintenanceService would construct its own if handed
 //     nil, and then the audit's fork heads and the recall stage's exclusions would
-//     be two projections over one graph — exactly the disagreement ruling 33's
-//     single ownership exists to prevent;
+//     be two projections over one graph — exactly the disagreement single
+//     ownership exists to prevent;
 //   - the IndexCoverage projection is handed to the audit rather than the audit
 //     counting vectors itself, and the SAME instance answers the bridge query and
 //     the palace_index `coverage` action, so the four readers the coverage
@@ -31,14 +30,12 @@ package main
 //
 // THE PINNED COHORT IS RESOLVED FROM PERSISTED STATE, AND ITS SOURCE IS REPORTED.
 // A cohort is model, input scheme, model digest and dimension
-// (palace-index-coverage.v1.md, Identity). Configuration knows only the model name:
+// (the index-coverage contract's Identity). Configuration knows only the model name:
 // the digest and the dimension are things the embedding provider reports
 // (internal/palace/embedding_http.go asks /api/tags for the digest and learns the
 // dimension from a real embed call), and a coverage read may not make a network
 // call — "this contract counts and never acts", "no re-embed". This file therefore
-// pinned the model alone and reported `pinned_cohort_complete=false` forever, which
-// docs/claude-code-palace-2d-result-2026-09-22.md carries as step B's blocked
-// item 4.
+// pinned the model alone and reported `pinned_cohort_complete=false` forever.
 //
 // It no longer has to. The Store already persisted that provider report, on every
 // index run and every embed it committed, and internal/palace/index_coverage_pin.go
@@ -153,12 +150,9 @@ func composePalaceMaintenance(palace *palacestore.Store, authority *palacestore.
 // registerMaintenanceTool mounts the palace_maintenance agent tool on one
 // registry. The contract's Consumers list names "the palace_maintenance tool with
 // the same authority", and
-// docs/claude-code-palace-2d-result-2026-09-22.md records its absence as the
-// authority-maintenance refuter's PRIMARY remaining gap: "the `palace_maintenance`
-// MCP tool the contract requires as a consumer does not exist", and "Audit cannot
-// be exercised headlessly (no palace_maintenance family)". The wiring itself was
-// already verified genuine in that run; this is the missing consumer, not a second
-// service.
+// its absence was the remaining gap: audit could not be exercised headlessly (no
+// palace_maintenance family). The wiring itself was already verified genuine;
+// this is the missing consumer, not a second service.
 //
 // It lives here beside the one construction of that service for the same reason
 // registerRecallTool lives in palace_recall.go, and it reports the same two facts
@@ -202,7 +196,7 @@ func pinnedCohort(palace *palacestore.Store, model string) (palacestore.VectorCo
 // the tool action consume. It exists here, and not in internal/palace, because the
 // projection's source is a composition decision: this adapter is the only place
 // that says "the source is the real Store". It holds the *Store, never a View, a
-// ViewSet or a Generation, so ruling 8 stands at this boundary.
+// ViewSet or a Generation, so no snapshot outlives a call at this boundary.
 type indexCoverageReader struct {
 	projection *palacestore.IndexCoverage
 	store      *palacestore.Store

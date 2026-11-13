@@ -23,9 +23,6 @@ package credentialauthority
 //   - --requalify-credential is a no-op for this source kind.
 //   - No account subject pin is required for it.
 //
-// Amended into contracts/catalog/provider-host-startup.v1.md,
-// credential-requalification.v1.md and provider-account-subject-pin.v1.md.
-//
 // KindAnthropicVendorObserver is the Claude sign-in file source kind. It is
 // declared here rather than in credentialsource because the authority decides
 // the fencing policy above and credentialsource imports this package;

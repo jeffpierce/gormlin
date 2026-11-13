@@ -1,8 +1,7 @@
-// Package claudecode is the host side of
-// contracts/catalog/claude-code-setup.v1.md: the two commands the project lead's 12:49 ruling
-// of 2026-09-21 requires for the Claude subscription route.
+// Package claudecode is the host side of the two commands the project lead's
+// 2026-09-21 decision requires for the Claude subscription route.
 //
-// The ruling, verbatim: "I vetoed using `claude setup-token` to generate a
+// The decision, verbatim: "I vetoed using `claude setup-token` to generate a
 // subscription key unless we also include the proper way to refresh the key,
 // since the refresh token lasts 24 hours a time. If we are not doing/building
 // that, Gormlin should ask permission to install Claude Code via npm, have the

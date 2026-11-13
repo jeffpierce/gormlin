@@ -1,4 +1,4 @@
-// W-native; no quarry provenance.
+// Gormlin-native; nothing ported.
 //
 // Regression rows for the face LIST: each entry its own listener and gate, one
 // face failing to bind without stopping its siblings, and add/remove starting or

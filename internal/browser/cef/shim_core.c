@@ -2,8 +2,8 @@
 
 /* DLL loading, process bootstrap, cef_initialize,
  * and per-browser window lifecycle (create/bounds/show/close/shutdown). See
- * shim.h for the contract. Ported from
- * spikes/browser-istrusted/cef_shim_core.c (single g_browser/g_hwnd,
+ * shim.h for the contract. Grown from the trusted-input spike
+ * (single g_browser/g_hwnd,
  * top-level window) into a handle-table, parent-embedded shape: shim_start
  * no longer creates any window, and every browser-affecting call takes a
  * handle instead of touching a process-wide global. */
@@ -146,12 +146,12 @@ int shim_bootstrap(const unsigned short* cef_release_dir, int dir_len) {
   g_app->get_render_process_handler = shim_read_get_render_process_handler;
   g_app->on_register_custom_schemes = shim_home_on_register_custom_schemes;
   g_app->on_before_command_line_processing =
-      shim_app_on_before_command_line_processing; /* disable-gpu, w5b join */
+      shim_app_on_before_command_line_processing; /* disable-gpu */
 
   cef_main_args_t args;
   memset(&args, 0, sizeof(args));
   args.instance = GetModuleHandleW(NULL);
-  /* JOIN FIX (w5b): the CEF C API consumes ONE reference from every
+  /* The CEF C API consumes ONE reference from every
    * ref-counted parameter (caller-to-callee transfer). g_app's count starts
    * at 1 (the shim's own permanent reference); without this add_ref,
    * cef_execute_process's release drops it to zero, shim_rc_release frees
@@ -174,15 +174,15 @@ int shim_start(const unsigned short* content_dir, int content_len,
   st.size = sizeof(st);
   /* no_sandbox: Chromium's Windows sandbox needs the exe built with specific
    * linker settings plus a sandbox_info struct passed to cef_initialize —
-   * that is hardening-phase work (the project lead's ruling, DAG f01-w5b-browser R4).
-   * Shipping without it this wave is a documented, tracked gap, not an
+   * that is hardening-phase work (the project lead's ruling).
+   * Shipping without it is a documented, tracked gap, not an
    * oversight. */
   st.no_sandbox = 1;
   st.log_severity = LOGSEVERITY_WARNING;
   /* No remote debugging endpoint: compositor/AX reads use CEF's private observer. */
   st.remote_debugging_port = 0;
   st.windowless_rendering_enabled = 1; /* web_fetch's offscreen browsers need it at init */
-  st.multi_threaded_message_loop = 0; /* D1: single external-pump UI thread */
+  st.multi_threaded_message_loop = 0; /* single external-pump UI thread */
   st.external_message_pump = 1;       /* paired with on_schedule_message_pump_work */
   /* The global cache path is the persistent content profile. CEF ignores the
    * per-request-context preference flag when its path matches this setting. */
@@ -253,7 +253,7 @@ void shim_show(int handle, int show) {
 }
 
 unsigned long long shim_get_hwnd(int handle) {
-  /* Added by w5b-join-browser -- see shim.h. Same acquire/release pattern as
+  /* See shim.h. Same acquire/release pattern as
    * shim_set_bounds directly above. */
   cef_browser_t* br = shim_table_get(handle);
   if (br == NULL) return 0;
@@ -267,7 +267,7 @@ unsigned long long shim_get_hwnd(int handle) {
 /* shim_close lives in shim_content_close_windows.c beside the shell detach. */
 
 void shim_shutdown(void) {
-  /* Contract (browser-host-admission.v1.md CEF section): caller must have
+  /* Contract (CEF shutdown): caller must have
    * already closed every browser and waited for SHIM_EV_BEFORECLOSE, and
    * must call this on the same host thread as every other shim_* call. */
   shim_popup_close_all();

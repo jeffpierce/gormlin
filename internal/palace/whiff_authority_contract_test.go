@@ -1,7 +1,7 @@
-// ported from gormlin-app internal/palace/whiff_authority_contract_test.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation
 // ported 2026-09-21
 // Travels with whiff_authority.go and keeps every assertion, including both
-// paired positive controls. Only the FIXTURE seam changed: the quarry built its
+// paired positive controls. Only the FIXTURE seam changed: the earlier code built its
 // claims by writing memories and edges into a live *Engine and reading
 // e.authorityClaims(), which cannot compile against the projection seam, so the
 // same typed ClassedSemanticEdge values are constructed directly here, exactly
@@ -10,8 +10,8 @@
 // contradiction that collapses neither side, and a duplicate cluster that
 // injects only the canonical record — are unchanged, and so is the negative /
 // positive pairing that pins each one to one load-bearing change.
-// divergences: R47 whiff admission belongs to palace-tool-face; recall consumes
-// candidates. R35 nodes are minted through authorityNodeForMemory(database, id),
+// divergences: whiff admission belongs to palace-tool-face; recall consumes
+// candidates. Authority nodes are minted through authorityNodeForMemory(database, id),
 // so the fixture's claims and the stage's nodes share the one mapping.
 package palace
 
@@ -26,7 +26,7 @@ func whiffAuthorityContractNode(id int64) NodeRef {
 	return authorityNodeForMemory(whiffAuthorityContractDB, id)
 }
 
-// whiffAuthorityContractClaim is the quarry fixture's Engine.Link plus
+// whiffAuthorityContractClaim is the earlier fixture's Engine.Link plus
 // authorityClaims() reduced to the one value those two steps produced: an
 // active, semantic, full-strength claim of relation from source to target.
 func whiffAuthorityContractClaim(source, target int64, relation string) ClassedSemanticEdge {
@@ -172,7 +172,7 @@ func TestWhiff_DuplicateClusterInjectsOneCanonicalRecord(t *testing.T) {
 
 	// Paired positive control. Removing exactly one active duplicate_of claim
 	// makes duplicateA independent; the remaining duplicateB -> canonical claim
-	// and the candidate cohort are unchanged. The quarry spent an Engine.Unlink
+	// and the candidate cohort are unchanged. The earlier code spent an Engine.Unlink
 	// on this; over values it is the same one claim dropped from the snapshot.
 	positiveClaims := claims[1:]
 	positiveDecisions := whiffAuthorityContractDecisions(NewAuthorityWhiffStage(candidates, positiveClaims), candidates)

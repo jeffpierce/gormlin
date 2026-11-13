@@ -1,6 +1,6 @@
 package seam
 
-// Wire shapes of contracts/catalog/claude-code-setup.v1.md: the two commands
+// Wire shapes of the Claude Code setup: the two commands
 // that install the Claude Code CLI through npm (explicit consent) and launch its
 // sign-in. Neither reads, holds or logs the credential the CLI writes.
 

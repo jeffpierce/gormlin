@@ -1,8 +1,7 @@
 package palace
 
-// maintenance_repair_plan.go - W-native. Reference only:
-// internal/agent/tools/palace/palace_maintenance.go (deriveSubject and the scoped
-// repairEntry selection). Named split of maintenance_repair.go: this file selects
+// maintenance_repair_plan.go - Gormlin-native; deriveSubject and the scoped
+// repairEntry selection follow the earlier implementation. Named split of maintenance_repair.go: this file selects
 // the targets and decides each one's disposition and proposed value.
 
 import (
@@ -113,7 +112,7 @@ func maintenanceRepairTarget(memory Memory) seam.PalaceMaintenanceRepairTarget {
 // maintenanceDeriveSubject produces the deterministic mechanical fallback subject:
 // the content's first ~80 runes backed off to the nearest word boundary behind a
 // marker naming it machine-derived, or an explicit empty-content marker. This is the
-// quarry's deriveSubject, unchanged, and the reason it is mechanical is that this
+// earlier implementation's deriveSubject, unchanged, and the reason it is mechanical is that this
 // path has NO MODEL ACCESS — inventing a subject by summarizing or guessing intent
 // is not on the table, so the only honest fallback is "here is literally how this
 // memory starts."

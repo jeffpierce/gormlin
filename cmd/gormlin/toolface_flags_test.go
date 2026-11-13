@@ -1,28 +1,28 @@
 package main
 
-// toolface_flags_test.go — W-native; no quarry provenance. validateToolFaceFlags
+// toolface_flags_test.go — Gormlin-native; nothing ported. validateToolFaceFlags
 // is the one place a face selection is refused before anything binds, and this
-// file covers the refusals that are rules rather than parsing: ruling 59's
+// file covers the refusals that are rules rather than parsing: the
 // explicit rejection of --dump-transcript beside --tool-face, and the two
 // neighbouring rules it must not disturb.
 //
-// Ruling 59, verbatim: "--dump-transcript with --tool-face is rejected
-// explicitly in validateToolFaceFlags (option a) with a one-line cause naming
-// both flags. An accepted flag that does nothing is an unobserved state."
+// The rule: --dump-transcript with --tool-face is rejected
+// explicitly in validateToolFaceFlags with a one-line cause naming
+// both flags. An accepted flag that does nothing is an unobserved state.
 
 import (
 	"strings"
 	"testing"
 )
 
-// TestDumpTranscriptRejectsToolFace is ruling 59. The dump path prints one
+// TestDumpTranscriptRejectsToolFace covers that rule. The dump path prints one
 // transcript and exits without opening a Palace store, so a face asked for
 // beside it would parse, validate and then bind nothing — which is what the
-// combination did before this ruling.
+// combination did before the refusal.
 func TestDumpTranscriptRejectsToolFace(t *testing.T) {
 	err := validateToolFaceFlags(cliFlags{dumpTranscript: true, toolFace: "127.0.0.1:0", toolFaceRole: "agent:prime:main"})
 	if err == nil {
-		t.Fatal("--dump-transcript with --tool-face validated; ruling 59 requires an explicit refusal")
+		t.Fatal("--dump-transcript with --tool-face validated; an explicit refusal is required")
 	}
 	cause := err.Error()
 	for _, flag := range []string{"--tool-face", "--dump-transcript"} {
@@ -35,7 +35,7 @@ func TestDumpTranscriptRejectsToolFace(t *testing.T) {
 	}
 
 	// The refusal is about the COMBINATION, not about either flag. Each alone
-	// still validates, so the ruling narrows nothing else.
+	// still validates, so the rule narrows nothing else.
 	if err := validateToolFaceFlags(cliFlags{dumpTranscript: true}); err != nil {
 		t.Errorf("--dump-transcript alone = %v, want accepted", err)
 	}
@@ -45,7 +45,7 @@ func TestDumpTranscriptRejectsToolFace(t *testing.T) {
 }
 
 // TestToolFaceFlagRefusalsStandUnchanged is the paired control on the two
-// refusals that already lived in this function, so ruling 59's insertion is
+// refusals that already lived in this function, so that insertion is
 // proven not to have reordered them: an unregistered family name is rejected
 // with the valid set, and the face's companion flags require the face itself.
 func TestToolFaceFlagRefusalsStandUnchanged(t *testing.T) {

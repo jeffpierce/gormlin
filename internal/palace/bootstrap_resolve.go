@@ -1,7 +1,7 @@
 package palace
 
 // bootstrap_resolve.go — resolve-only half of Bootstrap, for the Palace face
-// access gate (docs/contracts/palace-face-access.md section 4).
+// access gate.
 //
 // A bootstrap request names a profile and/or a partial scope; the databases it
 // reads are only known after the profile registry and the scope overlay have
@@ -13,7 +13,7 @@ package palace
 // explicit scope, so a profile edited between the two calls cannot make the
 // executed routing differ from the authorized one (explicit always wins).
 //
-// W-native; no quarry provenance.
+// Gormlin-native; nothing ported.
 
 import (
 	"context"

@@ -2,22 +2,20 @@
 // the two read actions `single` (one explicitly named database) and `many` (an
 // explicitly named set of at most 16).
 //
-// W-native; no quarry provenance header. Behavioral reference only, nothing
-// transplanted: quarry internal/agent/tools/palace/palace_memory_recall.go:14
+// Gormlin-native; nothing ported. Behavioral reference only, nothing
+// transplanted: the earlier implementation
 // exposed recall as a `map[string]interface{}` action on one big palace family,
-// resolved its engine from an implicit default (quarry
-// palace_memory_recall.go:20, `resolveEngine`), had no multi-database action at
+// resolved its engine from an implicit default (`resolveEngine`), had no multi-database action at
 // all, and published no per-arm evidence. Each of those is a thing v1 does not
-// do: r52 keeps every scope explicit, the shape is the strict typed one in
+// do: every scope stays explicit, the shape is the strict typed one in
 // internal/seam/palace_recall.go, and evidence is required per candidate.
 //
-// contracts/catalog/palace-recall.v1.md is the authority. Its "Wire shape"
-// paragraph names this family: "The canonical port is
+// The recall contract is the authority. It names this family: "The canonical port is
 // internal/seam/palace_recall.go, consumed by the bridge query
 // gormlin.palace.recall.query.v1, by the local agent tool palace_recall (actions
 // single and many), and by the loopback HTTP/MCP face under its origin
 // allowlist. Strict JSON decoding, bounded payloads, no implicit default
-// database." Its "Consumers" paragraph lists this tool by name.
+// database." It lists this tool by name as a consumer.
 //
 // TWO RULES DECIDE EVERYTHING IN THIS PACKAGE.
 //
@@ -36,15 +34,15 @@
 //     produced them; a second spelling of any of those numbers is how two
 //     surfaces come to disagree about one call.
 //
-// Ruling 58 puts a family leaf under internal/tools/<family>/ with that
+// A family leaf lives under internal/tools/<family>/ with that
 // family's contract owner, which is why this package is here and why nothing in
 // internal/tools' core (policy.go, registry.go) or the standingagent package is
 // touched by it.
 //
-// Named splits for CLAUDE.md's 300-line bound, each at a function boundary and
+// Named splits for the 300-line file limit, each at a function boundary and
 // each carrying this header by reference: request.go (strict decoding and the
 // per-action field partition) and evidence.go (the per-candidate arm and matched
-// fields rulings 57/64 require).
+// fields the family requires).
 package palacerecall
 
 import (
@@ -193,7 +191,7 @@ func Handler(service seam.PalaceRecallService) tools.RichHandler {
 }
 
 // recallResult is what a caller reads: the seam page exactly as recall published
-// it, plus the per-candidate evidence block rulings 57 and 64 require. Nothing
+// it, plus the per-candidate evidence block the family requires. Nothing
 // in Page is touched — see rule 2 in the package header — and CandidateEvidence
 // copies rather than recomputes (evidence.go).
 type recallResult struct {

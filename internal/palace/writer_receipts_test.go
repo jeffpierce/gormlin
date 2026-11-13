@@ -1,7 +1,7 @@
 package palace
 
 // Regression checks for the writer stamp and the (principal, command_id)
-// receipt key (docs/contracts/palace-face-access.md sections 1 and 2). They pin
+// receipt key. They pin
 // the wire/storage contract: two principals sharing a command_id do not replay
 // each other, a retry replays the ORIGINAL stamp, a pre-tracking receipt is
 // refused rather than assigned, and a snapshot written before the stamp fields

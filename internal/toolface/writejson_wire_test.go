@@ -1,7 +1,7 @@
-// ported from gormlin-app internal/mcp/server/writejson_wire_test.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation's MCP server tests.
 // ported 2026-09-21
-// seam adaptation: the raw-map result the quarry's notify tool returned becomes
-// a tools.JSONResult, which is W's registry-shaped equivalent of "a tool that
+// seam adaptation: the raw-map result the earlier notify tool returned becomes
+// a tools.JSONResult, which is Gormlin's registry-shaped equivalent of "a tool that
 // returns a marshalled value rather than a hand-built text block"; the bytes
 // still pass through writeJSON's json.Encoder, which is what this test exists
 // to check.

@@ -83,8 +83,7 @@ type DispatchRequest struct {
 	// projection with an empty ModelBindingID; this field is the authority.
 	RouteModel *RouteModelCoordinate
 	// Credential is the already-resolved handle for exactly this account and
-	// route. An adapter never reads an ambient environment credential
-	// (provider-credential-reference-ownership.v1.md:19).
+	// route. An adapter never reads an ambient environment credential.
 	Credential CredentialHandle
 	// StreamID is the stream identity for this operation generation; the
 	// adapter stamps it on every event it emits.

@@ -1,15 +1,14 @@
 package palace
 
-// Provenance: ported from gormlin-app internal/palace/relevance_gate.go at
-// commit db473fe6225d9a91db429be4e9971df576db17d7 (2026-09-21).
-// contracts/catalog/palace-recall.v1.md, stage 6 (relevance gate): "Its two
-// floors are contract constants in v1 — dense 0.60 and BM25F 1.0 — not
-// configuration and not a leaf's knob (ruling 11) ... Per candidate, in
-// order: an exact-anchor hit accepts as passed_exact_anchor; otherwise a
-// present dense cosine at or above 0.60 accepts as passed_dense_floor;
-// otherwise a present BM25F score at or above 1.0 accepts as
-// passed_bm25f_floor; otherwise the candidate is rejected_all_arms_weak. NaN
-// and infinity never clear a floor. Then the ambiguity rule ..."
+// Provenance: ported from the earlier implementation (2026-09-21).
+// Recall stage 6 (relevance gate): its two floors are contract constants in
+// v1 — dense 0.60 and BM25F 1.0 — not configuration and not a leaf's knob.
+// Per candidate, in order: an exact-anchor hit accepts as
+// passed_exact_anchor; otherwise a present dense cosine at or above 0.60
+// accepts as passed_dense_floor; otherwise a present BM25F score at or above
+// 1.0 accepts as passed_bm25f_floor; otherwise the candidate is rejected as
+// rejected_all_arms_weak. NaN and infinity never clear a floor. Then the
+// ambiguity rule applies.
 //
 // Adaptation at the type seam: none beyond candidate identity — the gate
 // reads only FusedCandidate.Trace's raw per-arm evidence, which already
@@ -24,11 +23,11 @@ import (
 )
 
 const (
-	// RelevanceDenseFloor is a contract constant in v1 (ruling 11): moving it
+	// RelevanceDenseFloor is a contract constant in v1: moving it
 	// is a later amendment through the configuration authority, never an
 	// edit inside this stage.
 	RelevanceDenseFloor = 0.60
-	// RelevanceBM25FFloor is a contract constant in v1 (ruling 11).
+	// RelevanceBM25FFloor is a contract constant in v1.
 	RelevanceBM25FFloor = 1.0
 )
 
@@ -41,8 +40,7 @@ const (
 // constants are the producing stage's own names for these same six values; that
 // file is the gate's owner") — and the seam side exists because three packages
 // that may not import each other read the same published decision. Referencing
-// keeps the producer's names while leaving one declaration of the bytes, which is
-// what docs/claude-code-palace-2f-result-2026-09-22.md records as open here.
+// keeps the producer's names while leaving one declaration of the bytes.
 const (
 	RelevanceReasonPassedDenseFloor  = string(seam.PalaceRecallGatePassedDenseFloor)
 	RelevanceReasonPassedBM25FFloor  = string(seam.PalaceRecallGatePassedBM25FFloor)

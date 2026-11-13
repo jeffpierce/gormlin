@@ -1,8 +1,8 @@
-// ported from gormlin-app internal/palace/citation_forward.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation.
 //
 // Divergence: SetForward loses its rev time.Time parameter and its
 // stale/equal-revision early returns, and returns nothing instead of
-// (CitationDelta, error) — palace-citations.v1.md, "State ownership": it is a
+// (CitationDelta, error): it is a
 // build-time insert made once per source inside one RebuildSet call, under the
 // projection's own publish lock, taken only after the ViewSet has already been
 // read with no Store lock held. There is no second, out-of-order writer to

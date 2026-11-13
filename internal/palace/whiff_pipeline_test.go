@@ -1,11 +1,11 @@
 package palace
 
-// whiff_pipeline_test.go — W-native. This is the test whiff_pipeline.go's header
-// names in place of the quarry's own whiff_pipeline_test.go, which is NOT CARRIED
+// whiff_pipeline_test.go — Gormlin-native. This is the test whiff_pipeline.go's header
+// names in place of the earlier implementation's pipeline test, which is NOT CARRIED
 // and NOT DELETED: every one of its fixtures builds a live *Engine (NewNamed,
 // e.Set, e.SetEmbedder) and drives the package-level RecallMany, neither of which
 // exists against the projection seam, so it cannot compile here. Recorded as
-// "not carried, covered by TestWhiffPipeline* below" per the port manifest's rule.
+// "not carried, covered by TestWhiffPipeline* below".
 //
 // What is only observable at the composition level, and is asserted here:
 //  1. the ORDER — eligibility declines the whole turn before any embed or
@@ -61,7 +61,7 @@ func whiffPipelineHasStage(observation WhiffObservation, stage string) bool {
 
 // TestWhiffPipelineIneligiblePromptStopsBeforeAnyCost is step 1's position in the
 // order: a greeting declines the whole turn, and no segmentation, retrieval or
-// candidate gate runs after it. The quarry asserted the same rule through an
+// candidate gate runs after it. The earlier implementation asserted the same rule through an
 // Engine; the observable is the decision stream, not the engine.
 func TestWhiffPipelineIneligiblePromptStopsBeforeAnyCost(t *testing.T) {
 	pipeline, _, ctx := whiffPipelineFixture(t)
@@ -227,7 +227,7 @@ func TestWhiffPipelineCancellationDoesNotRetrieveAnchorFallback(t *testing.T) {
 	}
 }
 
-// TestWhiffPipelineNamesItsDatabasesExplicitly pins r52's rule at this seam:
+// TestWhiffPipelineNamesItsDatabasesExplicitly pins the explicit-scope rule at this seam:
 // nothing here enumerates the catalog, so the databases a whiff reads are exactly
 // the ones the composition root named, in that order.
 func TestWhiffPipelineNamesItsDatabasesExplicitly(t *testing.T) {

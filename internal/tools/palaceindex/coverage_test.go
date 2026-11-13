@@ -1,7 +1,7 @@
 package palaceindex
 
-// coverage_test.go — W-native; no quarry provenance. The `coverage` read action
-// contracts/catalog/palace-index-coverage.v1.md's Wire shape gives this family.
+// coverage_test.go — Gormlin-native; nothing ported. The `coverage` read action
+// the index-coverage wire shape gives this family.
 // What is asserted here is the wire contract a caller depends on: the field
 // partition between the four run actions and the read, the bound on sample_limit,
 // the default this leaf does NOT restate, and that an unwired projection refuses

@@ -1,12 +1,11 @@
 package toolface
 
-// families_graph_context_test.go — W-native; no quarry provenance. Targeted
-// regression cover for the FamilyDeps.GraphContext field ruling 23 needs, and for
+// families_graph_context_test.go — Gormlin-native; nothing ported. Targeted
+// regression cover for the FamilyDeps.GraphContext field palace_graph needs, and for
 // the one rule that distinguishes it from CrosslinkQuery/CrosslinkMutation: the
 // graph context service is NOT required to mount palace_graph.
 //
-// docs/claude-code-palace-2d-result-2026-09-22.md records the gap this closes as "no
-// GraphContext field anywhere". Getting the field back is not enough; wiring it as a
+// The gap this closes was "no GraphContext field anywhere". Getting the field back is not enough; wiring it as a
 // mount requirement would withdraw a family that has three working actions from
 // every host whose graph-context projection is unwired, which is the opposite of the
 // per-block degradation the contract asks for.

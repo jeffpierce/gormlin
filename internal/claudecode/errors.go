@@ -3,8 +3,7 @@ package claudecode
 import "github.com/jeffpierce/gormlin/internal/seam"
 
 // Error is one typed refusal of a Claude Code setup command. Cause is copied from
-// seam's closed refusal vocabulary (wire-contract.v1.md, "Refusal cause
-// vocabulary"), so the bridge renders it as one glyph+word without parsing text.
+// seam's closed refusal vocabulary, so the bridge renders it as one glyph+word without parsing text.
 //
 // Detail is a fixed host-owned token, not a message from a program: no command
 // output, stderr body, provider text, or credential material may reach it. Op

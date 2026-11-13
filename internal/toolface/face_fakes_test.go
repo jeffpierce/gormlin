@@ -1,7 +1,7 @@
-// ported from gormlin-app internal/mcp/server/server_fakes_test.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation's server_fakes_test.go
 // ported 2026-09-21
-// seam adaptation: the quarry's fakeTool implemented its Tool interface
-// (Name/Description/Schema/Execute); W's served set is a *tools.Registry of
+// seam adaptation: the earlier fakeTool implemented its Tool interface
+// (Name/Description/Schema/Execute); Gormlin's served set is a *tools.Registry of
 // definitions plus handlers, so the fake is a definition-and-handler pair
 // registered into a registry. Every other ported test in this package drives
 // the face through these helpers, as they did through fakeTool.
@@ -94,7 +94,7 @@ func fullPermissionTierReader() PermissionTierReader {
 	}
 }
 
-// notifyFamily is the echo family the quarry's testServer registered.
+// notifyFamily is the echo family the earlier testServer registered.
 var notifyFamily = fakeFamily{
 	name: "notify",
 	run: func(_ context.Context, call tools.ToolCall) (tools.ToolResult, error) {

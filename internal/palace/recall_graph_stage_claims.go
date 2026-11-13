@@ -1,27 +1,23 @@
 package palace
 
-// Provenance: ported from gormlin-app internal/palace/graph_stage_snapshot.go
-// at commit db473fe6225d9a91db429be4e9971df576db17d7 (2026-09-21). Named
-// split of recall_graph_stage.go for the 300-line bound
-// (contracts/catalog/palace-port-manifest.v1.md: "recall_graph_stage.go (+ a
-// named split for the 300-line bound)").
-// contracts/catalog/palace-recall.v1.md, stage 1: "One claims snapshot is
-// taken from the View's edges for the entire call, so the candidate-pool
-// exclusion in stage 2 and the authority stage in stage 7 cannot see two
-// different graphs."
+// Provenance: ported from the earlier implementation (2026-09-21). Named
+// split of recall_graph_stage.go for the 300-line file limit.
+// Recall stage 1: one claims snapshot is taken from the View's edges for the
+// entire call, so the candidate-pool exclusion in stage 2 and the authority
+// stage in stage 7 cannot see two different graphs.
 //
 // Adaptation at the type seam: e.mu.RLock()/e.outEdges become View.EachEdge,
 // which already yields each logical row once in deterministic order, so
 // classAwareEdgeDedupKey's manual dedup is dropped as redundant rather than
 // reimplemented. graphClaimFromEdge's hand-built SemanticEdge becomes a call
 // to LiftStoredEdge (graph_typed_edge_lift.go, the crosslink owner's
-// one-directional identity bridge, ruling 41) so this leaf never builds a
+// one-directional identity bridge) so this leaf never builds a
 // second NodeRef-from-memory-ID mapping. authority is the subset of graph
 // with Class == EdgeClassSemantic — the only class types.go documents as
 // carrying an authored claim ("Only EdgeClassSemantic carries an authored
 // claim; citation and similarity rows are rebuildable derived state") —
 // replacing semanticAuthorityClaimFromEdge, which is graph-mutation's helper
-// (contracts/catalog/palace-similarity.v1.md's isolation row) and not
+// (the similarity isolation rule) and not
 // imported here.
 //
 // A row LiftStoredEdge refuses (non-finite or negative strength, zero

@@ -18,8 +18,8 @@ const (
 	// Typed error codes. CodeUnknown/CodeDenied reuse the fs family's exact
 	// stable strings (internal/tools/fs/family.go) since both are the same
 	// tools-contract vocabulary (ERR-TOOL-*). CodeTarget and CodeCapture are
-	// new to this family, per the browser-family brief's G1 hazard refusal
-	// and D7 black-capture rules.
+	// new to this family (hazard refusal and
+	// black-capture rules).
 	CodeUnknown = "ERR-TOOL-UNKNOWN"
 	CodeDenied  = "ERR-TOOL-DENIED"
 	CodeTarget  = "ERR-BROWSER-TARGET"

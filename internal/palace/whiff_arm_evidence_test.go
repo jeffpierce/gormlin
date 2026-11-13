@@ -1,24 +1,24 @@
 package palace
 
-// whiff_arm_evidence_test.go — W-native; no quarry provenance. The quarry had no
+// whiff_arm_evidence_test.go — Gormlin-native; nothing ported. The earlier code had no
 // equivalent, because the behaviour under test did not exist there: its pipeline
 // fed RecallMany's fused score into a cosine floor, so its own
 // TestWhiffPipeline_ExactAnchorFiresBelowTheScoreFloor asserts that only the
 // anchor path ever fired and calls that "the whole point".
 //
-// What is asserted here is rulings 55 and 57, at the value level where they are
+// What is asserted here is arm-based admission and provenance, at the value level where they are
 // decided (whiff_arm_evidence.go plus the pack stage that reads its output):
 //
 //  1. a LEXICAL-ONLY candidate — one recall's gate accepted by
 //     passed_bm25f_floor, carrying no cosine at all — is ADMITTED, where the
-//     replaced fail-closed branch scored it 0 and silenced it (R55);
+//     replaced fail-closed branch scored it 0 and silenced it;
 //  2. ORDER comes from the arm's own gate-normalised score, so the margin gate
-//     ranks a lexical candidate against a dense one on those values (R55);
+//     ranks a lexical candidate against a dense one on those values;
 //  3. every arm is NAMED on the candidate and travels onto the rendered hit, and
-//     an empty arm happens only when recall published no evidence at all (R57).
+//     an empty arm happens only when recall published no evidence at all.
 //
 // No embedder, no View and no Store: these are pure values, which is the layer
-// the ruling changed.
+// arm-based admission changed.
 
 import (
 	"math"
@@ -43,9 +43,9 @@ func whiffEvidenceItem(id int64, evidence *seam.PalaceRecallEvidence) seam.Palac
 	}
 }
 
-// TestWhiffLexicalOnlyCandidateIsAdmitted is ruling 55's headline case. The gate
-// accepted this candidate by its BM25F floor and it has no cosine; before the
-// ruling whiffCandidateScore returned 0 for it and every later stage suppressed
+// TestWhiffLexicalOnlyCandidateIsAdmitted is the headline case. The gate
+// accepted this candidate by its BM25F floor and it has no cosine; before
+// arm-based admission whiffCandidateScore returned 0 for it and every later stage suppressed
 // it, so a keyword-only memory could never stir.
 func TestWhiffLexicalOnlyCandidateIsAdmitted(t *testing.T) {
 	item := whiffEvidenceItem(1, &seam.PalaceRecallEvidence{
@@ -82,7 +82,7 @@ func TestWhiffLexicalOnlyCandidateIsAdmitted(t *testing.T) {
 			hit.AdmittedBy, WhiffReasonAdmittedThreshold)
 	}
 	if hit.Arm != WhiffArmLexical || len(hit.MatchedFields) != 2 {
-		t.Fatalf("rendered provenance = %q/%v, want the lexical arm and its match list (R57)", hit.Arm, hit.MatchedFields)
+		t.Fatalf("rendered provenance = %q/%v, want the lexical arm and its match list", hit.Arm, hit.MatchedFields)
 	}
 }
 
@@ -109,17 +109,17 @@ func whiffArmCohort(t *testing.T, bm25f, cosine float64) []WhiffCandidate {
 }
 
 // TestWhiffLexicalOnlyCandidateOrdersOnItsGateNormalisedScore is the second half
-// of ruling 55: "Ordering uses the arm's own gate-normalised score." Each arm's
+// of arm-based admission: ordering uses the arm's own gate-normalised score. Each arm's
 // own normalised value is what the margin gate weighs, and no second number is
 // introduced to make the two arms comparable.
 //
-// ★ AMENDED BY R63 (prime, 2026-09-22). This test previously asserted that the
+// ★ AMENDED (2026-09-22). This test previously asserted that the
 // lexical candidate was admitted as "the cohort's top normalised score" and the
-// dense candidate suppressed as its runner-up. That was the cross-arm comparison
-// the prime then ruled out: "the margin comparison ... compares candidates within
-// the same arm only; no cross-arm margin exists in v1." Each candidate is now the
+// dense candidate suppressed as its runner-up. That cross-arm comparison no
+// longer exists: the margin comparison compares candidates within
+// the same arm only; no cross-arm margin exists in v1. Each candidate is now the
 // only candidate on its own arm, so each clears its own arm's gate, and neither is
-// the other's runner-up. The ruled behavior is asserted; the pre-ruling assertion
+// the other's runner-up. The current behavior is asserted; the earlier assertion
 // is recorded here rather than deleted silently.
 func TestWhiffLexicalOnlyCandidateOrdersOnItsGateNormalisedScore(t *testing.T) {
 	// A lexical arm at 2.0 against a dense arm at 0.82. Both clear the admission
@@ -132,7 +132,7 @@ func TestWhiffLexicalOnlyCandidateOrdersOnItsGateNormalisedScore(t *testing.T) {
 		}
 		decision := margin.Evaluate(&cohort[i])
 		if !decision.Admit {
-			t.Fatalf("margin ruling on the %s leader = %+v, want admitted: it is its own arm's only candidate (R63)",
+			t.Fatalf("margin ruling on the %s leader = %+v, want admitted: it is its own arm's only candidate",
 				want, decision)
 		}
 		if decision.Reason != WhiffReasonAdmittedThreshold {
@@ -141,8 +141,8 @@ func TestWhiffLexicalOnlyCandidateOrdersOnItsGateNormalisedScore(t *testing.T) {
 	}
 }
 
-// TestWhiffMixedArmCohortIsNotACrossArmMargin is ruling 63's own case, replacing
-// the pre-ruling TestWhiffMixedArmCohortCanBeAmbiguous.
+// TestWhiffMixedArmCohortIsNotACrossArmMargin replaces the earlier
+// TestWhiffMixedArmCohortCanBeAmbiguous.
 //
 // A dense score is bounded by 1.0 and a gate-normalised lexical score is not
 // bounded above, so subtracting one from the other subtracts two different units.
@@ -157,13 +157,13 @@ func TestWhiffMixedArmCohortIsNotACrossArmMargin(t *testing.T) {
 	for i := range cohort {
 		decision := margin.Evaluate(&cohort[i])
 		if !decision.Admit {
-			t.Fatalf("candidate %d (%s) = %+v, want admitted: 1.4 and 0.82 are on different arms and are never subtracted (R63)",
+			t.Fatalf("candidate %d (%s) = %+v, want admitted: 1.4 and 0.82 are on different arms and are never subtracted",
 				cohort[i].MemoryID, cohort[i].Arm, decision)
 		}
 	}
 
 	// The same 0.58 separation still suppresses BOTH when it is WITHIN one arm.
-	// That is the half of the old assertion the ruling keeps, and it is what makes
+	// That is the half of the old assertion that still holds, and it is what makes
 	// this a scoping change rather than a loosening of the bar.
 	// Both on the lexical arm, whose gate-normalised scale is unbounded above, so
 	// the pair can sit 0.58 apart with BOTH independently above the 0.60 bar: the
@@ -188,7 +188,7 @@ func TestWhiffMixedArmCohortIsNotACrossArmMargin(t *testing.T) {
 
 // TestWhiffArmIsTheGatesAcceptingArm pins the precedence to recall's own
 // (DecideRelevance: anchor, then dense, then lexical) for every combination that
-// reaches this derivation, including the one the ruling exists for — dense
+// reaches this derivation, including the one arm-based admission exists for — dense
 // evidence present but BELOW its floor while the lexical arm cleared, where the
 // gate accepted on lexical and so must this.
 func TestWhiffArmIsTheGatesAcceptingArm(t *testing.T) {
@@ -222,7 +222,7 @@ func TestWhiffArmIsTheGatesAcceptingArm(t *testing.T) {
 	}
 }
 
-// TestWhiffUnknownArmOnlyWhenEvidenceIsAbsent is ruling 57's honesty rule at its
+// TestWhiffUnknownArmOnlyWhenEvidenceIsAbsent is the honesty rule at its
 // source: the rendered "[?]" tag may appear only for a hit whose arm was never
 // observed. Absent evidence is that state; present evidence never produces it
 // unless no arm cleared a floor, which recall's gate should not have published.

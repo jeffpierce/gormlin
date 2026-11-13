@@ -9,7 +9,7 @@ import (
 )
 
 // The text tool protocol is how a model without Ollama's "tools" capability
-// acts (audit gap 30). The fenced case is what gemma3:1b actually answered
+// acts. The fenced case is what gemma3:1b actually answered
 // against Ollama 0.40.4 in the live witness.
 func TestTextToolFilterRecognizesCallsAcrossShapes(t *testing.T) {
 	definitions := []seam.ToolDefinition{

@@ -1,8 +1,7 @@
-// W-native; no quarry provenance.
+// Gormlin-native; nothing ported.
 //
 // access.go builds the access request for a decoded palace_similarity action
-// and asks the face gate before any service method runs
-// (docs/contracts/palace-face-access.md section 4). Class table: neighbors and
+// and asks the face gate before any service method runs. Class table: neighbors and
 // stats are reads on the one named database.
 package palacesimilarity
 

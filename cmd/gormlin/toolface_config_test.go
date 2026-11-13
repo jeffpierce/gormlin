@@ -3,7 +3,7 @@ package main
 // toolface_config_test.go — the live-edit trigger for the Palace face LIST,
 // exercised against REAL bound faces on loopback with ephemeral ports.
 //
-// W-native; no quarry provenance. Named split of toolface_headless_test.go at
+// Gormlin-native; nothing ported. Named split of toolface_headless_test.go at
 // the same boundary its production file has.
 //
 // Every row here binds real listeners and closes them, exactly as

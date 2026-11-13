@@ -1,13 +1,10 @@
 package palace
 
-// Provenance: ported from gormlin-app internal/palace/graph_soft_relevance.go
-// at commit db473fe6225d9a91db429be4e9971df576db17d7 (2026-09-21).
-// contracts/catalog/palace-recall.v1.md, stage 8 (graph expansion): "applies
-// the soft-relevance gate, and admits a neighbour only with a path receipt
-// that validates both at admission and at packing."
-// contracts/catalog/palace-port-manifest.v1.md: "View readers replace engine
-// maps; SoftRelDecision is declared here and imported by the crosslink
-// owner's path receipts."
+// Provenance: ported from the earlier implementation (2026-09-21).
+// Recall stage 8 (graph expansion): applies the soft-relevance gate, and
+// admits a neighbour only with a path receipt that validates both at
+// admission and at packing. View readers replace engine maps; SoftRelDecision
+// is declared here and imported by the crosslink owner's path receipts.
 //
 // Adaptation at the type seam: none beyond FusedCandidate's own adaptation
 // (recall_fusion.go) — this file reads only FusedCandidate.Trace, never an
@@ -15,11 +12,11 @@ package palace
 //
 // BLOCKED ON ANOTHER LEAF (report this, do not stub it): RelationClassification,
 // RelationClassificationNeutral/Exclusionary/Annotative and LookupRelationType
-// are contracts/catalog/palace-crosslink.v1.md's frozen relation-registry
-// types (graph_relation_registry.go -> internal/palace/graph_relation_registry.go,
-// ruling 20/35/40). This file will not compile until that leaf lands them;
-// nothing here redeclares or stubs them, since a stub would silently diverge
-// from the crosslink owner's one definition.
+// are the crosslink contract's frozen relation-registry types
+// (graph_relation_registry.go -> internal/palace/graph_relation_registry.go).
+// This file will not compile until that leaf lands them; nothing here
+// redeclares or stubs them, since a stub would silently diverge from the
+// crosslink owner's one definition.
 
 import (
 	"strings"
@@ -52,8 +49,7 @@ const (
 // The three ACCEPTANCE rules are internal/seam/palace_recall_arms.go's
 // PalaceRecallGate* strings, referenced rather than respelled: this gate publishes
 // the same three decisions stage 6's gate does, over the same arms, and a local
-// literal here was the third copy of them (docs/claude-code-palace-2f-result-
-// 2026-09-22.md records this file as one of the three still open). The REJECTION
+// literal here was the third copy of them. The REJECTION
 // and THRESHOLD rules below are this gate's own vocabulary — no arm rejects "for
 // lack of query evidence" and no arm names a threshold — so they stay literals
 // here, which is where their one declaration belongs.

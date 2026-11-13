@@ -1,6 +1,6 @@
 package bridge
 
-// W-native. Targeted regression support for one concrete shared wire contract:
+// Gormlin-native. Targeted regression support for one concrete shared wire contract:
 // gormlin.palace.recall.query.v1 must REACH seam.PalaceRecallService with the
 // request the Admin › Memory recall control sent, and must refuse rather than
 // answer an empty page when no service is wired.

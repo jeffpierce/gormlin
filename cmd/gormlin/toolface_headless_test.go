@@ -4,7 +4,7 @@ package main
 // true, both of which were live defects rather than hypotheticals:
 //
 //  1. a face composed with NO window binds and reports its effective address
-//     (docs/claude-code-palace-witness-r77-2026-09-21.md: `--no-window` reached a
+//     (`--no-window` reached a
 //     boot path that never called startToolFace, so `--tool-face` bound nothing);
 //  2. a composition with no Palace store reports its families unavailable
 //     instead of mounting a typed-nil service — FamilyDeps' fields are
@@ -40,7 +40,7 @@ func TestStartToolFaceBindsWithNoWindowAndNoStore(t *testing.T) {
 	}
 	face := startToolFace(faceComposition{flags: flags, revision: 7, dataRoot: t.TempDir()}, nil)
 	if face == nil {
-		t.Fatal("--tool-face with no window produced no face at all (the r77 gap)")
+		t.Fatal("--tool-face with no window produced no face at all (the no-window gap)")
 	}
 	defer face.Close()
 
@@ -83,7 +83,7 @@ func TestStartToolFaceBindsWithNoWindowAndNoStore(t *testing.T) {
 // An absent --tool-face is the default and constructs no listener and no face, on
 // the headless path exactly as on the windowed one.
 //
-// It is no longer SILENT: ruling 70 requires this boot to say that a later
+// It is no longer SILENT: this boot must say that a later
 // enabling edit takes effect at next start, so the path now emits one receipt.
 // toolface_next_start_test.go asserts that receipt and the matching note on the
 // configuration authority's reply; this test keeps the part that did not change,

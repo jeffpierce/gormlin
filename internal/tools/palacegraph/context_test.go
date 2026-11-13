@@ -1,7 +1,7 @@
 package palacegraph
 
-// context_test.go — W-native; no quarry provenance. Targeted regression support for
-// the two read-only actions ruling 23 adds to palace_graph, at the value level and
+// context_test.go — Gormlin-native; nothing ported. Targeted regression support for
+// the two read-only actions palace_graph adds (context, expand), at the value level and
 // through the real Handler.
 //
 // What it protects is exactly what a consumer depends on and what a silent

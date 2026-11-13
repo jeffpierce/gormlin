@@ -1,7 +1,7 @@
-// ported from gormlin-app internal/palace/whiff_degraded.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation
 // ported 2026-09-21
 // seam adaptation: none; pure over WhiffCandidate and WhiffObservation.
-// divergences: R47 whiff admission belongs to palace-tool-face; recall
+// divergences: whiff admission belongs to palace-tool-face; recall
 // consumes candidates.
 package palace
 

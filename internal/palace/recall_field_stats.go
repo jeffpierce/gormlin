@@ -1,17 +1,14 @@
 package palace
 
-// Provenance: ported from gormlin-app internal/palace/field_stats.go at
-// commit db473fe6225d9a91db429be4e9971df576db17d7 (2026-09-21).
-// contracts/catalog/palace-recall.v1.md, stage 3 (corpus artifacts), and
-// contracts/catalog/palace-port-manifest.v1.md's palace-recall.v1.md section
-// (field_stats.go -> internal/palace/recall_field_stats.go).
+// Provenance: ported from the earlier implementation (2026-09-21).
+// Recall stage 3 (corpus artifacts).
 //
 // Adaptation at the type seam: Rebuild over the call's pool only; the
 // incremental Set/Update/Delete hooks are dropped, since a projection has no
 // mutation path. IDF and average field length are pool-relative, so a
 // published per-Generation artifact exists only for the unfiltered active
 // corpus and may be reused only when the call's pool is exactly that corpus;
-// every narrower pool rebuilds per call (ruling 10). Rebuild's input changes
+// every narrower pool rebuilds per call. Rebuild's input changes
 // from []*Memory to []Memory, the value type a View's EachMemory yields.
 
 import (

@@ -6,7 +6,7 @@ package main
 // its own in-memory request context, so it shares no cookies, logins, cache or
 // tabs with the operator and owns no window, focus or cursor. It is driven by
 // native CEF input and read through the same renderer read bridge as the
-// visible browser; ADR-0004 A4-02 holds, no CDP is involved.
+// visible browser; no product action uses CDP, and none is involved here.
 
 import (
 	"context"

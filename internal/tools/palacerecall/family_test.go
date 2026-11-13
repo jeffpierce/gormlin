@@ -3,7 +3,7 @@ package palacerecall
 // family_test.go — value-level cover for palace_recall, driven through the real
 // Handler so what is asserted is what a tools/call actually gets back.
 //
-// W-native; no quarry provenance.
+// Gormlin-native; nothing ported.
 //
 // It protects four things and deliberately nothing else:
 //
@@ -11,7 +11,7 @@ package palacerecall
 //     service's reply comes back verbatim (the "carried verbatim" rule);
 //   - the two actions' field partition, which is what "no implicit default
 //     database" costs at the edge;
-//   - the per-candidate arm and matched fields of rulings 57/64, including that an
+//   - the per-candidate arm and matched fields, including that an
 //     unaccepted candidate gets NO arm rather than a guessed one;
 //   - a nil service refuses with a typed unavailable code and no body, because an
 //     empty page would read as "nothing relevant exists".
@@ -178,8 +178,8 @@ func TestTheTwoActionsDoNotShareADatabaseField(t *testing.T) {
 	}
 }
 
-// Rulings 57/64: the arm comes off the gate's own per-candidate decision, and
-// MatchedFields is BM25FMatchedFields under the name ruling 64 ordered.
+// The arm comes off the gate's own per-candidate decision, and
+// MatchedFields is BM25FMatchedFields under its wire name.
 func TestCandidateEvidenceNamesTheArmTheGateAccepted(t *testing.T) {
 	service := &recordingRecall{page: seam.PalaceRecallPage{Results: []seam.PalaceRecallItem{
 		{Memory: seam.PalaceMemorySummary{ID: 1}, Database: "prime", Rank: 1,
@@ -222,7 +222,7 @@ func TestCandidateEvidenceNamesTheArmTheGateAccepted(t *testing.T) {
 	}
 }
 
-// The one state ruling 57 says must stay unknown: a candidate the gate did not
+// The one state that must stay unknown: a candidate the gate did not
 // accept, and a graph-expanded neighbour that carries no gate decision at all,
 // each get an EMPTY arm rather than a plausible one.
 func TestAnUnacceptedCandidateGetsNoArm(t *testing.T) {

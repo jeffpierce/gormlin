@@ -1,8 +1,7 @@
 package bridge
 
 // route_native_filepick.go -- gormlin.native.file-pick.v1, the "operator
-// override" command of the 2026-09-21 ruling in
-// contracts/catalog/provider-native-enrollment.v1.md: the page asks the host to
+// override" command of the 2026-09-21 decision: the page asks the host to
 // open the running OS's own GUI file chooser and receives the resolved absolute
 // path the host chose to report.
 //
@@ -42,7 +41,7 @@ var nativeFilePickPurposes = map[seam.FilePickPurpose]struct{}{
 }
 
 // nativeFilePickProvenance is what a path from this route always is, matching the
-// closed provenance set of credential-discovery.v1.md.
+// closed credential-discovery provenance set.
 const nativeFilePickProvenance = seam.ProvenanceUserPicked
 
 func init() {

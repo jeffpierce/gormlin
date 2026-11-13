@@ -41,8 +41,8 @@ export function DAGJobsTaskDetails({ client, run, task, agents, stopRequested, h
   const actionMatches = taskActions.scope === null || (taskActions.scope.run_id === run.run_id && taskActions.scope.task_id === task.task_id);
   const busy = taskActions.pending || taskActions.unanswered;
   // A held attempt is cancelled through its hold ruling (Rule on it), not this
-  // button too: two affordances for the same cancel_requested effect (see
-  // dag-worker-hold.v1.md) is confusing, not extra safety.
+  // button too: two affordances for the same cancel_requested effect is
+  // confusing, not extra safety.
   const canCancel = !stale && current !== undefined && ['pending', 'ready', 'running', 'held'].includes(current.state) && !current.cancel_requested && !stopRequested && !hasHold;
   const canRetry = !stale && abandonment === undefined && current !== undefined && ['failed', 'cancelled'].includes(current.state) && !stopRequested;
   const localRetry = current && abandonment ? { source_attempt_id: current.attempt_id, source_operation_id: abandonment.source.operation_id, receipt_id: abandonment.source.receipt_id, native: abandonment.source.kind === 'native_local_abandon' } : undefined;

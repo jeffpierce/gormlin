@@ -2,7 +2,7 @@ import './AppliedAgentInstructions.css';
 import { Tooltip } from '../primitives/tooltip';
 import '../primitives/target-size/target-size.css';
 
-// RQ-58 (project lead, 2026-09-24): "Tooltip, unfoldable `agent:prime:main` part that
+// The project lead (2026-09-24): "Tooltip, unfoldable `agent:prime:main` part that
 // shows soul role and instruction agent DB entry numbers, but nothing shown by
 // default". revision is the agent_def entry number.
 export interface AppliedAgentDefinition {

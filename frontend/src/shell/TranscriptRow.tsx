@@ -6,7 +6,7 @@ import './ToolCallRowCompact.css';
 
 /*
  * THE transcript row. The project lead's rule: "One pipe to the edge with flags is our
- * rule" (ruling 2026-09-24). Tool calls, thinking
+ * rule". Tool calls, thinking
  * and worker results all render through this one component: same glyph
  * column, name, one-line summary, optional state word and duration, the
  * expand chevron in the same place at the row's end, and the same detail

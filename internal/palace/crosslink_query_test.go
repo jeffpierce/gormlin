@@ -7,13 +7,13 @@ package palace
 // answering from a set-scoped projection that a crosslink write has already
 // invalidated without moving any Generation digest.
 //
-// W-native; no quarry provenance. The quarry's ListCrossDBEdges has no page
+// Gormlin-native; nothing ported. The earlier ListCrossDBEdges has no page
 // order, no endpoint resolution, no Generation set and no revision, and its tests
 // assert through DBManager, which the seam does not have: not carried, covered by
 // the value-level assertions here through seam.PalaceCrosslinkQueryService, the
 // same surface the palace_crosslink tool calls.
 //
-// Everything here runs against a fresh temporary store (ruling 51's first
+// Everything here runs against a fresh temporary store (the first
 // fixture). Nothing reads the live profile.
 
 import (
@@ -39,7 +39,7 @@ func crosslinkReadFixture(t *testing.T) (context.Context, *Store, seam.PalaceCro
 		Class: int(EdgeClassSemantic), Strength: &strength}); err != nil {
 		t.Fatalf("link prime->vault: %v", err)
 	}
-	strength = 1.5 // above 1 on purpose: ruling 22's clamp
+	strength = 1.5 // above 1 on purpose: exercises the clamp
 	if _, err := store.MutateCrosslink(ctx, seam.PalaceCrosslinkMutation{CommandID: "x2", Action: "link",
 		SourceDB: "prime", SourceID: 1, TargetDB: "attic", TargetID: 1, RelationType: RelationSupersedes,
 		Class: int(EdgeClassSemantic), Strength: &strength}); err != nil {
@@ -59,7 +59,7 @@ func crosslinkReadFixture(t *testing.T) (context.Context, *Store, seam.PalaceCro
 // TestCrosslinkQueryPagesInOrderAndResolvesNothing holds the query action's
 // scope: rows in the contract's total order, an exact total, and both endpoints
 // reported unresolved with their canonical `<database>/memory/<id>` identity
-// (ruling 54) rather than a summary it never read.
+// rather than a summary it never read.
 func TestCrosslinkQueryPagesInOrderAndResolvesNothing(t *testing.T) {
 	ctx, _, service := crosslinkReadFixture(t)
 
@@ -93,7 +93,7 @@ func TestCrosslinkQueryPagesInOrderAndResolvesNothing(t *testing.T) {
 			t.Fatalf("source node identity = %q, want prime/memory/1", row.Source.Node)
 		}
 	}
-	// Ruling 22: the attic row was written with strength 1.5, so it reads as
+	// The attic row was written with strength 1.5, so it reads as
 	// confidence 1 with the exact stored number preserved beside it.
 	attic := page.Rows[0]
 	if attic.Strength != 1.5 || attic.Confidence != 1 {

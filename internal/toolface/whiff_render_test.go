@@ -1,22 +1,22 @@
 package toolface
 
-// whiff_render_test.go — W-native; no quarry provenance. The quarry test the
-// port manifest names for whiff_render.go (`whiff_test.go`) is not carried: every
-// case in it builds the quarry's package-local MemoryWhiff/Recaller pair and a
+// whiff_render_test.go — Gormlin-native; nothing ported. The earlier test for
+// whiff_render.go (`whiff_test.go`) is not carried: every
+// case in it builds the earlier package-local MemoryWhiff/Recaller pair and a
 // *Server with a whiffSeen map on it, and neither type exists here (see
 // whiff_render.go's seam-adaptation header). Not carried, covered by the cases
-// below, which assert the same two rules at W's own types: a rendered line names
+// below, which assert the same two rules at Gormlin's own types: a rendered line names
 // the retrieval arm and never the score, and a subject is never truncated.
 //
-// Ruling 57 is what makes the first rule assertable at all. Until it landed the
+// Carrying the arm is what makes the first rule assertable at all. Before it the
 // rendered hit carried no arm and provenanceTag returned "[?]" for every hit,
 // which asserted an unknown the pipeline was holding. Each arm is proven to
 // render here, and "[?]" is proven to be reachable only for a hit whose arm was
 // genuinely unobserved.
 //
-// Ruling 63 adds a third rule to this function: the block is rendered arm-major
+// A third rule: the block is rendered arm-major
 // (dense, lexical, anchor, unobserved) and then by descending score within one
-// arm. Ruling 64 renamed the hit's match list MatchedTerms -> MatchedFields, which
+// arm. The hit's match list is MatchedFields (formerly MatchedTerms), which
 // is what the `fields:` label in the lexical tag has always described.
 
 import (
@@ -51,7 +51,7 @@ func TestProvenanceTagRendersEachArm(t *testing.T) {
 
 // TestFormatWhiffsRendersProvenanceAndNeverTheScore covers the rendered block's
 // two invariants together: the arm reaches the model, and the score — which the
-// quarry measured as anti-correlated with usefulness — does not, even though the
+// earlier implementation measured as anti-correlated with usefulness — does not, even though the
 // hit carries one for receipts.
 func TestFormatWhiffsRendersProvenanceAndNeverTheScore(t *testing.T) {
 	hits := []palace.WhiffRenderedHit{
@@ -79,14 +79,14 @@ func TestFormatWhiffsRendersProvenanceAndNeverTheScore(t *testing.T) {
 		}
 	}
 	// One line per hit and no second cap of its own: the pack stage already
-	// bounded this slice at palace.WhiffMaxHits (ruling 56, one number, one
+	// bounded this slice at palace.WhiffMaxHits (one number, one
 	// stage), and DefaultHookRecallLimit caps nothing.
 	if lines := strings.Count(block, "\n- ") + 1; lines != len(hits)+1 {
 		t.Fatalf("rendered %d lines for %d hits plus the header:\n%s", lines, len(hits), block)
 	}
 }
 
-// TestFormatWhiffsRendersArmMajorOrder is ruling 63's rendering order at the
+// TestFormatWhiffsRendersArmMajorOrder is the arm-major rendering order at the
 // surface a reader actually sees. The input is in the order a score-major sort
 // would produce, which is also the order a lexical-heavy retrieval naturally
 // arrives in, so the assertion cannot pass by accident.
@@ -129,7 +129,7 @@ func TestFormatWhiffsRendersArmMajorOrder(t *testing.T) {
 	}
 }
 
-// TestFormatWhiffsNeverTruncatesASubject is the quarry's task-#13 invariant,
+// TestFormatWhiffsNeverTruncatesASubject is the earlier task-#13 invariant,
 // carried here because the rule lives on this function: cut the number of hits,
 // never the length of a subject.
 func TestFormatWhiffsNeverTruncatesASubject(t *testing.T) {

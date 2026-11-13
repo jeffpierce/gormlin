@@ -15,7 +15,7 @@ type LoginEnvironmentCapture = loginenv.Capture
 type LoginEnvironmentStatus = loginenv.Status
 
 // StartLoginShellEnvironment starts an asynchronous login-shell capture. Its
-// initial wait is bounded by MAC-L15; onApplied runs only for a later merge.
+// initial wait is bounded to 10 seconds; onApplied runs only for a later merge.
 func StartLoginShellEnvironment(ctx context.Context, logger *slog.Logger,
 	onApplied func(LoginEnvironmentStatus)) *LoginEnvironmentCapture {
 	return loginenv.Start(ctx, logger, loginEnvironmentCredentialNames(), onApplied)

@@ -5,8 +5,8 @@ package main
 // and the resolution of a startup selection from those flags plus the stored
 // `palace.tool_face` value.
 //
-// W-native; no quarry provenance. Named split of cmd/gormlin/toolface.go at the
-// flag boundary, for CLAUDE.md's 300-line bound; toolface.go keeps the
+// Gormlin-native; nothing ported. Named split of cmd/gormlin/toolface.go at the
+// flag boundary, for the 300-line file limit; toolface.go keeps the
 // composition and the bring-up, and toolface_config.go the live edit. Same header
 // rules and same authority as toolface.go, which states the precedence.
 
@@ -45,7 +45,7 @@ func validateToolFaceFlags(flags cliFlags) error {
 		}
 		return nil
 	}
-	// R59 (prime, 2026-09-22): --dump-transcript is rejected WITH --tool-face
+	// Decided 2026-09-22: --dump-transcript is rejected WITH --tool-face
 	// rather than accepted and ignored. The dump path prints one transcript and
 	// exits and opens no Palace store (headless.go's dumpTranscript branch), so
 	// a face asked for alongside it never binds and never serves — "an accepted

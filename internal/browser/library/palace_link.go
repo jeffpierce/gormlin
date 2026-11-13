@@ -11,7 +11,7 @@ import (
 )
 
 // Bookmarks and history live in the Palace databases "bookmarks" and "history",
-// one memory per bookmark and one per observed visit (the quarry's shape).
+// one memory per bookmark and one per observed visit (the earlier shape).
 const (
 	bookmarksDB  = "bookmarks"
 	historyDB    = "history"

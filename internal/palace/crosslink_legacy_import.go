@@ -2,48 +2,44 @@ package palace
 
 // crosslink_legacy_import.go — read-only adoption of a legacy `_meta.gob`'s
 // databases, cross-edge rows and next cross ID, with every row classified ON
-// READ through the one shared legacy edge-class classifier
-// (contracts/catalog/palace-port-manifest.v1.md row 300, owns_bytes yes).
+// READ through the one shared legacy edge-class classifier.
 //
-// W-native; no quarry provenance. Reference only:
-// internal/palace/metadb.go (MetaDB, LoadMetaDB) and
-// internal/palace/edge_class_backfill.go @
-// db473fe6225d9a91db429be4e9971df576db17d7. Neither is lifted. The quarry's
+// Gormlin-native; nothing ported. Reference only: the earlier implementation's
+// MetaDB, LoadMetaDB and edge-class backfill. None is lifted. Its
 // loader adopts mailboxes, channel-health tombstones, delivery telemetry and
 // dead letters from the same file; none of that is adopted here — messaging is
-// E03 — and the quarry's load-time BACKFILL, which stamps a class onto the
-// stored row and rewrites the file, is not ported at all: ruling 13 is explicit
-// that a legacy row is classified on read with NO migration file and no rewrite
+// not carried in v1 — and its load-time BACKFILL, which stamps a class onto the
+// stored row and rewrites the file, is not ported at all: a legacy row is classified on read with NO migration file and no rewrite
 // of the source.
 //
-// The rules this file implements, from palace-crosslink.v1.md "Crosslink state":
+// The rules this file implements, for crosslink state:
 //
 //   - "the existing legacy read adopts databases, cross-edge rows and the next
 //     cross ID only" — the decoded shape below names exactly those three fields,
 //     so a mailbox or a dead letter in the stream is dropped by the decoder
 //     itself rather than by a filter someone could forget.
-//   - "classifying each imported row through palace-authority-maintenance.v1.md's
-//     one shared legacy classifier (ruling 44) — CreatedBy first, registry
+//   - "classifying each imported row through authority maintenance's
+//     one shared legacy classifier — CreatedBy first, registry
 //     second" — this file calls ClassifyLegacyRowClass in
 //     edge_class_classify.go and declares no second classifier and no second
 //     order. That order is load-bearing: the autolinker's `relates_to` is also a
 //     registered authored relation, so registry-first would relabel
 //     machine-derived rows as authored claims.
-//   - "Quarry `.bin` and `.gob` snapshots carrying class-3 similarity rows are
+//   - "Earlier `.bin` and `.gob` snapshots carrying class-3 similarity rows are
 //     handled the same way: classified on read into the EdgeClass table, with no
-//     migration file and no rewrite of the source (ruling 13)" — W's numbers
-//     match the quarry's table exactly (types.go), so a stored class 3 IS
+//     migration file and no rewrite of the source" — the numbers here
+//     match the earlier table exactly (types.go), so a stored class 3 IS
 //     EdgeClassSimilarity and is adopted with that meaning and counted; it is
 //     never re-derived and never promoted.
 //   - "A row the classifier cannot class keeps class 0, is quarantined, counted
 //     and reported, stays visible, and is never promoted" — an unclassable row
 //     is adopted exactly as stored, its evidence and the classifier's reason are
-//     kept in the report, and nothing is dropped (ruling 36; the quarantine
+//     kept in the report, and nothing is dropped (the quarantine
 //     report itself is authority-maintenance's audit item).
 //
-// The legacy file is opened read-only and is never written: W's one catalog
-// writer is store.go's saveCatalogLocked, which writes `_gormlin-meta.gob`
-// alone. "The quarry's `_meta.gob` is never written."
+// The legacy file is opened read-only and is never written: the one catalog
+// writer here is store.go's saveCatalogLocked, which writes `_gormlin-meta.gob`
+// alone. "The earlier `_meta.gob` is never written."
 
 import (
 	"encoding/gob"
@@ -66,7 +62,7 @@ const (
 // into. gob matches struct fields by name and ignores stream fields the receiver
 // does not declare, so naming exactly these three is what enforces "databases,
 // cross-edge rows and the next cross ID only": mailboxes, NextMailID,
-// ChannelHealthState, DeliveryTelemetry and DeadLetterEntries cannot reach W
+// ChannelHealthState, DeliveryTelemetry and DeadLetterEntries cannot reach Gormlin
 // even by accident.
 type legacyCrosslinkSnapshot struct {
 	Databases   map[string]*DatabaseMeta
@@ -149,7 +145,7 @@ func classifyCrossRowOnRead(row *CrossDBEdge, report *CrosslinkImportReport) {
 		report.ClassifiedOnRead++
 	default:
 		// A stored number outside the table. The enum is open at storage
-		// (palace-graph-query.v1.md), so the value stays exactly as stored and
+		// (the graph query contract), so the value stays exactly as stored and
 		// visible; it is not a refusal and not a claim.
 		report.OpenClass++
 	}
@@ -170,10 +166,10 @@ func adoptLegacyCrosslinks(snap legacyCrosslinkSnapshot, path string) (*crosslin
 
 // loadLegacyCatalog adopts a legacy `_meta.gob`: its databases, its cross-edge
 // rows and its next cross ID, and nothing else. Mailboxes, channel health,
-// delivery telemetry and dead letters are not adopted — messaging is E03 — which
+// delivery telemetry and dead letters are not adopted — messaging is not carried in v1 — which
 // is enforced by the decoded shape itself (crosslink_legacy_import.go,
 // legacyCrosslinkSnapshot), not by a filter. The file is read and closed; it is
-// never written, and no migration file is produced (rulings 13, 21, 43).
+// never written, and no migration file is produced.
 func (s *Store) loadLegacyCatalog(path string) error {
 	f, err := os.Open(path)
 	if err != nil {

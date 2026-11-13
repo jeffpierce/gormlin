@@ -1,9 +1,9 @@
 package palace
 
-// authority_stage_value_test.go — W-native. This is the test authority_stage.go's
-// header names in place of the quarry's authority_stage_test.go and
+// authority_stage_value_test.go — Gormlin-native. This is the test authority_stage.go's
+// header names in place of the earlier authority_stage_test.go and
 // authority_supersession_contracts_test.go, both of which assert through a locked
-// quarry *Engine and e.applyAuthorityStage and cannot compile against the seam.
+// earlier *Engine and e.applyAuthorityStage and cannot compile against the seam.
 // Every rule they asserted is asserted here at value level against
 // ApplyRecallAuthority: no reorder, no score change, collapse with its receipt,
 // heads on a superseded result, amendments and conflicts as bundles never appended
@@ -263,7 +263,7 @@ func TestAuthorityNodeMappingRoundTripsAndRefusesForeignNodes(t *testing.T) {
 	}
 }
 
-// Write-fork detection is this owner's (ruling 33): two active exclusionary claims
+// Write-fork detection is this owner's: two active exclusionary claims
 // from one source of the same relation type is a fork, reported and never resolved.
 func TestAuthorityWriteForkFindingsReportsEveryBranch(t *testing.T) {
 	claims := []ClassedSemanticEdge{

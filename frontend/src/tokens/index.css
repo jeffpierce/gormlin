@@ -9,8 +9,7 @@
 
 /*
  * The redesign prototypes establish this document baseline before any
- * surface geometry is measured (C2 MissionControl: body reset + global
- * border-box). Keep it at the canonical token entry point so the shell and
+ * surface geometry is measured (body reset + global border-box). Keep it at the canonical token entry point so the shell and
  * every mounted surface share the same viewport and type coordinates.
  */
 @layer base {

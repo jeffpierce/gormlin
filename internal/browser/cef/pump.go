@@ -18,12 +18,12 @@ import (
 	"time"
 )
 
-// pump implements the D1/spike-derived external message pump: CEF's
+// pump implements the external message pump: CEF's
 // on_schedule_message_pump_work callback (exported here as
 // goCefSchedulePump) tells the host thread when it next wants
 // shim_do_work called; a fallback cadence keeps calling shim_do_work even
-// if the callback goes silent (spike main.go's pattern, made production
-// grade per the cef-host brief).
+// if the callback goes silent (production
+// grade).
 //
 // OWNERSHIP: dueAt is the only mutable field and it is an atomic.Int64
 // (unix nanoseconds since epoch; 0 means "no pending schedule"), because
@@ -60,7 +60,7 @@ const fallbackCadence = 33 * time.Millisecond
 
 // starvationThreshold is the maximum acceptable lag between a scheduled due
 // time and the actual shim_do_work call before it is logged as starvation
-// (cef-host brief: "log pump starvation > 250 ms between due and actual").
+// (log pump starvation > 250 ms between due and actual).
 const starvationThreshold = 250 * time.Millisecond
 
 func newPump(log *slog.Logger) *pump {
@@ -196,7 +196,7 @@ func (h *Host) SetBounds(handle Handle, r Rect) error {
 	})
 }
 
-// Show shows or hides handle's native child window (D2: hidden whenever the
+// Show shows or hides handle's native child window (hidden whenever the
 // Stage tab is not Browser).
 func (h *Host) Show(handle Handle, show bool) error {
 	return h.Do(func() error {
@@ -284,5 +284,5 @@ func (h *Host) Shutdown(ctx context.Context) error {
 	return nil
 }
 
-// Child-process observation helpers live in proccheck_windows.go (split by the
-// w5b join to keep this file within the 300-line house limit).
+// Child-process observation helpers live in proccheck_windows.go (split to keep
+// this file within the 300-line limit).

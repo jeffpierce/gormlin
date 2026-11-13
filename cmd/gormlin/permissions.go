@@ -3,7 +3,7 @@ package main
 // permissions.go — composition of the operator's permission authority
 // (internal/toolperm): the Ask card rides the ask_user service and its bridge
 // route, "Always allow" is stored through the config authority, remote MCP
-// tools are classified from contracts/mcp-remote-reviewed.json, and a security
+// tools are classified from contracts/catalog/mcp-remote-reviewed.v1.json, and a security
 // edit from anything but the operator's own surfaces raises an Ask card first.
 
 import (

@@ -2,20 +2,20 @@ package palace
 
 // graph_context_wire.go — the seam.PalaceGraphContextService adapter: request
 // validation, defaults and the internal/seam wire shaping for the two read-only
-// actions ruling 23 adds to palace_graph, `context` and `expand`.
+// actions palace_graph carries, `context` and `expand`.
 //
-// W-native; no quarry provenance. The quarry had no wire boundary for either
+// Gormlin-native; nothing ported. The earlier implementation had no wire boundary for either
 // action. Split from graph_context_service.go and graph_expand_service.go at the
-// service boundary for CLAUDE.md's 300-line bound; those files carry the Palace
+// service boundary for the 300-line file limit; those files carry the Palace
 // side and this one carries only the crossing.
 //
 // internal/seam/palace_graph_context.go is the canonical wire
-// (contracts/catalog/palace-port-manifest.v1.md row 303) and states the field
+// and states the field
 // rules; this file is what fills those fields, and three of them are decided here:
 //
 //   - NodeCap is reported, not inferred. BuildGraphContext's cap is
 //     maxGraphNodes + len(seedIDs) over the REQUESTED seeds — "30 plus seeds",
-//     the quarry's exact number (contradiction 5) — so the same expression
+//     the earlier implementation's exact number — so the same expression
 //     produces the reported value and no consumer re-derives it from a constant
 //     it cannot see.
 //   - Nodes are rendered in ASCENDING memory id. GraphContext.Nodes is a map, so
@@ -98,14 +98,14 @@ func (svc *GraphContextService) GraphContext(ctx context.Context, in seam.Palace
 }
 
 // graphContextNodesWire renders the stage's node map in ascending memory id, each
-// node carrying the canonical `<database>/memory/<decimal id>` identity (ruling
-// 54) beside its bounded summary.
+// node carrying the canonical `<database>/memory/<decimal id>` identity
+// beside its bounded summary.
 //
-// This sort is the BELT-AND-BRACES ruling 60 keeps, not the only one: the stage
+// This sort is the belt-and-braces, not the only one: the stage
 // itself now renders in ascending id and publishes that order as
 // GraphContext.NodeOrder (graph_context.go). Sorting the map keys again here is
 // independent of the stage's own ordering, so the wire order is correct even if a
-// future stage edit loses it — which is exactly why the ruling keeps both.
+// future stage edit loses it — which is exactly why both are kept.
 func graphContextNodesWire(database string, nodes map[int64]string) []seam.PalaceGraphContextNode {
 	ids := make([]int64, 0, len(nodes))
 	for id := range nodes {

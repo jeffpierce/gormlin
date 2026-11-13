@@ -1,15 +1,9 @@
 /*
  * Gormlin system-mode contract.
  *
- * Packet references:
- * - design/reference/gormlin-ui-redesign-2026-08-28/README.md:404-425
- *   defines the two-ring focus fallback, system-color vocabulary, progress
- *   repair, diff edges, selected fills, and currentColor SVG behavior.
- * - design/reference/gormlin-ui-redesign-2026-08-28/designs/Gormlin A11y
- *   Pass.dc.html:529-554 repeats the system-color and forced-color rules.
- * - design/prior/gormlin-ui-redesign-implementation-plan-2026-08-28.md:541-559
- *   and :1281-1291 make forced colors and reduced motion shared acceptance
- *   requirements.
+ * Defines the two-ring focus fallback, system-color vocabulary, progress
+ * repair, diff edges, selected fills, and currentColor SVG behavior. Forced
+ * colors and reduced motion are shared acceptance requirements.
  *
  * Consumers opt into the semantic selectors below rather than relying on a
  * background tint to carry state:
@@ -21,10 +15,10 @@
  *
  * PENDING (1): the scaffold has no shared primitive DOM contract or global
  * stylesheet entry point yet. These data attributes are the seam for the
- * primitives campaign; the application shell must import this stylesheet.
+ * shared primitives; the application shell must import this stylesheet.
  * Unmatched selectors intentionally keep the platform's default behavior.
  *
- * PENDING (2): the packet names the tab spinner and DAG transitions but does
+ * PENDING (2): the design names the tab spinner and DAG transitions but does
  * not classify every future animation. The reduced-motion block uses the
  * platform-safe default (no animation or transition) until a primitive owns a
  * documented exception.
@@ -64,7 +58,7 @@
     color: CanvasText;
   }
 
-  /* State has a widened edge; failed state also gets the packet's Mark color. */
+  /* State has a widened edge; failed state also gets the design's Mark color. */
   :where([data-gormlin-state]) {
     background-color: Canvas;
     border: 1px solid CanvasText;
@@ -151,7 +145,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  /* The packet names spinner and DAG transitions as nonessential motion. Stop
+  /* The design names spinner and DAG transitions as nonessential motion. Stop
    * all animation/transition by default so new primitives inherit the safe
    * behavior instead of having to remember a second local query. */
   :where(*, *::before, *::after) {

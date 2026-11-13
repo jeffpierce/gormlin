@@ -194,7 +194,7 @@ func runWindow(ctx context.Context, d windowDeps, exitAfterSeconds int) (reason 
 	if err := sh.NavigateCEFShell(); err != nil {
 		return "", errors.Join(fmt.Errorf("window: navigate CEF shell: %w", err), w.shutdown())
 	}
-	// **[Amended 2026-09-24: J1-R42]** The normal shell, Admin, and chat controls
+	// The normal shell, Admin, and chat controls
 	// remain usable when a saved provider cannot start. A message on that route
 	// reports its real error. Finalization loads launch configuration, composes
 	// the normal owners, marks startup ready, publishes the router, and posts the

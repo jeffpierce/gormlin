@@ -1,7 +1,7 @@
 package palace
 
-// citation_projection_test.go — W-native integration coverage for the seam
-// itself, replacing the quarry's DBManager-scoped citation_rebuild_test.go,
+// citation_projection_test.go — Gormlin-native integration coverage for the seam
+// itself, replacing the earlier DBManager-scoped citation_rebuild_test.go,
 // citation_reconcile_local_test.go, citation_reconcile_cross_test.go and
 // dbmanager_citations_test.go, none of which port (they exercise
 // DBManager/Engine plumbing this seam does not have). This exercises the real

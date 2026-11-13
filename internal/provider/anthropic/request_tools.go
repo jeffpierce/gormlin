@@ -32,9 +32,8 @@ type canonicalToolResult struct {
 // exist; Data is retained only as the temporary compatibility representation
 // for this clone before seam-toolcall lands.
 //
-// Ported from gormlin-app/internal/provider/anthropic/request/
-// content_block_to_api.go, translate_user_message.go,
-// translate_assistant_message.go, and translate_tool_message.go.
+// Ported from the earlier implementation's content_block_to_api,
+// translate_user_message, translate_assistant_message and translate_tool_message.
 func translateContentBlock(block seam.ContentBlock, binding seam.BindingCoordinate) (apiContentBlock, error) {
 	if block.ProviderPart != nil && block.Type != seam.ContentBlockReasoning {
 		return apiContentBlock{}, refuseDetail("invalid_history_item", "provider continuation is attached to a non-thinking block")
@@ -225,8 +224,7 @@ func translateToolResultContent(raw json.RawMessage) (json.RawMessage, error) {
 
 // encodeToolUseInput keeps Arguments as JSON rather than accidentally turning
 // it into a base64 string or a quoted JSON string.
-// Ported from gormlin-app/internal/provider/anthropic/request/
-// encode_tool_use_input.go.
+// Ported from the earlier implementation's encode_tool_use_input.
 func encodeToolUseInput(arguments json.RawMessage) (json.RawMessage, error) {
 	if len(arguments) == 0 || !json.Valid(arguments) {
 		return nil, refuseDetail("invalid_tool_call_history", "tool_use arguments are not valid JSON")

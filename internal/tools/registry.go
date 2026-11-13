@@ -133,9 +133,8 @@ func (r *Registry) register(def ToolDefinition, h registeredHandler) {
 // Definitions returns every registered tool definition in name order. The
 // returned slice is a copy; mutating it does not affect the registry.
 //
-// Sorting is load-bearing, not cosmetic: the quarry's old registry documents
-// the provider prompt-cache prefix requirement at
-// ../gormlin-app/internal/agent/tools/registry.go:52-64.
+// Sorting is load-bearing, not cosmetic: the earlier implementation's registry
+// documents the provider prompt-cache prefix requirement.
 func (r *Registry) Definitions() []ToolDefinition {
 	r.mu.RLock()
 	out := make([]ToolDefinition, len(r.defs))

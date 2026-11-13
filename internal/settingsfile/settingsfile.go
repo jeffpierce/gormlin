@@ -1,5 +1,5 @@
-// Package settingsfile is the settings home of
-// docs/storage-four-homes-2026-10-27.md: settings.json under the data root,
+// Package settingsfile is the settings home of the data root:
+// settings.json under the data root,
 // written by Admin and by agents. Each top-level key is a section owned by
 // one package. The project lead's hand-edited gormlin.json overrides it key by key: a key
 // inside a section of gormlin.json replaces the same key of settings.json.

@@ -1,8 +1,8 @@
 package main
 
-// providers.go — wave-4 join: the real provider registries window.go stage 2
+// providers.go — the real provider registries window.go stage 2
 // installs. Split from window.go for the 300-line house limit, the same way
-// hostready.go was split by the wave-2 join; the Codex transport bridge lives
+// hostready.go was split; the Codex transport bridge lives
 // in codextransport.go for the same reason. Composition only: the Anthropic
 // adapter over its landed request/SSE codecs, the Codex adapter over the
 // landed appserver transport, and the two credential resolvers, all keyed by

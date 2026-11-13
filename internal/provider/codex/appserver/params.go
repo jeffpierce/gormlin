@@ -2,7 +2,7 @@ package appserver
 
 import "encoding/json"
 
-// Ported from gormlin-app/internal/provider/codex/appserver/params.go:15-353.
+// Ported from the earlier implementation's appserver params.
 // Optional protocol fields remain pointers with omitempty so an absent value
 // selects the server default instead of sending an empty override.
 

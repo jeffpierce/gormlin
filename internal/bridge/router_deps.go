@@ -1,7 +1,7 @@
 package bridge
 
 // router_deps.go — named split of router.go at the DECLARATION boundary, for
-// CLAUDE.md's 300-line bound, the same way router_routes.go split it at the
+// the 300-line file limit, the same way router_routes.go split it at the
 // schema-dispatch boundary. router.go stood at 307 lines once the Claude Code
 // setup callbacks joined Deps, of which this declaration was 142.
 //
@@ -82,10 +82,10 @@ type Deps struct {
 	// StateSources own pushed topics (state_push.go); Publish hands each the router's sink.
 	StateSources []StateSource
 	Log          *slog.Logger
-	// StageRect consumes gormlin.stage.rect.v1 (w5b; route_stagerect.go).
+	// StageRect consumes gormlin.stage.rect.v1 (route_stagerect.go).
 	StageRect StageRectHandler
-	// WindowControl consumes gormlin.window.control.v1 (w1-winroute;
-	// route_windowcontrol.go). Nil is a valid, unwired state.
+	// WindowControl consumes gormlin.window.control.v1
+	// (route_windowcontrol.go). Nil is a valid, unwired state.
 	WindowControl WindowControlHandler
 	ShellZoom     ShellZoomHandler
 	// BrowserControl consumes gormlin.browser.control.v1. Nil is a valid,

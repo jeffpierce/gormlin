@@ -1,17 +1,15 @@
 package seam
 
 // palace_crosslink.go — the canonical wire and port for the cross-database
-// crosslink surface (contracts/catalog/palace-port-manifest.v1.md row 302).
+// crosslink surface.
 //
-// W-native; no quarry provenance. Reference only:
-// internal/palace/dbmanager_cross.go and internal/palace/dbmanager_cross_class.go
-// are the quarry's behavioral analogue; neither has a command, a revision fence
-// or a receipt, so nothing here is a port.
+// Gormlin-native; nothing ported. Reference only: the earlier implementation's
+// cross-database manager is the behavioral analogue; it has no command, revision fence
+// or receipt, so nothing here is a port.
 //
-// contracts/catalog/palace-crosslink.v1.md "Crosslink commands and receipts" is
-// the authority. This file carries the mutation half only; the query and follow
+// This file carries the mutation half only; the query and follow
 // wire shapes are palace_crosslink_query.go, split at a type boundary for the
-// 300-line bound and governed by this header, and their Palace-side reader is
+// 300-line limit and governed by this header, and their Palace-side reader is
 // internal/palace/crosslink_query.go under the same owner.
 //
 // Strict decoding (unknown and trailing fields rejected) is the bridge decoder's
@@ -49,7 +47,7 @@ type PalaceCrosslinkMutation struct {
 // what one command did and the revision it left behind.
 //
 // StoredStrength is present only when the type seam's lift clamped a stored
-// strength above 1 to confidence 1 — prime's Palace seam ruling 22 — and then
+// strength above 1 to confidence 1 — and then
 // carries the exact stored number, so the original value stays recoverable from
 // the receipt without re-reading storage.
 //

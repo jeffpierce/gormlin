@@ -1,9 +1,9 @@
-// ported from gormlin-app internal/palace/graph_expansion_types.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation
 // ported 2026-09-21
-// seam adaptation: none; ports verbatim, header only. Owned by palace-crosslink
-// (manifest resolution 10, rulings R23/C4). NodeRef comes from
-// graph_node_ref.go (R41), ClassedSemanticEdge from graph_semantic_edge.go and
-// EdgeDirection from types.go (the Store owner declaration, R35 pattern);
+// seam adaptation: none; ports verbatim, header only. Owned by palace-crosslink.
+// NodeRef comes from graph_node_ref.go, ClassedSemanticEdge from
+// graph_semantic_edge.go and EdgeDirection from types.go (the Store owner
+// declaration);
 // none is redeclared here.
 // divergences: none.
 package palace

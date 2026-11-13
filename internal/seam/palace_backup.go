@@ -3,9 +3,8 @@ package seam
 import "context"
 
 // PalaceBackupService takes a Palace backup. A backup is a copy of the Palace data
-// directory (storage-four-homes-2026-10-27.md: "A backup is a copy of the data
-// root"): there is one call shape, no manifest, no digests, no restore command.
-// Restoring is copying the directory back while Gormlin is stopped. The Store
+// directory: there is one call shape, no manifest, no digests, no restore
+// command. Restoring is copying the directory back while Gormlin is stopped. The Store
 // implements this directly.
 type PalaceBackupService interface {
 	// Backup copies every Palace file into a new backups/<stamp>/ directory beside

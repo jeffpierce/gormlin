@@ -4,7 +4,7 @@ package cef
 
 // input_events.go -- host-injected mouse and keyboard commands
 // (cef_browser_host_t->send_*_event; no CDP, no SendInput, no DOM
-// dispatchEvent -- ADR-0003/ADR-0004). Split out of events.go by the
+// dispatchEvent). Split out of events.go by the
 // renderer-crash change to keep both files inside the 300-line house limit.
 //
 // Every command here reaches the page's renderer process, so each one refuses
@@ -18,7 +18,7 @@ package cef
 import "C"
 
 // MouseMove sends a host-injected mouse move at (x, y) in handle's
-// coordinate space (D6: host-injected, isTrusted).
+// coordinate space (host-injected, isTrusted).
 func (h *Host) MouseMove(handle Handle, x, y, modifiers int32) error {
 	if err := h.refuseRendererGone(handle, "mouse_move"); err != nil {
 		return err
@@ -69,7 +69,7 @@ const (
 // 7-parameter surface: character/unmodifiedCharacter are UTF-16 code units
 // used by SHIM_KEY_CHAR, and nativeKeyCode must already carry the Win32
 // WM_KEYDOWN/WM_KEYUP lParam layout (scan code in bits 16-23; bits 30/31 set
-// for KEYUP) so the page's e.code has a chance to populate (D8) -- the shim
+// for KEYUP) so the page's e.code has a chance to populate -- the shim
 // passes it through untouched (shim_input.c).
 func (h *Host) Key(handle Handle, eventType, windowsKeyCode, nativeKeyCode, modifiers int32, character, unmodifiedCharacter uint16) error {
 	if err := h.refuseRendererGone(handle, "key"); err != nil {

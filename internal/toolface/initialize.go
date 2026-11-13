@@ -1,7 +1,7 @@
-// ported from gormlin-app internal/mcp/server/initialize.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation's MCP server initialize handler.
 // ported 2026-09-21
-// seam adaptation: the handshake's wire types came from the quarry's parent
-// internal/mcp package, which W does not have, so the initialize request and
+// seam adaptation: the handshake's wire types came from the earlier implementation's parent
+// internal/mcp package, which Gormlin does not have, so the initialize request and
 // result shapes are declared here beside the handler that is their only
 // reader. The protocol version set is unchanged.
 // divergences: none.

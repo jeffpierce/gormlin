@@ -8,22 +8,18 @@ import (
 	"time"
 )
 
-// Envelope is the common causal and diagnostic wrapper of
-// operation-envelope.v1.md:9-16. Every persisted command, event, and receipt
-// in this package embeds it, so operation_id, trace_id, and the causal object
-// travel with every seam crossing and nothing is dropped on the floor.
+// Envelope is the common causal and diagnostic wrapper. Every persisted
+// command, event, and receipt in this package embeds it, so operation_id,
+// trace_id, and the causal object travel with every seam crossing and
+// nothing is dropped on the floor.
 //
-// CONTRACT CONTRADICTION, reported not reconciled: wire-contract.v1.md:36
-// describes the causal object as including config_revision and created_at,
-// while operation-envelope.v1.md:14-15 places both on the envelope and
-// operation-envelope.v1.md:20-33 omits them from the causal object. This
-// package follows operation-envelope.v1.md, which is the document the wire
-// contract's own causal row defers to ("See operation-envelope.v1.md"), and
-// which the F01 brief enumerates field by field. Because every record embeds
-// Envelope, both fields appear at the top level of every marshalled record.
+// config_revision and created_at live on the envelope, not in the causal
+// object (an earlier draft listed them in both places). Because every record
+// embeds Envelope, both fields appear at the top level of every marshalled
+// record.
 //
 // The outer envelope is not a provider session: provider identifiers stay in
-// ProviderSession and BindingCoordinate (operation-envelope.v1.md:18).
+// ProviderSession and BindingCoordinate.
 type Envelope struct {
 	// Delivery is populated only after the canonical frame is durable.
 	Delivery *FrameCoordinate `json:"delivery,omitempty"`
@@ -38,7 +34,7 @@ type Envelope struct {
 	TraceID OpaqueID `json:"trace_id"`
 	Causal  Causal   `json:"causal"`
 	// CreatedAt is the authority timestamp, never a provider timestamp. It
-	// marshals as RFC3339 (operation-envelope.v1.md:13).
+	// marshals as RFC3339.
 	CreatedAt time.Time `json:"created_at"`
 	// ConfigRevision is the exact configuration revision read for route
 	// selection.
@@ -47,7 +43,7 @@ type Envelope struct {
 	Redaction      Redaction      `json:"redaction"`
 }
 
-// Causal is the causal object of operation-envelope.v1.md:20-33.
+// Causal is the causal object of the operation envelope.
 //
 // Genuinely nullable fields are pointers so that "absent" and "zero" stay
 // distinguishable on the wire: sequence starts at 0, so a zero int cannot also
@@ -56,21 +52,19 @@ type Envelope struct {
 // to be present, with an explicit null when it does not apply.
 //
 // The causal object must not contain a credential, authorization header,
-// token, raw response body, or arbitrary transcript (operation-envelope.v1.md:35).
+// token, raw response body, or arbitrary transcript.
 // A provider request ID lives in Evidence and UnderlyingCause instead.
 type Causal struct {
 	// CausalID is the immutable identity of this envelope instance.
 	CausalID OpaqueID `json:"causal_id"`
 	// ParentOperationID is null for a root send. A cancellation is a child
-	// operation whose parent is the target operation
-	// (operation-envelope.v1.md:57).
+	// operation whose parent is the target operation.
 	ParentOperationID *OpaqueID `json:"parent_operation_id"`
 	CommandID         OpaqueID  `json:"command_id"`
 	// StreamID is required for stream events and null elsewhere.
 	StreamID *OpaqueID `json:"stream_id"`
 	// Sequence is required for stream events and null elsewhere. It is scoped
-	// to stream_id, not to conversation generation
-	// (identity-coordinates.v1.md:55).
+	// to stream_id, not to conversation generation.
 	Sequence           *int64   `json:"sequence"`
 	ConversationID     OpaqueID `json:"conversation_id"`
 	ConversationHeadID OpaqueID `json:"conversation_head_id"`
@@ -87,7 +81,7 @@ type Causal struct {
 	Reason string `json:"reason"`
 }
 
-// Actor is the envelope actor enum (operation-envelope.v1.md:15).
+// Actor is the envelope actor enum.
 type Actor string
 
 const (
@@ -107,10 +101,10 @@ func (a Actor) Valid() bool {
 }
 
 // Redaction is the envelope's required redaction object, which
-// operation-envelope.v1.md:16 defines only by its meaning: it "States that
-// secret and body fields were excluded from diagnostics."
+// the contract defines only by its meaning: it states that
+// secret and body fields were excluded from diagnostics.
 //
-// F01 PROPOSAL, not frozen contract names: the contract requires the object
+// PROPOSAL, not frozen contract names: the contract requires the object
 // but does not name its fields. These three names are this seam's proposal.
 // A leaf that needs a different shape must raise an amendment rather than
 // diverge locally.
@@ -125,7 +119,7 @@ type Redaction struct {
 	Policy string `json:"policy,omitempty"`
 }
 
-// StandardRedaction is the assertion every F01 record makes: secrets and
+// StandardRedaction is the assertion every record makes: secrets and
 // bodies were excluded. It is stated, never inferred, so a record that failed
 // to redact cannot claim it did by accident of a zero value.
 func StandardRedaction() Redaction {
@@ -133,7 +127,7 @@ func StandardRedaction() Redaction {
 }
 
 // ConfigRevision carries the envelope's config_revision, which
-// operation-envelope.v1.md:14 types as "opaque string or integer".
+// the contract types as "opaque string or integer".
 //
 // It preserves whichever form the configuration authority minted, byte for
 // byte, instead of narrowing the contract to one of the two permitted types.

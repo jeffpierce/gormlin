@@ -1,6 +1,6 @@
 package main
 
-// toolwiring.go — wave-5a join: the host tool catalog window.go stage 2
+// toolwiring.go — the host tool catalog window.go stage 2
 // installs. Split from window.go for the 300-line house limit, the same way
 // providers.go and hostready.go were split by earlier joins. Composition
 // only: workspace-root resolution, the exec runtime table, the artifact

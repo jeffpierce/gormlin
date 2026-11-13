@@ -3,18 +3,17 @@ package config
 // palace_similarity.go — the `palace.similarity` configuration field: its
 // default, its validation and its live-apply path.
 //
-// W-native; no quarry provenance header. The quarry's nearest equivalent is
-// AutolinkConfig{LinkThreshold, SuggestThreshold} (quarry
-// internal/config/schema.go:493-501), which tunes an autolink WRITER — a
-// suggestion store this v1 does not have (rulings, "Gaps vs area 6" item 6:
-// "autolink/suggestion store: out of v1"). Nothing is lifted: these four knobs
+// Gormlin-native; nothing ported. The earlier implementation's nearest equivalent is
+// AutolinkConfig{LinkThreshold, SuggestThreshold}, which tunes an autolink WRITER — a
+// suggestion store this v1 does not have (the autolink/suggestion store is
+// out of v1). Nothing is lifted: these four knobs
 // are a read-only projection's admission policy, not a write threshold.
 //
 // Named split of internal/config/config.go and control.go at the field
-// boundary, the same shape palace_tool_face.go takes, for CLAUDE.md's 300-line
-// bound.
+// boundary, the same shape palace_tool_face.go takes, for the 300-line
+// file limit.
 //
-// Authority. Ruling 38: "Similarity knobs are config fields under
+// Authority. The project lead's rule: "Similarity knobs are config fields under
 // `palace.similarity` in config-field-catalog.v1.json; the similarity leaf adds
 // them." The four catalog rows (FLD-PALACE-SIMILARITY-THRESHOLD, -TOP-K,
 // -MARGIN, -REQUIRE-RECIPROCAL) already state the ruled shape and the defaults;
@@ -42,8 +41,8 @@ import (
 )
 
 // The ruled defaults, copied from the four catalog rows, which took them from
-// the quarry's live DefaultAutoLinkThreshold and autoLinkTopK. A ported state
-// therefore contains what the quarry's index contained.
+// the earlier implementation's live DefaultAutoLinkThreshold and autoLinkTopK. A ported state
+// therefore contains what that index contained.
 const (
 	defaultPalaceSimilarityThreshold         = 0.60
 	defaultPalaceSimilarityTopK              = 10

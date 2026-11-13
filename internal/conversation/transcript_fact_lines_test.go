@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// Witnessed 2026-10-27 17:32 on a copy of the project lead's r99 profile: 36 transcripts
+// Witnessed 2026-10-27 17:32 on a copy of a real profile: 36 transcripts
 // written before fact lines existed were not listed ("transcript has no owner
 // fact"), although each result line names its standing agent and head. The
 // root, head and meta facts are read from those lines.

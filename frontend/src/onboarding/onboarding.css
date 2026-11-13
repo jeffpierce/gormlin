@@ -1,6 +1,6 @@
 @import '../tokens/onboarding.css';
 @import './onboarding-responsive.css';
-/* Geometry is copied from Gormlin Onboarding.dc.html, including border-box widths. */
+/* Onboarding geometry, including border-box widths. */
 .layout--onboarding { height: 100dvh; min-height: 0; overflow: hidden; }
 .layout--onboarding .titlebar { height: 32px; flex-basis: 32px; padding-left: 12px; }
 .titlebar__firstRun { color: var(--onboarding-titlebar-note); }

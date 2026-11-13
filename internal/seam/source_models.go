@@ -5,8 +5,7 @@ import (
 	"time"
 )
 
-// Source models is the additive command defined by
-// contracts/catalog/source-models.v1.md: list a provider's models for a
+// Source models is the additive command that lists a provider's models for a
 // credential this machine already has, so nobody types a model ID. The host
 // resolves the credential itself and the value never reaches the reply, a log,
 // a receipt, or durable storage. Enrolled route inventory is retained with an

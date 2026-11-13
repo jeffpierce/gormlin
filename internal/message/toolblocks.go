@@ -2,7 +2,7 @@ package message
 
 // toolblocks.go — the tool loop's stream emit helpers and the conversion
 // from the registry's rich result shape (internal/tools Block) to the seam's
-// canonical content blocks. Split from toolloop.go by the wave-5a join for
+// canonical content blocks. Split from toolloop.go for
 // the 300-line house limit; RunToolLoop (toolloop.go) is the only caller.
 
 import (
@@ -56,7 +56,7 @@ func providerToolItemID(call tools.ToolCall) *string {
 }
 
 // toolCallBlock and toolResultBlock are the parts RunToolLoop appends to the
-// operation's accumulated assistant content for a single-row commit (D2).
+// operation's accumulated assistant content for a single-row commit.
 // The named ToolCall/ToolResult fields are the one canonical shape. Older
 // retained rows may still have Text/Data mirrors; new rows do not duplicate
 // arguments or results at the top level of the block.

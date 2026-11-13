@@ -17,7 +17,7 @@ import (
 //
 // No field carries command output. The install's stdout and stderr are a package
 // manager's arbitrary text, so they reach neither this struct, the reply, nor the
-// receipt (CLAUDE.md: never put arbitrary bodies in debug output by default).
+// receipt (arbitrary bodies never go in debug output by default).
 type InstallOutcome struct {
 	State       State
 	ExitCode    int
@@ -118,7 +118,7 @@ func installRefusal(result toolsexec.Result, runErr error) error {
 }
 
 // logInstallReceipt writes the durable receipt: the exit code and the resolved
-// claude path, as CLAUDE.md's "required durable operation receipts", available
+// claude path, a required durable operation receipt, available
 // without any --debug selection. It carries no command output and no credential.
 func (s *Setup) logInstallReceipt(commandID string, outcome InstallOutcome, detail string) {
 	s.log.Info("claude code install receipt", "module", string(seam.ModuleClaudeCode), "receipt", true,

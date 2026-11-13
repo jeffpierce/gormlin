@@ -15,11 +15,11 @@ package cef
 // so the refusal is scoped to the commands that need a live renderer and
 // navigation/reload/close stay open as the recovery and cleanup route.
 //
-// CONTRACT: browser-host-admission.v1.md section 3's Q2 rejection taxonomy is
-// declared additive ("extensions are additive"); renderer_gone is such an
-// extension. Section 9 (the CEF host) has no crash clause yet -- requested as
-// an amendment, because CEF's ProcessFailed equivalent replaces WebView2's U6
-// signal and the vocabulary in sections 1-8 does not cover it.
+// CONTRACT: the browser host's rejection taxonomy is declared additive
+// ("extensions are additive"); renderer_gone is such an extension. The CEF
+// host has no crash clause yet -- requested as an amendment, because CEF's
+// ProcessFailed equivalent replaces WebView2's signal and the existing
+// vocabulary does not cover it.
 
 import (
 	"errors"
@@ -87,7 +87,7 @@ func decodeRenderGone(str string, aux int64) RenderGoneInfo {
 }
 
 // markRendererGone records the termination, emits the operator receipt (Warn,
-// so it is available with no --debug selection per CLAUDE.md), and fails every
+// so it is available with no --debug selection), and fails every
 // renderer-owned read still waiting on that handle. Called from dispatchEvent,
 // which may run on any CEF-internal thread.
 func (h *Host) markRendererGone(handle Handle, info RenderGoneInfo) {

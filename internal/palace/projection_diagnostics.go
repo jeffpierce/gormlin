@@ -3,7 +3,7 @@ package palace
 // projection_diagnostics.go — the typed errors and the one diagnostic the
 // projection seam emits.
 //
-// W-native file, written by the Store owner. The failure vocabulary is
+// Gormlin-native file, written by the Store owner. The failure vocabulary is
 // projection.go's Cause* set: projection_stale is ERR-GENERATION-STALE and the
 // rest are ERR-ROUTE-UNAVAILABLE told apart by cause. A caller defect (an
 // invalid database name, an empty or duplicated view set, an incomplete
@@ -20,13 +20,12 @@ import (
 // query, authority, similarity, recall, bootstrap, maintenance audit and repair,
 // and the seam's own source/view/vector paths all reach it through itself or
 // through projectionUnavailable/projectionRefused below, which is why filling
-// CauseType here covers every stage ruling 72 names.
+// CauseType here covers every stage.
 //
 // CauseType and UnderlyingCause.Type are DISTINCT fields
 // (internal/seam/errors.go:139-147): the second is this stage's own token and is
 // what the diagnostics log, the first is the closed wire classification
-// wire-contract.v1.md asks the producer to supply. Ruling 72 leaves no boundary to
-// compose it. projection_error_cause.go holds the table.
+// the wire contract asks the producer to supply. No boundary composes it. projection_error_cause.go holds the table.
 func projectionError(code seam.Code, phase seam.Phase, retry seam.Retryability, message, cause string) error {
 	return seam.TypedError{Code: code, Phase: phase, Retryability: retry, Fallback: seam.FallbackNever,
 		Resumption: seam.ResumptionNone, Presentation: seam.PresentationUserAction, Message: message,

@@ -1,8 +1,7 @@
-// W-native; no quarry provenance.
+// Gormlin-native; nothing ported.
 //
 // palace_access.go is the one definition of a Palace face's database access
-// and of the gate a family asks before it calls any service method
-// (docs/contracts/palace-face-access.md sections 3 and 4).
+// and of the gate a family asks before it calls any service method.
 //
 // The gate decides on the RESOLVED typed operation: the family builds the
 // request from the same decoded struct its handler executes, so authorization

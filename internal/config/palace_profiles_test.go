@@ -1,7 +1,7 @@
 package config
 
 // palace_profiles_test.go — targeted regression for the `palace.profiles` field
-// (ruling 24 plus the prime's phase-2a shape). Each case protects a way a stored
+// (profile list shape). Each case protects a way a stored
 // profile list could resolve two ways or name something the catalog cannot hold, which
 // is what an identity field's validation is for.
 

@@ -1,6 +1,5 @@
 /**
- * The consent screen for the Claude Code installation
- * (contracts/catalog/claude-code-setup.v1.md). It shows the exact command line
+ * The consent screen for the Claude Code installation. It shows the exact command line
  * that will run, and the Run control sends that same string back as the request's
  * consent field, which the host compares before starting anything.
  *

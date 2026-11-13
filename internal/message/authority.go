@@ -41,15 +41,15 @@ type Sink interface {
 // SEAM GAP, reported for the integrator: seam.ProviderAdapter exposes only
 // BindingID() (ports.go:29), which names a binding but does not carry its
 // catalog row. MessageAuthority needs the full seam.BindingCoordinate to fill
-// selected_binding (wire-contract.v1.md accepted-event fields) and to detect
+// selected_binding (an accepted-event field) and to detect
 // ERR-MODEL-SELECTION-HOLD (a null vendor_model_id). Until the catalog leaf
 // exists and seam gains a port for it, the caller supplies this map directly;
 // it is intentionally the simplest shape (a static lookup), not a full
-// interface, because F01 has no other catalog behavior to abstract yet.
+// interface, because there is no other catalog behavior to abstract yet.
 type Catalog map[seam.OpaqueID]seam.BindingCoordinate
 
 // Authority is MessageAuthority: the owner of the eight-step operation
-// lifecycle in operation-envelope.v1.md.
+// lifecycle.
 //
 // Concurrency: mu guards the FIFO, inFlight, lastObserved, and counts — the
 // mutable host state Diagnostic and Cancel read without touching a provider

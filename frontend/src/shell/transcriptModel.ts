@@ -1,4 +1,4 @@
-// Row model the wave-3 join feeds the Transcript leaf. The Transcript renders
+// Row model fed to the Transcript component. The Transcript renders
 // user/assistant messages with text, thinking, and opaque tool-call segments;
 // this module owns the opaque payload type (ShellToolCall) plus the mapping
 // from bridge wire shapes to rows. It has no React and no bridge imports, so

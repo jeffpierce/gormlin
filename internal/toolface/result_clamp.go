@@ -1,6 +1,6 @@
-// ported from gormlin-app internal/mcp/server/result.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation's MCP server result mapping.
 // ported 2026-09-21
-// seam adaptation: split from result.go for the 300-line bound along the quarry
+// seam adaptation: split from result.go for the 300-line bound along the original
 // file's own internal boundary — the block mapping there, the text budget and
 // its no-escape marshaller here. Both parts carry this header.
 // divergences: none of its own; see result.go's header.
@@ -16,7 +16,7 @@ import (
 // truncation. With a SpillDir configured the full result is on disk and the note
 // points at it; without one the note falls back to advising a narrower query.
 //
-// Each W family already bounds its own result, so this is a SECOND bound, never
+// Each Gormlin family already bounds its own result, so this is a SECOND bound, never
 // the first.
 func (s *Server) clampText(toolName, text string) string {
 	max := s.opts.MaxResultChars

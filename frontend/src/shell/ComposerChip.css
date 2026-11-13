@@ -1,7 +1,6 @@
 /* ONE composer chip. The project lead 2026-10-22: the model picker, the effort picker, the
- * access chip and the child-agent lister must share one style. Design C2
- * (Redesign-C2-MissionControl.dc.html:176-182): 26px (24 compact), padding
- * 0 9px, radius 6px, chip fill, 12px regular text. An expandable chip ends in
+ * access chip and the child-agent lister must share one style. Design:
+ * 26px (24 compact), padding 0 9px, radius 6px, chip fill, 12px regular text. An expandable chip ends in
  * the same 12px ChipChevron, 6px after its text. Pickers' native controls
  * fill their chip so the whole chip is the target. */
 .gormlinComposer__chip,

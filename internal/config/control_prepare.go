@@ -7,7 +7,7 @@ import (
 )
 
 // configAppliedMessage is the message an APPLIED settings receipt carries. It is a
-// named constant because ruling 70's note is appended to it
+// named constant because the next-start note is appended to it
 // (palace_tool_face_next_start.go), and a test that asserted the composed message
 // against its own copy of this sentence would keep passing after the sentence
 // changed.
@@ -60,7 +60,7 @@ func (a *Authority) prepareControl(_ context.Context, cmd seam.ConfigApplyComman
 		return p, nil
 	}
 	next := live
-	// Captured BEFORE the patch, because ruling 70's condition is a TRANSITION
+	// Captured BEFORE the patch, because the next-start condition is a TRANSITION
 	// (disabled -> enabled) and the post-patch value alone cannot tell an enable
 	// from an edit of a face that was already on.
 	facesBefore := ClonePalaceToolFaces(next.Config.PalaceToolFaces)
@@ -97,7 +97,7 @@ func (a *Authority) prepareControl(_ context.Context, cmd seam.ConfigApplyComman
 	p.facesBefore = facesBefore
 	result := next.Revision
 	p.receipt.Outcome, p.receipt.Message, p.receipt.ResultingRevision = "applied", configAppliedMessage, &result
-	// Ruling 70: an accepted edit whose EFFECT is deferred says so on its own
+	// An accepted edit whose EFFECT is deferred says so on its own
 	// receipt. It runs after the outcome is set because the note is only ever
 	// added to an applied receipt (palace_tool_face_next_start.go).
 	a.notePalaceToolFacesNextStart(&p.receipt, facesBefore, next.Config.PalaceToolFaces)

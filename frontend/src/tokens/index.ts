@@ -4,7 +4,7 @@ export type CssToken = CssVariable<string>;
 
 export type ThemeName = 'dark' | 'light';
 
-// The packet's seven TaskStatus values and their shape vocabulary (README:82-90).
+// The design's seven TaskStatus values and their shape vocabulary.
 export type TaskStatus =
   | 'running'
   | 'holding'
@@ -44,11 +44,11 @@ export interface TextTokens {
   readonly primary: CssVariable<'color-text-primary'>;
   readonly emphasis: CssVariable<'color-text-emphasis'>;
   readonly secondary: CssVariable<'color-text-secondary'>;
-  /** AA-only decoration; never use for task-relevant content (README:476). */
+  /** AA-only decoration; never use for task-relevant content. */
   readonly muted: CssVariable<'color-text-muted'>;
   readonly onPrimary: CssVariable<'color-primary-text'>;
   readonly state: StateTextTokens;
-  /** The packet gives only an upper bound; keep the unresolved slot typed. */
+  /** The design gives only an upper bound; keep the unresolved slot typed. */
   readonly disabled: PendingToken;
 }
 
@@ -159,9 +159,9 @@ export const surface = {
 
 const pendingDisabledText = {
   status: 'PENDING',
-  // README:474 gives only this upper bound; no exact value was observed.
+  // The design gives only this upper bound; no exact value was observed.
   question:
-    'What exact dark-theme disabled-text value within the packet bound of <= 0.68 clears the intended contrast target?',
+    'What exact dark-theme disabled-text value within the design bound of <= 0.68 clears the intended contrast target?',
 } as const satisfies PendingToken;
 
 export const text = {
@@ -199,7 +199,7 @@ export const border = {
   selected: cssVar('color-border-selected'),
 } as const satisfies BorderTokens;
 
-// State keeps the packet's indicator/text maps paired without crossing them.
+// State keeps the design's indicator/text maps paired without crossing them.
 export const state = {
   running: { indicator: indicator.running, text: text.state.running, surface: surface.primary },
   holding: { indicator: indicator.holding, text: text.state.holding, surface: surface.raised },

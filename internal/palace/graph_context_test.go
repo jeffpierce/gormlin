@@ -1,13 +1,13 @@
-// ported from gormlin-app internal/palace/graph_context_test.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation
 // ported 2026-09-21
-// seam adaptation: the quarry built fixtures directly against a locked
+// seam adaptation: the earlier test built fixtures directly against a locked
 // *Engine (NewNamed, e.Set, e.Link) and called e.BuildGraphContext. This
 // port builds fixtures through the real Store command surface — Open,
 // MutateMemory, MutateGraph — the seam's fresh-temporary-store fixture
-// (ruling 51) — then AcquireView and calls the free-function
+// — then AcquireView and calls the free-function
 // BuildGraphContext(ctx, view, ...). Edge insertion order is preserved
 // exactly (MutateGraph appends to the same OutEdges/InEdges slices the
-// quarry's linkLocked did), so the hand-traced BFS derivations in every
+// the earlier linkLocked did), so the hand-traced BFS derivations in every
 // comment below are unchanged and every asserted number is unchanged.
 // divergences: none to the three ported assertions; this is the seam's
 // mechanical fixture adaptation only.
@@ -148,7 +148,7 @@ func TestBuildGraphContext_OmittedNodesCountsCapDrops(t *testing.T) {
 // therefore never reaches `dropped` at all.
 //
 // The numbers below were derived by hand-tracing the BFS and confirmed by
-// the quarry's own run of this test: root has 4 depth-1 children
+// the earlier implementation's run of this test: root has 4 depth-1 children
 // (L1_1..L1_4), each with 10 depth-2 children of its own. cap =
 // maxGraphNodes(30) + 1 seed = 31. Processing order is root, then L1_1..L1_4
 // (FIFO). root -> 4 children costs 4 (visited=5). L1_1's 10 children all fit

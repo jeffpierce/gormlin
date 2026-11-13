@@ -94,12 +94,12 @@ func (s *Store) loadCatalog(path string) error {
 	s.palaceProfiles = seam.ClonePalaceProfiles(snap.PalaceProfiles)
 	s.palaceProfileRevision = snap.PalaceProfileRevision
 	s.palaceProfilesReady = snap.PalaceProfilesInitialized
-	// The crosslink fields are additive on this same file (rulings 21, 43): an
+	// The crosslink fields are additive on this same file: an
 	// older file leaves them at zero and adoption normalizes that to empty
 	// state at revision 0. Nothing is backfilled and no byte is rewritten; a
 	// class-0 row is classified ON READ through the one shared classifier and an
-	// unclassable one stays at class 0, quarantined and reported (rulings 13, 44
-	// — crosslink_legacy_import.go).
+	// unclassable one stays at class 0, quarantined and reported
+	// (crosslink_legacy_import.go).
 	started := time.Now()
 	state, report := adoptCrosslinkCatalog(snap, path)
 	s.crosslinks = state
@@ -108,7 +108,7 @@ func (s *Store) loadCatalog(path string) error {
 }
 
 // saveCatalogLocked is the one writer of `_gormlin-meta.gob`. It carries the
-// crosslink fields too (rulings 21, 43), so a catalog write for any other
+// crosslink fields too, so a catalog write for any other
 // reason — a created database, a changed default — can never drop crosslink
 // rows, the next handle, the revision or the receipts. The temporary file is
 // flushed to disk before the rename, so a replaced catalog is never a partially

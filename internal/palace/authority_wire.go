@@ -1,14 +1,14 @@
 package palace
 
-// authority_wire.go — W-native; no quarry provenance. The quarry had no wire
+// authority_wire.go — Gormlin-native; nothing ported. The earlier code had no wire
 // boundary here at all: its authority values were handed straight to a tool's
 // map[string]interface{} marshaller, so there is nothing to port and this file
 // claims no port.
 //
 // It exists because internal/seam/palace_authority.go is the canonical definition
-// of the per-result authority shape (port manifest, section 4, last row) and
-// ADR-0002 forbids a View, a ViewSet, a Generation or any Palace in-memory
-// structure leaving internal/palace (ruling 8). Something has to translate, once,
+// of the per-result authority shape, and no View, ViewSet, Generation or other
+// Palace in-memory structure may leave internal/palace.
+// Something has to translate, once,
 // in one direction, with no decode path back: a claim value never re-enters the
 // package from the wire, because a conclusion is machine-derived evidence with
 // zero authority and can never become a stored claim. Keeping the translation in
@@ -116,7 +116,7 @@ func authorityTimeWire(at time.Time) string {
 }
 
 // maintenanceGenerationWire copies a Generation's public fields for the wire. The
-// Generation value itself never crosses (ruling 8).
+// Generation value itself never crosses.
 func maintenanceGenerationWire(generation Generation) seam.PalaceMaintenanceGeneration {
 	return seam.PalaceMaintenanceGeneration{
 		Sequence:      generation.Sequence,

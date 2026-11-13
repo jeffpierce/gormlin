@@ -1,7 +1,6 @@
 package palace
 
-// Provenance: ported from gormlin-app internal/palace/relevance_gate_test.go
-// at commit db473fe6225d9a91db429be4e9971df576db17d7 (2026-09-21). Same
+// Provenance: ported from the earlier implementation (2026-09-21). Same
 // header as recall_gate.go. Adaptation: fusedRelevanceCandidate builds
 // FusedCandidate by ID instead of Memory pointer; assertions are unchanged.
 

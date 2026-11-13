@@ -1,20 +1,18 @@
 package toolface
 
-// families_citations_bootstrap_test.go — W-native; no quarry provenance.
+// families_citations_bootstrap_test.go — Gormlin-native; nothing ported.
 //
-// docs/claude-code-palace-2f-result-2026-09-22.md records the two facts this file
-// turns into assertions. The palace-citations verdict: "Leaf projection code real and
-// unit-tested, but **entirely unwired**: no tool family, no bridge route, no
-// composition-root caller of `NewCitationsService`, no manifest rows — this round
-// never touched citations at all." The palace-scoped-bootstrap verdict: "Leaf service
-// sound in isolation (8/8 unit tests) but totally unexposed: no tool, no bridge
-// route, no `palace.profiles` config field, no composition-root caller, no frontend
-// consumer, 0/6 witness legs."
+// This file turns two facts into assertions. Palace citations: the leaf
+// projection code existed but was entirely unwired: no tool family, no bridge
+// route, no composition-root caller of `NewCitationsService`. Palace scoped
+// bootstrap: the leaf service was sound in isolation but totally unexposed: no
+// tool, no bridge route, no `palace.profiles` config field, no composition-root
+// caller, no frontend consumer.
 //
 // So: both names must be mountable, both must appear in the served listing beside the
 // other nine — ELEVEN families, which is the number a witness leg now reads — and each
 // must be reported unavailable rather than mounted when its one backing service is
-// nil. Neither family has a half that survives a nil (unlike palace_graph's ruling-23
+// nil. Neither family has a half that survives a nil (unlike palace_graph's context
 // actions or palace_index's coverage): citations' four actions are one service method,
 // and bootstrap has one action. So the unavailable report at bring-up is the
 // observable state rather than a listing whose every action refuses.

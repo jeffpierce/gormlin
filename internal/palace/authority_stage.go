@@ -1,14 +1,14 @@
-// ported from gormlin-app internal/palace/authority_stage.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation.
 // ported 2026-09-21
-// Post-gate stage half of the quarry's authority stage, split for the 300-line
+// Post-gate stage half of the earlier authority stage, split for the 300-line
 // bound across authority_stage.go (this file: the stage, its per-result output and
 // the head receipt) and authority_stage_collapse.go (collapse, intent and the
-// fork findings), as the port manifest's split rule requires for a 347-line
-// quarry file. authority_projection.go is the projection half; all three carry
+// fork findings), because they split a 347-line
+// earlier file. authority_projection.go is the projection half; all three carry
 // this header.
 //
 // WHERE IT RUNS, AND WHY THERE. Program law for stage ordering is unchanged from
-// the quarry:
+// the earlier implementation:
 //
 //  1. the exclusion projection filters the CANDIDATE POOL, before any arm runs,
 //     so an excluded document never consumes a result slot and never reaches the
@@ -26,30 +26,30 @@
 // presents two results as one; those are structural, and they are the only shape
 // changes the stage may make. Heads compete on merit.
 //
-// seam adaptation: the quarry's method on *Engine over []SearchResult becomes a
+// seam adaptation: the earlier method on *Engine over []SearchResult becomes a
 // free method on *AuthorityProjection over recall.go's RecallAuthorityInput /
 // RecallAuthorityOutput — []FusedCandidate plus the pool the arms ran over — so
 // the stage takes the database name and the claim snapshot as arguments and holds
-// no Store lock, exactly as the manifest row requires. result.Memory == nil
-// becomes "the id is absent from the pool", which is the same fact in W's shape.
-// SearchResult.Authority has no W counterpart (the seam carries an opaque
+// no Store lock. result.Memory == nil
+// becomes "the id is absent from the pool", which is the same fact in this shape.
+// SearchResult.Authority has no counterpart here (the seam carries an opaque
 // per-item AuthorityBundle instead), so the ResultAuthority value is JSON-encoded
 // into RecallAuthorityOutput.Bundles keyed by memory id rather than attached to a
 // result struct; nothing outside internal/palace is handed a View, Generation or
 // claim value that way.
 //
 // divergences:
-//   - THE LEGACY SCORER IS NOT PORTED AT ALL. The quarry deliberately left
+//   - THE LEGACY SCORER IS NOT PORTED AT ALL. The earlier code deliberately left
 //     recallLocked (the rollback control arm, RecallOptions.Scorer) unwired to this
-//     stage; W has one recall pipeline and no control arm, so there is no second
+//     stage; Gormlin has one recall pipeline and no control arm, so there is no second
 //     path to keep comparable and the note is recorded rather than implemented.
 //
 // Test not carried: authority_stage_test.go and
-// authority_supersession_contracts_test.go build fixtures on a locked quarry
+// authority_supersession_contracts_test.go build fixtures on a locked earlier
 // *Engine (NewNamed/e.Set/e.Link) and call e.applyAuthorityStage — not carried,
 // covered by authority_stage_value_test.go, which asserts the same collapse,
 // head, amendment, conflict, receipt and no-reorder rules at value level against
-// ApplyRecallAuthority. Never deleted from the quarry.
+// ApplyRecallAuthority. Never deleted from the earlier code.
 package palace
 
 import (

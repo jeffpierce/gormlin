@@ -1,25 +1,21 @@
 package palace
 
-// Provenance: ported from gormlin-app internal/palace/similarity_stats.go at
-// commit db473fe6225d9a91db429be4e9971df576db17d7 (2026-09-21).
-// contracts/catalog/palace-port-manifest.v1.md §6. similarity_staleness.go
-// does not port: StaleVectors and its
+// Provenance: ported from the earlier implementation (2026-09-21).
+// similarity_staleness.go does not port: StaleVectors and its
 // VectorProvenance-keyed partition are subsumed by the projection seam's
-// View.VectorCohorts (ruling 4/5) — the zero cohort is unrecorded_provenance,
+// View.VectorCohorts — the zero cohort is unrecorded_provenance,
 // any other cohort is other_cohort, both counted with no memory walk — which
 // is the wire shape's cohort-coverage half, read from the index-coverage
-// projection rather than computed here (palace-similarity.v1.md, "Identity").
+// projection rather than computed here.
 // The embedder-side VectorProvenance() methods (OllamaEmbedder,
-// ResilientEmbedder, batchAdapter) do not port either: W's pinned embedding
+// ResilientEmbedder, batchAdapter) do not port either: Gormlin's pinned embedding
 // profile supplies the cohort, and a cohort change is a whole-state discard,
 // never a per-vector restamp.
 //
 // Stats itself is adapted from a *SimilarityIndex method to a pure function
 // over the projection's own built state, since SimilarityIndex is not
-// admitted (palace-similarity.v1.md, "State ownership"). Phantom is removed:
-// a whole-view rebuild cannot hold a source the View does not contain, so it
-// is structurally zero and is not reported (palace-similarity.v1.md,
-// "State ownership").
+// admitted. Phantom is removed: a whole-view rebuild cannot hold a source the
+// View does not contain, so it is structurally zero and is not reported.
 
 // similarityComputeStats returns exact counts over one database's built
 // neighborhoods: Sources is the number of sources with at least one admitted

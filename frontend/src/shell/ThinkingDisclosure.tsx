@@ -3,7 +3,7 @@ import { TranscriptRow } from './TranscriptRow';
 import { stateFor } from '../state-vocab';
 
 /*
- * README.md:150 calls for an "idle glyph" on thinking rows. The state
+ * The design calls for an "idle glyph" on thinking rows. The state
  * vocabulary (state-vocab/types.ts) has no distinct `idle` StateKind — the
  * seven TaskStatus kinds plus the section-9.6 kinds do not include one.
  * `pending` supplies the existing hollow-circle token pair used by the idle

@@ -12,7 +12,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Source models implements contracts/catalog/source-models.v1.md: list a
+// Source models: list a
 // provider's models for a credential this machine already has, so nobody types
 // a model ID. The host resolves the credential itself. The resolved value lives
 // only in the call frame below; it never reaches the reply, a log line, a

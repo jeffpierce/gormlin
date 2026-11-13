@@ -10,10 +10,10 @@ import type { StateKind } from '../state-vocab';
 
 /*
  * MemoryRecall.tsx — the Admin › Memory › Memory Bank consumer named by
- * contracts/catalog/palace-recall.v1.md ("Named operator surface is Admin ›
+ * the recall contract (the named operator surface is Admin ›
  * Memory › Memory Bank, where a recall runs against the selected database with
  * its stage trace and its gate reason visible in existing composition and
- * tokens"). It is a read control and nothing else: recall writes nothing, so
+ * tokens). It is a read control and nothing else: recall writes nothing, so
  * this panel offers no action that could.
  *
  * What it must not hide:

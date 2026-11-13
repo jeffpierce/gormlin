@@ -35,7 +35,7 @@ type Config struct {
 	ShellUDF          string
 	CodexHome         string
 	// ClaudeCredentialsPath reimplements the user-home path resolved by the
-	// read-only quarry at ../gormlin-app/internal/provider/anthropic/auth.go:24-44.
+	// earlier implementation's Anthropic auth code.
 	ClaudeCredentialsPath string
 	// ProviderOrigin is immutable first-seed provenance, retained after enrollment.
 	ProviderOrigin string `json:"ProviderOrigin,omitempty"`
@@ -57,7 +57,7 @@ type Config struct {
 	DefaultPermissionTier seam.PermissionTier `json:"DefaultPermissionTier,omitempty"`
 	// ConversationPermissionTiers stores explicit per-conversation choices.
 	ConversationPermissionTiers map[string]seam.PermissionTier `json:"ConversationPermissionTiers,omitempty"`
-	// Tools carries the tools.* operator overrides (wave-5a join).
+	// Tools carries the tools.* operator overrides.
 	Tools ToolsConfig
 	// Composer is consumed live by the message bar; nil preserves the default
 	// for older profiles, while explicit zero disables the local send hold.
@@ -117,7 +117,7 @@ type Config struct {
 	ContextCompaction *seam.ContextCompactionSettings `json:"ContextCompaction,omitempty"`
 	// PalaceToolFaces is the `palace_tool_faces` list: one entry per Palace tool
 	// face, each with its ID, listen address, served families, hook flag and
-	// per-database access table (docs/contracts/palace-face-access.md section 3).
+	// per-database access table.
 	// It is the ONE authoritative list. nil means no list is stored and serves no
 	// face; an explicit empty list means no faces. The retired single
 	// `palace_tool_face` object is migrated into the list on read and boot and is
@@ -128,7 +128,7 @@ type Config struct {
 	// Startup precedence lives in cmd/gormlin/toolface.go, not here.
 	// palace_tool_faces.go owns the validation and the whole-list apply.
 	PalaceToolFaces []seam.FaceConfig `json:"palace_tool_faces"`
-	// PalaceSimilarity is the `palace.similarity` knob set of ruling 38, read by
+	// PalaceSimilarity is the `palace.similarity` knob set, read by
 	// the similarity projection at rebuild start together with the revision it
 	// was read at (BuiltUnder.ConfigRevision). Not omitempty for the same reason the
 	// face list is not (nil and empty are different states): a persisted `{"threshold":0,…}` and an absent value
@@ -136,9 +136,8 @@ type Config struct {
 	// absent value means the ruled default. internal/config/palace_similarity.go
 	// owns the default, the validation and the whole-value apply.
 	PalaceSimilarity seam.PalaceSimilarityPolicy `json:"PalaceSimilarity"`
-	// PalaceProfiles is the `palace.profiles` list of ruling 24 and the prime's
-	// phase-2a shape, read by scoped bootstrap's ProfileSource and by ruling 31's
-	// boot enumeration through the `standing` flag. The default is empty, so
+	// PalaceProfiles is the `palace.profiles` list, read by scoped
+	// bootstrap's ProfileSource and by the boot enumeration through the `standing` flag. The default is empty, so
 	// omitempty is correct here: an absent list and a stored empty list are the
 	// same state, "this install declares no profiles".
 	// internal/config/palace_profiles.go owns the validation and the whole-list

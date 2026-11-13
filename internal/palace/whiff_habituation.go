@@ -1,17 +1,17 @@
-// ported from gormlin-app internal/palace/whiff_habituation.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation
 // ported 2026-09-21
 // seam adaptation: split across whiff_habituation.go (type, constructors,
 // Evaluate paths) and whiff_habituation_records.go (RecordShown, Records,
-// Reset, locked helpers) for the 300-line bound — the quarry file is 300
+// Reset, locked helpers) for the 300-line bound — the earlier file is 300
 // lines exactly and this port's header comments pushed it over. Both parts
 // carry this same header. Otherwise: none; in-memory, per-process state
-// with no Store or View dependency, unchanged from the quarry.
-// divergences: R47 whiff admission belongs to palace-tool-face; recall
+// with no Store or View dependency, unchanged from the earlier code.
+// divergences: whiff admission belongs to the tool face; recall
 // consumes candidates. This is the pipeline-internal, prompt-shape-keyed
 // habituation stage; it is distinct from the tool-face's own session-keyed
-// habituation window (internal/toolface, palace-tool-face.v1.md's "20-minute
-// per-session habituation window keyed session plus database plus memory
-// id"), which is a separate, transport-level knob applied after this stage.
+// habituation window (internal/toolface: a 20-minute
+// per-session window keyed session plus database plus memory
+// id), which is a separate, transport-level knob applied after this stage.
 package palace
 
 import (

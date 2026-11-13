@@ -1,4 +1,4 @@
-// ported from gormlin-app internal/palace/graph_semantic_edge_test.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation
 // ported 2026-09-21
 // seam adaptation: none; assertions unchanged.
 package palace

@@ -1,13 +1,13 @@
-// ported from gormlin-app internal/palace/whiff_pipeline.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation
 // ported 2026-09-21
-// Named split of whiff_pipeline.go at a function boundary for CLAUDE.md's
-// 300-line bound: this file carries step 4's retrieval (gather), the segmenter
+// Named split of whiff_pipeline.go at a function boundary for the
+// 300-line file limit: this file carries step 4's retrieval (gather), the segmenter
 // resolution, the redundancy gate's optional embedder and the habituation key's
 // prompt shape. whiff_pipeline.go carries the order. Same header, same seam
-// adaptation and same divergences: see whiff_pipeline.go, in particular R1 (the
-// segment vector cannot be handed to the recall seam service, so a surviving
-// segment pays its own query embed) and R34 (seam.RecallOptions exposes no
-// record filters and no ReadOnly).
+// adaptation and same divergences: see whiff_pipeline.go, in particular that the
+// segment vector cannot be handed to the recall seam service (a surviving
+// segment pays its own query embed) and that seam.RecallOptions exposes no
+// record filters and no ReadOnly.
 package palace
 
 import (
@@ -19,16 +19,16 @@ import (
 // gather runs one segment's retrieval across every named database and returns
 // the candidates in the page's own rank order.
 //
-// The quarry handed RecallMany the vector segmentation had already paid for. The
+// The earlier code handed RecallMany the vector segmentation had already paid for. The
 // seam service owns its own embedding capture at stage 0 and takes query text
-// only, so the vector is not passed; see whiff_pipeline.go's R1 divergence. What
+// only, so the vector is not passed; see whiff_pipeline.go's divergences. What
 // is unchanged is which arms run, which floors apply and what a Score means: the
-// score on every candidate below is the fused score palace-recall.v1.md defines
+// score on every candidate below is the fused score recall defines
 // for that one call.
 //
 // A single named database is a single-database call (scope
 // database_local_single_call); two or more is the explicitly named ViewSet call.
-// The quarry always took the multi path because its only entry point was
+// The earlier code always took the multi path because its only entry point was
 // RecallMany; naming the scope correctly is the adaptation, not a behaviour
 // change — the fusion, the gate and the order are the same stages either way.
 func (p *WhiffPipeline) gather(run *whiffRun, segment WhiffSegment) []WhiffCandidate {
@@ -63,7 +63,7 @@ func (p *WhiffPipeline) gather(run *whiffRun, segment WhiffSegment) []WhiffCandi
 		// One read of the page item's per-arm evidence answers all three
 		// questions a candidate carries: which arm of recall's gate admitted it,
 		// the gate-normalised score the later stages weigh, and the lexical arm's
-		// match list (whiff_arm_evidence.go, rulings 55 and 57).
+		// match list (whiff_arm_evidence.go).
 		arm, score, terms := whiffArmEvidence(item)
 		candidates = append(candidates, WhiffCandidate{
 			Database:      item.Database,
@@ -94,9 +94,9 @@ func (p *WhiffPipeline) gather(run *whiffRun, segment WhiffSegment) []WhiffCandi
 // reciprocal-rank-fusion artifact: a fused score is bounded by one-over-offset
 // per arm (with offset 60 and three arms at rank 1 the arithmetic maximum is
 // 3/61 ≈ 0.049, recall_fusion.go:122), so it could never reach a 0.60 floor and
-// the quarry's non-anchor admission path was in fact unreachable. Which arm
+// the earlier non-anchor admission path was in fact unreachable. Which arm
 // admitted a candidate and what its gate-normalised score is are derived in
-// whiff_arm_evidence.go's whiffArmEvidence, under ruling 55; that file also
+// whiff_arm_evidence.go's whiffArmEvidence; that file also
 // carries the scale note this one used to hold open.
 //
 // recallPage makes the one retrieval call for a segment, naming its scope from

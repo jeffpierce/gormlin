@@ -76,8 +76,7 @@ export function BrowserSurface({ hostRef, attachedNote, browser, onAsk, answer, 
   // The host attributes each observed read to its operation and target. Progress
   // belongs to the displayed target and to the operation the banner names (its
   // owner) only: a page read acquires no lease, so it never opens the banner or
-  // restates owner state (browser-ownership.v1.md: owner state, not tool
-  // activity, drives UI).
+  // restates owner state (owner state, not tool activity, drives UI).
   const observedProgress = state.source_progress ?? null;
   const progress = observedProgress !== null && observedProgress.target_id === state.target_id
     && observedProgress.generation === state.generation
@@ -85,9 +84,8 @@ export function BrowserSurface({ hostRef, attachedNote, browser, onAsk, answer, 
   const ownerVisible = owner.state !== 'human' || !owner.auto_acquire || owner.effect_unobserved || owner.resumable || owner.previous_owner !== null;
   // Wire-driven, not gated to owner.state === 'human': a displaced operation can
   // stay resumable while a different acquisition currently owns input, and
-  // "Watch it work" must co-present with "Take the wheel" in that case (mock:
-  // Redesign-C2-MissionControl.dc.html Browser section, both shown together
-  // while an agent is browsing) rather than being mutually exclusive with it.
+  // "Watch it work" must co-present with "Take the wheel" in that case (both
+  // shown together while an agent is browsing) rather than being exclusive.
   const resumable = owner.resumable && owner.previous_owner?.operation_id !== undefined;
   const takeoverAvailable = takeWheelAvailable(state);
   const stopAvailable = (agentOwned || transition) && owner.owner !== null;

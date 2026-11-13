@@ -1,26 +1,24 @@
-// W-native; no quarry provenance. Reference: the quarry's
-// internal/mcp/server/server.go composed a second, dynamic tool-source list
-// for its face; palace-tool-face.v1.md explicitly does not carry that
-// (manifest: "not carried in v1... tools-contract.v1.md owns registry
-// composition in W; the face serves that registry and does not assemble a
-// second set"). families.go is therefore new W-native composition, not a
+// Gormlin-native; nothing ported. Reference: the earlier implementation's
+// MCP server composed a second, dynamic tool-source list
+// for its face; that is not carried here. The tools registry owns
+// composition in Gormlin; the face serves that registry and does not assemble a
+// second set. families.go is therefore new Gormlin-native composition, not a
 // port: it is the one place that turns a face's configured family-name list
 // into calls against the *existing*, already-owned family registrars
 // (internal/tools/palacememory, palacegraph, palacesemantic, palaceindex,
-// …), so the server owner (palace-tool-face.v1.md's opus join, listener.go
-// and tools_call.go) mounts exactly the families a face names and nothing
-// else.
+// …), so the server (listener.go and tools_call.go) mounts exactly the
+// families a face names and nothing else.
 //
-// "Tool exposure is explicit and per face: a face serves exactly the
+// Tool exposure is explicit and per face: a face serves exactly the
 // families its configuration names, and a family it does not name is
 // neither listed nor callable. There is no implicit 'every registered
-// tool'." (palace-tool-face.v1.md). MountFamilies is where that rule is
+// tool'. MountFamilies is where that rule is
 // enforced: an unnamed family is never mounted, and a named family whose
 // backing service this worktree does not yet have is reported, not
 // silently skipped.
 package toolface
 
-// Named split for CLAUDE.md's 300-line bound: families_mounters.go holds the
+// Named split for the 300-line file limit: families_mounters.go holds the
 // mounter table this file's KnownFamilies and MountFamilies consult, one nil
 // check and one Register call per family name. This file keeps the contract —
 // which service backs which family and what a nil one means — and imports no
@@ -82,8 +80,7 @@ type FamilyDeps struct {
 	GraphQuery    seam.PalaceGraphService
 	GraphMutation seam.PalaceGraphMutationService
 	// GraphContext backs palace_graph's two read-only actions `context` and
-	// `expand` alone (prime's Palace seam ruling 23;
-	// contracts/catalog/palace-crosslink.v1.md "Query, follow and face"). It is a
+	// `expand` alone. It is a
 	// SEPARATE field from GraphQuery/GraphMutation because it is a separate
 	// authority: the query and mutation halves are the Store itself, and this is a
 	// read-only projection consumer that owns no bytes. A nil here mounts
@@ -95,29 +92,26 @@ type FamilyDeps struct {
 	Index             seam.PalaceIndexService
 	CrosslinkQuery    seam.PalaceCrosslinkQueryService
 	CrosslinkMutation seam.PalaceCrosslinkMutationService
-	// IndexCoverage backs palace_index's `coverage` action alone
-	// (palace-index-coverage.v1.md). It is a SEPARATE field from Index because the
-	// two are separate authorities: Index runs embeddings and owns bytes,
+	// IndexCoverage backs palace_index's `coverage` action alone. It is a
+	// SEPARATE field from Index because the two are separate authorities: Index runs embeddings and owns bytes,
 	// IndexCoverage is a read-only projection that owns none. A nil here mounts
 	// palace_index with its four run actions and refuses `coverage`, rather than
 	// withdrawing the family — see the palaceindex mounter below.
 	IndexCoverage seam.PalaceIndexCoverageService
 	// Recall backs the whole palace_recall family: both of its actions are reads
-	// on this one service (contracts/catalog/palace-recall.v1.md, Wire shape), so
+	// on this one service, so
 	// unlike palace_graph or palace_index there is no half of the family that
 	// survives a nil. A nil here reports the family unavailable at bring-up
 	// instead of listing two actions that would both refuse.
 	Recall seam.PalaceRecallService
 	// Maintenance backs the whole palace_maintenance family: the audit read and
 	// the gated repair command are "actions audit and repair on the same
-	// services, shapes and native receipt"
-	// (contracts/catalog/palace-authority-maintenance.v1.md), one seam service, so
+	// services, shapes and native receipt", one seam service, so
 	// a nil withdraws the family rather than serving a listing whose every action
 	// refuses.
 	Maintenance seam.PalaceMaintenanceService
 	// Similarity backs the whole palace_similarity family: "PalaceSimilarityService
-	// is query-only, with actions `neighbors` and `stats`"
-	// (contracts/catalog/palace-similarity.v1.md, Wire shape) — one seam service for
+	// is query-only, with actions `neighbors` and `stats`" — one seam service for
 	// both reads, so there is no half of the family that survives a nil. A nil here
 	// reports the family unavailable at bring-up rather than listing two actions that
 	// would both refuse, and it specifically must not answer an empty neighborhood:
@@ -125,8 +119,7 @@ type FamilyDeps struct {
 	// load" (that contract's Failure section).
 	Similarity seam.PalaceSimilarityService
 	// Backup backs the whole palace_backup family: all five actions are methods on
-	// the one PalaceBackupService the Store implements directly
-	// (contracts/catalog/palace-backup.v1.md, "Identity and wire shape": "The Store
+	// the one PalaceBackupService the Store implements directly ("The Store
 	// implements the service directly at compile time; no second writer, no alternate
 	// copier"), so a nil withdraws the family rather than serving a listing whose
 	// every action refuses. That withdrawal is load-bearing rather than tidy: an
@@ -138,7 +131,7 @@ type FamilyDeps struct {
 	// forward, backlinks, stats and drift — are one method on the one
 	// PalaceCitationsService, because the contract names one schema with the action
 	// in the payload ("Tool name palace_citations has actions forward, backlinks,
-	// stats and drift, using the same shapes", palace-citations.v1.md). There is
+	// stats and drift, using the same shapes"). There is
 	// therefore no half of the family that survives a nil, and a nil withdraws it
 	// rather than serving a listing whose every action refuses. The withdrawal is
 	// load-bearing: an operator or model reading an empty posting set from an
@@ -146,7 +139,7 @@ type FamilyDeps struct {
 	// explicit that "an empty success is distinct from unavailable".
 	Citations seam.PalaceCitationsService
 	// Bootstrap backs the whole palace_bootstrap family: one action on one service
-	// (palace-scoped-bootstrap.v1.md, "the agent tool palace_bootstrap action
+	// ("the agent tool palace_bootstrap action
 	// bootstrap call the same service"), so a nil withdraws the family. That
 	// withdrawal is the most load-bearing of the eleven: an orientation with every
 	// arm empty is what a surface renders as a fresh, memoryless session, and
@@ -169,7 +162,7 @@ func KnownFamilies() []string {
 
 // MountFamilies builds a fresh *tools.Registry containing exactly the
 // families named, in the order named, and nothing else — the explicit,
-// per-face exposure palace-tool-face.v1.md requires. names is normally a
+// per-face exposure the face requires. names is normally a
 // face's configured `families` list (palace.tool_face config shape); a name
 // this function does not recognize, or whose backing service in deps is
 // nil, is reported in unavailable rather than silently dropped, so the face

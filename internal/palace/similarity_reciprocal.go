@@ -1,12 +1,9 @@
 package palace
 
-// Provenance: ported from gormlin-app internal/palace/similarity_reciprocal.go
-// at commit db473fe6225d9a91db429be4e9971df576db17d7 (2026-09-21).
-// contracts/catalog/palace-port-manifest.v1.md §6. Ref type only:
-// MarkReciprocal and FilterSimilarityNeighborhoods stay
+// Provenance: ported from the earlier implementation (2026-09-21).
+// Ref type only: MarkReciprocal and FilterSimilarityNeighborhoods stay
 // whole-corpus passes over the complete projection, which is always complete
-// because the rebuild is whole-view (palace-similarity.v1.md, "Algorithm and
-// determinism").
+// because the rebuild is whole-view.
 
 // MarkReciprocal returns a detached copy of nbs with each record's Reciprocal
 // flag set from the admitted posting lists. A record is reciprocal only when

@@ -19,7 +19,7 @@ type StandingAgentDefinition struct {
 	DisplayName  string `json:"display_name"`
 	Enabled      bool   `json:"enabled"`
 	Instructions string `json:"-"`
-	// Entry numbers in the Palace agents database (RQ-58 shows these).
+	// Entry numbers in the Palace agents database (a tooltip shows them).
 	AgentDefEntry     int64 `json:"agent_def_entry"`
 	SoulEntry         int64 `json:"soul_entry,omitempty"`
 	RoleEntry         int64 `json:"role_entry,omitempty"`

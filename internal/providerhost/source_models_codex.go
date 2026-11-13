@@ -12,7 +12,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// The OpenAI Codex arm of contracts/catalog/source-models.v1.md. The machine
+// The OpenAI Codex arm of source models. The machine
 // fact that an executable exists is not a credential, and this arm does not
 // treat it as one: it asks the program itself what models it will accept, which
 // is the only authority for that list. Nobody types a model id.

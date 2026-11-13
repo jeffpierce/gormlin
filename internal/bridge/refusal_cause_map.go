@@ -3,7 +3,7 @@ package bridge
 import "github.com/jeffpierce/gormlin/internal/seam"
 
 // The code-to-refusal table for the 2026-09-21 refusal-cause amendment of
-// contracts/catalog/wire-contract.v1.md. A bridge error reply carries an
+// the bridge wire contract. A bridge error reply carries an
 // additive optional cause_type so a frontend can render a refusal as one
 // glyph+word instead of parsing the message.
 //

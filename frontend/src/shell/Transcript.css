@@ -1,9 +1,8 @@
 @import '../tokens/index.css';
 
 /*
- * Coded C2 measure is 820px and overrides README's 860px. Tool calls are single
- * 26-34px rows rendered by the caller-supplied slot, not bordered cards
- * (README.md:150: "ten of those in a turn is ~500px of chrome").
+ * Measure is 820px. Tool calls are single 26-34px rows rendered by the
+ * caller-supplied slot, not bordered cards (ten of them in a turn is ~500px of chrome).
  */
 
 .gormlinTranscript {
@@ -60,7 +59,7 @@
   overflow-wrap: anywhere;
 }
 
-/* README.md:150 - "`thinking` rows are italic and use the idle glyph." Thinking
+/* `thinking` rows are italic and use the idle glyph. Thinking
  * is drawn by TranscriptRow like every tool call; these are its only flags. */
 .toolCallRowGroup[data-row-kind='thinking'] .toolCallRow__name { font-style: italic; font-weight: 400; }
 .toolCallRowGroup[data-row-kind='thinking'] .toolCallRow__summary { font-style: italic; }

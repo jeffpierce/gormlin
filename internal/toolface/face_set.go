@@ -1,7 +1,6 @@
-// W-native; no quarry provenance.
+// Gormlin-native; nothing ported.
 //
-// face_set.go runs the LIST of Palace faces (docs/contracts/palace-face-access.md
-// section 3). Every entry in palace_tool_faces is its own Runtime with its own
+// face_set.go runs the LIST of Palace faces. Every entry in palace_tool_faces is its own Runtime with its own
 // listener, policy, access gate and writer stamp, keyed by the face's stable id.
 // One face failing to bind does not stop its siblings: it reports its own
 // FaceState.Cause, and the others keep serving.

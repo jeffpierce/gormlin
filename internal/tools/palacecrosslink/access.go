@@ -1,8 +1,7 @@
-// W-native; no quarry provenance.
+// Gormlin-native; nothing ported.
 //
 // access.go builds the access request for a decoded palace_crosslink call and
-// asks the face gate before any service method runs
-// (docs/contracts/palace-face-access.md section 4). Class table: query and
+// asks the face gate before any service method runs. Class table: query and
 // follow read; link and unlink write on BOTH endpoint databases. query names
 // one database; follow names its database plus every database in databases[].
 //

@@ -14,7 +14,7 @@ import (
 
 // Account is one row of the provider-account catalog. It is a clean-room
 // account coordinate: no vendor secret, no raw account token, and no
-// credential value (identity-coordinates.v1.md:37).
+// credential value.
 type Account struct {
 	AccountID      string
 	SelectionOrder SelectionOrder
@@ -55,8 +55,7 @@ type RouteType struct {
 	CredentialClass     string
 	IntendedBillingLane string
 	// AllowedModes is the exact mode set this route permits. A route with one
-	// allowed mode may not be dispatched in the other
-	// (wire-contract.v1.md:213).
+	// allowed mode may not be dispatched in the other.
 	AllowedModes     []seam.ExecutionMode
 	SelectionStatus  string
 	CapabilityStatus string
@@ -173,7 +172,7 @@ func AccountByID(id string) (Account, error) {
 }
 
 // RouteTypes returns every route type in catalog order, including the
-// mandatory-pending rows Q01 still owns.
+// mandatory-pending rows that are still owned elsewhere.
 func RouteTypes() ([]RouteType, error) { return loadRouteTypes() }
 
 var loadRouteTypes = sync.OnceValues(func() ([]RouteType, error) {

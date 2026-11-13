@@ -1,7 +1,7 @@
-// ported from gormlin-app internal/mcp/server/http_test.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation's MCP server HTTP test.
 // ported 2026-09-21
 // seam adaptation: the fakes are registry-shaped (face_fakes_test.go) and the
-// wire types are this package's own, since W has no internal/mcp; Start now
+// wire types are this package's own, since Gormlin has no internal/mcp; Start now
 // returns a Listening carrying the address it bound, so its call sites read
 // `.Stop` rather than a bare stop func.
 // The assertion that
@@ -187,7 +187,7 @@ func TestUnknownMethod_StaysHTTP200_Ticket80Deferral(t *testing.T) {
 	}
 }
 
-// TestHTTP_ResultKeys guards the live-wire claim the quarry's ticket #80 made:
+// TestHTTP_ResultKeys guards the live-wire claim the earlier implementation made:
 // the server must emit no `resultType` key on any of its three response
 // shapes.
 func TestHTTP_ResultKeys(t *testing.T) {

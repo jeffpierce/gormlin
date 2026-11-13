@@ -8,11 +8,11 @@
 .layout[data-density='compact'] .gormlinTranscript__outcome { font-size: var(--font-size-11); }
 .layout[data-density='compact'] .gormlinTranscript__message[data-role='user'] .gormlinTranscript__text { padding-inline-start: 13px; }
 
-/* Compact C2: PRIME colour and the quoted human paragraph's own rhythm. */
+/* Compact: PRIME colour and the quoted human paragraph's own rhythm. */
 .layout[data-density='compact'] .gormlinTranscript__message[data-role='assistant'] .gormlinTranscript__roleLabel { color: oklch(0.86 0.10 275); }
 .layout[data-density='compact'] .gormlinTranscript__message[data-role='user'] .gormlinTranscript__text { line-height: 1.58; }
 
-/* Original Compact C2 message spacing and uniform heading/time colour. */
+/* Compact message spacing and uniform heading/time colour. */
 .layout[data-shell-mode='compact'][data-density='compact'] .gormlinTranscript__message[data-role='user'] { gap: 6px; }
 .layout[data-shell-mode='compact'][data-density='compact'] .gormlinTranscript__message[data-role='assistant'],
 .layout[data-shell-mode='compact'][data-density='compact'] .gormlinTranscript__message[data-role='assistant'] .gormlinTranscript__heading { gap: 9px; }

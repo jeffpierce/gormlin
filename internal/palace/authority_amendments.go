@@ -1,12 +1,11 @@
-// ported from gormlin-app internal/palace/authority_amendments.go @ db473fe6225d9a91db429be4e9971df576db17d7
-// ported 2026-09-21
+// ported from the earlier implementation, 2026-09-21
 // seam adaptation: none for BundleAmendments, amendmentEdgeBefore and
 // amendmentReceipt; they port verbatim over ClassedSemanticEdge values.
 // divergences: BundleAmendmentsFromStore is DROPPED, not stubbed, with the
-// quarry's "errors" import
-// (contracts/catalog/palace-authority-maintenance.v1.md: the *FromStore
-// adapters "have no W counterpart in v1 — there is no SemanticEdgeReadStore —
-// and are dropped with a header note rather than stubbed"). W's caller hands in
+// the earlier "errors" import
+// (the *FromStore adapters have no counterpart here in v1 — there is no
+// SemanticEdgeReadStore — and are dropped with a header note rather than
+// stubbed). The caller here hands in
 // the one whole-Generation claims snapshot from GraphAndAuthorityClaims, so the
 // adapter's one-explicit-incoming-query-per-result-node walk has no store to
 // query.

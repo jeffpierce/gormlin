@@ -3,7 +3,7 @@
   "status": "partial:first-capability",
   "completeness": "selected-first-and-fast-follow-only",
   "authority": {
-    "primary": "docs/decisions/ADR-0001-provider-accounts-routes-and-billing-lanes.md",
+    "primary": "Vendor, account, route, credential reference and billing lane are separate identities; the payer is selected exactly.",
     "operator_selection": "Anthropic Max subscription is first; OpenAI Codex subscription is fast-follow.",
     "implementation_authority": false
   },
@@ -44,7 +44,7 @@
       "billing_intent": {
         "intended_lane": "subscription",
         "payer_selection": "operator-selected account",
-        "source": "ADR-0001 lines 16-27 and operator selection"
+        "source": "required route catalog and operator selection"
       },
       "observed_billing": {
         "classification": "unknown",
@@ -59,7 +59,7 @@
       "mode": {
         "required": "ordinary",
         "native_agent": "not selected",
-        "source": "ADR-0001 route use and first-message scope"
+        "source": "route use and first-message scope"
       },
       "status": "selected-contract-with-activation-holds",
       "holds": [
@@ -103,7 +103,7 @@
       "billing_intent": {
         "intended_lane": "subscription",
         "payer_selection": "operator-selected account",
-        "source": "ADR-0001 lines 16-27 and operator selection"
+        "source": "required route catalog and operator selection"
       },
       "observed_billing": {
         "classification": "unknown",
@@ -118,7 +118,7 @@
       "mode": {
         "required": "native_agent",
         "ordinary": "not selected for this app-server binding",
-        "source": "ADR-0001 subscriber-backed Codex agent route plus source app-server thread/turn/tool lifecycle"
+        "source": "subscriber-backed Codex agent route plus app-server thread/turn/tool lifecycle"
       },
       "status": "selected-contract-with-auth-and-model-holds",
       "holds": [
@@ -134,31 +134,31 @@
       "source_id": "CONFIG-PROVIDER-GEMINI-001",
       "configured_api_type": "gemini",
       "status": "pending-full-census",
-      "owner": "Q01"
+      "owner": "provider census"
     },
     {
       "source_id": "CONFIG-PROVIDER-OLLAMA-001",
       "configured_api_type": "ollama",
       "status": "pending-full-census",
-      "owner": "Q01"
+      "owner": "provider census"
     }
   ],
   "holds": [
     {
       "hold_id": "HOLD-MODEL-SELECTION-001",
-      "owner": "the project lead/operator, surfaced by F01",
+      "owner": "the project lead/operator",
       "condition": "Neither selected operator binding names an exact vendor model identifier.",
       "evidence_needed": "An explicit model selection for each binding; no first-configured or most-recent model default is permitted."
     },
     {
       "hold_id": "HOLD-ANTHROPIC-ACTIVATION-001",
-      "owner": "Q02/M09",
+      "owner": "provider route integration",
       "condition": "Live config structural metadata points at anthropic-claude-cli, not the selected anthropic.subscription.messages route.",
       "evidence_needed": "Clean-room route registration/dispatch receipt for the direct HTTP route, without substituting CLI or API."
     },
     {
       "hold_id": "HOLD-OPENAI-AUTH-001",
-      "owner": "Q02/M09",
+      "owner": "provider route integration",
       "condition": "Current Codex executable and live chatgpt auth result were not available to this evidence task.",
       "evidence_needed": "Codex CLI/app-server help and a redacted auth preflight proving chatgpt subscription mode."
     }
@@ -167,8 +167,6 @@
     "rule": "Credential values are never copied. Field names and structural presence are the maximum recorded live-config detail."
   },
   "provenance": [
-    "docs/decisions/ADR-0001-provider-accounts-routes-and-billing-lanes.md",
-    "provenance/authority-packet-manifest.v1.json",
     "redacted live operator config structural metadata observed 2026-09-04",
     "gormlin-app source HEAD db473fe6225d9a91db429be4e9971df576db17d7"
   ]

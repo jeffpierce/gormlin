@@ -1,21 +1,21 @@
 package main
 
-// palace_crosslink.go — W-native; no quarry provenance. The composition root's
+// palace_crosslink.go — Gormlin-native; nothing ported. The composition root's
 // one construction of the Palace crosslink surfaces and the graph
 // context/expansion surface, shared by the windowed path (window_normal.go) and
 // the headless path (headless.go) so both own the same shape rather than two
 // drifting copies — the same rule palace_recall.go follows.
 //
 // It is composition only. Every algorithm lives in internal/palace under
-// contracts/catalog/palace-crosslink.v1.md; nothing here decides a cap, a bound,
+// the crosslink contract; nothing here decides a cap, a bound,
 // a page order or a class. What this file decides is what gets wired to what,
 // once:
 //
 //   - the crosslink reader takes the real Store twice, as two separate
 //     authorities: the ProjectionSource it acquires ViewSets from (the projection
-//     seam, ruling 3) and the CrosslinkRowSource it reads the durable cross rows
-//     and the crosslink revision from (the catalog file's additive fields,
-//     rulings 21/43). They are the same object and deliberately not the same
+//     seam) and the CrosslinkRowSource it reads the durable cross rows
+//     and the crosslink revision from (the catalog file's additive fields).
+//     They are the same object and deliberately not the same
 //     parameter, so the reader cannot reach one through the other;
 //   - the crosslink writer is the Store itself, which is the ONE writer of
 //     crosslink bytes: "Required service composition is direct at compile time;
@@ -25,7 +25,7 @@ package main
 //     View per call.
 //
 // It is also the one place the palace_graph family is mounted on an agent
-// registry, which it was not when this file was written: ruling 23 gives that
+// registry, which it was not when this file was written: the contract gives that
 // family the two read-only actions `context` and `expand`, they read the graph
 // context service built here, and a registration made before this service exists
 // can only mount them nil. Registering here is the same move the coverage wiring

@@ -70,7 +70,7 @@ func (a *Adapter) transportFailure(session *seam.ProviderSession, kind string, c
 // something this adapter's unproven schema does not recognize (doc.go:9-10).
 // When seq is non-nil (message.started has already been framed), it also
 // emits the message.failed terminal event so the stream never ends without
-// terminal framing (wire-contract.v1.md:89).
+// terminal framing.
 func (a *Adapter) protocolFailure(session *seam.ProviderSession, sink seam.StreamSink, seq *int64, messageID seam.OpaqueID, kind string, cause error) (seam.DispatchOutcome, error) {
 	terminal := seam.StreamEventType("")
 	if seq != nil {

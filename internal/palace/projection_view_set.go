@@ -2,7 +2,7 @@ package palace
 
 // projection_view_set.go — the ViewSet a cross-database projection reads.
 //
-// W-native file, written by the Store owner with projection_source.go, which
+// Gormlin-native file, written by the Store owner with projection_source.go, which
 // is what acquires a set. Nothing here enumerates the catalog: a set holds
 // exactly the databases the caller named.
 

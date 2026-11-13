@@ -13,7 +13,7 @@ import (
 
 const (
 	// stderrFlushTimeout bounds the final stderr flush at exit. If the parent
-	// stopped reading the pipe (the wave-4 hang's cause), the flush cannot
+	// stopped reading the pipe (a past shutdown hang's cause), the flush cannot
 	// complete and the process exits anyway; the file log already carries
 	// the stderr_dropped count from the shutdown-diag receipt.
 	stderrFlushTimeout = 2 * time.Second

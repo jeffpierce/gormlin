@@ -1,9 +1,8 @@
-// OAuth load, refresh, and persistence are ported from the read-only quarry
-// ../gormlin-app/internal/provider/anthropic/auth.go, revision
-// db473fe6225d9a91db429be4e9971df576db17d7: token decoding and file load
-// (24-44, 148-161), refresh request (163-234), and merged atomic temp-file
-// replacement (237-300). The subscription HTTP header shape is ported from
-// ../gormlin-app/internal/provider/anthropic/client.go 270-316: Bearer
+// OAuth load, refresh, and persistence are ported from the earlier
+// implementation's Anthropic auth code: token decoding and file load,
+// the refresh request, and merged atomic temp-file
+// replacement. The subscription HTTP header shape is ported from
+// its client: Bearer
 // Authorization and anthropic-beta=oauth-2025-04-20. The clean-room resolver
 // persists before exposing a refreshed handle and never uses an API-key lane.
 

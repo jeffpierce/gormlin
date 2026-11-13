@@ -12,9 +12,7 @@
  * or visibility:hidden would remove the node from the accessibility tree and
  * silence the announcer, so width/height/clip are used instead.
  *
- * Source: design/reference/gormlin-ui-redesign-2026-08-28/README.md:377-383
- * (skip links + live regions); packet README:386 (--target-min); spacing.css
- * and colors.css for every custom property used below.
+ * See spacing.css and colors.css for every custom property used below.
  */
 @layer gormlin-a11y {
   .gormlin-visually-hidden {

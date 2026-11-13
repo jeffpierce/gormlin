@@ -75,7 +75,7 @@ func (r *Router) routePalace(env Envelope, deps Deps, log *slog.Logger) {
 }
 
 // legacyPalaceSet widens the legacy gormlin.palace.set.v1 write to the operator
-// memory contract (contracts/catalog/palace-memory-operator.v1.md): strict
+// memory contract: strict
 // bounded decoding, the same text and metadata caps, an explicit catalogued
 // database, compare-and-set against the version the caller observed, and one
 // durable native receipt. Legacy compatibility is not authority to overwrite

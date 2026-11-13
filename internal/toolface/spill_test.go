@@ -1,4 +1,4 @@
-// ported from gormlin-app internal/mcp/server/spill_test.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation's MCP server tests.
 // ported 2026-09-21
 // seam adaptation: constructor call shape only.
 // divergences: none.

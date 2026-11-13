@@ -1,7 +1,7 @@
-// ported from gormlin-app internal/palace/graph_path_receipts.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation
 // ported 2026-09-21
 // seam adaptation: none; ports verbatim, header only. Ports with the
-// palace-authority-maintenance owner under ruling R45.
+// palace-authority-maintenance owner.
 // AuthorityReceipt/newAuthorityReceipt come from authority_receipts.go and
 // authorityCloneEdge from authority_common.go (both local to this owner);
 // SoftRelDecision and the SoftRelOutcome* vocabulary are imported from the
@@ -32,7 +32,7 @@ const (
 	pathrAdmissionIndependentSoftEvidence = GraphPathAdmissionIndependentSoftEvidence
 )
 
-// GraphPathReceipt explains one admitted neighbor. It embeds the wave-4
+// GraphPathReceipt explains one admitted neighbor. It embeds the authority
 // vocabulary; Hops, Nodes and Edges must describe the same ordered chain.
 type GraphPathReceipt struct {
 	AuthorityReceipt
@@ -150,7 +150,7 @@ func pathrBuildReceipt(path pathrWalkedPath, decision, reason string, admission 
 }
 
 // Validate rejects a receipt that cannot account for every hop from Seed to
-// Subject. It also checks the duplicated wave-4 Edges/Nodes projections so a
+// Subject. It also checks the duplicated Edges/Nodes projections so a
 // caller cannot silently trim only one part of the explanation.
 func (r GraphPathReceipt) Validate() error {
 	if r.Action != AuthorityActionGraphExpansion {

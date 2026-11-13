@@ -1,23 +1,22 @@
-// ported from gormlin-app internal/palace/citation_contract.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation.
 //
-// Divergences (contracts/catalog/palace-citations.v1.md, "State ownership" and
-// "Wire shape"; contracts/catalog/palace-port-manifest.v1.md §5):
+// Divergences:
 //   - CitationIndex drops its revision map: SetForward no longer takes a
 //     revision and never returns ErrStaleCitationRevision, because it is a
 //     build-time insert inside one whole-view rebuild rather than an
 //     incremental live update raced against out-of-order writes.
 //   - CitationDelta and CitationWriteHook do not port: the Store never
-//     notifies a projection (palace-projection-seam.v1.md), so nothing
+//     notifies a projection, so nothing
 //     computes or consumes an incremental delta.
 //   - CitationRebuildReport, CitationRebuildMode and its Phantom field do not
 //     port: a whole-view rebuild cannot produce a phantom source (no memory
 //     can be missing from a View that was just built from it), and there is
-//     exactly one rebuild mode — the quarry's dry run — because the projection
+//     exactly one rebuild mode — the earlier dry run — because the projection
 //     never writes.
 //   - CitationDrift.Quarantined changes from []CitationPosting to the typed
 //     CitationQuarantineStatus, reporting "not-observed" until the
-//     authority-maintenance owner's classifier quarantine report exists
-//     (ruling 36); it is never a bare zero, which would assert a clean audit
+//     authority-maintenance owner's classifier quarantine report exists;
+//     it is never a bare zero, which would assert a clean audit
 //     nobody ran.
 //   - CitationDrift gains StoredUnavailable so a source without the existing
 //     crosslink row reader can report that limitation without fabricating an
@@ -79,14 +78,14 @@ type ResolvedRefs struct {
 }
 
 // CitationQuarantineStatus is the typed value CitationDrift.Quarantined and
-// CitationStats.Quarantined report (ruling 36): a count would silently read
+// CitationStats.Quarantined report: a count would silently read
 // as zero, asserting an audit that never ran.
 type CitationQuarantineStatus string
 
 const (
-	// CitationQuarantineNotObserved is the only value v1 ever reports: no W
+	// CitationQuarantineNotObserved is the only value v1 ever reports: no Gormlin
 	// subsystem observes citation-class quarantine yet (that report is a
-	// maintenance-audit item owned by palace-authority-maintenance.v1.md,
+	// maintenance-audit item owned by authority maintenance,
 	// later).
 	CitationQuarantineNotObserved CitationQuarantineStatus = "not-observed"
 )
@@ -120,7 +119,7 @@ type CitationQueryOptions struct {
 // CitationDrift is one desired-versus-stored reconciliation result. Database
 // is the database name for a local reconciliation and "" for cross-database.
 // Applied is always false: this projection never writes, so a repair is a
-// separate, byte-owning contract (palace-authority-maintenance.v1.md, v1.1).
+// separate, byte-owning contract (v1.1).
 type CitationDrift struct {
 	Database    string
 	Missing     []CitationPosting // desired, not stored

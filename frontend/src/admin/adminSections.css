@@ -79,7 +79,7 @@
 .adminRuntime__list--toolFace li > span { grid-column: 2; }
 .adminRuntime__cause { color: var(--color-text-failed, var(--color-text-emphasis)); }
 
-/* The single-surface shell reclaims chrome without shrinking C2 text. */
+/* The single-surface shell reclaims chrome without shrinking text. */
 [data-shell-mode='compact'] .adminView__body { padding: 14px 18px 18px; --admin-body-inline: 18px; }
 [data-shell-mode='compact'] .adminView__pageHeader { margin-bottom: 14px; }
 [data-shell-mode='compact'] .adminRuntime__card { gap: 8px; margin-bottom: 14px; padding-bottom: 12px; }

@@ -1,6 +1,6 @@
 package config
 
-// palace_tool_face_test.go — W-native; no quarry provenance.
+// palace_tool_face_test.go — Gormlin-native; nothing ported.
 //
 // Targeted regression support for one face's stored value, the failures that are
 // about what gets PERSISTED rather than about the struct:
@@ -151,7 +151,7 @@ func TestPalaceToolFaceChangedSeesEveryFieldTheFaceActsOn(t *testing.T) {
 }
 
 // An access-only edit must NOT read as a listener change: it swaps the policy
-// snapshot without a rebind (docs/contracts/palace-face-access.md section 3).
+// snapshot without a rebind.
 func TestAccessOnlyEditIsNotAListenerChange(t *testing.T) {
 	before := DefaultPalaceToolFace()
 	after := before

@@ -2,10 +2,10 @@ package palace
 
 // projection_view.go — the View and ViewSet a projection reads.
 //
-// W-native file, written by the Store owner alongside projection_source.go.
+// Gormlin-native file, written by the Store owner alongside projection_source.go.
 // projection.go declares View, ViewSet and their rules; this is the only
-// implementation. Seam ruling 5 is here: EachVector yields the archived flag
-// with the vector, so an archive filter costs no second lookup.
+// implementation. EachVector yields the archived flag with the vector, so an
+// archive filter costs no second lookup.
 //
 // A view holds a private decoded copy of one published snapshot. Reads take no
 // Store lock, because nothing can rewrite that copy. Release drops it: after

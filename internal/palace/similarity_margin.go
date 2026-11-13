@@ -1,13 +1,10 @@
 package palace
 
-// Provenance: ported from gormlin-app internal/palace/similarity_margin.go at
-// commit db473fe6225d9a91db429be4e9971df576db17d7 (2026-09-21).
-// contracts/catalog/palace-port-manifest.v1.md §6. Ref type only
-// (SimilarityRecord.Target is now a bare int64,
+// Provenance: ported from the earlier implementation (2026-09-21).
+// Ref type only (SimilarityRecord.Target is now a bare int64,
 // similarity_types.go): margins are still computed before admission
 // filtering, the final record is still measured against Threshold, and a
-// non-positive Margin floor is still a no-op (palace-similarity.v1.md,
-// "Algorithm and determinism").
+// non-positive Margin floor is still a no-op.
 
 // ComputeSimilarityMargins returns a detached copy of records with each
 // record's score gap to the next-ranked record. The input must already be in

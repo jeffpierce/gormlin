@@ -1,9 +1,9 @@
-// ported from gormlin-app internal/mcp/server/starton_test.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation's MCP server StartOn test.
 // ported 2026-09-21
 // seam adaptation: the served-set assertion reads this package's own
 // ToolsListResult, and Start/StartOn return a Listening carrying the bound
 // address.
-// divergences: the project lead's Palace ruling 2 — the quarry file's four bearer-token
+// divergences: the original file's four bearer-token
 // tests (TestBearer_UnsetFaceNeedsNoHeader, _RequiredTokenGatesEveryRequest,
 // _SchemeIsCaseInsensitive, _CoversTheHookPathToo) are NOT carried, because v1
 // implements no bearer token: they would test a feature this face deliberately

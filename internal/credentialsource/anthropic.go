@@ -29,7 +29,7 @@ func (a *AnthropicObserver) Kind() string { return AnthropicVendorObserver }
 // handle bound to its exact path. It reads no token here: ruling B makes the
 // local Claude credentials file trusted, so the token is resolved inside the
 // caller's own request frame at each use (anthropic_handle.go), exactly as the
-// quarry's authManager.BearerToken does.
+// earlier implementation's authManager.BearerToken does.
 //
 // Three consequences of that, all deliberate:
 //

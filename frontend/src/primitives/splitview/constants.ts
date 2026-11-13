@@ -1,4 +1,4 @@
-/** Geometry from README.md:137-139 and Redesign-C2-MissionControl.dc.html:216-224. */
+/** Split-view geometry. */
 export const SPLIT_VIEW_CHAT_MIN_WIDTH = 380;
 export const SPLIT_VIEW_DIVIDER_WIDTH = 8;
 

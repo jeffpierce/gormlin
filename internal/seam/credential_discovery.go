@@ -2,8 +2,7 @@ package seam
 
 import "context"
 
-// Credential discovery is the additive machine-fact read defined by
-// contracts/catalog/credential-discovery.v1.md. It reports presence only: no
+// Credential discovery is the additive machine-fact read. It reports presence only: no
 // credential value, length, prefix, or fingerprint may reach a row, a log, a
 // receipt, or a diagnostic. It enrolls nothing and changes no selection.
 const CredentialDiscoverySchema = "gormlin.credential-discovery.v1"
@@ -29,8 +28,8 @@ const (
 	// machine has. Endpoint is one resolved absolute path and Provenance says
 	// where it came from; a completed search that resolved nothing is absent.
 	CredentialSourceKindCodexExecutable CredentialSourceKind = "codex-executable"
-	// The three prerequisite-executable kinds of the 2026-09-22 additive rows in
-	// contracts/catalog/credential-discovery.v1.md. They exist for the Claude
+	// The three prerequisite-executable kinds of the 2026-09-22 additive rows.
+	// They exist for the Claude
 	// subscription route: signing in to Claude Code needs the CLI, installing the
 	// CLI needs npm, and npm needs Node. Each is presence only, with Endpoint set
 	// to the one resolved absolute path this host would launch and Provenance
@@ -59,9 +58,8 @@ const (
 
 // CredentialDiscoveryCause is the closed cause vocabulary for a row that is not
 // found or absent. PathSearchNotAuthorized is no longer the standing Codex
-// answer: the 2026-09-21 ruling in
-// contracts/catalog/provider-native-enrollment.v1.md ("Known-location search and
-// operator override") authorizes the per-OS location search, PATH included. The
+// answer: the 2026-09-21 decision
+// (known-location search with operator override) authorizes the per-OS location search, PATH included. The
 // value stays registered for a candidate a host genuinely may not search.
 type CredentialDiscoveryCause string
 

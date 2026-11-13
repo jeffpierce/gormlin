@@ -16,7 +16,7 @@ import { StatusIndicator } from '../primitives/status-indicator/StatusIndicator'
 import { stateFor } from '../state-vocab';
 
 // The panel's client is widened to carry the recall reader as well: recall is
-// the Admin › Memory consumer palace-recall.v1.md names, and AdminView already
+// the Admin › Memory consumer the recall contract names, and AdminView already
 // passes the whole HostClient here.
 interface Props { readonly client: PalaceClient; readonly controller: MemoryBankController; readonly semantic: MemorySemanticController; readonly index: MemoryIndexController; readonly graph: MemoryGraphMutationController }
 function Notice({ children, tone = 'normal' }: { readonly children: ReactNode; readonly tone?: 'normal' | 'error' }) { return <p className={`memoryBank__notice memoryBank__notice--${tone}`} role={tone === 'error' ? 'alert' : undefined}>{children}</p>; }

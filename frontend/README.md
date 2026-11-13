@@ -3,7 +3,7 @@
 This is the React frontend for Gormlin. `tools/build.ps1` embeds its bundle in
 the CEF-owned shell via `internal/assets/dist`.
 
-Wave-2 bridge join: src/bridge/{schemas,transport,sequence,client}.ts are one
+Bridge join: src/bridge/{schemas,transport,sequence,client}.ts are one
 stack now — schemas.ts mirrors internal/bridge/envelope.go, transport.ts
 speaks the shell's string envelope over chrome.webview, client.ts is the
 typed request/reply client, and src/diagnostic/DiagnosticView.tsx drives it.

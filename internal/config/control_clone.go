@@ -3,11 +3,11 @@ package config
 // control_clone.go — the DETACHING of one settings command and its receipt, and
 // the one commit log line.
 //
-// W-native; no quarry provenance. The quarry had no settings command, no receipt
+// Gormlin-native; nothing ported. The earlier implementation had no settings command, no receipt
 // and nothing to detach.
 //
 // Named split of internal/config/control_prepare.go at the clone boundary, for
-// CLAUDE.md's 300-line bound. control_prepare.go keeps preparation and the
+// the 300-line file limit. control_prepare.go keeps preparation and the
 // revision fence; this file is the copying only.
 //
 // WHY EVERY POINTER AND SLICE IS DETACHED, once, here: the prepared command is

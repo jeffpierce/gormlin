@@ -1,6 +1,6 @@
 package bridge
 
-// route_windowcontrol.go -- w1-winroute: the gormlin.window.control.v1
+// route_windowcontrol.go -- the gormlin.window.control.v1
 // page->host command that lets the product's titlebar drive the native
 // window (minimize/maximize/restore/close). Follows route_stagerect.go's
 // shape: a small decoded payload, a handler callback closed over in Deps so
@@ -39,7 +39,7 @@ const (
 // validation, kept as a set literal beside the constants above so adding a verb
 // touches exactly one place. internal/bridge/route_startup.go's held gate
 // validates against this same map, so the drag is available during a startup
-// hold too, which held-startup-repair.v1.md:9 requires, since native window
+// hold too, as required since native window
 // controls are in the held allowlist.
 var windowControlActions = map[WindowControlAction]struct{}{
 	WindowActionReadState: {},

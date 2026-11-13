@@ -1,22 +1,18 @@
 package palace
 
-// Provenance: ported from gormlin-app internal/palace/graph_expanded_rerank.go
-// at commit db473fe6225d9a91db429be4e9971df576db17d7 (2026-09-21).
-// contracts/catalog/palace-recall.v1.md, stage 8: "Reranking preserves the
-// seed prefix order. The stage is additive: it may append packed,
-// receipt-bearing neighbours and may never rewrite or reorder the
-// flat-plus-authority prefix."
-// contracts/catalog/palace-port-manifest.v1.md: "View readers replace engine
-// maps; the flat prefix stays unchanged and expansion only appends."
+// Provenance: ported from the earlier implementation (2026-09-21).
+// Recall stage 8: reranking preserves the seed prefix order. The stage is
+// additive: it may append packed, receipt-bearing neighbours and may never
+// rewrite or reorder the flat-plus-authority prefix. View readers replace
+// engine maps; the flat prefix stays unchanged and expansion only appends.
 //
 // Adaptation at the type seam: none — this file computes over XRankCandidate/
 // XRankResult values only, never an Engine or a View, so it ports verbatim.
 //
 // BLOCKED ON ANOTHER LEAF (report this, do not stub it): NodeRef
-// (contracts/catalog/palace-authority-maintenance.v1.md's graph_node_ref.go,
-// ruling 41) and GraphPathReceipt plus cloneGraphPathReceipt (that same
-// contract's graph_path_receipts.go, ruling 45). This file will not compile
-// until that leaf lands them.
+// (graph_node_ref.go) and GraphPathReceipt plus cloneGraphPathReceipt
+// (graph_path_receipts.go). This file will not compile until that leaf lands
+// them.
 
 import (
 	"math"

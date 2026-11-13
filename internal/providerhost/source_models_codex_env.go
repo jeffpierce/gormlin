@@ -29,7 +29,7 @@ var codexListingEnvNames = []string{
 	"TEMP", "TMP", "TMPDIR", "USER", "USERNAME", "LOGNAME", "LANG", "LC_ALL", "TZ",
 	// The machine's own outbound network settings. This child is the vendor's
 	// program making its own call; it is not this host's HTTP client, whose
-	// proxy and redirect rules are set in source-models.v1.md.
+	// proxy and redirect rules are the host client's own (no proxies, no redirects).
 	"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy",
 	"SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE", "NODE_EXTRA_CA_CERTS",
 	// Platform facts some builds read at startup.

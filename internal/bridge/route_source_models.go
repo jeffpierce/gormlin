@@ -7,7 +7,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Routing for contracts/catalog/source-models.v1.md: a command-lane request with
+// Routing for source models: a command-lane request with
 // read-like effect and no persistence. The principal is stamped here, never
 // accepted from the page, and the request never carries a credential.
 //

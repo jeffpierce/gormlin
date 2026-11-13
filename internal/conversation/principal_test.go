@@ -7,7 +7,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/homes"
 )
 
-// Witnessed 2026-10-27 18:41 on the r99 copy: after a restart the operator's
+// Witnessed 2026-10-27 18:41 on a copy of a real profile: after a restart the operator's
 // own message read "HUMAN", not "YOU", because the principal was minted anew
 // by each process. It is the same principal after a restart.
 func TestThePrincipalSurvivesARestart(t *testing.T) {

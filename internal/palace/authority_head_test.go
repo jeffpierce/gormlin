@@ -1,8 +1,8 @@
-// ported from gormlin-app internal/palace/authority_head_test.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation.
 // ported 2026-09-21
 // Travels with authority_head.go and keeps every assertion. Only
 // TestResolveCanonicalHeadsFromStoreUsesActiveIncomingClaims is not carried: it
-// asserts through the quarry SemanticEdgeReadStore, which W does not have — see
+// asserts through the earlier SemanticEdgeReadStore, which Gormlin does not have — see
 // authority_head.go's header for the value-level tests that cover the same rule.
 package palace
 

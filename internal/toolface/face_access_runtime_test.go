@@ -1,4 +1,4 @@
-// W-native; no quarry provenance.
+// Gormlin-native; nothing ported.
 //
 // Regression rows for the live behaviour of per-face access, driven over real
 // loopback listeners and the REAL palace_memory family (over a fake service):

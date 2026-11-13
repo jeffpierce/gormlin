@@ -1,9 +1,9 @@
 package palace
 
-// whiff_render_order_test.go — W-native; no quarry provenance. The quarry had no
-// rendering-order rule to test. Targeted regression support for ruling 63's second
-// half: "Rendering order: arm-sorted (dense, lexical, anchor) then score within
-// arm."
+// whiff_render_order_test.go — Gormlin-native; nothing ported. The earlier implementation had no
+// rendering-order rule to test. Targeted regression support for the rule
+// that rendering order is arm-sorted (dense, lexical, anchor) then score within
+// arm.
 
 import (
 	"math"
@@ -19,7 +19,7 @@ func renderOrderIDs(hits []WhiffRenderedHit) []int64 {
 	return out
 }
 
-// TestOrderWhiffHitsIsArmMajorThenScore is the ruling. The input is deliberately
+// TestOrderWhiffHitsIsArmMajorThenScore is that rule. The input is deliberately
 // in the order a score-major sort would produce — every lexical hit above every
 // dense hit, because a gate-normalised lexical score is unbounded above while a
 // dense cosine is not — so a score-major implementation cannot pass by accident.

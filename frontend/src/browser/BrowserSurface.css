@@ -146,9 +146,8 @@
   font-size: var(--font-size-12);
 }
 
-/* Redesign-C2-MissionControl.dc.html "prime is browsing" strip: local tokens
-   copied from the mock's literal values, applied only to the agent-owned
-   banner (the only owner state the reference actually specifies). */
+/* "Prime is browsing" strip: local tokens with literal values, applied only
+   to the agent-owned banner (the only owner state the design specifies). */
 .browser-surface__owner--agent {
   --owner-agent-bg: oklch(.20 .03 200);
   --owner-agent-border: oklch(.30 .05 200);

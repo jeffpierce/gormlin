@@ -100,8 +100,8 @@ type apiTool struct {
 // coordinates remain fields of one body; system blocks and tools are never
 // folded into messages.
 //
-// Ported seams: gormlin-app/internal/provider/anthropic/request/
-// build_api_request.go and build_system_blocks.go.  The source request shape
+// Ported seams: the earlier implementation's build_api_request and
+// build_system_blocks.  The source request shape
 // is retained here while the input side is the clean-room seam.
 func BuildAPIRequestReport(input RequestInput) ([]byte, BuildReport, error) {
 	body, report, err := buildAPIRequest(input)
@@ -160,7 +160,7 @@ func buildAPIRequest(input RequestInput) (apiRequest, BuildReport, error) {
 // provider wire requires tool_use inside an ASSISTANT message and tool_result
 // inside the FOLLOWING user message. translateMessages assumes one role per
 // turn, so without this split a tool_use block would land inside a user
-// message and the provider would reject the request — the wave-4 join proved
+// message and the provider would reject the request — joining them proved
 // the two leaves do not compose without it. Text and tool_result blocks are
 // user content; tool_use blocks are assistant content; consecutive blocks of
 // the same role coalesce into one turn.
@@ -205,9 +205,9 @@ func TurnsFromTranscript(transcript seam.Transcript) []Turn {
 // tool results are emitted as user content, and an assistant turn is split at
 // a result so later assistant content is a continuation.
 //
-// Ported from gormlin-app/internal/provider/anthropic/request/
-// translate_messages.go.  Its appendToolMessageWithCapabilities entry is at
-// source line 32; the clean-room helper below retains that coalescing seam.
+// Ported from the earlier implementation's translate_messages.  Its
+// appendToolMessageWithCapabilities entry is the coalescing seam the
+// clean-room helper below retains.
 func translateMessages(turns []Turn, binding seam.BindingCoordinate) ([]apiMessage, error) {
 	messages := make([]apiMessage, 0, len(turns))
 	for turnIndex, turn := range turns {

@@ -13,8 +13,7 @@ export interface ThinkingLevelState {
 /**
  * The composer's Effort chip has no per-message or per-binding source: the
  * reasoning effort actually sent at admission is the durable General
- * setting `thinking_level` (contracts/catalog/request-policy.v1.md;
- * internal/message/authority.go reads cfg.ReasoningEffort into
+ * setting `thinking_level` (internal/message/authority.go reads cfg.ReasoningEffort into
  * generalSettings.ThinkingLevel). That value lives on ConfigView.general,
  * read through the same RequestPolicyClient.readConfig() Admin's General
  * panel uses to display/edit it — not pushed on HostReady or any event, so

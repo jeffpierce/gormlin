@@ -2,16 +2,16 @@ package palacecitations
 
 // request.go — strict decoding and the per-action field partition for
 // palace_citations' four actions. Same header as family.go; a named split at a
-// function boundary for CLAUDE.md's 300-line bound.
+// function boundary for the 300-line file limit.
 //
-// W-native; no quarry provenance.
+// Gormlin-native; nothing ported.
 //
 // ★ THE PARTITION IS THE DECODER'S, NOT A HAND-WRITTEN EXCLUSION LIST.
 // internal/seam/palace_citations.go declares ONE query struct carrying every
 // action's fields, because the wire shape is one schema with an `action`
 // discriminator. That is the right wire shape and the wrong decode shape: a
 // single strict decode into it would accept `memory_id` on a `stats` call and
-// silently ignore it. palace-citations.v1.md requires "Strict JSON decoding,
+// silently ignore it. the contract requires "Strict JSON decoding,
 // bounded payloads, unknown and trailing fields rejected", and an accepted field
 // that does nothing is an unobserved state, so each action decodes into its OWN
 // struct with DisallowUnknownFields and is then mapped onto the one seam query.

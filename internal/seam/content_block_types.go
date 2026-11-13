@@ -1,7 +1,7 @@
 package seam
 
-// ContentBlockType enumerates the block kinds F01 needs to cover the stream
-// event types of wire-contract.v1.md:82.
+// ContentBlockType enumerates the block kinds needed to cover the stream
+// event types of the wire contract.
 type ContentBlockType string
 
 const (

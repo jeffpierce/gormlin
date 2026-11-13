@@ -2,16 +2,16 @@
 // with one action, `bootstrap`: the single explicit call that orients a session
 // over databases the caller names.
 //
-// W-native; no quarry provenance header. Behavioral reference only, nothing
-// transplanted: the quarry's internal/agent/tools/palace/palace_bootstrap.go
+// Gormlin-native; nothing ported. Behavioral reference only, nothing
+// transplanted: the earlier implementation's palace_bootstrap tool
 // generated its tool schema from its own role table
-// (palace_bootstrap_scope.go's scopeRoleDoc/scopeSchemaProperties), derived a
+// (scopeRoleDoc/scopeSchemaProperties), derived a
 // routing from a single database stem and carried a mailbox peek. The stem
 // derivation remains excluded; an omitted profile/scope may route only the
-// elected agent's explicitly configured personal role. The mailbox belongs to E03; the wire shape is
+// elected agent's explicitly configured personal role. Mailboxes are out of scope here; the wire shape is
 // internal/seam/palace_bootstrap.go's.
 //
-// contracts/catalog/palace-scoped-bootstrap.v1.md is the authority: "Bridge
+// The scoped-bootstrap contract is the authority: "Bridge
 // query gormlin.palace.bootstrap.v1 and the agent tool palace_bootstrap action
 // bootstrap call the same service. Strict JSON decoding, bounded payloads,
 // unknown and trailing fields refused." Its Consumer sentence names "the agent
@@ -41,12 +41,12 @@
 //     absence"; flattening any of that into an empty list would make this leaf
 //     assert a state nobody observed.
 //
-// Ruling 58 puts a family leaf under internal/tools/<family>/ with that family's
+// A family leaf lives under internal/tools/<family>/ with that family's
 // contract owner, which is why this package is here and why nothing in
 // internal/tools' core (policy.go, registry.go) or the standingagent package is
 // touched by it.
 //
-// Named split for CLAUDE.md's 300-line bound, at a function boundary and
+// Named split for the 300-line file limit, at a function boundary and
 // carrying this header by reference: request.go (strict decoding).
 package palacebootstrap
 
@@ -223,8 +223,8 @@ func unavailable(message string) error {
 // out-of-range limit, and ERR-ROUTE-UNAVAILABLE with cause
 // projection_unavailable for a role that failed to load. There is no
 // ERR-GENERATION-STALE path, because every arm is a stamped read of the
-// Generation it acquired and there is no delegated recall arm to refuse (ruling
-// 25). A cancelled context is reported as cancelled, not as a route failure, and
+// Generation it acquired and there is no delegated recall arm to refuse.
+// A cancelled context is reported as cancelled, not as a route failure, and
 // carries no partial orientation with it.
 func serviceError(err error) error {
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {

@@ -1,12 +1,12 @@
-// ported from gormlin-app internal/palace/graph_semantic_edge.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation
 // ported 2026-09-21
 // seam adaptation: none; ports verbatim. NodeRef is imported from
-// graph_node_ref.go (palace-authority-maintenance.v1.md, ruling 41) rather
-// than redeclared. This file's Validate stays the quarry's strict
+// graph_node_ref.go rather
+// than redeclared. This file's Validate stays the earlier strict
 // Confidence-in-[0,1] constructor gate for a SemanticEdge built directly
 // from a request (the crosslink mutation write path, requested from the
-// Store owner — see this leaf's reported requests); it is deliberately not
-// the ruling-22 lift-to-1 path, which reads a stored Edge whose legacy
+// Store owner); it is deliberately not
+// the lift-to-1 path, which reads a stored Edge whose legacy
 // strength may already exceed 1 and must never refuse for that reason alone
 // (graph_typed_edge_lift.go).
 // divergences: none.

@@ -1,11 +1,10 @@
-// ported from gormlin-app internal/palace/authority_duplicates.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation.
 // ported 2026-09-21
 // seam adaptation: none; ports verbatim, header only. Stays with the authority
-// stage (ruling 37). Fork and cycle remain errors the stage handles best-effort
+// stage. Fork and cycle remain errors the stage handles best-effort
 // rather than resolving: a duplicate_of fork stays uncollapsed with its warning
 // and every node stays addressable by its own id
-// (contracts/catalog/palace-authority-maintenance.v1.md, "Duplicate collapse is
-// best-effort by design"). validateSemanticNodeRef is
+// (duplicate collapse is best-effort by design). validateSemanticNodeRef is
 // graph_semantic_edge.go's, which landed with the crosslink types.
 // divergences: none.
 // Test carried: authority_duplicates_test.go, whole file, assertions unchanged.
@@ -67,7 +66,7 @@ var ErrDuplicateCollapseCycle = errors.New("duplicate_of cycle")
 // collapsed and direct-by-id views. Exclusion is deliberately not performed;
 // the caller supplies the post-projection candidate pool. A claim is active
 // only for semantic duplicate_of rows with Retracted == false. Validity times
-// are retained but not interpreted, matching the wave-3 read filter.
+// are retained but not interpreted, matching the read filter.
 func CollapseDuplicateResults(candidates []DuplicateCandidate, edges []ClassedSemanticEdge) (DuplicateCollapseView, error) {
 	resolver := dupResolver{
 		next:   make(map[NodeRef]NodeRef),

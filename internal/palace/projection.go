@@ -2,13 +2,11 @@ package palace
 
 // projection.go — the read view a Palace projection gets from the Store.
 //
-// W-native file. It is not ported from the quarry and carries no quarry
-// provenance header; the algorithms that port onto this seam carry theirs.
-// contracts/catalog/palace-projection-seam.v1.md is the authoritative
-// definition of every rule named here. This file declares the shapes only: the
+// Gormlin-native file; nothing ported, so no provenance header; the algorithms that port onto this seam carry theirs.
+// This file declares the shapes of the projection seam only: the
 // Store's methods that satisfy ProjectionSource are written by the Store owner
 // in projection_source.go and projection_view.go, never by a projection leaf.
-// The 2026-09-21 amendments are the prime's seam rulings 1-8, cited inline.
+// The rules amended on 2026-09-21 are stated inline.
 //
 // The one invariant everything below rests on: a published Palace snapshot is
 // immutable. Every Store mutation path clones the snapshot, persists the
@@ -26,11 +24,11 @@ package palace
 // projection's own lock only to publish the finished result.
 //
 // These types are Palace-internal. No module outside internal/palace may
-// accept, hold, or be handed a View, a ViewSet, or a Generation; ADR-0002
-// forbids non-Palace modules reading Palace snapshots or in-memory structures.
+// accept, hold, or be handed a View, a ViewSet, or a Generation; non-Palace
+// modules never read Palace snapshots or in-memory structures.
 // Projections expose their conclusions through internal/seam wire types.
 // Scoped bootstrap obeys the same rule: it reports per-role provenance through
-// internal/seam as {database, digest, sequence}, never a View — ruling 8.
+// internal/seam as {database, digest, sequence}, never a View.
 
 import "context"
 
@@ -45,7 +43,7 @@ import "context"
 // unchanged GraphRevision as fresh even across a Digest change. Any projection
 // that also reads a memory field or a vector keys on Digest.
 //
-// Nothing here carries a crosslink revision — ruling 6. A cross-database
+// Nothing here carries a crosslink revision. A cross-database
 // conclusion carries its whole Generation set, plus the crosslink file's own
 // revision once that contract lands.
 type Generation struct {
@@ -79,7 +77,7 @@ type VectorCohortStat struct {
 }
 
 // BuiltUnder is the non-snapshot input a projection's published state was
-// built under — ruling 4. A Generation names the bytes; this names the
+// built under. A Generation names the bytes; this names the
 // configuration they were read with: the cohort a dense arm scanned and the
 // config revision its knobs came from. A projection compares it on every
 // served read, and a cohort or config change is a discard and a rebuild, never
@@ -128,7 +126,7 @@ type EdgeReader interface {
 // never retain it past Release, and copy it if the projection keeps vector
 // bytes. A projection that keeps scores rather than vectors keeps nothing.
 //
-// The archived flag is yielded with the vector — ruling 5 — so a projection
+// The archived flag is yielded with the vector so a projection
 // that hides archived rows filters in the scan instead of paying a Memory
 // lookup per candidate. Vector projections still key on Digest: both are
 // memory fields.
@@ -180,11 +178,11 @@ type ViewSet interface {
 type ProjectionSource interface {
 	// DatabaseNames is the catalog's vocabulary — what a citation parser may
 	// resolve a reference against — read without loading a snapshot and
-	// without acquiring anything — ruling 2. Naming a database is not reading
-	// it, so r52 stands: only an explicitly named database is ever read.
+	// without acquiring anything. Naming a database is not reading
+	// it, so only an explicitly named database is ever read.
 	DatabaseNames(ctx context.Context) ([]string, error)
 	AcquireView(ctx context.Context, database string) (View, error)
-	// AcquireViews is all-or-nothing — ruling 7: no partial set, no silently
+	// AcquireViews is all-or-nothing: no partial set, no silently
 	// missing member. A consumer wanting per-role provenance, such as scoped
 	// bootstrap, calls AcquireView per role and reports each role's Generation.
 	AcquireViews(ctx context.Context, databases []string) (ViewSet, error)
@@ -213,7 +211,7 @@ const (
 // from the built Generation and name it. There is no third option: stale
 // derived state is never presented as current.
 //
-// There is no AcquireViewAt — ruling 1: keeping an older snapshot alive to
+// There is no AcquireViewAt: keeping an older snapshot alive to
 // rebuild against later is holding bytes past a Generation. So Stamped is for
 // projections whose answer is self-contained (citations, similarity,
 // footprints), and recall is Current-only in v1, shaping its output from the
@@ -256,7 +254,7 @@ type ProjectionFootprint struct {
 	ProjectionName string
 	Built          Generation
 	// BuiltSet is the whole Generation set a cross-database projection built
-	// from — ruling 3 — and is empty for a single-database projection.
+	// from, and is empty for a single-database projection.
 	BuiltSet      []Generation
 	State         ProjectionState
 	Entries       int
@@ -275,7 +273,7 @@ type ProjectionFootprint struct {
 // Generation still produces identical state.
 //
 // Stamp reports what is built, its state, and the non-snapshot inputs it was
-// built under — ruling 4. Discard drops one database's derived state and the
+// built under. Discard drops one database's derived state and the
 // bytes behind it. Rebuild never writes to the Store, never persists its
 // result, and never calls another projection's Rebuild.
 type Projection interface {
@@ -286,7 +284,7 @@ type Projection interface {
 	Footprint(database string) ProjectionFootprint
 }
 
-// SetProjection is the cross-database half of the seam — ruling 3 — and only
+// SetProjection is the cross-database half of the seam, and only
 // citations and crosslink implement it, the two whose conclusions are
 // inherently set-scoped. There is no third interface, and one state is held
 // under one form, never both. RebuildSet reads the ViewSet it is handed and

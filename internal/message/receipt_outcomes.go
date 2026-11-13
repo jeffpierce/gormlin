@@ -38,7 +38,7 @@ func isTypedError(err error) bool {
 // enum. ERR-CANCELLED is the only code that reports Cancelled; everything
 // else that is not completed reports Failed, except ERR-STREAM-TERMINAL-LOST
 // and ERR-UNSAFE-RETRY, which report Uncertain because the classifier could
-// not confirm what the provider actually did (wire-contract.v1.md:89, C5).
+// not confirm what the provider actually did.
 func wireOutcomeFor(code seam.Code) seam.Outcome {
 	switch code {
 	case seam.CodeRequestLimit, seam.CodeTimeLimit, seam.CodeMoneyLimit, seam.CodePolicyUnavailable:
@@ -52,13 +52,13 @@ func wireOutcomeFor(code seam.Code) seam.Outcome {
 	}
 }
 
-// unobservedBilling is the F01 billing fact: no provider billing signal is
+// unobservedBilling is the billing fact: no provider billing signal is
 // observed this phase, so observed_classification is always "unavailable" with
-// evidence_kind stating why (wire-contract.v1.md's receipt table).
+// evidence_kind stating why.
 func unobservedBilling() seam.Billing {
 	return seam.Billing{
 		IntendedLane:           "",
 		ObservedClassification: "unavailable",
-		EvidenceKind:           "F01 does not observe a provider billing signal; no billing capability is implemented this phase.",
+		EvidenceKind:           "No provider billing signal is observed; no billing capability is implemented this phase.",
 	}
 }

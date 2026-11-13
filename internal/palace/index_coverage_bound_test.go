@@ -1,14 +1,12 @@
 package palace
 
-// index_coverage_bound_test.go — W-native; no quarry provenance. Targeted
-// regression support for ruling 62 (prime, 2026-09-22) and for the finding that
-// produced it: docs/claude-code-palace-2d-result-2026-09-22.md, step B blocked
-// item 1, "Unbounded map growth in index_coverage.go, newly reachable", cited at
-// the old Read's :195-197. This is exactly the "demonstrated expensive failure"
-// case CLAUDE.md admits a test for — the projection's retained state is the
-// thing the contract's Lifetime section bounds, and the failure is silent.
+// index_coverage_bound_test.go — Gormlin-native; nothing ported. Targeted
+// regression support for a demonstrated failure (2026-09-22): unbounded map
+// growth in index_coverage.go, newly reachable through the old Read. This is
+// exactly the "demonstrated expensive failure" case a test is for — the
+// projection's retained state is bounded by contract, and the failure is silent.
 //
-// Named split from index_coverage_test.go, which is near its line bound.
+// Named split from index_coverage_test.go, which is near its line limit.
 
 import (
 	"context"

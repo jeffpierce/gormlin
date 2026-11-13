@@ -3,7 +3,7 @@ package palacesimilarity
 // family_test.go — value-level cover for palace_similarity, driven through the real
 // Handler so what is asserted is what a tools/call actually gets back.
 //
-// W-native; no quarry provenance.
+// Gormlin-native; nothing ported.
 //
 // It protects five things and deliberately nothing else:
 //
@@ -23,9 +23,8 @@ package palacesimilarity
 //     never an empty neighborhood.
 //
 // It asserts nothing about the threshold, the top-K, the margin policy, the reciprocal
-// rule or the 8,000-vector cap: those belong to internal/palace under
-// contracts/catalog/palace-similarity.v1.md, and a second assertion here would be a
-// second definition.
+// rule or the 8,000-vector cap: those belong to internal/palace, and a
+// second assertion here would be a second definition.
 
 import (
 	"context"

@@ -2,7 +2,7 @@ package palace
 
 // recall_test.go — targeted regression support for the recall join, kept
 // because two of its behaviours would be expensive to get wrong and are
-// invisible from a passing build: ruling 9's archive rule (a foundational
+// invisible from a passing build: the archive rule (a foundational
 // memory the operator archived must stay out of an active-only pool) and the
 // contract's insistence that an empty page with a reason code is a successful
 // no-answer rather than an error. It is not the witness; the witness is a
@@ -70,8 +70,8 @@ func recallContainsSubject(page seam.PalaceRecallPage, want string) bool {
 	return false
 }
 
-// TestRecallArchivedFoundationalStaysOutOfActivePool is ruling 9's visible
-// effect: the quarry kept an archived memory when it was foundational, and this
+// TestRecallArchivedFoundationalStaysOutOfActivePool is the archive rule's
+// visible effect: the earlier implementation kept an archived memory when it was foundational, and this
 // pipeline does not.
 func TestRecallArchivedFoundationalStaysOutOfActivePool(t *testing.T) {
 	store, ctx := recallTestStore(t)

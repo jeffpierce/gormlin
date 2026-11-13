@@ -2,7 +2,7 @@
 
 package claudecode
 
-// The visible-terminal launch of contracts/catalog/claude-code-setup.v1.md. The
+// The visible-terminal launch of Claude Code sign-in. The
 // Claude Code sign-in is an INTERACTIVE flow the user completes: it prints a URL,
 // takes a pasted code, and writes its own credential file. So this launch is
 // deliberately not an exec-and-capture — it opens a real console window, hands the

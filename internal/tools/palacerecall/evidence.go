@@ -1,16 +1,16 @@
 package palacerecall
 
-// evidence.go — the per-candidate retrieval provenance rulings 57 and 64
-// require. Same header as family.go; a named split at a function boundary for
-// CLAUDE.md's 300-line bound.
+// evidence.go — the per-candidate retrieval provenance the
+// family requires. Same header as family.go; a named split at a function boundary for
+// the 300-line file limit.
 //
-// W-native; no quarry provenance. Behavioral reference: quarry
-// internal/agent/tools/palace/palace_memory_recall.go:33-44 put score, rank,
+// Gormlin-native; nothing ported. Behavioral reference: the earlier
+// implementation's recall tool put score, rank,
 // database, scope and gate_reason_code on each result and published NO per-arm
 // evidence at all, which is the gap this file closes.
 //
 // ★ WHAT "ARM" IS, AND WHY IT IS NOT COMPOSED HERE.
-// Ruling 57: whiff provenance "names the arm" — `dense`|`lexical`|`anchor` —
+// Whiff provenance "names the arm" — `dense`|`lexical`|`anchor` —
 // because "`[?]` is asserting 'unknown' when the pipeline knows; that violates
 // 'show state, never assert an unobserved state'." The same reasoning applies to
 // a recall page read directly: a caller that can see three arms ran and cannot
@@ -31,24 +31,21 @@ package palacerecall
 // path, reached without re-testing a floor. Any other reason code (a rejected_*
 // candidate, or a graph-expanded neighbour that carries no gate decision of its
 // own, recall_page.go:127) yields an EMPTY arm: that is a genuinely unobserved
-// state, and naming an arm for it would be the exact assertion ruling 57
-// forbids.
+// state, and naming an arm for it would be the exact assertion that
+// is forbidden.
 //
 // ★ MATCHED FIELDS, AND WHY THE NAME CHANGED.
-// Ruling 64: "MatchedTerms means matched fields in v1. Amend the tool-face
-// contract's 'the query terms actually found' to 'the fields the lexical arm
-// matched (BM25FMatchedFields)'; rename the wire field to MatchedFields so the
-// name is true. A per-term list is a later recall amendment." The value is copied
+// MatchedTerms meant matched fields in v1, so the wire field is MatchedFields
+// (the fields the lexical arm matched, BM25FMatchedFields) and the name is true.
+// A per-term list is a later recall amendment. The value is copied
 // verbatim from seam.PalaceRecallEvidence.BM25FMatchedFields — the one list the
-// lexical arm actually publishes — under the name ruling 64 ordered. Nothing is
+// lexical arm actually publishes — under the name MatchedFields. Nothing is
 // parsed out of the query and no per-term list is invented.
 //
 // ★ THE ARM VOCABULARY IS DECLARED ONCE, IN internal/seam.
-// Resolved 2026-09-22 (phase 2f): the request this file's earlier header recorded
-// — "the right long-term home is one declaration in internal/seam that both sides
-// import" — was granted by
-// docs/claude-code-palace-2e-result-2026-09-22.md "Autonomous work still open"
-// (internal/seam owner). internal/seam/palace_recall_arms.go now holds the three
+// Resolved 2026-09-22: the right long-term home is one declaration in
+// internal/seam that both sides import.
+// internal/seam/palace_recall_arms.go now holds the three
 // arm values, the six gate-reason codes and the lookup between them, and this
 // leaf imports them. No string in this file is a second spelling of any of them:
 // grepping internal/tools for the three quoted arm names, or for any of the six

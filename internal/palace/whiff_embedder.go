@@ -1,13 +1,13 @@
-// W-native; no quarry provenance.
-// reference only: gormlin-app internal/palace/engine.go (the Embedder interface
-// the quarry declared on its Engine core) @ db473fe6225d9a91db429be4e9971df576db17d7
+// Gormlin-native; nothing ported.
+// reference only: the earlier implementation's engine core (the Embedder
+// interface it declared on its Engine core)
 //
 // whiff_embedder.go — the one adapter from the Store's configured embedding path
 // to the Embedder interface whiff_segmentation.go declares for the whiff
 // segmenter and the redundancy gate's optional semantic arm.
 //
-// It exists because the quarry's embedder was a field on the Engine
-// (Engine.SetEmbedder / Engine.WhiffSegmenter), and W has no Engine: the Store
+// It exists because the earlier embedder was a field on the Engine
+// (Engine.SetEmbedder / Engine.WhiffSegmenter), and Gormlin has no Engine: the Store
 // owns the embedding configuration and generateEmbedding is its one call. This
 // file is declared here rather than in store.go for the same reason
 // NewStoreRecallEmbedder is declared in recall.go — store.go belongs to the
@@ -33,7 +33,7 @@ var _ Embedder = storeWhiffEmbedder{}
 func NewStoreWhiffEmbedder(store *Store) Embedder { return storeWhiffEmbedder{store: store} }
 
 // Embed embeds one text. The interface carries no context — it was declared for
-// a per-text call on the quarry's Engine — so this uses a background context and
+// a per-text call on the earlier Engine — so this uses a background context and
 // relies on the embedding HTTP path's own configured timeout for its bound.
 // EmbedBatch below is the context-carrying entry point segmentation actually
 // uses, so the uncontexted form is not the hot path.

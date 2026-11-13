@@ -1,8 +1,7 @@
 package config
 
 // palace_tool_faces_test.go — targeted regression support for the face LIST's
-// validation, its whole-list apply and ruling 70's note, per
-// docs/contracts/palace-face-access.md section 3. The migration rules are in
+// validation, its whole-list apply and the next-start note. The migration rules are in
 // palace_tool_faces_migrate_test.go; the persisted round trip through a real
 // settings.json is in palace_tool_faces_store_test.go.
 
@@ -105,7 +104,7 @@ func TestPalaceToolFacesPatchIsAWholeListSwapWithDeepCopies(t *testing.T) {
 	}
 }
 
-// Ruling 70 for the list: enabling a face this boot did not compose adds the note
+// The next-start note for the list: enabling a face this boot did not compose adds the note
 // ONCE to an applied receipt, however many faces the edit enables. A disable, or an
 // edit that keeps an enabled face enabled, adds nothing.
 func TestEnablingAFaceByListEditGetsTheNextStartNoteOnce(t *testing.T) {

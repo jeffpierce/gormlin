@@ -2,8 +2,7 @@
 
 package providerhost
 
-// The Windows half of the fixed location list in
-// contracts/catalog/provider-native-enrollment.v1.md: each PATH entry, the npm
+// The Windows half of the fixed location list: each PATH entry, the npm
 // wrapper directory, %LOCALAPPDATA%/Programs, the scoop and chocolatey shim
 // directories, and %USERPROFILE%/.codex. No surface names, accepts or displays
 // an entry of this list: it is host-owned and fixed.

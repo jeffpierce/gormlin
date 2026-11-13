@@ -20,7 +20,7 @@ func (t *tipTransport) Do(_ context.Context, method string, params any) (json.Ra
 func (*tipTransport) Notifications() <-chan InboundMessage { return nil }
 func (*tipTransport) Close() error                         { return nil }
 
-// The packaged wave3 second send exposed paginated history. An embedded turn
+// A packaged build's second send exposed paginated history. An embedded turn
 // may look completed while being incomplete; only the explicit newest page
 // qualifies the tip, including a different/active newest turn.
 func TestPaginatedTipUsesStableNewestPage(t *testing.T) {

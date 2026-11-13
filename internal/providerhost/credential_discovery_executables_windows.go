@@ -2,8 +2,8 @@
 
 package providerhost
 
-// The Windows half of the prerequisite-executable location list in
-// contracts/catalog/credential-discovery.v1.md (2026-09-22 additive rows): each
+// The Windows half of the prerequisite-executable location list
+// (2026-09-22 additive rows): each
 // PATH entry, the npm global prefix %APPDATA%\npm, the nvm-windows symlink and
 // install roots, the Node.js MSI directories under Program Files, the documented
 // Claude Code installer locations, and the scoop/chocolatey shim directories. The

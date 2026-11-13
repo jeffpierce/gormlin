@@ -1,7 +1,7 @@
-// ported from gormlin-app internal/palace/whiff_pipeline.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation's whiff_pipeline.go
 // ported 2026-09-21
-// Named split of whiff_pipeline.go at a function boundary for CLAUDE.md's
-// 300-line bound: this file carries THE ORDER and Run, the only pass that knows
+// Named split of whiff_pipeline.go at a function boundary for the
+// 300-line file limit: this file carries THE ORDER and Run, the only pass that knows
 // which stage runs before which. whiff_pipeline.go carries the type and its
 // construction, whiff_pipeline_run.go one run's state and the ordered candidate
 // gates, and whiff_pipeline_gather.go step 4's retrieval. Same header, same seam
@@ -31,8 +31,8 @@
 //
 //  4. RETRIEVAL (the recall seam service). The cost steps 1-3 exist to avoid
 //     paying. One recall call per surviving segment over the named databases,
-//     so every candidate below has already cleared palace-recall.v1.md's own
-//     relevance gate, by EITHER of that gate's arms (R55). The value the later
+//     so every candidate below has already cleared recall's own
+//     relevance gate, by EITHER of that gate's arms. The value the later
 //     score-reading stages weigh is the gate-normalised score of the arm that
 //     admitted the candidate — the raw cosine for the dense arm, the BM25F score
 //     over its own floor for the lexical arm — and never the page's rank-fusion
@@ -42,8 +42,8 @@
 //     degraded) -> exact-anchor rescue / score floor -> context redundancy ->
 //     authority -> ambiguous margin -> habituation. Cheap local admission first
 //     so an unqualified candidate never reaches a gate that costs a graph
-//     snapshot or an embed. AUTHORITY RESOLVES BEFORE PACKING, per the wave-4
-//     rule: a superseded or duplicate record must be settled while the cohort
+//     snapshot or an embed. AUTHORITY RESOLVES BEFORE PACKING: a
+//     superseded or duplicate record must be settled while the cohort
 //     that explains it is still intact.
 //
 //  6. PACK (whiff_token_pack.go). Last, always, and the only place WhiffMaxHits

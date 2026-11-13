@@ -1,7 +1,6 @@
 package seam
 
-// The closed refusal vocabulary of wire-contract.v1.md's "Refusal cause
-// vocabulary" amendment (2026-09-21).
+// The closed refusal vocabulary (amended 2026-09-21).
 //
 // One stable Code covers many distinct refusals: CodeRouteUnavailable and
 // CodeProtocolUnqualified are each produced at many bridge boundaries, so a

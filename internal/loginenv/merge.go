@@ -60,7 +60,7 @@ func completedCapture(status Status, logger *slog.Logger) *Capture {
 	return capture
 }
 
-// WaitInitial waits no longer than the MAC-L15 startup pacing bound. If it
+// WaitInitial waits no longer than initialWait (10 seconds). If it
 // expires, the capture continues and its callback can report a later merge.
 func (c *Capture) WaitInitial() Status {
 	if c == nil {

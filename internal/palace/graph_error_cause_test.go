@@ -1,10 +1,10 @@
 package palace
 
-// graph_error_cause_test.go — ruling 65's assertion half: "Tests assert each
-// refusal reaches the route with `cause_type` present."
+// graph_error_cause_test.go — the assertion half: tests assert each refusal
+// reaches the route with `cause_type` present.
 //
-// W-native; no quarry provenance. The quarry classified nothing, so there is no
-// quarry test to carry.
+// Gormlin-native; nothing ported. The earlier implementation classified nothing,
+// so there is no test to carry.
 //
 // Two halves, because "reaches the route with cause_type present" is two facts:
 //
@@ -14,7 +14,7 @@ package palace
 //     stages produce, and asserts the returned seam.TypedError carries both the
 //     stage's own token in UnderlyingCause.Type and a registered cause_type in
 //     CauseType. These are distinct fields (internal/seam/errors.go:139-147) and
-//     the gap ruling 65 closes was that only the first was ever filled.
+//     the gap the mapping closes was that only the first was ever filled.
 //   - internal/bridge/route_palace_cause_type_test.go is the route half: it
 //     asserts the five bridge routes put that value on the wire reply.
 //
@@ -56,7 +56,7 @@ func assertRefusal(t *testing.T, label string, err error, wantCause string, want
 		t.Fatalf("%s: underlying_cause.type = %q, want %q", label, gotCause, wantCause)
 	}
 	if gotType == seam.RefusalUnclassified {
-		t.Fatalf("%s: cause_type is absent; ruling 65 requires the producing stage to fill it (cause %q)", label, gotCause)
+		t.Fatalf("%s: cause_type is absent; the producing stage must fill it (cause %q)", label, gotCause)
 	}
 	if gotType != wantType {
 		t.Fatalf("%s: cause_type = %q, want %q", label, gotType, wantType)
@@ -214,7 +214,7 @@ func TestGraphRefusalByCauseIsEntirelyInTheClosedVocabulary(t *testing.T) {
 	}
 	for cause, refusal := range graphRefusalByCause {
 		if !refusal.Valid() || refusal == seam.RefusalUnclassified {
-			t.Fatalf("cause %q maps to %q, which wire-contract.v1.md does not list", cause, refusal)
+			t.Fatalf("cause %q maps to %q, which is not a registered refusal", cause, refusal)
 		}
 	}
 }

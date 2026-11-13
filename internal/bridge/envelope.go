@@ -1,4 +1,4 @@
-// WIRE SHAPE (frozen for F01; the page leaf frontend/src/bridge/schemas.ts mirrors this text verbatim): one JSON object per web message: {"kind": "command"|"event"|"query"|"reply", "schema_version": string, "correlation_id": string, "payload": object}. The shell's PageChannel.PostToPage(kind, payload) already wraps as {kind, payload}: the bridge passes kind = one of the four words and payload = {schema_version, correlation_id, payload:<inner>}; inbound OnPageMessage(kind, raw) delivers the same split.
+// WIRE SHAPE (frozen; frontend/src/bridge/schemas.ts mirrors this text verbatim): one JSON object per web message: {"kind": "command"|"event"|"query"|"reply", "schema_version": string, "correlation_id": string, "payload": object}. The shell's PageChannel.PostToPage(kind, payload) already wraps as {kind, payload}: the bridge passes kind = one of the four words and payload = {schema_version, correlation_id, payload:<inner>}; inbound OnPageMessage(kind, raw) delivers the same split.
 
 package bridge
 
@@ -129,7 +129,7 @@ func Decode(kind string, raw json.RawMessage) (Envelope, error) {
 	}, nil
 }
 
-// CodeBridgeUnknownSchema aliases the F01 amendment code declared in
+// CodeBridgeUnknownSchema aliases the amendment code declared in
 // internal/seam/errors.go beside CodeAdmissionQueueFull: phase validation,
 // retryable=false. The seam declaration is the single authority; this alias
 // only keeps the bridge's local spelling stable for its own callers.

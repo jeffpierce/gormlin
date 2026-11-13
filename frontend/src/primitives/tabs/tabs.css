@@ -67,7 +67,7 @@
   display: inline-flex;
   height: var(--target-min);
   flex: 0 0 auto;
-  /* README:144 — 130px minimum tab width, 196px active. Mirrors
+  /* 130px minimum tab width, 196px active. Mirrors
    * INACTIVE_TAB_WIDTH / ACTIVE_TAB_WIDTH in ./utils.ts (overflow budget). */
   min-width: 130px;
   align-items: center;

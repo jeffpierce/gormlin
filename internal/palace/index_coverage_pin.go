@@ -1,22 +1,20 @@
 package palace
 
-// index_coverage_pin.go — W-native; no quarry provenance. The quarry had no
+// index_coverage_pin.go — Gormlin-native; nothing ported. The earlier implementation had no
 // pinned cohort and no coverage projection: its staleness checks compared each
 // memory against a profile obtained from a LIVE embedder probe
-// (quarry internal/palace/embedding_http.go's /api/tags call, reached through
-// engine_maintenance.go), which is exactly what this contract forbids a coverage
+// (its embedder's /api/tags call, reached through its maintenance code),
+// which is exactly what this contract forbids a coverage
 // read from doing. Nothing is carried from it.
 //
-// ★ WHAT THIS CLOSES. contracts/catalog/palace-index-coverage.v1.md's Identity
-// makes a cohort four fields — model, input scheme, model digest, dimension —
+// ★ WHAT THIS CLOSES. A cohort has four fields — model, input scheme, model
+// digest, dimension —
 // while the configuration authority knows exactly one of them: MemoryEmbeddingModel
 // (internal/config/config.go declares URL, model, keep-alive and timeout, and no
 // digest, scheme or dimension). So cmd/gormlin/palace_maintenance.go could only
-// pin the model and had to report `pinned_cohort_complete=false` forever, which
-// docs/claude-code-palace-2d-result-2026-09-22.md carries as step B's blocked item
-// 4, "Pinned cohort incomplete (no network-free source)", and the 2d result's
-// autonomous-work list as "land a network-free pinned-cohort source, replacing
-// exactly cmd/gormlin/palace_maintenance.go's pinnedCohort()".
+// pin the model and had to report `pinned_cohort_complete=false` forever: there was no
+// network-free source for the pinned cohort, so one replaces
+// cmd/gormlin/palace_maintenance.go's pinnedCohort().
 //
 // ★ THE SOURCE IS ALREADY PERSISTED, AND IT IS AN OBSERVATION, NOT A GUESS. Every
 // index run and every embed the Store has ever committed records the profile the

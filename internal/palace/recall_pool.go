@@ -1,35 +1,32 @@
 package palace
 
-// Provenance: ported from gormlin-app internal/palace/recall_v2.go at commit
-// db473fe6225d9a91db429be4e9971df576db17d7 (2026-09-21). Named split of
-// recall_options.go for CLAUDE.md's 300-line bound, by stage rather than by line
+// Provenance: ported from the earlier implementation (2026-09-21). Named split of
+// recall_options.go for the 300-line file limit, by stage rather than by line
 // count: this file is STAGE 2, the candidate pool — the record-selection
 // predicate and the one View walk that applies it. recall_options.go keeps stage
-// 0 (admission) and recall_arms.go the stage-4 arm adapters. The file name is the
-// one contracts/catalog/palace-port-manifest.v1.md already gives this half
-// ("recall_v2.go -> recall_single.go + recall_pool.go ... the 300-line rule
-// splits the pool predicate out"). Same header, same seam adaptation and same
+// 0 (admission) and recall_arms.go the stage-4 arm adapters. The file name
+// follows the earlier implementation's split of its recall file. Same header, same seam adaptation and same
 // divergences as recall_options.go.
 //
 // Adaptation at the type seam: Engine/AllMemories/*Memory become View and
 // EachMemory in ascending ID order over Memory values; the pool is
 // map[int64]Memory plus the ascending-ID []Memory the corpus artifacts rebuild
 // from. RecallOptions is seam.RecallOptions and is never redeclared here
-// (ruling 34) — RecallPoolFilter below is the pool predicate's own parameter, not
+// — RecallPoolFilter below is the pool predicate's own parameter, not
 // a second copy of the request shape, and its documentation says so.
 //
 // divergences:
-//   - R9 the archived+foundational exception at recall_v2.go:201 is not
+//   - the archived+foundational exception at recall_v2.go:201 is not
 //     ported; the explicit archive filter of
-//     palace-semantic-retrieval.v1.md:51 wins, so a foundational memory the
+//     semantic retrieval wins, so a foundational memory the
 //     operator archived stays out of an active-only pool and comes back under
 //     archive=archived or archive=all.
 //   - recallSingleFilterDense is not ported: DenseCandidates (recall_dense.go)
 //     already takes the stage-2 pool and truncates to the arm bound, so the
-//     quarry's second pass over *Memory pointers has nothing left to filter.
+//     earlier second pass over *Memory pointers has nothing left to filter.
 //   - MemoryType, Project, InstanceID, Subject, Tag and MinFoundational are
 //     ported into the predicate exactly as the contract's stage 2 states them,
-//     but seam.RecallOptions (the sole request shape, ruling 34) exposes none
+//     but seam.RecallOptions (the sole request shape) exposes none
 //     of them, so on the wire they are always unset. Recorded as a request to
 //     that file's owner rather than silently dropped from the predicate.
 
@@ -42,7 +39,7 @@ import (
 
 // RecallPoolFilter is the stage-2 candidate-pool predicate's parameter. It is
 // deliberately not seam.RecallOptions and must never be treated as a second
-// declaration of it (ruling 34): it carries only the record-selection fields
+// declaration of it: it carries only the record-selection fields
 // the contract's stage 2 names, already normalized, and nothing about limits,
 // graph gates or the wire.
 //
@@ -60,8 +57,8 @@ type RecallPoolFilter struct {
 
 // recallPoolMatches is the ported pool predicate, with exactly one stated
 // change: an archived memory is dropped unless archived records were
-// requested. The quarry kept an archived memory when it was foundational
-// (recall_v2.go:201); ruling 9 drops that branch so this surface and the
+// requested. The earlier implementation kept an archived memory when it was
+// foundational; this port drops that branch so this surface and the
 // semantic surface agree on what "active" means.
 func recallPoolMatches(memory Memory, filter RecallPoolFilter) bool {
 	switch filter.Archive {

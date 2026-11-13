@@ -1,12 +1,11 @@
-// ported from gormlin-app internal/palace/authority_contradictions.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation.
 // ported 2026-09-21
 // seam adaptation: none; ports verbatim, header only. The recall authority stage
 // uses the bundle-only form BuildContradictionBundles so counterparts are never
-// appended to a result set (contracts/catalog/palace-authority-maintenance.v1.md:
-// "Contradiction counterparts are surfaced as bundles, never appended to the
-// result set"). ResolveContradictionResults ports with the file because
+// appended to a result set (contradiction counterparts are surfaced as
+// bundles, never appended to the result set). ResolveContradictionResults ports with the file because
 // BuildContradictionBundles is defined in terms of it and the audit read needs
-// the same bundles; nothing in W calls the expanding form on a result set.
+// the same bundles; nothing here calls the expanding form on a result set.
 // divergences: none.
 // Test carried: authority_contradictions_test.go, whole file, assertions
 // unchanged.

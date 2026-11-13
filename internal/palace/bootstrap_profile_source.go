@@ -4,17 +4,17 @@ package palace
 // ProfileSource. Production composition now uses Store.PalaceProfiles so the
 // native Palace catalog owns routing.
 //
-// W-native; no quarry provenance. The quarry converted its config slice to a
-// registry once at MCP face bring-up with no revision and no live edit (quarry
-// cmd/gormlin/setup_mcpserver.go, and quarry internal/config/schema.go:455-457:
-// "Adding or renaming a profile requires a gormlin restart"). Nothing is lifted.
+// Gormlin-native; nothing ported. The earlier code converted its config slice to a
+// registry once at MCP face bring-up with no revision and no live edit (its
+// config schema documented: "Adding or renaming a profile requires a gormlin
+// restart"). Nothing is lifted.
 //
 // Named split of internal/palace/bootstrap.go at the ProfileSource boundary, for
-// CLAUDE.md's 300-line bound. bootstrap.go declares the interface and says why it
+// the 300-line file limit. bootstrap.go declares the interface and says why it
 // is injected; this file is the implementation over the configuration authority's
 // stored value, reached through a reader function so internal/palace never imports
-// internal/config (nothing in this package does, and ADR-0002's direction of
-// dependency is the reason).
+// internal/config (nothing in this package does: the Palace depends on no
+// host module).
 //
 // A profile with Roles maps each whole database name to the same-named
 // ScopeProfile field. A profile without Roles remains an explicit unresolved
@@ -27,8 +27,8 @@ import (
 // ProfileRoleRoutingUnresolved is the refusal a caller receives for a profile that
 // exists and whose per-role routing the stored shape does not carry. It is a
 // refusal and not an empty routing because an empty routing asserts "this profile
-// selects nothing", which is an unobserved state (CLAUDE.md: "show state, never
-// assert an unobserved state").
+// selects nothing", which is an unobserved state (show state, never assert an
+// unobserved one).
 //
 // It is exported so the scoped-bootstrap wiring owner can name the same state at
 // its own boundary without respelling the cause token, and it is classified by

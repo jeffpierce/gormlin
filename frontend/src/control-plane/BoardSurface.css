@@ -104,7 +104,7 @@
   .boardLane__progressTrack { background: Canvas; border: 1px solid CanvasText; }
 }
 
-/* C2's compact lane is a 38px visual row with 44px action hit areas. */
+/* The compact lane is a 38px visual row with 44px action hit areas. */
 [data-shell-mode='compact'] .boardSurface { padding: 14px 16px 18px; }
 [data-shell-mode='compact'] .boardLane__row { min-height: var(--shell-row-visual); }
 [data-density='compact'] .boardLane__taskLink,

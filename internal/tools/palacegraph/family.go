@@ -1,18 +1,16 @@
 // Package palacegraph exposes bounded Palace relationship queries, semantic
-// link/unlink mutations, and the two read-only neighborhood actions prime's
-// Palace seam ruling 23 adds to this family: `context` and `expand`.
+// link/unlink mutations, and the two read-only neighborhood actions of this
+// family: `context` and `expand`.
 //
-// W-native; no quarry provenance. Reference only: the quarry called
+// Gormlin-native; nothing ported. The earlier implementation called
 // BuildGraphContext and its expansion walk directly on a locked *Engine and
 // exposed neither as a tool action, so the two new actions port nothing.
 //
-// contracts/catalog/palace-crosslink.v1.md "Query, follow and face" is the
-// authority for them: "This contract adds exactly two read-only actions, context
-// and expand, to the existing palace_graph tool and changes nothing about its
-// query, link or unlink actions; palace-graph-query.v1.md is amended by ruling 23
-// to say 'one explicit action per call', which is what its single-action rule
-// meant." internal/seam/palace_graph_context.go is their canonical wire
-// (contracts/catalog/palace-port-manifest.v1.md row 303).
+// The crosslink contract is the authority for them: it adds exactly two
+// read-only actions, context and expand, to the palace_graph tool and changes
+// nothing about its query, link or unlink actions; the rule is 'one explicit
+// action per call'. internal/seam/palace_graph_context.go is their canonical
+// wire.
 //
 // Two wiring rules are visible below because a reader would otherwise guess:
 //

@@ -78,7 +78,7 @@ type transcriptFileState struct {
 	ordered []transcriptFileLine
 }
 
-// TranscriptFiles implements the quarry's append-only JSONL generation model
+// TranscriptFiles implements the earlier implementation's append-only JSONL generation model
 // for a conversation's canonical bodies. ConversationID is the stable logical
 // and physical identity here because this domain has no transcript rotation;
 // head generation remains an entry coordinate, never a physical file ID.
@@ -106,7 +106,7 @@ func NewTranscriptFiles(root string) (*TranscriptFiles, error) {
 	return &TranscriptFiles{root: clean, open: make(map[string]*transcriptFileState)}, nil
 }
 
-// TranscriptID follows the quarry's gen:<hex identity> convention. The file
+// TranscriptID follows the earlier gen:<hex identity> convention. The file
 // name uses the same bytes without a colon for Windows path compatibility.
 func TranscriptID(conversationID string) (string, error) {
 	if strings.TrimSpace(conversationID) == "" {

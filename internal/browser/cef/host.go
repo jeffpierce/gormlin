@@ -46,7 +46,7 @@ type Options struct {
 	// Title is the initial native title for the CEF Views shell window.
 	Title string
 	// ParentHWND is the Win32 HWND the browser child is created under
-	// (WS_CHILD, per D2). Owned by the caller; this package never destroys
+	// (WS_CHILD). Owned by the caller; this package never destroys
 	// it.
 	ParentHWND uintptr
 	CachePath  string
@@ -191,11 +191,10 @@ func (h *Host) run(ready chan<- error) {
 	h.pump.threadID.Store(h.threadID)
 	h.log.Info("cef.host.thread", "module", moduleBrowser, "thread_id", h.threadID)
 
-	// JOIN (w5b): the landed shim.h requires cef_initialize via shim_start
+	// shim.h requires cef_initialize via shim_start
 	// (cache_path/root_cache_path + log_file) on THIS thread before any
-	// browser exists; the stand-in header this file was coded against had no
-	// such call. The receipt names remote_debugging_port=0 because
-	// shim_start asserts it in cef_settings_t (shim_core.c, ADR-0003).
+	// browser exists. The receipt names remote_debugging_port=0 because
+	// shim_start asserts it in cef_settings_t (shim_core.c; no CDP).
 	cache := utf16Units(h.opts.CachePath)
 	root := utf16Units(filepath.Dir(h.opts.CachePath))
 	shell := utf16Units(h.opts.ShellCachePath)
@@ -269,8 +268,8 @@ func (h *Host) run(ready chan<- error) {
 	}
 }
 
-// logCadence emits the 5s pump-cadence-stats line the cef-host brief
-// requires "every 5s while a browser exists". It logs unconditionally at a
+// logCadence emits the 5s pump-cadence-stats line
+// "every 5s while a browser exists". It logs unconditionally at a
 // low level even with no browser live, since a silent gap in the 5s series
 // is itself diagnostic (a wedged host thread stops producing this line).
 func (h *Host) logCadence() {

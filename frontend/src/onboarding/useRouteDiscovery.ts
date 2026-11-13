@@ -1,5 +1,5 @@
 /**
- * The machine-fact read behind question 1 (contracts/catalog/credential-discovery.v1.md).
+ * The machine-fact read behind question 1.
  *
  * The app finds out what this machine has; the person is never asked. Each read is
  * a fresh bounded observation with no durable state, so "Check again" is just

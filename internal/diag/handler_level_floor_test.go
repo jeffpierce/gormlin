@@ -1,19 +1,17 @@
 package diag
 
-// handler_level_floor_test.go — the level-floor defect r79 and r80 both hit on
+// handler_level_floor_test.go — the level-floor defect hit on
 // the tool-face unreadable-transcript leg, and the rule that replaces it.
 //
-// W-native; no quarry provenance. Named split of handler_test.go at a behaviour
-// boundary (CLAUDE.md's 300-line bound): handler_test.go covers module
+// Gormlin-native; nothing ported. Named split of handler_test.go at a behaviour
+// boundary (the 300-line file limit): handler_test.go covers module
 // selection, propagation and receipts, this file covers the interaction between
 // a selection and the global LoggingLevel floor.
 //
 // The observed failure: `--debug=<module>` selected a module, the module emitted
 // its diagnostic at Debug, the global floor was Info (config.defaultLoggingLevel
 // = "info"), and the record was dropped. The witness saw the degrade BEHAVIOUR
-// but no correlated log line (docs/claude-code-palace-witness-r80-2026-09-22.md;
-// docs/claude-code-palace-2e-result-2026-09-22.md lists it as a pre-existing
-// internal/diag gap). Selecting a module and observing silence is the one thing
+// but no correlated log line (a pre-existing internal/diag gap). Selecting a module and observing silence is the one thing
 // a debug flag must never do, so a named module is now exempt from the floor.
 
 import (
@@ -31,7 +29,7 @@ func messagesOf(records []slog.Record) []string {
 	return out
 }
 
-// The exact r79/r80 shape: one selected module at Debug under the default Info
+// The exact shape: one selected module at Debug under the default Info
 // floor passes, and one unselected module at Debug under the same floor does not.
 func TestSelectedModulePassesAtDebugUnderTheInfoFloor(t *testing.T) {
 	sink := new(captureHandler)
@@ -120,8 +118,8 @@ func TestTheAllSentinelStillReadsTheFloor(t *testing.T) {
 }
 
 // Receipts, warnings and errors stay exempt from both the floor and the selection,
-// which is CLAUDE.md's "Warnings, errors, and required durable operation receipts
-// remain available without debug". Asserted here because admit now decides all
+// because warnings, errors, and required durable operation receipts
+// remain available without debug. Asserted here because admit now decides all
 // four rules in one place.
 func TestReceiptsAndWarningsIgnoreBothTheFloorAndTheSelection(t *testing.T) {
 	sink := new(captureHandler)

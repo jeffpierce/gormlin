@@ -7,7 +7,7 @@ import (
 
 // These limits are ported from the reference exec_output.go. The source uses
 // a 500-line/100,000-byte cap, retaining the first 50 and last 20 lines around
-// an OUTPUT_TRUNCATED marker (quarry exec_output.go:12-23, :24-59).
+// an OUTPUT_TRUNCATED marker.
 const (
 	maxOutputLines   = 500
 	maxOutputBytes   = 100_000

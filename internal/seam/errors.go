@@ -1,17 +1,17 @@
 package seam
 
-// The typed error contract of wire-contract.v1.md:138-172.
+// The typed error contract of the wire contract.
 //
 // MessageOutcomeClassifier (OWN-OUTCOME-CLASSIFIER-001, implemented by
 // internal/outcome) owns the defaults in this file. A provider adapter may
-// attach evidence that changes a classification only through that owner
-// (wire-contract.v1.md:173). The table below is data, not a decision: it says
+// attach evidence that changes a classification only through that owner.
+// The table below is data, not a decision: it says
 // what the contract says and nothing more.
 
 // Code is a stable first-slice error code.
 type Code string
 
-// The seventeen stable codes of wire-contract.v1.md:155-171, in table order.
+// The seventeen stable codes of the wire contract, in table order.
 const (
 	CodeBindingMissing         Code = "ERR-BINDING-MISSING"
 	CodeBindingAmbiguous       Code = "ERR-BINDING-AMBIGUOUS"
@@ -37,7 +37,7 @@ const (
 // codes.
 //
 //   - CodeAdmissionQueueFull: the bounded admission queue is at its bound
-//     (browser-host-admission.v1.md:130-136, rejection code queue_full).
+//     (rejection code queue_full).
 //   - CodeDispatchJournalFailed: the dispatch journal could not record the
 //     admission or the dispatch-started marker (a transcript line did not write).
 //   - CodeBridgeUnknownSchema: an inbound page message whose schema_version is
@@ -53,11 +53,11 @@ const (
 	CodeBridgeUnknownSchema Code = "ERR-BRIDGE-UNKNOWN-SCHEMA"
 )
 
-// Phase is the error phase enum (wire-contract.v1.md:141).
+// Phase is the error phase enum.
 type Phase string
 
 const (
-	// PhaseUnspecified is the zero value. It means no contract read by F01
+	// PhaseUnspecified is the zero value. It means no contract
 	// assigns a phase to that code, not that the phase is irrelevant; the
 	// classifier assigns one from the actual cause.
 	PhaseUnspecified    Phase = ""
@@ -72,7 +72,7 @@ const (
 	PhaseReconciliation Phase = "reconciliation"
 )
 
-// Retryability is the retryability enum (wire-contract.v1.md:142).
+// Retryability is the retryability enum.
 type Retryability string
 
 const (
@@ -83,9 +83,9 @@ const (
 	RetryCauseDependent     Retryability = "cause_dependent"
 )
 
-// FallbackDisposition is the fallback enum (wire-contract.v1.md:143). F01
-// registers no fallback edge, so FallbackNever and FallbackNotApplicable are
-// the only values an F01 error carries.
+// FallbackDisposition is the fallback enum. No
+// fallback edge is registered, so FallbackNever and FallbackNotApplicable are
+// the only values an error carries.
 type FallbackDisposition string
 
 const (
@@ -94,7 +94,7 @@ const (
 	FallbackNotApplicable      FallbackDisposition = "not_applicable"
 )
 
-// ResumptionDisposition is the resumption enum (wire-contract.v1.md:144).
+// ResumptionDisposition is the resumption enum.
 type ResumptionDisposition string
 
 const (
@@ -104,7 +104,7 @@ const (
 	ResumptionManual               ResumptionDisposition = "manual"
 )
 
-// Presentation is the presentation enum (wire-contract.v1.md:145).
+// Presentation is the presentation enum.
 type Presentation string
 
 const (
@@ -116,8 +116,8 @@ const (
 	PresentationInternalDiagnostic Presentation = "internal_diagnostic"
 )
 
-// TypedError is the error shape every non-completed outcome carries
-// (wire-contract.v1.md:138-150). It implements error so a leaf can wrap it
+// TypedError is the error shape every non-completed outcome carries.
+// It implements error so a leaf can wrap it
 // with %w and recover it with errors.As.
 type TypedError struct {
 	Code         Code                  `json:"code"`
@@ -129,7 +129,7 @@ type TypedError struct {
 	// Message is a redacted operator-safe summary. Raw response bodies,
 	// credentials, and arbitrary transcript content are forbidden here.
 	Message string `json:"message"`
-	// UnderlyingCause is required, per wire-contract.v1.md:149. See the
+	// UnderlyingCause is required. See the
 	// contradiction note on ErrorEvent in messages.go for why it is nested
 	// here rather than beside the error.
 	UnderlyingCause UnderlyingCause `json:"underlying_cause"`
@@ -149,7 +149,7 @@ func (e TypedError) Error() string {
 	return string(e.Code) + ": " + e.Message
 }
 
-// UnderlyingCause is the required cause object (wire-contract.v1.md:149).
+// UnderlyingCause is the required cause object.
 // Raw response bodies, credentials, and arbitrary transcript content are
 // forbidden in every field.
 type UnderlyingCause struct {
@@ -163,8 +163,7 @@ type UnderlyingCause struct {
 	// own vocabulary, never provider or transcript text.
 	Reason string `json:"reason,omitempty"`
 	// ProviderStatus is a string because it carries either an HTTP status or
-	// an app-server event class; the Codex app-server has no HTTP status
-	// (wire-contract.v1.md:276-277).
+	// an app-server event class; the Codex app-server has no HTTP status.
 	ProviderStatus    string `json:"provider_status,omitempty"`
 	ProviderRequestID string `json:"provider_request_id,omitempty"`
 	RetryAfterMS      *int64 `json:"retry_after_ms,omitempty"`

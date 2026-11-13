@@ -7,7 +7,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// runDispatch performs operation-envelope.v1.md steps 4-8 for one admitted
+// runDispatch performs dispatch steps 4-8 for one admitted
 // job: resolve credential, dispatch, classify, commit or record.
 func (a *Authority) runDispatch(job *dispatchJob) {
 	defer func() { job.provider.release() }()

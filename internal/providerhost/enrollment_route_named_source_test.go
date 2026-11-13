@@ -15,7 +15,7 @@ import (
 // nothing, and the pasted setup-token the onboarding Activate path verified and
 // stored as protected material. Binding the route to the wrong one would sign
 // requests with a credential the operator did not just supply, so this covers the
-// source table of contracts/catalog/provider-enrollment.v1.md directly.
+// enrollment source table directly.
 func subscriptionEnrollment() seam.ProviderEnrollment {
 	return seam.ProviderEnrollment{CommandID: "cmd-anthropic-named-source", ExpectedRevision: 1,
 		RouteTypeID: providerconfig.RouteTypeAnthropicSubscriptionMessages,

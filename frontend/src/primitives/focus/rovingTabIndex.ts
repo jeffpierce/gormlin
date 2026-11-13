@@ -121,8 +121,7 @@ function arrowDirection(
  * arrows move within the group, and Home/End select its enabled boundaries.
  * State retains the last active item while a composite is removed and restored.
  * This supports the redesign's focus-zone rule: Tab stays in the active zone
- * and only the zone controller crosses boundaries. Source:
- * design/reference/gormlin-ui-redesign-2026-08-28/README.md:344-352.
+ * and only the zone controller crosses boundaries.
  */
 export function useRovingTabIndex<T extends HTMLElement = HTMLElement>(
   options: UseRovingTabIndexOptions,

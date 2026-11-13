@@ -1,6 +1,6 @@
 // Package exec resolves the command RUNTIMES gormlin's exec tool dispatches
 // through -- RUNTIMES, not "shells" (internal/shell is the unrelated GUI
-// host). It replaces the quarry's two-way powershell/sh dispatch.
+// host). It replaces the earlier two-way powershell/sh dispatch.
 // It resolves four named Windows runtimes (pwsh, cmd, bash, wsl) plus a
 // single posix-sh runtime on non-Windows, and never silently substitutes
 // one runtime for another.

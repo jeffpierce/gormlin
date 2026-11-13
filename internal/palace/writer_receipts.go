@@ -1,7 +1,7 @@
-// W-native; no quarry provenance.
+// Gormlin-native; nothing ported.
 //
 // writer_receipts.go is the Store's one answer to "who is writing" and "which
-// receipt is theirs" (docs/contracts/palace-face-access.md sections 1 and 2).
+// receipt is theirs".
 //
 //   - The Store reads the writer stamp from seam.WriterFrom(ctx) and nowhere
 //     else. A missing stamp is recorded as WriterKindHostAPI with a warning

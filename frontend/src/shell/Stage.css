@@ -20,7 +20,7 @@
 
 /* max-content wrapper: its border box IS the bar's natural content width,
  * measured by StageTabBar and reported to useShellMode as the stage's real
- * minimum — the measured half of the §10 collapse point. */
+ * minimum — the measured half of the compact collapse point. */
 .stage-tab-bar__tabs {
   display: flex;
   align-items: center;
@@ -108,9 +108,9 @@
   background: var(--color-shell-tab-selected);
 }
 
-/* §10 surface variant: 38px strip, tabs are full-height cells whose selected
- * state is a 2px bottom accent instead of a filled pill
- * (Redesign-C2-Compact-1366.dc.html:66-77). Hit areas still extend to 44px
+/* Compact surface variant: 38px strip, tabs are full-height cells whose selected
+ * state is a 2px bottom accent instead of a filled pill.
+ * Hit areas still extend to 44px
  * through the target-size primitive; primary actions elsewhere stay 44px. */
 .stage-tab-bar[data-variant='surface'] {
   flex: 0 0 38px;
@@ -225,14 +225,14 @@
   flex-direction: column;
 }
 
-/* Chat as a §10 peer surface: the shell's chat column fills the panel. */
+/* Chat as a compact peer surface: the shell's chat column fills the panel. */
 .stage__panel--chat {
   display: flex;
   flex-direction: column;
 }
 
 /* Browser panel: the tabpanel is a plain positioning context for the host
- * div the native CEF child (w5b-join-browser) will paint over; the border
+ * div the native CEF child will paint over; the border
  * stays visible so the panel boundary reads in forced-colors mode even
  * though nothing else here has decoration. */
 .stage__panel--browser {

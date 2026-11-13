@@ -1,4 +1,4 @@
-// W-native; no quarry provenance.
+// Gormlin-native; nothing ported.
 //
 // writer_wire.go renders stored stamps onto the wire as seam.WrittenBy.
 // The label is the short human string. Composition may install a resolver

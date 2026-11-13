@@ -1,8 +1,8 @@
 package palacecitations
 
 // family_refusal_test.go — what palace_citations REFUSES, and what a refusal looks
-// like when it arrives. W-native; no quarry provenance, and a NAMED SPLIT of
-// family_test.go at the refusal boundary for CLAUDE.md's 300-line bound (that file
+// like when it arrives. Gormlin-native; nothing ported, and a NAMED SPLIT of
+// family_test.go at the refusal boundary for the 300-line file limit (that file
 // stood at 338 lines). It carries family_test.go's header by reference and shares its
 // helpers — recordingCitations, callCitations, refusal and decodeResult — because both
 // files drive the same real Handler.

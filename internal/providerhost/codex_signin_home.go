@@ -22,11 +22,11 @@ var codexHomeSegment = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 
 // codexSignInLocator chooses the sign-in file one new Codex account reads.
 //
-// The project lead's per-account Codex ruling (ruling 2026-09-24) gives
+// The project lead's per-account Codex decision (2026-09-24) gives
 // every Codex account its own sign-in, so a home ChatGPT subscription and a
 // work one never bill through one login. The first Codex account keeps reading
 // the Codex CLI's own home (config codex_home, ~/.codex by default) - where the
-// operator already signed in, and the open question of record says to keep it
+// operator already signed in, and it stays
 // there. Every further Codex account gets its own home under the data root;
 // the operator signs in to it from Admin (Sign in on the account), which runs
 // `codex login` with CODEX_HOME set to that home. Token refresh already runs

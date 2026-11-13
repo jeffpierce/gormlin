@@ -1,16 +1,15 @@
 package palace
 
-// index_coverage_embedded_archived_test.go — the regression for the gap
-// docs/claude-code-palace-2f-result-2026-09-22.md records against this projection:
-// "add an `EmbeddedArchived` counter to `index_coverage.go`'s pinned `EachVector`
-// pass, thread through `PalaceIndexCoverageReply`, fix
-// `palace_similarity_coverage.go:76`", the same gap step B recorded as
-// "`cohort_archived` is snapshot-wide not cohort-scoped".
+// index_coverage_embedded_archived_test.go — the regression for a gap in this
+// projection (recorded 2026-09-22): it needed an `EmbeddedArchived` counter in
+// `index_coverage.go`'s pinned `EachVector` pass, threaded through
+// `PalaceIndexCoverageReply`, because `cohort_archived` was snapshot-wide, not
+// cohort-scoped.
 //
-// W-native; no quarry provenance; this projection has no quarry file at all.
+// Gormlin-native; nothing ported; the earlier code has no such projection at all.
 //
 // THE FAILURE BEING PROTECTED is a number that is wrong in a direction nobody can
-// see. palace-similarity.v1.md's `cohort_archived` is how a consumer tells "an empty
+// see. The similarity reply's `cohort_archived` is how a consumer tells "an empty
 // compatible cohort is an honest incomplete index" from "nothing is similar"; when it
 // carried the snapshot-wide archived count it was too large by every archived row
 // OUTSIDE the pinned cohort, and every value involved is a plain int whose zero
@@ -63,7 +62,7 @@ func (v *archivedCoverageView) VectorCohorts(context.Context) ([]VectorCohortSta
 	return nil, nil
 }
 
-// EachVector yields only the pinned cohort's rows, with the archived flag — ruling 5's
+// EachVector yields only the pinned cohort's rows, with the archived flag — the
 // shape, which is the whole reason a cohort-scoped archived count is countable at all.
 func (v *archivedCoverageView) EachVector(_ context.Context, cohort VectorCohort,
 	fn func(int64, []float32, bool) bool) error {
@@ -123,7 +122,7 @@ func TestIndexCoverageCountsArchivedInsideThePinnedCohort(t *testing.T) {
 	}
 }
 
-// The count reaches the wire, which is the half palace-similarity.v1.md's consumer
+// The count reaches the wire, which is the half the similarity consumer
 // reads. A counter that exists and is not threaded through is the same defect.
 func TestIndexCoverageReplyCarriesEmbeddedArchived(t *testing.T) {
 	view, pinned := archivedCoverageFixture()

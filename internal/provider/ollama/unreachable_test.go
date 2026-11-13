@@ -13,7 +13,7 @@ import (
 
 // A daemon that is not running must read as "could not reach Ollama; nothing
 // was sent", a definite no-request failure, never a stream that "may have
-// reached the provider" (audit gap 11). The message authority shows the
+// reached the provider". The message authority shows the
 // TypedError the adapter exposes through errors.As (preflightDispatchFailure).
 func TestUnreachableLocalDaemonIsDefiniteNoRequestFailure(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")

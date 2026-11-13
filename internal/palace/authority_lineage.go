@@ -1,16 +1,15 @@
-// ported from gormlin-app internal/palace/authority_lineage.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation.
 // ported 2026-09-21
 // seam adaptation: none for WalkLineage and its four private helpers; they port
 // verbatim over ClassedSemanticEdge values. EdgeDirection comes from
-// internal/palace/types.go (the Store owner's declaration, ruling 35, confirmed
-// by the prime 2026-09-21 23:05) rather than from the quarry's unported
+// internal/palace/types.go (the Store owner's declaration) rather than from the earlier unported
 // graph_semantic_read.go.
 // divergences: WalkLineageFromStore is DROPPED, not stubbed, with
 // ErrLineageNilStore and ErrLineageOriginRequired — its error vocabulary and
-// its only callers — and the quarry's "errors" and "fmt" imports
-// (contracts/catalog/palace-authority-maintenance.v1.md: the *FromStore
-// adapters "have no W counterpart in v1 — there is no SemanticEdgeReadStore —
-// and are dropped with a header note rather than stubbed"). W's caller hands in
+// its only callers — and the earlier "errors" and "fmt" imports
+// (the *FromStore adapters have no counterpart here in v1 — there is no
+// SemanticEdgeReadStore — and are dropped with a header note rather than
+// stubbed). The caller here hands in
 // the whole-Generation claims snapshot from GraphAndAuthorityClaims, so the
 // adapter's per-node incremental Query walk has nothing to walk against.
 // Test carried: authority_lineage_test.go, minus

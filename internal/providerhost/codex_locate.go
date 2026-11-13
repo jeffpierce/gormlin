@@ -1,8 +1,7 @@
 package providerhost
 
-// Known Codex location search. The 2026-09-21 ruling recorded in
-// contracts/catalog/provider-native-enrollment.v1.md ("Known-location search and
-// operator override") authorizes exactly what this file does: the host walks its
+// Known Codex location search. The 2026-09-21 decision (known-location search
+// with operator override) authorizes exactly what this file does: the host walks its
 // own fixed per-OS location list, PATH included, resolves a wrapper to the
 // executable behind it, and reports one resolved absolute path.
 //

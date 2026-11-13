@@ -2,9 +2,9 @@ package palacesimilarity
 
 // request.go — strict decoding and the per-action field partition for
 // palace_similarity's two actions. Same header as family.go; a named split at a
-// function boundary for CLAUDE.md's 300-line bound.
+// function boundary for the 300-line file limit.
 //
-// W-native; no quarry provenance.
+// Gormlin-native; nothing ported.
 //
 // ★ THE REQUEST SHAPE IS NOT DECLARED HERE. internal/seam/palace_similarity.go is
 // "the sole authoritative wire definition for

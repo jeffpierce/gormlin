@@ -24,8 +24,7 @@ import (
 
 const (
 	// apiBaseURL is the fixed base for the selected subscription messages
-	// route (provider-account-route-contract.v1.md "First: Anthropic
-	// subscription messages" row). It is not read from configuration: the
+	// route. It is not read from configuration: the
 	// selected route is direct HTTP to Anthropic, never a configured legacy
 	// CLI base URL.
 	apiBaseURL = "https://api.anthropic.com"

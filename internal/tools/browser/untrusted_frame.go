@@ -14,7 +14,7 @@ import (
 const UntrustedWebContentNotice = untrustedcontent.Notice
 
 // WebContentSecurity is the stable metadata used by the JSON fallback frame.
-// Its shape is ported from the quarry's internal/browser/trust.go.
+// Its shape is ported from the earlier implementation's browser trust frame.
 type WebContentSecurity struct {
 	Classification string `json:"classification"`
 	Source         string `json:"source"`
@@ -36,7 +36,7 @@ type untrustedWebEnvelope struct {
 	WebContent any                `json:"web_content"`
 }
 
-// frameUntrustedWebResult ports the quarry's security frame while emitting
+// frameUntrustedWebResult ports the earlier security frame while emitting
 // the clean-room tools.Block seam from internal/tools/result.go:48-88. Text
 // remains text, JSON Data remains machine-readable, and image blocks carry
 // the host-authored note in their Text field.

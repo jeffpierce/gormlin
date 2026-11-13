@@ -25,15 +25,12 @@ import { markdownText, transcriptSendAgainSource } from './transcriptSendAgainSo
 import { TranscriptHandoffCard, isRolloverHandoff } from './TranscriptHandoffCard';
 
 /*
- * Design anchors:
- * - README.md:150 — "Max measure 860px, centred. Tool calls are single
- *   26-34px rows ... Not bordered cards ... `thinking` rows are italic and
- *   use the idle glyph."
- * - Redesign-C2-MissionControl.dc.html:132-155 — turn layout (role label,
- *   text paragraphs, tool-call row list) this component recreates.
+ * Design: centred measure; tool calls are single 26-34px rows, not bordered
+ * cards; `thinking` rows are italic and use the idle glyph. Turn layout is
+ * role label, text paragraphs, tool-call row list.
  *
- * ToolCallRow is a sibling leaf built by another task in this DAG. Per this
- * task's brief, that sibling is never imported here — callers pass a
+ * ToolCallRow is a sibling component and is deliberately never imported
+ * here — callers pass a
  * renderToolCall slot that receives the opaque tool-call payload and returns
  * the row markup.
  */

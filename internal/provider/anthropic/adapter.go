@@ -15,7 +15,7 @@ import (
 
 // RequestCodec builds the wire request body for one dispatch: model,
 // max_tokens, messages, system blocks, tools, and stream, all as distinct
-// fields (doc.go, provider-account-route-contract.v1.md). Implemented by the
+// fields (see doc.go). Implemented by the
 // sibling leaf anthropic-request. That leaf is NOT imported here — the join
 // wires a concrete RequestCodec into NewAdapter once both leaves land — so
 // this interface is the seam, not a dependency.
@@ -27,13 +27,12 @@ type RequestCodec interface {
 
 // StreamCodec decodes one response body — SSE framing when the request asked
 // for stream=true, a single JSON object otherwise — into ordered
-// seam.StreamEvent values delivered through sink, per
-// wire-contract.v1.md:82-89. A 200 response can still carry an SSE error
+// seam.StreamEvent values delivered through sink. A 200 response can still carry an SSE error
 // event, so terminal framing is this codec's responsibility, not an
 // assumption Dispatch makes from the HTTP status alone. Implemented by the
 // sibling leaf anthropic-sse (sse.go), whose StreamResult — including the
 // turn's stop reason and accumulated tool calls — is the one StreamResult
-// this package declares. (The wave-4 join removed the second, narrower
+// this package declares. (A join removed the second, narrower
 // StreamResult this file used to declare: two leaves landed one type name
 // each and the package did not compile.)
 type StreamCodec interface {

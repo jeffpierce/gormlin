@@ -14,7 +14,7 @@ import (
 // operation that issued it. Only a completed read reaches here, so the count is
 // an observation of reads that actually returned content, never a plan.
 //
-// A page read acquires no input lease (browser-ownership.v1.md: reads do not
+// A page read acquires no input lease (reads do not
 // acquire), so this observation never changes owner state and never opens the
 // ownership banner by itself; it only qualifies the operation it belongs to.
 // Without an accepted operation identity there is nothing to attribute the read

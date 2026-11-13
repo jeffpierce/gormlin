@@ -7,7 +7,7 @@ import (
 	"sync/atomic"
 )
 
-// Ported from gormlin-app/internal/provider/codex/appserver/wire.go:76-243.
+// Ported from the earlier implementation's appserver wire.
 // Codex app-server uses JSONL objects without a jsonrpc version field. Inbound
 // frames are classified by envelope shape: id+result/error is a reply,
 // id+method is a server request, and method without id is a notification.

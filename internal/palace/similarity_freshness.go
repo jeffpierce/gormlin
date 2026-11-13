@@ -1,17 +1,17 @@
 package palace
 
-// similarity_freshness.go — ruling 4's other half for the similarity
+// similarity_freshness.go — the freshness half for the similarity
 // projection: whether a built state's NON-SNAPSHOT inputs still exist.
 //
-// W-native; no quarry provenance. The quarry's similarity index was keyed on a
+// Gormlin-native; nothing ported. The earlier implementation's similarity index was keyed on a
 // revision counter it bumped on write
-// (quarry internal/palace/dbmanager_similarity.go's ErrStaleSimilarityRevision)
+// (its ErrStaleSimilarityRevision)
 // and had no notion of a configuration revision or an embedding cohort at all,
 // so there is nothing to lift; the whole idea being implemented here is the
 // projection seam's.
 //
 // Named split of internal/palace/similarity_service.go at the freshness
-// boundary, for CLAUDE.md's 300-line bound. similarity_service.go's
+// boundary, for the 300-line file limit. similarity_service.go's
 // ensureFreshness documents WHY a policy change is a discard rather than a
 // stale-as-ready; this file is the comparison itself, and it lives on the
 // PROJECTION rather than the service because the projection is what holds

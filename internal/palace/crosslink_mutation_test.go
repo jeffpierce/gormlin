@@ -5,13 +5,13 @@ package palace
 // prevent: a crosslink write that moves a per-database snapshot, and a lost
 // reply that turns a retry into a second row.
 //
-// W-native; no quarry provenance. The quarry's dbmanager_cross_test.go and
-// dbmanager_cross_class_test.go assert through DBManager/Engine, which the seam
-// does not have, so they are not carried: not carried, covered by these
+// Gormlin-native; nothing ported. The earlier cross-edge tests
+// assert through DBManager/Engine, which the seam
+// does not have, so they are not carried over: covered by these
 // value-level assertions through seam.PalaceCrosslinkMutationService, the same
 // surface a tool or the Admin page calls.
 //
-// Everything here runs against a fresh temporary store (ruling 51's first
+// Everything here runs against a fresh temporary store (the first
 // fixture). Nothing reads the live profile.
 
 import (
@@ -207,7 +207,7 @@ func TestCrosslinkUnlinkExactTupleAndZeroRemoval(t *testing.T) {
 	}
 }
 
-// TestCrosslinkStoredStrengthAboveOneKeepsTheStoredNumber is ruling 22 at the
+// TestCrosslinkStoredStrengthAboveOneKeepsTheStoredNumber is the strength clamp at the
 // write boundary: the row keeps the exact number, the receipt reports it, and
 // the one clamp reads confidence 1.
 func TestCrosslinkStoredStrengthAboveOneKeepsTheStoredNumber(t *testing.T) {
@@ -220,7 +220,7 @@ func TestCrosslinkStoredStrengthAboveOneKeepsTheStoredNumber(t *testing.T) {
 		t.Fatalf("the receipt must preserve the exact stored strength: %+v", receipt.StoredStrength)
 	}
 	if confidence, clamped := liftConfidenceFromStrength(2.5); confidence != 1 || !clamped {
-		t.Fatalf("ruling 22's clamp must read confidence 1: %v %v", confidence, clamped)
+		t.Fatalf("the strength clamp must read confidence 1: %v %v", confidence, clamped)
 	}
 	store.mu.Lock()
 	rows := store.crosslinkStateLocked().clone().edges

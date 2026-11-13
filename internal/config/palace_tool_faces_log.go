@@ -3,7 +3,7 @@ package config
 // palace_tool_faces_log.go — the log line for a face-list edit at its decision
 // point: one line when an edit is refused, one when a change is applied. Each
 // carries the configuration revision, the face IDs involved and the exact cause.
-// Nothing is swallowed (CLAUDE.md, "Nothing is dropped on the floor").
+// Nothing is swallowed: nothing is dropped on the floor.
 
 import "github.com/jeffpierce/gormlin/internal/seam"
 

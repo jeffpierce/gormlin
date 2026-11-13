@@ -1,8 +1,8 @@
 package palace
 
 // similarity_projection_bound_test.go — split from similarity_projection_test.go
-// to stay at or below CLAUDE.md's 300-line file size. Exercises Rebuild's own
-// 8,000-vector bound (palace-similarity.v1.md, "Bounds") against a minimal
+// to stay at or below the 300-line file limit. Exercises Rebuild's own
+// 8,000-vector bound against a minimal
 // fake View rather than embedding 8,001 real memories through the Store —
 // the seam's AcquireView/View mechanics are covered by
 // projection_seam_test.go, and this leaf's cap is its own stated bound, not a

@@ -55,7 +55,7 @@ export type SendInput = {
   | { readonly route_model: RouteModelChoice; readonly model_binding_id?: never; readonly expected_binding?: never });
 /**
  * cause_type is the host's own closed classification of a refusal
- * (contracts/catalog/wire-contract.v1.md). It is carried through from the
+ * (closed vocabulary). It is carried through from the
  * gormlin.bridge.error.v1 payload so a surface can render one glyph+word for a
  * refusal instead of parsing a message string; an absent value means unclassified
  * and the caller falls back to the code.

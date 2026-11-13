@@ -2,10 +2,10 @@ package palace
 
 // crosslink_legacy_report.go — the classify-on-read report type, its accessor and
 // its receipt line. Split from crosslink_legacy_import.go at a type boundary for
-// CLAUDE.md's 300-line bound; that file's header governs this one.
+// the 300-line file limit; that file's header governs this one.
 //
-// This is the reporting half of ruling 13's "quarantined, counted and reported"
-// and of ruling 36's quarantine report: the counts and the per-row evidence are
+// This is the reporting half of "quarantined, counted and reported" and of the
+// quarantine report: the counts and the per-row evidence are
 // readable without a log scrape, so authority-maintenance's audit item consumes
 // this rather than re-deriving it.
 
@@ -59,9 +59,9 @@ func newCrosslinkImportReport(source, path string) CrosslinkImportReport {
 
 // LegacyCrosslinkImport reports the last adoption this Store performed, or nil
 // when it opened with no crosslink bytes at all. It is the reporting half of
-// ruling 13's "quarantined, counted and reported": the count and the evidence
+// "quarantined, counted and reported": the count and the evidence
 // are readable without a log scrape, and authority-maintenance's audit item
-// (ruling 36) consumes this rather than re-deriving it.
+// consumes this rather than re-deriving it.
 func (s *Store) LegacyCrosslinkImport() *CrosslinkImportReport {
 	if s == nil {
 		return nil

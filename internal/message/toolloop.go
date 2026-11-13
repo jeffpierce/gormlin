@@ -15,9 +15,9 @@ import (
 // toolloop.go is the host-side tool round-trip: what dispatch.go's worker
 // calls when a provider turn ends by asking for one or more tools instead of
 // completing. It is the SOLE OWNER of that round-trip inside internal/message;
-// dispatch.go's hook (applied by the wave-4 join) is its only caller.
+// dispatch.go's hook is its only caller.
 //
-// JOIN CORRECTION (wave-4, code wins over the leaf brief): the SEAM GAP note
+// JOIN CORRECTION (the code wins over the original plan): the SEAM GAP note
 // this file originally carried claimed seam had no StopReason/ToolCalls. That
 // was stale — the seam-toolcall leaf landed seam.StopReason, seam.ToolCall,
 // and both fields on seam.DispatchOutcome (internal/seam/ports.go:69-76,
@@ -122,7 +122,7 @@ type ToolLoopParams struct {
 // parts accumulates across every iteration and is returned regardless of
 // outcome, so a caller that stops early on an error still has whatever the
 // loop produced. The caller commits it as the ONE assistant content row for
-// this operation generation (D2: no schema change, one assistant row per
+// this operation generation (no schema change, one assistant row per
 // generation) -- RunToolLoop itself never calls seam.MessageStore.
 func RunToolLoop(ctx context.Context, p ToolLoopParams, initial ToolLoopOutcome) (ToolLoopOutcome, []seam.ContentBlock, error) {
 	log := p.Log
@@ -284,11 +284,11 @@ func nextSequence(sink *sequencedSink) int64 {
 
 // The stream emit helpers (emitToolStarted, emitToolCompleted) and the
 // registry-to-seam block conversions (toolCallBlock, toolResultBlock,
-// resultContentBlocks) live in toolblocks.go — split by the wave-5a join for
-// the 300-line house limit.
+// resultContentBlocks) live in toolblocks.go — split for the 300-line house
+// limit.
 
 // ---------------------------------------------------------------------------
-// dispatch.go HOOK — APPLIED by the wave-4 join. The hook sits in
+// dispatch.go HOOK. The hook sits in
 // runDispatch immediately after the first adapter.Dispatch return, converts
 // seam.DispatchOutcome's StopReason/ToolCalls into this loop's local shapes
 // (toolCallsForRegistry), appends only the parts delta on each redispatch,

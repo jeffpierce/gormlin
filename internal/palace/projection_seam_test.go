@@ -3,7 +3,7 @@ package palace
 // projection_seam_test.go — targeted regression support for two things that
 // would be expensive to get wrong and are not yet reachable from an operator
 // surface: the Generation/View behavior the whole projection seam rests on, and
-// the durability of the MaintenanceReceipts family ruling 42 put in the Store.
+// the durability of the MaintenanceReceipts family the Store holds.
 // It is not the witness; it is what kept the durable catalog honest while the
 // consumers are still being ported.
 

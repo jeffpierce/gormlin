@@ -1,7 +1,6 @@
-// no provenance header — W-native. Sole authoritative wire definition for
+// Gormlin-native; nothing ported. Sole authoritative wire definition for
 // gormlin.palace.citations.query.v1 and the palace_citations tool actions
-// forward, backlinks, stats and drift (contracts/catalog/palace-citations.v1.md,
-// "Wire shape"). internal/palace's citation projection is the only
+// forward, backlinks, stats and drift. internal/palace's citation projection is the only
 // implementation; nothing outside internal/palace ever sees a View, ViewSet or
 // Generation, so provenance crosses this boundary only as the
 // {database, digest, sequence} triples below.
@@ -57,10 +56,9 @@ type PalaceCitationsGeneration struct {
 	Digest   string `json:"digest"`
 }
 
-// PalaceCitationsStats is the maintenance-facing summary
-// (contracts/catalog/palace-citations.v1.md, "Wire shape"). Quarantined is
-// typed, not a count: "not-observed" in v1, because no W subsystem observes
-// citation-class quarantine yet (ruling 36) and a zero would assert a clean
+// PalaceCitationsStats is the maintenance-facing summary.
+// Quarantined is typed, not a count: "not-observed" in v1, because no Gormlin
+// subsystem observes citation-class quarantine yet and a zero would assert a clean
 // audit nobody ran.
 type PalaceCitationsStats struct {
 	Sources         int    `json:"sources"`

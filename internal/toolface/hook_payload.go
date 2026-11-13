@@ -1,4 +1,4 @@
-// ported from gormlin-app internal/mcp/server/hook.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation's MCP server hook handler.
 // ported 2026-09-21
 // seam adaptation: split from hook.go for the 300-line bound; this part
 // carries the wire payload/response shapes and their parsing methods. See
@@ -12,7 +12,7 @@ import (
 )
 
 // hookPayload is the UserPromptSubmit hook input, tolerant across harness
-// versions (see hook.go's quarry-predecessor note: the prompt text field
+// versions (see hook.go's header: the prompt text field
 // drifted — "prompt", "user_input", "prompt_text" have all been observed
 // in the wild — so all three are accepted).
 type hookPayload struct {

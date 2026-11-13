@@ -9,7 +9,7 @@ import (
 )
 
 // sequencedSink is the "sink wrapper that stamps operation identity and
-// enforces sequence monotonicity" the F01 brief requires between an adapter
+// enforces sequence monotonicity" required between an adapter
 // and the caller's Sink. It is the only thing a seam.ProviderAdapter is
 // handed as a seam.StreamSink (ports.go:64); the adapter supplies event_type,
 // delta, provider_item_id, terminal, and the sequence number it believes is

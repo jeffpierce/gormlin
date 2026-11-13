@@ -8,7 +8,7 @@ import (
 	_ "image/png"
 )
 
-// screenshotJPEGQuality is the quality DESIGN.md names for browser::screenshot.
+// screenshotJPEGQuality is the JPEG quality for browser::screenshot.
 const screenshotJPEGQuality = 75
 
 // screenshotJPEG re-encodes the captured PNG as the JPEG the model is sent.

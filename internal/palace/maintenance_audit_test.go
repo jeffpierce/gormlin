@@ -1,16 +1,16 @@
 package palace
 
-// maintenance_audit_test.go — W-native, over the seam's fresh-temporary-store
-// fixture (ruling 51): memories and edges are authored through the REAL Store
+// maintenance_audit_test.go — Gormlin-native, over the seam's fresh-temporary-store
+// fixture: memories and edges are authored through the REAL Store
 // command surface (Open, MutateMemory, MutateGraph), never by reaching into a
 // snapshot, so what the audit reads is what the operator surface would have written.
-// The quarry had no audit test at all (engine_maintenance_test.go exercises
-// AllMemories/AllEdges on a locked *Engine, which does not port), so nothing is
+// The earlier implementation had no audit test at all (its maintenance test
+// exercised AllMemories/AllEdges on a locked *Engine, which does not port), so nothing is
 // "not carried" here.
 //
 // It also carries the write-fork vocabulary assertions
 // authority_write_collision.go's header names, because the maintenance audit is v1's
-// only producer of that vocabulary (ruling 33, contradiction 2).
+// only producer of that vocabulary.
 
 import (
 	"context"
@@ -167,7 +167,7 @@ func TestAuditPalaceRefusesUnqualifiedDatabaseAndBadPage(t *testing.T) {
 
 // The authority half: a supersedes claim excludes its target from the pool, a second
 // claim on the same target is a fork head presentation, and two claims FROM one
-// source are a write-fork condition audit reports (ruling 33's v1 answer).
+// source are a write-fork condition audit reports (the v1 answer).
 func TestAuditPalaceReportsAuthorityFindings(t *testing.T) {
 	f := newMaintenanceFixture(t)
 	base := f.memory("base", "the superseded one")

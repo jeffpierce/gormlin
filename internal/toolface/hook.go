@@ -1,28 +1,26 @@
-// ported from gormlin-app internal/mcp/server/hook.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation's MCP server hook handler.
 // ported 2026-09-21
 // seam adaptation: this file is the hook endpoint's HANDLER LOGIC only
 // (payload parsing, keyframe rendering, whiff rendering, session
 // habituation, response assembly) — not the HTTP/MCP server (listener,
 // JSON-RPC dispatch, tools/list, tools/call, origin allowlist), which
-// palace-tool-face.v1.md and the port manifest assign to a separate owner
-// (ruling 46: "the HTTP/MCP server is phase-2 work under it"). Hook is
+// a separate owner handles (the HTTP/MCP server is later work). Hook is
 // exposed as a plain net/http.HandlerFunc-shaped method
 // (HookHandler.ServeHTTP) so the server owner mounts it at POST /hook on
 // the shared listener; see the request this leaf records for that wiring.
-// The quarry's *Server-scoped fields (s.opts.Hook, s.whiffMu, s.whiffSeen)
+// The earlier implementation's *Server-scoped fields (s.opts.Hook, s.whiffMu, s.whiffSeen)
 // are replaced by HookHandler's own fields, since this leaf owns none of
-// *Server. The quarry's `Recaller` interface and `MemoryWhiff` do not port
+// *Server. Its `Recaller` interface and `MemoryWhiff` do not port
 // (see whiff_render.go's header); whiffs are produced through the
 // WhiffService interface below, backed in production by the internal/palace
 // whiff pipeline through a recall seam service — both currently blocked on
 // other leaves, see this leaf's blocked/request list. The agent-activity
-// block (DiscoverAgentActivity/FormatAgentActivity, quarry hook.go lines
-// 213-223) is dropped per the port manifest's explicit "not carried in v1"
-// row for internal/mcp/server/agent_activity.go.
-// divergences: R27 the hook body bound is pending ruling; HookBodyBoundBytes
+// block (DiscoverAgentActivity/FormatAgentActivity in the earlier
+// implementation) is dropped: it is not carried in v1.
+// divergences: the hook body bound is undecided; HookBodyBoundBytes
 // defaults to 1 MiB hard per the contract's stated default, refusing 413
 // with the observed count and the bound. The memory operator's own mutate
-// allowance is unchanged and unrelated to this constant. R47 whiff
+// allowance is unchanged and unrelated to this constant. Whiff
 // admission belongs to palace-tool-face; recall consumes candidates.
 package toolface
 
@@ -45,34 +43,33 @@ import (
 // use shows which knobs matter: the hook must work zero-config first.
 const (
 	// HookBodyBoundBytes is the hook path's own, much smaller body bound —
-	// R27, the project lead's to settle. Default until ruled: 1 MiB per hook body,
+	// the project lead's to settle. Default until decided: 1 MiB per hook body,
 	// hard. This is a named constant behind (eventually) the configuration
-	// authority's reader per palace-tool-face.v1.md, so the ruling changes
+	// authority's reader, so a ruling changes
 	// a value rather than a code path; nothing here reads
 	// palace.tool_face's config yet because that wiring belongs to the
 	// server owner (see this leaf's requests).
 	HookBodyBoundBytes = 1 << 20
 
 	// DefaultHookRecallLimit is the historical knob name kept for parity with
-	// the quarry's HookOptions shape. IT IS NOT A CAP: this path renders
+	// the earlier implementation's HookOptions shape. IT IS NOT A CAP: this path renders
 	// whatever WhiffPayload.Hits the upstream Whiff call already produced and
 	// applies no numeric cap of its own. The one rendered cap is
 	// palace.WhiffMaxHits = 5, enforced once by the pipeline's pack stage
-	// (ruling 56, 2026-09-22: "One number, one stage"), which also closed the
+	// (2026-09-22: "One number, one stage"), which also closed the
 	// earlier 3-vs-5 contradiction this comment used to point at.
 	DefaultHookRecallLimit = 3
 
 	// DefaultHookMinPromptLen skips recall for trivially short prompts
 	// ("ok", "yes", "do it") whose embedding would only surface noise.
-	// palace-tool-face.v1.md: "a 16-byte minimum prompt length below which
-	// recall is skipped."
+	// A 16-byte minimum prompt length, below which recall is skipped.
 	DefaultHookMinPromptLen = 16
 
 	// DefaultHookHabituation is how long an already-injected whiff stays
-	// suppressed for the same session. palace-tool-face.v1.md: "a
+	// suppressed for the same session: a
 	// 20-minute per-session habituation window keyed session plus database
 	// plus memory id, applied after admission so a suppressed candidate
-	// never burns its one showing." A fresh session has a fresh nose.
+	// never burns its one showing. A fresh session has a fresh nose.
 	DefaultHookHabituation = 20 * time.Minute
 
 	// DefaultHookTimeout bounds the whole hook handling, comfortably under
@@ -87,7 +84,7 @@ const (
 // yet in this worktree (see this leaf's blocked/request list) — recall's
 // own arms and the authority stage the pipeline composes have not landed.
 // A nil WhiffService on HookOptions disables whiffs entirely; the keyframe
-// still renders, matching the quarry's Recaller-nil behavior.
+// still renders, matching the earlier implementation's Recaller-nil behavior.
 type WhiffService interface {
 	Whiff(ctx context.Context, prompt string) (palace.WhiffPayload, error)
 }
@@ -98,7 +95,7 @@ type HookOptions struct {
 	// Whiff supplies involuntary-recall whiffs. Nil disables whiffs; the
 	// keyframe still renders.
 	Whiff WhiffService
-	// WhiffLimit is the quarry's knob name. 0 = default. It caps nothing: see
+	// WhiffLimit is the earlier implementation's knob name. 0 = default. It caps nothing: see
 	// DefaultHookRecallLimit. palace.WhiffMaxHits is the one rendered cap.
 	WhiffLimit int
 	// MinPromptLen skips recall for shorter prompts. 0 = default.
@@ -252,7 +249,7 @@ func (h *HookHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// Unconditional identity-only receipt: session, block count, rendered
 	// character count. The rendered TEXT appears only under the
-	// palace.toolface.hook debug module (palace-tool-face.v1.md); this line
+	// palace.toolface.hook debug module; this line
 	// never carries prompt text, transcript bytes, or memory content.
 	slog.Info("hook: injected", "module", "palace.toolface.hook", "session", payload.SessionID,
 		"chars", len(injected), "blocks", len(blocks))

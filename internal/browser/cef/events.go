@@ -13,7 +13,7 @@ import (
 )
 
 // moduleBrowser is the --debug=browser module name this package logs under
-// (CLAUDE.md: `gormlin --debug=browser,bridge`). The w5b join registers
+// (`gormlin --debug=browser,bridge`). The join registers
 // "browser" in internal/seam/modules.go; the literal here avoids importing
 // seam from a leaf package.
 const moduleBrowser = "browser"
@@ -244,8 +244,8 @@ func decodeEvent(handle Handle, kind int, str string, aux int64) Event {
 // goCefSchedulePump dispatch into. The shim's C ABI carries no per-call
 // context pointer, only a browser `handle`, so there is no way for a C
 // callback to name which Host instance it belongs to. This is fine for
-// Gormlin's actual shape: exactly one CEF host runs per process (D1/D4 --
-// CEF subprocesses re-exec and exit before this package's Start is ever
+// Gormlin's actual shape: exactly one CEF host runs per process (CEF
+// subprocesses re-exec and exit before this package's Start is ever
 // reached). Start stores itself here; Shutdown clears it. Guarded by
 // activeHostMu because Start/Shutdown (Go-goroutine callers) race against
 // arbitrary CEF-internal threads calling into goCefEvent/goCefSchedulePump

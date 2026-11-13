@@ -1,9 +1,7 @@
 package palace
 
-// Provenance: ported from gormlin-app internal/palace/engine_recall_v2_wire.go
-// and internal/palace/recall_v2.go (the recallSingleWithClaims composition) and
-// internal/palace/recall_many.go at commit
-// db473fe6225d9a91db429be4e9971df576db17d7 (2026-09-21). This is the join's
+// Provenance: ported from the earlier implementation (the recallSingleWithClaims
+// composition and RecallMany, 2026-09-21). This is the join's
 // service and its two entry points. The named splits for the 300-line bound,
 // each at a function boundary, are: recall_options.go (stage 0 admission and
 // the stage-2 pool predicate), recall_stages.go (stages 1 through 8 for one
@@ -15,7 +13,7 @@ package palace
 // becomes a ViewSet of explicitly named databases, and no View, ViewSet or
 // Generation leaves internal/palace — PalaceRecallGeneration is the seam's own
 // serializable stamp. Stage order is the contract's and runs exactly once per
-// call. Recall is FreshnessCurrent only (ruling 1): every call acquires the
+// call. Recall is FreshnessCurrent only: every call acquires the
 // View it computes against and shapes its page from that same View inside the
 // one call, and there is no stamped read.
 //
@@ -24,14 +22,14 @@ package palace
 //     LastAccessed are durable memory fields and a projection never writes.
 //     seam.RecallOptions therefore has no ReadOnly field to honour, and no
 //     recall or audit read moves either value. Access tracking is a v1.1 Store
-//     command owned by palace-authority-maintenance.v1.md.
-//   - the legacy-scorer dispatch and RawSimilarity are not ported: W has no
+//     command owned by authority maintenance.
+//   - the legacy-scorer dispatch and RawSimilarity are not ported: Gormlin has no
 //     legacy scorer to roll back to, so ScorerVersionRecallV2 is the one value
 //     this pipeline can produce.
 //   - stage 7 (authority) and the stage-2 derived exclusion are reached through
 //     the two interfaces declared below rather than through
 //     e.applyAuthorityStage / NewAuthorityExclusionProjectionFromClassed.
-//     palace-authority-maintenance.v1.md owns that stage (ruling 33) and had
+//     authority maintenance owns that stage and had
 //     not landed when this join was written; an interface the join owns is an
 //     honest seam, where a guessed concrete signature would have been an
 //     invented implementation. A nil stage is the contract's own
@@ -83,7 +81,7 @@ func (e storeRecallEmbedder) EmbedRecallQuery(ctx context.Context, text string) 
 }
 
 // RecallAuthorityExclusion is the stage-2 derived exclusion, owned by
-// palace-authority-maintenance.v1.md. It is consulted only under authority
+// authority maintenance. It is consulted only under authority
 // intent current; the historical intent skips it entirely, which is exactly
 // what makes superseded documents searchable again. A nil implementation
 // excludes nothing and is logged as such.
@@ -144,8 +142,7 @@ var _ seam.PalaceRecallService = (*RecallService)(nil)
 // NewRecallService returns the recall pipeline over source. embed may be nil,
 // which makes every call take the contract's degraded_no_embedding path rather
 // than fail. authority and exclusion may be nil until
-// palace-authority-maintenance.v1.md lands; both absences are logged on every
-// call so an operator never reads a stage that did not run as a stage that
+// authority maintenance is wired; both absences are logged on every call so an operator never reads a stage that did not run as a stage that
 // found nothing.
 func NewRecallService(source ProjectionSource, embed RecallQueryEmbedder, authority RecallAuthorityStage,
 	exclusion RecallAuthorityExclusion, log *slog.Logger) *RecallService {
@@ -156,7 +153,7 @@ func NewRecallService(source ProjectionSource, embed RecallQueryEmbedder, author
 		exclusion: exclusion, intent: DefaultAuthorityIntent, log: log}
 }
 
-// ProjectionName is the value gap 10 assigns this pipeline.
+// ProjectionName is the projection name assigned to this pipeline.
 func (s *RecallService) ProjectionName() string { return recallProjectionName }
 
 // Footprint reports honestly that nothing is retained: every artifact this

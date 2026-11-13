@@ -6,7 +6,7 @@ import "time"
 // actually completed against the named native target. It is observation, not a
 // forecast: SourcesRead only ever grows by an observed qualified read, and
 // SourcesTotal is present only when a producer observed a declared source set
-// (browser-ownership.v1.md, "No fabricated progress counts").
+// (no fabricated progress counts).
 //
 // A read acquires no input lease, so this value never authorizes input, never
 // changes owner state, and never decides whether the ownership banner is shown.

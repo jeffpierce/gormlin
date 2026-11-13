@@ -1,5 +1,5 @@
 // Package usagelog is the usage home: usage/<YYYY-MM>.jsonl under the data
-// root, append-only (docs/storage-four-homes-2026-10-27.md, home 3). Every
+// root, append-only. Every
 // total, ceiling, warning and graph is computed from these lines in memory.
 // This package owns the files; usage, billing and subscriptioncomparison
 // append through one Log so a single mutex serializes the writes.

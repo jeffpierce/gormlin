@@ -14,7 +14,7 @@ import (
 )
 
 // These are deliberately independent of the production compatibility types:
-// the payload is shaped like a pre-clean-room quarry snapshot.
+// the payload is shaped like a pre-clean-room snapshot.
 type legacyGraphProbeEdge struct {
 	SourceID      int64
 	TargetID      int64

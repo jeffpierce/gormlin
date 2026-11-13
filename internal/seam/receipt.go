@@ -8,11 +8,11 @@ import (
 // The durable receipt and the typed error event, split from messages.go only
 // to keep both files under the 300-line house limit.
 
-// Receipt is gormlin.message.receipt.v1 (wire-contract.v1.md:109-136).
+// Receipt is gormlin.message.receipt.v1.
 //
 // The receipt is durable evidence, not a billing assertion. It records
 // intended and observed billing separately; a missing provider billing signal
-// is recorded as unavailable (wire-contract.v1.md:136).
+// is recorded as unavailable.
 type Receipt struct {
 	NativeCatalogRefresh *NativeCatalogRefreshRef `json:"native_catalog_refresh,omitempty"`
 	AgentDefinition      *AcceptedAgentDefinition `json:"accepted_agent_definition,omitempty"`
@@ -55,17 +55,16 @@ type Receipt struct {
 }
 
 // ProviderSession is provider session/thread identity and provider generation.
-// It is never used as conversation identity (wire-contract.v1.md:126,
-// identity-coordinates.v1.md:43).
+// It is never used as conversation identity.
 type ProviderSession struct {
 	// ProviderSessionID is the Anthropic request/session or Codex thread
 	// coordinate.
 	ProviderSessionID string `json:"provider_session_id"`
 	// ProviderTurnID is the Codex turn coordinate, which turn/steer requires
-	// alongside the thread ID (wire-contract.v1.md:203). Empty for routes with
+	// alongside the thread ID. Empty for routes with
 	// no turn coordinate.
 	//
-	// F01 PROPOSAL for the field name; the identity contract names only
+	// The field name is a proposal; the identity contract names only
 	// provider_session_id.
 	ProviderTurnID string `json:"provider_turn_id,omitempty"`
 	// ProviderGeneration is the provider's own generation when it exposes one.
@@ -73,8 +72,7 @@ type ProviderSession struct {
 	StandingInstructions *NativeStandingInstructionState `json:"standing_instructions,omitempty"`
 }
 
-// Usage is redacted provider usage facts with source and confidence
-// (wire-contract.v1.md:127).
+// Usage is redacted provider usage facts with source and confidence.
 type Usage struct {
 	Source     string `json:"source"`
 	Confidence string `json:"confidence"`
@@ -83,16 +81,16 @@ type Usage struct {
 	ObservedServiceTier string `json:"observed_service_tier,omitempty"`
 	// Facts carries the redacted usage numbers the provider reported.
 	//
-	// F01 PROPOSAL for the field name: the wire contract names source and
-	// confidence but does not enumerate the usage facts themselves, and F01
-	// does not invent a token-accounting schema for two providers that report
+	// The field name is a proposal: the wire contract names source and
+	// confidence but does not enumerate the usage facts themselves, and this
+	// package does not invent a token-accounting schema for two providers that report
 	// differently.
 	Facts json.RawMessage `json:"facts"`
 }
 
 // Billing separates intent from observation. IntendedLane is not proof of
-// observed billing, and "unavailable" is the ObservedClassification when no provider billing signal is observed
-// (wire-contract.v1.md:128, 136).
+// observed billing, and "unavailable" is the ObservedClassification when no
+// provider billing signal is observed.
 type Billing struct {
 	BillingLaneID          string     `json:"billing_lane_id,omitempty"`
 	IntendedClass          string     `json:"intended_class,omitempty"`
@@ -102,25 +100,24 @@ type Billing struct {
 	ObservedAt             *time.Time `json:"observed_at"`
 }
 
-// Fallback records an explicit policy edge. F01 registers no fallback edge, so
-// every F01 receipt carries the empty value (wire-contract.v1.md:129, 217).
+// Fallback records an explicit policy edge. No fallback edge is registered, so
+// every receipt carries the empty value.
 type Fallback struct {
 	PolicyID  string `json:"policy_id"`
 	Attempted bool   `json:"attempted"`
 	Decision  string `json:"decision"`
 }
 
-// Resumption records the resumption decision (wire-contract.v1.md:130). A
+// Resumption records the resumption decision. A
 // provider session may be reused only when the receipt names that session and
-// classification selected resume_existing (operation-envelope.v1.md:56).
+// classification selected resume_existing.
 type Resumption struct {
 	Status           string `json:"status"`
 	SourceGeneration *int   `json:"source_generation"`
 	Decision         string `json:"decision"`
 }
 
-// Timing carries the three authority timestamps and no secret content
-// (wire-contract.v1.md:131).
+// Timing carries the three authority timestamps and no secret content.
 type Timing struct {
 	AcceptedAt        time.Time  `json:"accepted_at"`
 	DispatchStartedAt *time.Time `json:"dispatch_started_at"`
@@ -128,14 +125,13 @@ type Timing struct {
 }
 
 // Evidence is one bounded evidence row: source, provider request ID, HTTP
-// status or app-server event class, and redaction status
-// (wire-contract.v1.md:132).
+// status or app-server event class, and redaction status.
 type Evidence struct {
 	Source            string `json:"source"`
 	ProviderRequestID string `json:"provider_request_id,omitempty"`
 	// ProviderStatus carries the HTTP status for an HTTP route or the
 	// app-server event class for the stdio route; the Codex app-server has no
-	// HTTP status (wire-contract.v1.md:276-277), so this is a string rather
+	// HTTP status, so this is a string rather
 	// than a number in order to carry both without loss.
 	ProviderStatus string `json:"provider_status,omitempty"`
 	// ProviderErrorCode is an adapter allowlisted response code, never a raw
@@ -147,14 +143,11 @@ type Evidence struct {
 	RedactionStatus string `json:"redaction_status"`
 }
 
-// ErrorEvent is gormlin.message.error.v1 (operation-envelope.v1.md:63-73).
+// ErrorEvent is gormlin.message.error.v1.
 //
-// CONTRACT CONTRADICTION, resolved in favor of the wire contract per the F01
-// brief: operation-envelope.v1.md:70-71 lists underlying_cause as a sibling of
-// error, while wire-contract.v1.md:140-149 makes it a required field of the
-// error itself. This event therefore carries the cause nested inside Error and
-// has no sibling underlying_cause field. An amendment to align
-// operation-envelope.v1.md is a join item, not an edit this package makes.
+// underlying_cause is a required field of the error itself, so this event
+// carries the cause nested inside Error and has no sibling underlying_cause
+// field.
 type ErrorEvent struct {
 	Envelope
 
@@ -164,10 +157,9 @@ type ErrorEvent struct {
 	EvidenceRefs      []EvidenceRef `json:"evidence_refs"`
 }
 
-// EvidenceRef is a typed reference to redacted logs, headers, or event classes
-// (operation-envelope.v1.md:72).
+// EvidenceRef is a typed reference to redacted logs, headers, or event classes.
 //
-// F01 PROPOSAL for the field names: the contract requires typed references but
+// The field names are a proposal: the contract requires typed references but
 // does not freeze their shape.
 type EvidenceRef struct {
 	Kind string `json:"kind"`

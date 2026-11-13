@@ -3,7 +3,7 @@
  * the rows credential discovery reported, what is the single state row, and what
  * is the next control?
  *
- * It is pure on purpose. The screen is the thing the project lead rejected r82 over, so the
+ * It is pure on purpose. An earlier build was rejected over this screen, so the
  * rule that decides it is testable without a host, a browser or a render, and the
  * same answer drives Onboarding and (through providerRoutes) Admin.
  *

@@ -1,42 +1,42 @@
-// ported from gormlin-app internal/palace/whiff_authority.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation
 // ported 2026-09-21
 // Authority-aware admission for a whiff candidate set, ported under
-// palace-tool-face.v1.md (ruling 47: whiff admission belongs to the face, and
+// the tool face (whiff admission belongs to the face, and
 // the whiff stage files port under that owner). The stage itself is unchanged
 // value logic over candidates plus a claims snapshot; it reads no View, holds
 // no bytes and writes nothing.
 //
-// Named split for CLAUDE.md's 300-line bound, at a function boundary and
+// Named split for the 300-line file limit, at a function boundary and
 // carrying this same header: whiff_authority_resolve.go holds the two
 // exclusionary queries Evaluate asks and the canonical-node walk behind them.
 //
-// seam adaptation: the quarry's authorityNodeForMemory(id) took a single memory
-// id under the package-level "palace" namespace. W's one mapping is
+// seam adaptation: the earlier authorityNodeForMemory(id) took a single memory
+// id under the package-level "palace" namespace. Gormlin's one mapping is
 // authorityNodeForMemory(database, id) (authority_projection.go, owned by
-// palace-authority-maintenance.v1.md under ruling 33/35), so every node this
+// the authority-maintenance code), so every node this
 // stage mints now carries the candidate's own Database as the namespace. The
-// stage stays database-local exactly as the quarry's did — a cohort mixing two
+// stage stays database-local exactly as the earlier one did — a cohort mixing two
 // databases would compare node refs minted from two different id spaces — and
 // WhiffCandidate.Database is what supplies the namespace, so the caller's
 // obligation is unchanged: candidates and claims from one database.
 //
 // divergences:
-//   - R47 whiff admission belongs to palace-tool-face; recall consumes
+//   - whiff admission belongs to the tool face; recall consumes
 //     candidates. This file is the authority gate of that admission, not a
 //     second authority stage: CollapseDuplicateResults, ResolveCanonicalHeads
 //     and ResolveContradictionResults are imported from the
 //     authority-maintenance owner and nothing here re-derives them.
-//   - R35 the injective mapping is <database>/memory/<decimal id>, taken from
+//   - the injective mapping is <database>/memory/<decimal id>, taken from
 //     authority_projection.go rather than restated, so a claim lifted by
 //     LiftStoredEdge and a node minted here are the same NodeRef.
-//   - the quarry's package-local alias newAuthorityWhiffStage (whiff_authority.go:75,
-//     a second spelling its own pipeline test used) is not carried: W's pipeline
-//     and W's carried test both call NewAuthorityWhiffStage, and a second
-//     spelling of one constructor is exactly the duplicate definition CLAUDE.md
-//     forbids. Named here rather than silently absent.
+//   - the earlier package-local alias newAuthorityWhiffStage (a second
+//     spelling its own pipeline test used) is not carried: the pipeline here
+//     and the carried test both call NewAuthorityWhiffStage, and a second
+//     spelling of one constructor is exactly the duplicate definition the
+//     project forbids. Named here rather than silently absent.
 package palace
 
-// AuthorityWhiffStage is the wave-4 authority gate for whiff candidates.
+// AuthorityWhiffStage is the authority gate for whiff candidates.
 //
 // WhiffStage.Evaluate is intentionally a per-candidate interface. Authority
 // rules are not per-candidate facts, though: whether a superseded memory is
@@ -59,7 +59,7 @@ type AuthorityWhiffStage struct {
 	headsByNode     map[NodeRef][]NodeRef
 
 	// contradictionNodes is deliberately informational inside this stage. It
-	// records the neutral wave-4 resolution so that the Evaluate path can
+	// records the neutral resolution so that the Evaluate path can
 	// explicitly preserve both supplied sides rather than accidentally treating
 	// a contradiction like an exclusionary relation. There is no contradiction
 	// suppression reason in the reserved contract, and no winner is selected.
@@ -71,7 +71,7 @@ var _ WhiffStage = (*AuthorityWhiffStage)(nil)
 // NewAuthorityWhiffStage snapshots one database-local candidate cohort and
 // its typed authority claims. The input slices are not retained. Repeated
 // candidates with the same memory id are represented by the first occurrence,
-// matching the identity semantics of the wave-4 duplicate projection.
+// matching the identity semantics of the duplicate projection.
 func NewAuthorityWhiffStage(candidates []WhiffCandidate, claims []ClassedSemanticEdge) *AuthorityWhiffStage {
 	stage := &AuthorityWhiffStage{
 		candidates:         make(map[NodeRef]WhiffCandidate, len(candidates)),

@@ -1,4 +1,4 @@
-// ported from gormlin-app internal/palace/whiff_shadow.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation's whiff_shadow.go
 // ported 2026-09-21
 // seam adaptation: the shadow recorder and its one-shot entry points were
 // removed as unreachable; only the fallback pack stage remains, because it

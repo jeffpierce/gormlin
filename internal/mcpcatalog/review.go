@@ -23,7 +23,7 @@ type ReviewRow struct {
 }
 
 // Review is the reviewed-descriptor table loaded from
-// contracts/mcp-remote-reviewed.json.
+// contracts/catalog/mcp-remote-reviewed.v1.json.
 type Review struct {
 	rows map[string]ReviewRow
 }

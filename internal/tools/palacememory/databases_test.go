@@ -25,8 +25,7 @@ func (s catalogServiceStub) Databases(context.Context) ([]seam.PalaceDatabase, s
 
 // The witness's enumeration leg: a caller that has reached the face learns the
 // catalogued names, their descriptions and the configured default without being
-// told them out of band (palace-tool-face.v1.md witness plan;
-// docs/claude-code-palace-witness-r77-2026-09-21.md leg 1).
+// told them out of band (the witness plan's first leg).
 func TestPalaceMemoryDatabasesServesTheCatalogAndItsDefault(t *testing.T) {
 	service := catalogServiceStub{
 		entries: []seam.PalaceDatabase{
@@ -79,8 +78,7 @@ func TestPalaceMemoryDatabasesEmptyCatalogServesAList(t *testing.T) {
 }
 
 // A service that cannot enumerate is reported unavailable, never as an empty
-// catalog: "empty success differs from unavailable/corrupt database"
-// (palace-memory-operator.v1.md:21).
+// catalog: "empty success differs from unavailable/corrupt database".
 func TestPalaceMemoryDatabasesWithoutACatalogIsUnavailable(t *testing.T) {
 	_, err := Handler(memoryServiceStub{})(context.Background(),
 		tools.ToolCall{Arguments: json.RawMessage(`{"action":"databases"}`)})

@@ -45,7 +45,7 @@ func enrollmentRouteFor(id, sourceKind string) (enrollmentRoute, bool) {
 }
 
 // enrollmentExplicitSourceFor is the registered (route, source kind) table for
-// sources a caller must name to select. Ruling 2026-09-21: the onboarding
+// sources a caller must name to select. Decision 2026-09-21: the onboarding
 // api-key Activate path for provider anthropic-subscription-token names
 // anthropic.subscription-protected-token.v1 on the subscription route, so its
 // pasted-and-verified protected token is the credential the binding resolves,
@@ -93,7 +93,7 @@ func enrollmentDefaultSourceFor(canonical string, d providerconfig.RouteTypeDesc
 		// three metered API-key routes above. Admin/bridge enrollment of this route
 		// still names a variable and reaches the env source in
 		// enrollmentRouteForRequest, so neither policy can read the other's
-		// credential (contracts/catalog/provider-enrollment.v1.md source table).
+		// credential.
 		return enrollmentRoute{descriptor: d, sourceKind: credentialsource.OllamaProtectedAPIKeySource, protectedAPI: true}, true
 	case providerconfig.RouteTypeOllamaSubscriptionLocalRelay:
 		return enrollmentRoute{descriptor: d, sourceKind: credentialsource.OllamaLocalAccountSource, relay: true}, true

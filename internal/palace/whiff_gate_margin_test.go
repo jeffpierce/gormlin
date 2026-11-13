@@ -1,24 +1,24 @@
 package palace
 
-// whiff_gate_margin_test.go — W-native; no quarry provenance. The quarry's
+// whiff_gate_margin_test.go — Gormlin-native; nothing ported. The earlier
 // margin gate had one score scale and therefore no per-arm case to test; its
-// cross-arm behavior is the behavior ruling 63 replaced. Reference only: the
-// quarry's own margin fixtures live at quarry
-// internal/palace/whiff_anchor_margin_contract_test.go:52, whose two-candidate
+// cross-arm behavior is the behavior that was replaced. Reference only: the
+// earlier margin fixtures live in its
+// whiff_anchor_margin_contract_test.go, whose two-candidate
 // ambiguity case is ported unchanged in this package's
 // whiff_anchor_margin_contract_test.go and still passes — those candidates carry
 // no arm, so they share one bucket.
 //
-// This file is the targeted regression support for ruling 63's first half: "The
+// This file is the targeted regression support for the rule that the
 // margin comparison in whiff_gate_margin.go compares candidates within the same
-// arm only; no cross-arm margin exists in v1."
+// arm only; no cross-arm margin exists in v1.
 
 import (
 	"math"
 	"testing"
 )
 
-// TestWhiffMarginGatesEachArmSeparately is the ruling. One cohort holds a clear
+// TestWhiffMarginGatesEachArmSeparately is the rule. One cohort holds a clear
 // dense leader with a dense runner-up close behind, and a clear lexical leader
 // with no lexical runner-up at all. The dense pair is ambiguous WITHIN its arm and
 // both are suppressed; the lexical leader is unaffected by either of them.
@@ -44,7 +44,7 @@ func TestWhiffMarginGatesEachArmSeparately(t *testing.T) {
 
 	lexical := stage.Evaluate(&cohort[2])
 	if !lexical.Admit {
-		t.Fatalf("lexical leader = %+v, want admitted: the dense arm's ambiguity is not evidence about it (R63)", lexical)
+		t.Fatalf("lexical leader = %+v, want admitted: the dense arm's ambiguity is not evidence about it", lexical)
 	}
 	if lexical.Reason != WhiffReasonAdmittedThreshold {
 		t.Fatalf("lexical leader admitted as %q, want %q", lexical.Reason, WhiffReasonAdmittedThreshold)
@@ -54,7 +54,7 @@ func TestWhiffMarginGatesEachArmSeparately(t *testing.T) {
 	}
 }
 
-// TestWhiffMarginStillSuppressesWithinOneArm pins the direction the ruling did NOT
+// TestWhiffMarginStillSuppressesWithinOneArm pins the direction the rule did NOT
 // change: a separated leader on one arm is admitted and its own arm's runner-up is
 // not, whatever a different arm holds. Without this, "per arm" could be read as
 // "every arm's every candidate."

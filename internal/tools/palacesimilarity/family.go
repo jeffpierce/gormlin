@@ -2,18 +2,17 @@
 // family: the two read actions `neighbors` (one source memory's derived
 // neighborhood) and `stats` (one database's built counts).
 //
-// W-native; no quarry provenance header. Behavioral reference only, nothing
-// transplanted: quarry internal/agent/tools/palace/palace_similarity.go exposed
+// Gormlin-native; nothing ported. Behavioral reference only, nothing
+// transplanted: the earlier implementation's similarity tool exposed
 // neighbors and stats over an engine it RESOLVED from an implicit default, and
-// its reply carried the quarry index's per-source provenance restamp plus
-// StaleVectors/UnknownModel/Phantom counts. None of that is v1: r52 keeps every
-// scope explicit, the wire shape is internal/seam/palace_similarity.go's, one
-// built state is one cohort (ruling 4/5), and the cohort-coverage counts are
-// palace-index-coverage.v1.md's — read from that projection, never counted a
+// its reply carried that index's per-source provenance restamp plus
+// StaleVectors/UnknownModel/Phantom counts. None of that is v1: every
+// scope is explicit, the wire shape is internal/seam/palace_similarity.go's, one
+// built state is one cohort, and the cohort-coverage counts belong to the
+// index-coverage projection — read from that projection, never counted a
 // second time here.
 //
-// contracts/catalog/palace-similarity.v1.md is the authority. Its "Wire shape"
-// paragraph names this family: "PalaceSimilarityService is query-only, with
+// The similarity contract is the authority. It names this family: "PalaceSimilarityService is query-only, with
 // actions `neighbors` and `stats`. Bridge queries
 // gormlin.palace.similarity.neighbors.v1 and .stats.v1 and agent tool
 // `palace_similarity` with the same two actions call the same port. Strict JSON
@@ -39,12 +38,12 @@
 //     relevance, and a second spelling of any of those numbers is how two
 //     surfaces come to disagree about one snapshot.
 //
-// Ruling 58 puts a family leaf under internal/tools/<family>/ with that family's
+// A family leaf lives under internal/tools/<family>/ with that family's
 // contract owner, which is why this package is here and why nothing in
 // internal/tools' core (policy.go, registry.go) or the standingagent package is
 // touched by it.
 //
-// Named split for CLAUDE.md's 300-line bound, at a function boundary and
+// Named split for the 300-line file limit, at a function boundary and
 // carrying this header by reference: request.go (strict decoding and the
 // per-action field partition).
 package palacesimilarity

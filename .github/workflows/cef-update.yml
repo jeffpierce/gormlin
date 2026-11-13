@@ -79,7 +79,7 @@ jobs:
       - name: Build
         shell: pwsh
         run: pwsh -NoProfile -File tools/build.ps1 -OutputPath "$PWD\dist\ci\gormlin.exe"
-      - name: Trusted input (A4-01)
+      - name: Trusted input
         shell: pwsh
         run: |
           $sdk = (node tools/cef/pin.mjs sdk-cache-path windows-x64).Trim()
@@ -133,7 +133,7 @@ jobs:
             libpango-1.0-0 libcairo2 libasound2t64
       - name: Build
         run: sh tools/build-linux.sh | tee build.log
-      - name: Trusted input (A4-01) under Xvfb
+      - name: Trusted input under Xvfb
         run: |
           package=$(sed -n 's/^Built portable directory: \(.*\) with CEF .*/\1/p' build.log)
           sdk=$(node tools/cef/pin.mjs sdk-cache-path linux-x64)

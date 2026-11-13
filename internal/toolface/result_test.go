@@ -1,15 +1,15 @@
-// ported from gormlin-app internal/mcp/server/result_test.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation's MCP server result test.
 // ported 2026-09-21
-// seam adaptation: the mapped value is W's tools.ToolResult rather than the
-// quarry's interface{} union, so the nil / string / ImageResult / raw-map rows
-// become the equivalent W shapes (a zero ToolResult, a TextResult, an
+// seam adaptation: the mapped value is Gormlin's tools.ToolResult rather than the
+// earlier implementation's interface{} union, so the nil / string / ImageResult / raw-map rows
+// become the equivalent Gormlin shapes (a zero ToolResult, a TextResult, an
 // ImageResult, and a JSONResult for the "tool returned a marshalled value"
-// case). The reverse-direction MapContentBlocks round trip is not carried: W
+// case). The reverse-direction MapContentBlocks round trip is not carried: Gormlin
 // has no MCP client package to map back through, so the wire assertions are
 // made directly on the marshalled bytes, which is what that row was actually
 // protecting (a document must be the standard embedded-resource union, must not
 // leak a local path, and must carry its provenance).
-// divergences: see result.go's header — W's ToolResult has no
+// divergences: see result.go's header — Gormlin's ToolResult has no
 // StructuredContent, so the structuredContent envelope row is not carried.
 package toolface
 

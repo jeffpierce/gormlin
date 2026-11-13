@@ -1,7 +1,7 @@
 package main
 
-// dump.go — the --dump-transcript output path, moved out of boot.go by the
-// wave-2 join to keep boot.go under the 300-line house limit once the window
+// dump.go — the --dump-transcript output path, moved out of boot.go
+// to keep boot.go under the 300-line house limit once the window
 // route was wired in. Same package, no behavior change.
 
 import (

@@ -30,8 +30,7 @@ func TestSignInIdentityIsIndependentOfFileContents(t *testing.T) {
 	}
 }
 
-// Two accounts must not collapse onto one generation
-// (provider-credential-reference-ownership.v1.md).
+// Two accounts must not collapse onto one generation.
 func TestSignInIdentitySeparatesAccountsAndSources(t *testing.T) {
 	base := anthropicSourceIdentityInput(signInSource())
 	otherAccount := signInSource()

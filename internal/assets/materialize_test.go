@@ -25,7 +25,7 @@ func testLogger(w io.Writer) *slog.Logger {
 // PLACEHOLDER.txt file, the same marker committed at
 // internal/assets/dist/PLACEHOLDER.txt). This leaf was originally verified
 // against an overlay stand-in that spelled the marker "PLACEHOLDER"; the
-// wave-2 join reconciled the test to the landed spelling.
+// test was reconciled to the landed spelling.
 func placeholderTree() fstest.MapFS {
 	return fstest.MapFS{
 		"PLACEHOLDER.txt": {Data: []byte("placeholder")},

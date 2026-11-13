@@ -22,24 +22,22 @@ import (
 // the tree must exist before this package builds -- tools/build.ps1 fetches
 // it when absent (build-cgo.ps1 Resolve-CgoBuildInputs).
 //
-// JOIN RECONCILIATION (w5b-join-browser): this file was authored by cef-host
-// against a stand-in header (cef_host_standin.h, now deleted) that took
-// UTF-8 strings and returned an error STRING from shim_last_error. The
-// landed shim.h takes UTF-16 buffers with explicit lengths and returns the
+// This file was first written against a stand-in header (now deleted) that
+// took UTF-8 strings and returned an error STRING from shim_last_error. The
+// real shim.h takes UTF-16 buffers with explicit lengths and returns the
 // captured Win32 error CODE (unsigned int) from shim_last_error. The calls
 // below follow the landed shim; utf16_windows.go holds the shared helpers.
 
 // ErrEngineMissing is returned by Bootstrap when the CEF engine could not be
 // located or loaded under the supplied release directory (shim_bootstrap
-// returned rc <= -1000). The caller (cmd/gormlin's RunCEFGateOrExit,
-// cef-main-gate task ordinal 10) must NOT exit the process for this error:
-// D4/D5 (sibling liveness) require the app to keep running without a
-// browser -- chat and non-browser tools still work.
+// returned rc <= -1000). The caller (cmd/gormlin's RunCEFGateOrExit)
+// must NOT exit the process for this error: the app has to keep running
+// without a browser -- chat and non-browser tools still work.
 var ErrEngineMissing = errors.New("cef: engine missing or unusable under release directory")
 
 // Bootstrap wraps shim_bootstrap and MUST be called as the very first
 // statement of main(), before any flag parsing, config load, data open,
-// or shell/window construction (D4). The reason is not cosmetic: CEF's
+// or shell/window construction. The reason is not cosmetic: CEF's
 // renderer, GPU, and utility subprocesses are this same gormlin.exe
 // re-executed with a --type= switch, and shim_bootstrap's job (via
 // cef_execute_process) is to detect that case, run the subprocess to

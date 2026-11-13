@@ -1,37 +1,35 @@
-// ported from gormlin-app internal/mcp/server/whiff.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation's MCP server.
 // ported 2026-09-21
 // seam adaptation: FormatWhiffs and provenanceTag now render
 // palace.WhiffRenderedHit (internal/palace/whiff_contract.go, ported under
-// this same contract's ruling 47) instead of the quarry's package-local
+// this same package) instead of the earlier package-local
 // MemoryWhiff/Recaller pair — MemoryWhiff and the Recaller interface do not
-// port: W's admission engine is the internal/palace whiff pipeline
+// port: Gormlin's admission engine is the internal/palace whiff pipeline
 // (whiff_pipeline.go and its stages), not a caller-supplied Recaller, so
 // there is exactly one whiff-candidate shape in this worktree rather than
 // two. filterHabituated keeps its session+database+memory-id keying and its
 // exact 20-minute-default semantics but is rehomed onto a self-contained
-// sessionHabituation type rather than fields on the quarry's *Server,
+// sessionHabituation type rather than fields on the earlier *Server,
 // because internal/toolface's HTTP/MCP server type (listener.go) is owned
-// by a different leaf (palace-tool-face.v1.md's opus join) and this file
+// by a different leaf and this file
 // owns none of its fields.
-// divergences: R47 whiff admission belongs to palace-tool-face; recall
-// consumes candidates as an input stage. R57 palace.WhiffRenderedHit now
+// divergences: whiff admission belongs to palace-tool-face; recall
+// consumes candidates as an input stage. palace.WhiffRenderedHit now
 // carries Arm and MatchedFields, filled from seam.PalaceRecallEvidence by the
 // pipeline (internal/palace/whiff_arm_evidence.go), so provenanceTag names
-// the arm the way the quarry's MemoryWhiff did and "[?]" is reachable only
-// for a hit whose arm was genuinely unobserved. Until that ruling landed this
+// the arm the way the earlier MemoryWhiff did and "[?]" is reachable only
+// for a hit whose arm was genuinely unobserved. Before the arm was carried this
 // file rendered "[?]" for every hit, which asserted an unknown the pipeline
-// was in fact holding. The arm vocabulary differs from the quarry's: the
-// quarry tagged its own semantic/keyword/hybrid strings, while W's arm is the
-// arm palace-recall.v1.md's gate accepted by (dense, lexical or anchor), and
+// was in fact holding. The arm vocabulary differs from the earlier one: the
+// earlier code tagged its own semantic/keyword/hybrid strings, while Gormlin's arm is the
+// arm the recall gate accepted by (dense, lexical or anchor), and
 // no hybrid tag is minted because the gate accepts on exactly one arm.
 // MatchedFields carries the lexical arm's matched FIELDS, the only per-arm list
-// seam.PalaceRecallEvidence publishes, and the tag labels them as fields. R64
-// closed the contradiction the earlier name carried: the field was MatchedTerms
-// while it has only ever held fields, and the prime ruled the NAME wrong rather
-// than the observation — "MatchedTerms means matched fields in v1 ... rename the
-// wire field to MatchedFields so the name is true." A real per-term list is a
-// later recall amendment, listed as one and not anticipated here.
-// R63 the rendered block is arm-sorted; see FormatWhiffs.
+// seam.PalaceRecallEvidence publishes, and the tag labels them as fields. The
+// field was once named MatchedTerms although it has only ever held fields; the
+// name was wrong, not the observation, so it is MatchedFields. A real per-term
+// list would be a later recall amendment and is not anticipated here.
+// The rendered block is arm-sorted; see FormatWhiffs.
 package toolface
 
 import (
@@ -43,13 +41,13 @@ import (
 
 // provenanceTag renders which retrieval arm produced a whiff, and — for
 // the keyword arm — which word(s) from the prompt actually matched. The
-// score is deliberately never rendered (task #12, quarry prime
+// score is deliberately never rendered (earlier finding,
 // 2026-07-27): its observed band carried almost no discriminating
 // information and was anti-correlated with usefulness, while the arm alone
 // tells the reader something actionable.
 //
-// The arm is the arm palace-recall.v1.md's gate accepted the candidate by,
-// carried on the hit since ruling 57. "[?]" is therefore reachable for
+// The arm is the arm the recall gate accepted the candidate by,
+// carried on the hit. "[?]" is therefore reachable for
 // exactly one state — a hit whose Arm is empty, meaning recall published no
 // per-arm evidence for it at all — which is the contract's own fallback for
 // an arm that cannot be determined, and never a tag for state this process
@@ -58,7 +56,7 @@ import (
 // The lexical tag names the fields that arm matched in, labelled `fields:`
 // because they are fields: seam.PalaceRecallEvidence carries
 // BM25FMatchedFields and no per-term list, so the hit's own field is
-// MatchedFields since R64 and the tag says fields (see the divergence header).
+// MatchedFields and the tag says fields (see the divergence header).
 func provenanceTag(hit palace.WhiffRenderedHit) string {
 	switch hit.Arm {
 	case palace.WhiffArmDense:
@@ -94,7 +92,7 @@ func FormatWhiffs(hits []palace.WhiffRenderedHit) string {
 	for _, hit := range palace.OrderWhiffHits(hits) {
 		tag := provenanceTag(hit)
 		// TASK #13 INVARIANT — DO NOT TRUNCATE hit.Subject, EVER, "for
-		// tidiness" or otherwise (quarry finding, prime 2026-07-27): across
+		// tidiness" or otherwise (earlier finding, 2026-07-27): across
 		// a full logged session, zero whiffs were ever chased with a
 		// memory-get call — not from discipline, but because the subject
 		// line alone was sufficient every time. Verbose, fact-carrying

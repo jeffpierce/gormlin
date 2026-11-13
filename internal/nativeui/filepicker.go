@@ -1,7 +1,7 @@
 // Package nativeui opens the running OS's own GUI file chooser on an explicit
 // operator request, and returns nothing but the absolute path the operator
-// chose. It is the "operator override" half of the 2026-09-21 ruling in
-// contracts/catalog/provider-native-enrollment.v1.md: the host opens the picker,
+// chose. It is the "operator override" half of the 2026-09-21 decision:
+// the host opens the picker,
 // so no surface asks anyone to type a path and no page supplies, echoes or
 // reconstructs one.
 //
@@ -47,7 +47,7 @@ var (
 type Purpose string
 
 // PurposeCodexExecutable is the Codex executable override of
-// provider-native-enrollment.v1.md.
+// native provider enrollment.
 const PurposeCodexExecutable Purpose = "codex-executable"
 
 // Valid reports whether p is a registered purpose.

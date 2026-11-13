@@ -1,13 +1,13 @@
-// ported from gormlin-app internal/palace/whiff_gate_margin.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation
 // ported 2026-09-21
 // seam adaptation: none; pure over a WhiffCandidate slice's scores.
-// divergences: R47 whiff admission belongs to palace-tool-face; recall
-// consumes candidates. R11 floors are contract constants in v1, as recall's
+// divergences: whiff admission belongs to palace-tool-face; recall
+// consumes candidates. Relevance floors are contract constants in v1, as recall's
 // are — this stage reads WhiffAdmissionThreshold(), which whiff_contract.go
-// now returns as a fixed constant instead of the quarry's mutable
+// now returns as a fixed constant instead of the earlier mutable
 // AutoLinkThreshold; see that file for the constant's provenance.
-// R63 THE MARGIN IS PER ARM (prime, 2026-09-22). The quarry had one score scale,
-// so one best/second-best pair described its whole cohort. Since R55 one Score
+// THE MARGIN IS PER ARM (decided 2026-09-22). The earlier code had one score scale,
+// so one best/second-best pair described its whole cohort. Here one Score
 // field carries TWO scales — a dense cosine at or below 1.0, and a lexical score
 // gate-normalised over its own floor and unbounded above — so a cross-arm
 // best-minus-second-best subtracts two different units and the lexical candidate
@@ -46,9 +46,9 @@ type whiffMarginArm struct {
 // score-based ambiguity; the admission bar still applies.
 //
 // Consequence, stated rather than hidden: a cohort holding a clear dense leader
-// and a clear lexical leader now admits BOTH, where before R63 the lexical
-// candidate's larger normalised number suppressed the dense one as the "runner
-// up". The pack stage (whiff_token_pack.go) remains the only enforcer of
+// and a clear lexical leader now admits BOTH; one cohort-wide margin let the
+// lexical candidate's larger normalised number suppress the dense one as the
+// "runner up". The pack stage (whiff_token_pack.go) remains the only enforcer of
 // WhiffMaxHits, so the result is at most WhiffMaxHits hits either way.
 type WhiffMarginStage struct {
 	arms map[WhiffArm]*whiffMarginArm

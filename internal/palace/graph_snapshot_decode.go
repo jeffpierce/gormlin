@@ -9,7 +9,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// legacyGraphEdge is the quarry's persisted shape. Its EdgeClass was uint8;
+// legacyGraphEdge is the earlier persisted shape. Its EdgeClass was uint8;
 // the clean-room type is intentionally still int, so gob cannot decode that
 // field directly because gob rejects signed/unsigned changes.
 type legacyGraphEdge struct {
@@ -22,7 +22,7 @@ type legacyGraphEdge struct {
 	CreatedBy     string
 	Bidirectional bool
 	Metadata      map[string]interface{}
-	// AuthoredBy is absent from a quarry snapshot (nil). It is mirrored here so
+	// AuthoredBy is absent from an earlier snapshot (nil). It is mirrored here so
 	// a snapshot that carries it and also trips the class-width compatibility
 	// decode keeps it, since gob drops fields the decode target lacks. The
 	// CreatedBy tag above stays the classification tag, intact.

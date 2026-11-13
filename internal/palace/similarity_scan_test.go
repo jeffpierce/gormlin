@@ -1,13 +1,11 @@
 package palace
 
-// Provenance: ported from gormlin-app internal/palace/similarity_scan_test.go
-// at commit db473fe6225d9a91db429be4e9971df576db17d7 (2026-09-21).
-// contracts/catalog/palace-port-manifest.v1.md §6. Ref type only: the
-// quarry fixtures keyed vectors by MemoryRef{DB, ID}
+// Provenance: ported from the earlier implementation (2026-09-21).
+// Ref type only: the
+// earlier fixtures keyed vectors by MemoryRef{DB, ID}
 // to also exercise cross-database tie order (DB then ID ascending); this
 // leaf's ScanVectors is single-View, keyed by a bare int64
-// (palace-similarity.v1.md, "Identity": "a v1 neighborhood never crosses
-// databases"), so each two-part quarry ref is mapped to one distinct int64 ID
+// (a v1 neighborhood never crosses databases), so each two-part earlier ref is mapped to one distinct int64 ID
 // that preserves the original ascending tie order: alpha:1=1, alpha:2=2,
 // beta:1=3, beta:2=4. Assertions, scores and structure are otherwise
 // unchanged.

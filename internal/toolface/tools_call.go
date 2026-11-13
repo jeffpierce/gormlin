@@ -1,17 +1,17 @@
-// ported from gormlin-app internal/mcp/server/tools_call.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported from the earlier implementation's MCP server.
 // ported 2026-09-21
-// seam adaptation: the quarry's permissions.PermissionManager gate and its
-// tools.WithAgentName identity stamp are replaced by W's tools.Policy seam and
+// seam adaptation: the earlier permissions.PermissionManager gate and its
+// tools.WithAgentName identity stamp are replaced by Gormlin's tools.Policy seam and
 // tools.Origin{Kind: seam.FaceOriginKind, ID: face label}; dispatch is
 // *tools.Registry.Run over the raw json.RawMessage arguments rather than
 // Tool.Execute over a decoded map, so the decoded map is used only to validate
 // the argument shape and to read the family's `action` for the policy decision
 // and the log record.
-// divergences: R26 the identity is per face and never caller-supplied, and the
+// divergences: the identity is per face and never caller-supplied, and the
 // Policy that admits a face is tools.AllowToolFace (the tools owner's), never a
-// widening of AllowAllLocal. Dropped quarry symbols, each named rather than
+// widening of AllowAllLocal. Dropped earlier symbols, each named rather than
 // silently absent: the 2026-08-06 unconditional permissions.WithTrusted stamp
-// (W has no trust context and the Policy decides per face), VisibleBrowser /
+// (Gormlin has no trust context and the Policy decides per face), VisibleBrowser /
 // tools.WithInteractiveChat and browserFileModeValue (no browser family is
 // exposed through a face in v1 — the manifest's own "not carried" row for
 // browser_file_mode.go), and the landed-origin TOCTOU recheck
@@ -50,7 +50,7 @@ const codeToolTierUnavailable = "ERR-TOOL-TIER-UNAVAILABLE"
 
 // handleToolsCall runs one tools/call request.
 //
-// Error taxonomy, carried from the quarry: an unknown tool or undecodable
+// Error taxonomy, carried from the earlier implementation: an unknown tool or undecodable
 // arguments is a PROTOCOL error (a JSON-RPC error object); a tool that runs and
 // fails is an EXECUTION error (isError:true) so the caller sees the owner's own
 // instructive message and code and can correct its next call. A policy denial
@@ -212,7 +212,7 @@ func outcomeWord(isError bool) string {
 }
 
 // Origin is the identity this face stamps on every dispatch. The Kind is the
-// tools owner's (ruling 26); the ID is this face's own label, never a
+// tools owner's; the ID is this face's own label, never a
 // caller-supplied value.
 func (s *Server) Origin() tools.Origin {
 	return tools.Origin{Kind: seam.FaceOriginKind, ID: s.opts.Label}

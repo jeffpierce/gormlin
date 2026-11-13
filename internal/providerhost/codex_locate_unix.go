@@ -2,8 +2,7 @@
 
 package providerhost
 
-// The macOS/Linux half of the fixed location list in
-// contracts/catalog/provider-native-enrollment.v1.md: each PATH entry,
+// The macOS/Linux half of the fixed location list: each PATH entry,
 // /usr/local/bin, /opt/homebrew/bin, ~/.local/bin, ~/.npm-global/bin, the nvm
 // and volta shim directories, and ~/.codex. The list is host-owned and fixed; no
 // surface names, accepts or displays an entry of it.

@@ -1,37 +1,33 @@
 package palace
 
-// Provenance: ported from gormlin-app internal/palace/recall_v2.go at commit
-// db473fe6225d9a91db429be4e9971df576db17d7 (2026-09-21). This is the
-// "recall_pool.go" half of that quarry file named by
-// contracts/catalog/palace-port-manifest.v1.md ("recall_v2.go ->
-// recall_single.go + recall_pool.go ... the 300-line rule splits the pool
-// predicate out"): stage 0 admission, the stage-2 pool predicate and the
-// stage-4 arm adapters. The stage composition that quarry file also held is
+// Provenance: ported from the earlier implementation (2026-09-21). This is the
+// "recall_pool.go" half of its recall file (split in two there as well; the
+// 300-line file limit splits the pool
+// predicate out): stage 0 admission, the stage-2 pool predicate and the
+// stage-4 arm adapters. The stage composition that file also held is
 // the join's recall.go, which names every named split for the 300-line bound
 // (recall_stages.go, recall_page.go, recall_page_many.go); each split carries a
 // header of its own.
 //
-// This file was itself 305 lines, five over CLAUDE.md's bound, which
-// docs/claude-code-palace-2c-result-2026-09-22.md records as palace-recall's one
-// open refuter reason. It is now split BY STAGE, never by line count, into the
-// two named files the manifest row already anticipates, each carrying this same
-// header and the divergences it owns, with no behaviour change: this file keeps
-// STAGE 0, admission and normalization; recall_pool.go carries STAGE 2, the pool
+// This file was itself 305 lines, five over the 300-line file limit. It is
+// now split BY STAGE, never by line count, into two named files, each
+// carrying this same header and the divergences it owns, with no behaviour
+// change: this file keeps STAGE 0, admission and normalization; recall_pool.go carries STAGE 2, the pool
 // predicate and its one View walk; recall_arms.go carries STAGE 4's arm adapters.
 //
 // Adaptation at the type seam: Engine/AllMemories/*Memory become View and
 // EachMemory in ascending ID order over Memory values; the pool is
 // map[int64]Memory plus the ascending-ID []Memory the corpus artifacts
 // rebuild from. RecallOptions is seam.RecallOptions and is never redeclared
-// here (ruling 34) — RecallPoolFilter (recall_pool.go) is the pool predicate's
+// here — RecallPoolFilter (recall_pool.go) is the pool predicate's
 // own parameter, not a second copy of the request shape, and its documentation
 // says so. Stage 0 itself normalizes only what the wire carries and acquires no
 // View at all, so an invalid request never reads a snapshot.
 //
 // divergences:
-//   - R9 the archived+foundational exception at recall_v2.go:201 is not
+//   - the archived+foundational exception at recall_v2.go:201 is not
 //     ported; the explicit archive filter of
-//     palace-semantic-retrieval.v1.md:51 wins, so a foundational memory the
+//     semantic retrieval wins, so a foundational memory the
 //     operator archived stays out of an active-only pool and comes back under
 //     archive=archived or archive=all. The predicate that implements it, and
 //     the two divergences that belong to it and to the arm adapters, are stated
@@ -44,15 +40,15 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// recallProjectionName is the ProjectionName gap 10 assigns this pipeline.
+// recallProjectionName is the ProjectionName assigned to this pipeline.
 const recallProjectionName = "recall"
 
 // ScorerVersionRecallV2 is the one scorer version this pipeline can produce.
-// The pre-wave-2 composite scorer is not ported: W has no legacy scorer to
+// The older composite scorer is not ported: Gormlin has no legacy scorer to
 // roll back to, so there is no per-call scorer dispatch.
 const ScorerVersionRecallV2 = "palace-recall-v2"
 
-// Scope warnings, ported verbatim from the quarry's RecallSingleScopeWarning
+// Scope warnings, ported verbatim from the earlier RecallSingleScopeWarning
 // and RecallManyScopeWarning. They are repeated on every item as well as on
 // the page so a forwarded item cannot be detached from the warning.
 const (

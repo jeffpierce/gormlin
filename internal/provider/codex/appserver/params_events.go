@@ -2,7 +2,7 @@ package appserver
 
 import "encoding/json"
 
-// Ported from gormlin-app/internal/provider/codex/appserver/params.go:355-556.
+// Ported from the earlier implementation's appserver event params.
 // Event payloads stay transport-only; union-shaped item bodies are kept raw so
 // a vendor addition does not make an unrelated notification undecodable.
 

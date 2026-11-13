@@ -6,34 +6,32 @@ import (
 	"fmt"
 )
 
-// OpaqueID is one identity coordinate from identity-coordinates.v1.md. It is a
+// OpaqueID is one identity coordinate. It is a
 // coordinate, not a display label: nothing may parse meaning out of it, and no
 // authority may derive one from map order, provider response order, or
-// credential values (identity-coordinates.v1.md:24).
+// credential values.
 type OpaqueID string
 
 // CredentialReferenceID names a credential-reference record owned by
 // CredentialReferenceAuthority. It is a reference, never credential material,
 // and it is the only credential coordinate permitted in a catalog, a log, an
-// error, or a receipt (provider-credential-reference-ownership.v1.md:29-31).
+// error, or a receipt.
 type CredentialReferenceID string
 
-// StandingAgentID is the F01 standing_agent_id for the standing main.
+// StandingAgentID is the standing_agent_id for the standing main.
 //
-// "agent:prime:main" is the historical name: campaigns.v1.json:203 (campaign
-// M01 exit state) requires that "Bound operator, standing agents, and
-// `agent:prime:main` resolve durably and independently from provider
-// sessions". F01 adopts that exact string as its standing_agent_id so M01
-// inherits the identity instead of renaming a live one later.
+// "agent:prime:main" is the historical name: the bound operator, standing
+// agents, and `agent:prime:main` must resolve durably and independently from
+// provider sessions. This exact string is the standing_agent_id so the
+// identity is inherited instead of renaming a live one later.
 //
-// Per identity-coordinates.v1.md:31 this identity is stable across
+// This identity is stable across
 // provider/account/route changes and changes only on explicit standing-agent
 // replacement. It is not a provider session or account identity.
 const StandingAgentID OpaqueID = "agent:prime:main"
 
 // FirstMessageGeneration is the message_generation a new message identity
-// starts at; it increments only for an explicit retry/resumption generation
-// (wire-contract.v1.md:41, identity-coordinates.v1.md:35).
+// starts at; it increments only for an explicit retry/resumption generation.
 const FirstMessageGeneration = 1
 
 // opaqueIDEntropyBytes is the width of a minted OpaqueID: 128 bits, rendered
@@ -43,7 +41,7 @@ const opaqueIDEntropyBytes = 16
 // NewOpaqueID mints a fresh opaque identity from the system CSPRNG.
 //
 // This is the one piece of behavior in this package. Its only input is
-// crypto/rand, which is what makes the identity-coordinates.v1.md:24 rule
+// crypto/rand, which is what makes the opaque-ID rule
 // mechanically true: a minted ID cannot encode map order, provider response
 // order, or credential material because none of those are read here.
 //
@@ -59,7 +57,7 @@ func NewOpaqueID() OpaqueID {
 }
 
 // ExecutionMode is the provider behavior mode. It is explicit per command and
-// is never inferred from account or transport (identity-coordinates.v1.md:41).
+// is never inferred from account or transport.
 type ExecutionMode string
 
 const (
@@ -79,15 +77,13 @@ func (m ExecutionMode) Valid() bool {
 }
 
 // BindingCoordinate is the exact account/route/model coordinate that
-// wire-contract.v1.md requires in selected_binding (line 62), actual_binding
-// (line 103), and the receipt's intended_binding/actual_binding (lines
-// 121-122). A dispatch names all of it before transport
-// (provider-account-route-contract.v1.md:17).
+// the wire contract requires in selected_binding, actual_binding, and the
+// receipt's intended_binding/actual_binding. A dispatch names all of it
+// before transport.
 //
 // route_generation belongs to route_instance_id and is carried here so a
 // receipt records the generation that was actually used; route replacement
-// mints a new generation and never mutates an earlier receipt
-// (identity-coordinates.v1.md:38, 57).
+// mints a new generation and never mutates an earlier receipt.
 type BindingCoordinate struct {
 	ModelBindingID  OpaqueID      `json:"model_binding_id"`
 	AccountID       OpaqueID      `json:"account_id"`
@@ -134,8 +130,8 @@ func (b BindingCoordinate) Intent() BindingIntent {
 		VendorModelID: b.VendorModelID, ExecutionMode: b.ExecutionMode}
 }
 
-// Coordinates is the full coordinate tuple of identity-coordinates.v1.md:9-22,
-// in the order that document lists it. Every dispatch, stream event, result,
+// Coordinates is the full coordinate tuple of identity coordinates.
+// Every dispatch, stream event, result,
 // and durable receipt carries it.
 //
 // BindingCoordinate is embedded, not nested: encoding/json inlines an

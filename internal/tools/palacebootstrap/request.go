@@ -1,9 +1,9 @@
 package palacebootstrap
 
 // request.go — strict decoding for palace_bootstrap's one action. Same header as
-// family.go; a named split at a function boundary for CLAUDE.md's 300-line bound.
+// family.go; a named split at a function boundary for the 300-line file limit.
 //
-// W-native; no quarry provenance.
+// Gormlin-native; nothing ported.
 //
 // ★ THE REQUEST SHAPE IS NOT DECLARED HERE. internal/seam/palace_bootstrap.go is
 // the canonical wire type, so this file's request struct embeds
@@ -20,7 +20,7 @@ package palacebootstrap
 // object the decoder walks, including the nested `scope`, so `{"scope":{"personl":
 // "sandy"}}` is refused here by name instead of arriving as an empty scope that
 // composes with nothing. internal/palace/bootstrap_scope.go's header records the
-// same division: the quarry refused unknown keys by walking a raw map, and W
+// same division: the earlier implementation refused unknown keys by walking a raw map, and Gormlin
 // refuses them by strict decoding at the wire boundary, which is this file and the
 // bridge route.
 //

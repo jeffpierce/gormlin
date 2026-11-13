@@ -2,18 +2,18 @@ package seam
 
 import "context"
 
-// palace_similarity.go — no provenance header (W-native; not a quarry port).
+// palace_similarity.go — Gormlin-native; nothing ported.
 // The sole authoritative wire definition for gormlin.palace.similarity.neighbors.v1
 // and gormlin.palace.similarity.stats.v1, and the palace_similarity agent
-// tool's neighbors/stats actions, per contracts/catalog/palace-similarity.v1.md
-// "Wire shape". PalaceSimilarityService is query-only: there is no command
+// tool's neighbors/stats actions.
+// PalaceSimilarityService is query-only: there is no command
 // schema, because the projection writes nothing. No View, ViewSet or
 // Generation crosses this port (internal/palace never leaves internal/palace);
 // every reply is a copied, bounded, typed summary.
 // Scores are labeled similarity, never confidence or
 // relevance.
 
-// PalaceSimilarityService is implemented by the similarity leaf's W-native
+// PalaceSimilarityService is implemented by the similarity leaf's Gormlin-native
 // service (internal/palace/similarity_service.go) and is the one port both
 // the bridge query and the palace_similarity agent tool call.
 type PalaceSimilarityService interface {
@@ -23,7 +23,7 @@ type PalaceSimilarityService interface {
 
 // PalaceSimilarityFreshness is "current" (rebuild to the current Generation
 // first, or refuse) or "stamped" (answer from the built Generation and name
-// it) — palace-projection-seam.v1.md's Freshness, spelled on the wire.
+// it) — the projection's freshness, spelled on the wire.
 type PalaceSimilarityFreshness string
 
 const (
@@ -51,7 +51,7 @@ type PalaceSimilarityStatsRequest struct {
 }
 
 // PalaceSimilarityGeneration is the copied, Palace-internal-free provenance
-// stamp every reply carries (palace-projection-seam.v1.md, ruling 8).
+// stamp every reply carries.
 type PalaceSimilarityGeneration struct {
 	Sequence      uint64 `json:"sequence"`
 	Digest        string `json:"digest"`
@@ -78,7 +78,7 @@ type PalaceSimilarityPolicy struct {
 
 // PalaceSimilarityOtherCohort is one non-matching cohort's population count,
 // part of the cohort-coverage fields read from the index-coverage projection
-// rather than counted a second time (palace-similarity.v1.md, "Wire shape").
+// rather than counted a second time.
 type PalaceSimilarityOtherCohort struct {
 	Model       string `json:"model"`
 	InputScheme string `json:"input_scheme"`

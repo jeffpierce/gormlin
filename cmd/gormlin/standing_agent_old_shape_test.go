@@ -12,7 +12,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Witnessed 2026-10-27 17:42 on a copy of the project lead's r99 profile: agents entry #5,
+// Witnessed 2026-10-27 17:42 on a copy of a real profile: agents entry #5,
 // an agent_def in the pre-2026-10-27 shape, was refused on every read
 // ("persona is not an agent_def field"), so Main had no model choice. Boot
 // converts it once and nothing in it is lost.

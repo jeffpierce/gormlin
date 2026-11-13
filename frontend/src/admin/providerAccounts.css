@@ -127,7 +127,7 @@
   .providerAccounts__account > details > summary::before { transition: none; }
 }
 
-/* Secondary account controls and disclosures use the C2 compact visual size.
+/* Secondary account controls and disclosures use the compact visual size.
    Their transparent hit layer still reaches 44px; Add account and other
    primary actions keep their full visual target. */
 [data-density='compact'] .providerAccounts__header .providerAccounts__refresh,

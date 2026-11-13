@@ -1,8 +1,8 @@
-// W-native; no quarry provenance.
+// Gormlin-native; nothing ported.
 //
 // access.go builds the access request for a decoded palace_bootstrap call and
 // asks the face gate before any role database is read
-// (docs/contracts/palace-face-access.md section 4). Class table: bootstrap is
+// Class table: bootstrap is
 // a read on all six RESOLVED role databases.
 //
 // The request only carries a profile name and a partial scope, so the roles

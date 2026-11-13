@@ -1,17 +1,15 @@
 package palace
 
-// Provenance: ported from gormlin-app internal/palace/fusion_rrf.go at
-// commit db473fe6225d9a91db429be4e9971df576db17d7 (2026-09-21).
-// contracts/catalog/palace-recall.v1.md, stage 5 (rank fusion): "Reciprocal-
-// rank fusion with offset 60; a negative offset is normalized to that
-// default. Each present arm contributes exactly 1/(k+rank) and a missing arm
-// contributes zero. Within an arm the first occurrence of an ID wins. ...
-// Raw BM25F scores, cosines, matched fields, anchor kinds and cohort
-// identity are retained as per-arm evidence and never participate in
-// ordering."
+// Provenance: ported from the earlier implementation (2026-09-21).
+// Recall stage 5 (rank fusion): reciprocal-rank fusion with offset 60; a
+// negative offset is normalized to that default. Each present arm contributes
+// exactly 1/(k+rank) and a missing arm contributes zero. Within an arm the
+// first occurrence of an ID wins. Raw BM25F scores, cosines, matched fields,
+// anchor kinds and cohort identity are retained as per-arm evidence and never
+// participate in ordering.
 //
 // Adaptation at the type seam: candidate identity is the memory ID, not a
-// *Memory pointer (contracts/catalog/palace-port-manifest.v1.md); RRF k=60
+// *Memory pointer; RRF k=60
 // is unchanged. FusedCandidate and FusionTrace drop every Memory field;
 // DenseVectorSpace becomes VectorCohort, matching recall_dense.go. Dropped:
 // RankedAnchorCandidate (a bare alias of AnchorCandidate) and
