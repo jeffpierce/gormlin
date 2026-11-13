@@ -4,6 +4,7 @@
 #include "shim_views_private.h"
 #if defined(__APPLE__)
 #include "shim_presentation_mac.h"
+#include "shim_mac_inwindow_probe.h"
 #endif
 #include "include/capi/views/cef_fill_layout_capi.h"
 
@@ -37,6 +38,9 @@ static cef_rect_t CEF_CALLBACK initial_bounds(cef_window_delegate_t* self,
 static cef_runtime_style_t CEF_CALLBACK window_runtime_style(
     cef_window_delegate_t* self) {
   (void)self;
+#if defined(__APPLE__)
+  if (shim_mac_inwindow_probe_enabled()) return CEF_RUNTIME_STYLE_CHROME;
+#endif
   return CEF_RUNTIME_STYLE_ALLOY;
 }
 
@@ -55,16 +59,8 @@ static int CEF_CALLBACK frameless(cef_window_delegate_t* self,
   return 1;
 #endif
 }
-static int CEF_CALLBACK can_resize(cef_window_delegate_t* self,
-                                    cef_window_t* window) {
-  (void)self; (void)window;
-  return 1;
-}
-static int CEF_CALLBACK can_maximize(cef_window_delegate_t* self, cef_window_t* window) {
-  (void)self; (void)window;
-  return 1;
-}
-static int CEF_CALLBACK can_minimize(cef_window_delegate_t* self, cef_window_t* window) {
+static int CEF_CALLBACK window_op_allowed(cef_window_delegate_t* self,
+                                          cef_window_t* window) {
   (void)self; (void)window;
   return 1;
 }
@@ -242,9 +238,9 @@ int shim_create_shell_window(int x, int y, int width, int height,
 #if defined(__APPLE__)
   shim_mac_views_install_window_callbacks(delegate);
 #endif
-  delegate->can_resize = can_resize;
-  delegate->can_maximize = can_maximize;
-  delegate->can_minimize = can_minimize;
+  delegate->can_resize = window_op_allowed;
+  delegate->can_maximize = window_op_allowed;
+  delegate->can_minimize = window_op_allowed;
   delegate->can_close = can_close;
   delegate->on_window_activation_changed = shim_views_window_activation_changed;
   delegate->on_window_bounds_changed = window_bounds_changed;
@@ -273,12 +269,18 @@ int shim_create_shell_window(int x, int y, int width, int height,
     return shim_creation_fail("shell_taskbar_watch_failed");
   }
 #endif
+#if defined(__APPLE__)
+  if (shim_mac_inwindow_probe_enabled()) shim_mac_inwindow_probe_attach(g_window);
+#endif
   handle = create_view(SHIM_CONTEXT_SHELL, 0, 0, width, height, url, url_len);
   if (handle == 0) {
     g_window->close(g_window);
     const char* cause = shim_creation_error();
     return shim_creation_fail(cause);
   }
+#if defined(__APPLE__)
+  shim_mac_inwindow_probe_raise(g_window);
+#endif
   g_shell_handle = handle;
   size.width = width;
   size.height = height;

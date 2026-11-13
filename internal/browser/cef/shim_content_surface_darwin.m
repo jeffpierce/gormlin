@@ -5,6 +5,7 @@
 #import <dispatch/dispatch.h>
 #include <math.h>
 #include "shim_presentation_mac.h"
+#include "shim_mac_inwindow_probe.h"
 
 /* Presentation of a page window: stage rect -> child NSWindow frame, holes ->
  * content-view layer mask, selection -> ordered in or out. The window is
@@ -41,7 +42,11 @@ int shim_mac_content_refresh(shim_mac_content_t* r) {
   int synced = shim_mac_page_window_sync(r);
   r->presentation_ok = synced && strcmp(r->failure, "none") == 0;
   /* Display needs a measured stage and a good frame; hiding never does. */
-  shim_mac_page_window_order(r, r->visible && r->presentation_ok);
+  int want = r->visible && r->presentation_ok;
+  /* Spike: the in-window probe page takes the stage instead of this window. */
+  if (shim_mac_inwindow_probe_take(r->handle, r->x, r->y, r->width, r->height, want))
+    want = 0;
+  shim_mac_page_window_order(r, want);
   if (!r->visible || !r->presentation_ok) shim_mac_cursor_remove(r);
   if (r->presentation_ok && !shim_mac_cursor_present(r)) {
     goCefMacContentNote(SHIM_MAC_NOTE_CURSOR_REFRESH, r->handle, r->browser_id,
