@@ -25,6 +25,7 @@ type windowStartup struct {
 	d                windowDeps
 	startup          *providerhost.StartupSession
 	providers        *providerhost.Resources
+	bootstrapOptions providerhost.BootstrapOptions // captured when providers opened; every bootstrap attempt uses it
 	jobs             *jobcontrol.Authority
 	jobFiles         *joblifecycle.Service
 	registry         *tools.Registry

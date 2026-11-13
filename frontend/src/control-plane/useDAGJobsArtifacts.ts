@@ -14,6 +14,9 @@ interface Observation {
   readonly commands: readonly ArtifactCommandRecord[];
 }
 const empty = (scope: string): Observation => ({ scope, loading: false, error: '', commands: [] });
+/** Commands with the same target: a newer command for it replaces the earlier settled one. */
+const commandTarget = (record: ArtifactCommandRecord): string => record.kind === 'capture' ? 'capture'
+  : `open:${record.command.artifact_id}:${record.command.action}`;
 
 export function useDAGJobsArtifacts(client: HostClient, options: {
   readonly runId: string; readonly enabled: boolean; readonly active: boolean;
@@ -71,8 +74,12 @@ export function useDAGJobsArtifacts(client: HostClient, options: {
 
   const snapshot = observation.snapshot;
   const presentation = useMemo(() => snapshot ? projectRunArtifacts(snapshot) : undefined, [snapshot]);
-  const saveCommand = (record: ArtifactCommandRecord) => patch(scope, (previous) => ({ ...previous,
-    commands: [...previous.commands.filter((item) => item.command.command_id !== record.command.command_id), record] }));
+  // Only pending and failed commands are kept, one settled record per target; a success keeps nothing for its target.
+  const saveCommand = (record: ArtifactCommandRecord) => patch(scope, (previous) => {
+    const others = previous.commands.filter((item) => item.command.command_id !== record.command.command_id
+      && !(!item.pending && commandTarget(item) === commandTarget(record)));
+    return { ...previous, commands: record.receipt !== undefined ? others : [...others, record] };
+  });
   const execute = async (record: ArtifactCommandRecord) => {
     if (!mounted.current || !qualified || live.current.scope !== scope || !live.current.active || commandFlights.current.has(record.command.command_id)) return;
     const epoch = live.current.epoch;

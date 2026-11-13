@@ -148,7 +148,7 @@ func (stubBackupService) BackupDatabases(context.Context) ([]string, error) { re
 // match. With no Store and no configuration authority the pin is model-only, which is
 // exactly the state a host that has never embedded is in.
 func TestCohortReaderRefusesAnIncompletePin(t *testing.T) {
-	_, err := similarityCohortReader(nil, nil, "nomic-embed-text")(context.Background())
+	_, err := similarityCohortReader(nil, nil, "nomic-embed-text", nil)(context.Background())
 	if err == nil {
 		t.Fatal("an incomplete pin was accepted; a scan under it would report every source as having no neighbors")
 	}
@@ -169,7 +169,7 @@ func TestCohortReaderRefusesAnIncompletePin(t *testing.T) {
 		t.Error("the refusal does not name the pinned-cohort source")
 	}
 	// A blank configured model is the same refusal, not a blank cohort passed on.
-	if _, err := similarityCohortReader(nil, nil, "")(context.Background()); err == nil {
+	if _, err := similarityCohortReader(nil, nil, "", nil)(context.Background()); err == nil {
 		t.Fatal("a blank configured model was accepted as a cohort")
 	}
 }
@@ -179,7 +179,7 @@ func TestCohortReaderRefusesAnIncompletePin(t *testing.T) {
 // DefaultSimilarityPolicy rather than literals so this test cannot become a second
 // declaration of them.
 func TestPolicyReaderReportsTheContractDefaultsAtAKnownRevision(t *testing.T) {
-	policy, revision, err := similarityPolicyReader(nil, 41)(context.Background())
+	policy, revision, err := similarityPolicyReader(nil, 41, nil)(context.Background())
 	if err != nil {
 		t.Fatalf("the policy read failed: %v", err)
 	}

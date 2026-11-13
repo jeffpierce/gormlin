@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -24,7 +25,8 @@ type fileWatchPending struct {
 // fileStaleRetries bounds how often one file occurrence is rebuilt against
 // a newer revision when an Admin, AI or CLI settings commit lands between the
 // watcher's read and its apply. Each retry re-reads the file and the current
-// settings, so a later attempt applies exactly what is on disk then.
+// settings, so a later attempt applies exactly what is on disk then. After the
+// last retry the occurrence waits for the file to be written again.
 const fileStaleRetries = 5
 
 func startConfigFileWatch(ctx context.Context, authority *config.Authority, path string, log *slog.Logger) func() {
@@ -35,6 +37,9 @@ func startConfigFileWatch(ctx context.Context, authority *config.Authority, path
 		lastIssueDigest, lastFailureDigest := "", ""
 		lastSeenDigest, lastPublishedDigest := "", ""
 		staleDigest, staleAttempts := "", 0
+		// The occurrence that gave up after the stale retries, and the file's
+		// write time then: a later write retries it even with the same bytes.
+		gaveUpDigest, gaveUpModTime := "", time.Time{}
 		var pending *fileWatchPending
 		publish := func(status configFileStatus) {
 			status.Path, status.ObservedAt = path, time.Now().UTC()
@@ -83,6 +88,8 @@ func startConfigFileWatch(ctx context.Context, authority *config.Authority, path
 					return true
 				}
 				lastSeenDigest, lastFailureDigest = digest, digest
+				staleDigest, staleAttempts = "", 0
+				gaveUpDigest, gaveUpModTime = digest, configFileModTime(path)
 				log.Warn("configuration file edit gave up after repeated settings races", "effect", "file_edit_not_applied", "module", "config", "receipt", true,
 					"file_digest", digest, "command_id", commandID, "cause", "config_stale_retries_exhausted", "attempts", fileStaleRetries,
 					"observed_revision", observed)
@@ -180,15 +187,25 @@ func startConfigFileWatch(ctx context.Context, authority *config.Authority, path
 			}
 			if !config.BootstrapFileInputNeedsApply(current.Config, &input) {
 				lastSeenDigest = input.Digest
-				lastFailureDigest = ""
+				lastFailureDigest, gaveUpDigest = "", ""
 				if lastPublishedDigest != input.Digest {
 					publish(currentFileStatus(input.Digest, report))
 				}
 				return
 			}
 			if lastSeenDigest == input.Digest {
-				return
+				if gaveUpDigest != input.Digest {
+					return
+				}
+				written := configFileModTime(path)
+				if written.IsZero() || !written.After(gaveUpModTime) {
+					return
+				}
+				log.Info("configuration file written again after giving up; applying it again", "module", "config",
+					"file_digest", input.Digest, "cause", "file_written_again")
+				lastFailureDigest = ""
 			}
+			gaveUpDigest = ""
 			lastSeenDigest = input.Digest
 			command := seam.ConfigApplyCommand{CommandID: seam.OpaqueID("file-" + strings.TrimPrefix(input.Digest, "sha256:") + "-" + string(seam.NewOpaqueID())),
 				ExpectedRevision: current.Revision, Source: "file", FileInput: &input}
@@ -208,6 +225,16 @@ func startConfigFileWatch(ctx context.Context, authority *config.Authority, path
 		}
 	}()
 	return func() { cancel(); <-done }
+}
+
+// configFileModTime is the file's last write time, or the zero time when it
+// cannot be read.
+func configFileModTime(path string) time.Time {
+	info, err := os.Stat(path)
+	if err != nil {
+		return time.Time{}
+	}
+	return info.ModTime()
 }
 
 // currentFileStatus describes a file that needs no apply: absent, or equal

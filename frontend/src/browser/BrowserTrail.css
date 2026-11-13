@@ -57,5 +57,5 @@
  * "Hide history" brings the page back. */
 @container browser-surface (max-width: 659px) {
   .browser-trail__resize { display: none; }
-  .browser-surface:has(.browser-trail:not(.browser-trail--collapsed)) :is(.browser-chrome__main, .browser-surface__owner, .browser-surface__request-status, .browser-surface__status, .browser-surface__evidence, .browser-surface__host, .browser-answer-page) { visibility: hidden; overflow: hidden; }
+  .browser-surface:has(.browser-trail:not(.browser-trail--collapsed)) :is(.browser-chrome__main, .browser-surface__offer, .browser-surface__owner, .browser-surface__status, .browser-js-dialog, .browser-surface__host, .browser-answer-page) { visibility: hidden; overflow: hidden; }
 }

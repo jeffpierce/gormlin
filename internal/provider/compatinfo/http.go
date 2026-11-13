@@ -24,6 +24,8 @@ const (
 	CausePaymentRequired    = "payment_required"
 	CauseRateLimited        = "rate_limited"
 	CauseCredentialMissing  = "credential_unavailable"
+	CauseCancelled          = "request_cancelled"
+	CauseTimeout            = "request_timeout"
 )
 
 func typed(cause string, status int) *onboardingkey.Error {
@@ -56,9 +58,9 @@ func Cause(err error) string {
 	case errors.As(err, &t):
 		return t.Cause
 	case errors.Is(err, context.Canceled):
-		return "request_cancelled"
+		return CauseCancelled
 	case errors.Is(err, context.DeadlineExceeded):
-		return "request_timeout"
+		return CauseTimeout
 	}
 	return CauseUnavailable
 }

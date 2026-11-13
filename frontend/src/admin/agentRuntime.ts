@@ -41,16 +41,19 @@ export function readAgentRuntime(content: string): AgentRuntimeDraft {
   return { ...BLANK_RUNTIME, ...found };
 }
 
-/** One cause string when a draft value would not decode, else null. */
+/** One cause string when the host would refuse a draft value, else null: the agent_def decode
+ * (standingagent DecodeAgentDef: integers up to 2^53-1, a database of at most 256 UTF-8 bytes) or
+ * the turn's request settings (seam CaptureAcceptedModelRequestSettingsPool: positive token counts,
+ * temperature from 0 to 2). */
 export function runtimeProblem(draft: AgentRuntimeDraft): string | null {
-  const whole = (label: string, value: string, max: number): string | null =>
-    value.trim() === '' || (/^[0-9]+$/.test(value.trim()) && Number(value) >= 1 && Number(value) <= max) ? null : `${label} must be empty (inherit) or a whole number from 1 to ${max}.`;
+  const whole = (label: string, value: string): string | null =>
+    value.trim() === '' || (/^[0-9]+$/.test(value.trim()) && Number.isSafeInteger(Number(value)) && Number(value) >= 1) ? null : `${label} must be empty (inherit) or a whole number of 1 or more.`;
   const text = (label: string, value: string): string | null => /[\u0000-\u001f]/.test(value.replace(/\n/g, '')) ? `${label} must not contain control characters.` : null;
   const temperature = draft.temperature.trim();
-  return whole('Max tokens', draft.maxTokens, 1000000) ?? whole('Context window', draft.contextWindow, 1000000000)
+  return whole('Max tokens', draft.maxTokens) ?? whole('Context window', draft.contextWindow)
     ?? (temperature !== '' && (!Number.isFinite(Number(temperature)) || Number(temperature) < 0 || Number(temperature) > 2) ? 'Temperature must be empty (inherit) or a number from 0 to 2.' : null)
     ?? text('Model', draft.model) ?? text('Effort', draft.effort) ?? text('Database', draft.database)
-    ?? (draft.database.length > 256 ? 'Database must be at most 256 bytes.' : null);
+    ?? (new TextEncoder().encode(draft.database.trim()).length > 256 ? 'Database must be at most 256 bytes (UTF-8).' : null);
 }
 
 /** The agent_def lines for the non-empty runtime values, in decode order. */

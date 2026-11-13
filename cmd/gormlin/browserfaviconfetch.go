@@ -33,11 +33,24 @@ const (
 )
 
 // faviconResult is one cached fetch outcome. cause is "" for an icon and the
-// typed refusal otherwise; a refusal is cached so a page that keeps reporting
-// the same bad icon is not refetched.
+// typed refusal otherwise; a refusal that retrying cannot change is cached so a
+// page that keeps reporting the same bad icon is not refetched.
 type faviconResult struct {
 	dataURL string
 	cause   string
+}
+
+// faviconRetryable reports a refusal the network or server may lift (no
+// connection yet, a captive portal, a 5xx or rate limit, a cut-off body). It
+// is never cached, and the next report of that icon fetches again.
+func faviconRetryable(cause string) bool {
+	return cause == "fetch_failed" || cause == "http_unavailable" || cause == "read_failed"
+}
+
+// faviconStatusRetryable is a response status a later request may not get.
+func faviconStatusRetryable(status int) bool {
+	return status == http.StatusRequestTimeout || status == http.StatusTooEarly ||
+		status == http.StatusTooManyRequests || status >= http.StatusInternalServerError
 }
 
 // faviconCache holds fetch outcomes for the session, in memory, keyed by the
@@ -105,6 +118,9 @@ func fetchFaviconImage(ctx context.Context, guard *egress.Guard, raw string) (da
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
+		if faviconStatusRetryable(resp.StatusCode) {
+			return "", "http_unavailable", fmt.Errorf("status %d", resp.StatusCode)
+		}
 		return "", "http_status", fmt.Errorf("status %d", resp.StatusCode)
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxFaviconBytes+1))
@@ -151,10 +167,14 @@ func (b *browserWiring) loadFavicon(handle cef.Handle, source string, apply func
 	dataURL, cause, err := fetchFaviconImage(context.Background(), b.egress, source)
 	if cause != "" {
 		b.log.Info("browser favicon refused", "module", string(seam.ModuleBrowser), "tab_handle", handle, "icon_host", faviconHost(source),
-			"cause", cause, "detail", err.Error(), "duration_ms", time.Since(started).Milliseconds())
+			"cause", cause, "detail", err.Error(), "retry_on_next_report", faviconRetryable(cause), "duration_ms", time.Since(started).Milliseconds())
 	} else {
 		b.log.Debug("browser favicon fetched", "module", string(seam.ModuleBrowser), "tab_handle", handle, "icon_host", faviconHost(source),
 			"bytes", len(dataURL), "duration_ms", time.Since(started).Milliseconds())
+	}
+	if faviconRetryable(cause) {
+		b.forgetFaviconSource(handle, source)
+		return
 	}
 	b.favicons.put(source, faviconResult{dataURL: dataURL, cause: cause}, b.log)
 	if cause == "" {

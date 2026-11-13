@@ -44,14 +44,15 @@ func (b *browserWiring) routeContextMenuEvent(ev cef.Event) {
 			"decision", "rejected", "cause", "unsupported_context_action")
 		return
 	}
-	if ev.ContextKind == 2 {
+	if ev.ContextKind == cef.ContextKindShell {
 		b.log.Info("cef.context_menu.clipboard_dispatch", "module", string(seam.ModuleBrowser),
 			"receipt", true, "operation_id", requestID, "handle", ev.Handle,
 			"context_kind", ev.ContextKind, "action", action,
 			"decision", "rejected", "cause", "shell_event_routed_elsewhere")
 		return
 	}
-	if ev.ContextKind != 1 || b.adapter == nil {
+	// Content and secure tabs both offer the copy items (shim_context_menu_filter.c).
+	if !cef.ContextKindIsPage(ev.ContextKind) || b.adapter == nil {
 		b.postClipboardOutcome(requestID, ev.Handle, action, "failed",
 			"renderer_effect_unavailable")
 		b.log.Warn("cef.context_menu.clipboard_dispatch", "effect", "clipboard_action_not_performed", "module", string(seam.ModuleBrowser),
@@ -112,7 +113,7 @@ func (w *windowStartup) routeShellContextMenu(host *cef.Host, handle cef.Handle,
 		return
 	}
 	requestID := string(seam.NewOpaqueID())
-	if ev.ContextKind != 2 {
+	if ev.ContextKind != cef.ContextKindShell {
 		w.log.Warn("shell.context_menu.route", "effect", "context_menu_action_ignored", "module", string(seam.ModuleShell),
 			"receipt", true, "operation_id", requestID, "handle", handle,
 			"context_kind", ev.ContextKind, "decision", "rejected", "cause", "unexpected_shell_context")

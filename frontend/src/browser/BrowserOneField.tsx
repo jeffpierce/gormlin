@@ -33,14 +33,35 @@ export function searchURL(value: string, prefix: string | null): string | null {
 	return prefix ? `${prefix}${encodeURIComponent(value.trim())}` : null;
 }
 
-/** The schemes an address can name directly; anything else typed is a host or a search. */
-export const ADDRESS_SCHEME = /^(?:https?|file|data|about|gormlin|chrome|chrome-extension):/i;
+/** Schemes an address names without "//"; any scheme written with "//" is an address too, except javascript:. */
+const ADDRESS_SCHEME = /^(?:https?|file|data|about|gormlin|chrome|chrome-extension|view-source|mailto|tel):/i;
+const SLASHED_SCHEME = /^[a-z][a-z0-9+.-]*:\/\//i;
+const ANY_SCHEME = /^[a-z][a-z0-9+.-]*:/i;
+/** localhost and IP literals, with an optional port: local servers, opened over http as other browsers do. */
+const LOCAL_HOST = /^(?:localhost|\d{1,3}(?:\.\d{1,3}){3}|\[[0-9a-f:.]+\])(?::\d{1,5})?(?:[/?#]|$)/i;
+const HOST_PORT = /^[a-z0-9-]+(?:\.[a-z0-9-]+)*:\d{1,5}(?:[/?#]|$)/i;
+
+/**
+ * The URL a typed value names, or null when it is a search: an explicit URL as
+ * typed (spaces included, as in a data: URL), localhost or an IP literal over
+ * http, and a dotted host or host:port over https. Any other text with spaces,
+ * an unknown scheme without "//", or a user name before the host (a@b.com) is
+ * a search.
+ */
+export function addressURL(value: string): string | null {
+  const typed = value.trim();
+  if (typed === '' || /^javascript:/i.test(typed)) return null;
+  if (ADDRESS_SCHEME.test(typed) || SLASHED_SCHEME.test(typed)) return typed;
+  if (/\s/.test(typed)) return null;
+  if (LOCAL_HOST.test(typed)) return `http://${typed}`;
+  if (HOST_PORT.test(typed)) return `https://${typed}`;
+  if (ANY_SCHEME.test(typed)) return null;
+  const host = typed.split(/[/?#]/, 1)[0] ?? '';
+  return host.includes('.') && !host.includes('@') ? `https://${typed}` : null;
+}
 
 export function navigateURL(value: string, prefix: string | null): string | null {
-  const trimmed = value.trim();
-  if (ADDRESS_SCHEME.test(trimmed)) return trimmed;
-  if (trimmed.includes('.') && !/\s/.test(trimmed)) return `https://${trimmed}`;
-	return searchURL(trimmed, prefix);
+  return addressURL(value) ?? searchURL(value.trim(), prefix);
 }
 
 function SuggestionIcon({ kind }: { readonly kind: BrowserSuggestionKind }): ReactElement {

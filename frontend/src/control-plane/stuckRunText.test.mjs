@@ -1,18 +1,19 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readFile } from 'node:fs/promises';
-import ts from 'typescript';
+import { fileURLToPath } from 'node:url';
+import { build } from 'vite';
 
-const source = await readFile(new URL('./stuckRunText.ts', import.meta.url), 'utf8');
-const code = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 } }).outputText;
-const { stuckRunText } = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`);
-const task = (key, state, depends_on = []) => ({ state, spec: { key, depends_on } });
+const built = await build({ configFile: false, logLevel: 'silent', build: { write: false, minify: false,
+  lib: { entry: fileURLToPath(new URL('./stuckRunText.ts', import.meta.url)), formats: ['es'], fileName: 'stuckruntext' } } });
+const chunk = (Array.isArray(built) ? built : [built]).flatMap((output) => output.output).find((item) => item.type === 'chunk' && item.isEntry);
+const { stuckRunText } = await import(`data:text/javascript;base64,${Buffer.from(chunk.code).toString('base64')}`);
+const task = (key, state, depends_on = [], title = '') => ({ state, spec: { key, title, depends_on } });
 
-test('a refused admission names the task waiting to start', () => {
-  assert.equal(stuckRunText([{ ...task('extract_1', 'held'), reason: 'admission_refused' }]), 'extract_1 is waiting to start (admission_refused).');
+test('a refused admission names the task waiting to start and says why in words', { timeout: 30000 }, () => {
+  assert.equal(stuckRunText([{ ...task('extract_1', 'held', [], 'Extract projects'), reason: 'admission_refused' }]), 'Extract projects is waiting to start. Admission refused.');
 });
 
-test('a stuck run names the failed and cancelled tasks and what waits on them', () => {
-  const tasks = [task('plan', 'completed'), task('extract_1', 'failed', ['plan']), task('extract_2', 'cancelled', ['plan']), task('curate_projects', 'pending', ['extract_1', 'extract_2'])];
-  assert.equal(stuckRunText(tasks), 'extract_1 failed and extract_2 was cancelled; curate_projects waits on them.');
+test('a stuck run names the failed and cancelled tasks and what waits on them', { timeout: 30000 }, () => {
+  const tasks = [task('plan', 'completed'), task('extract_1', 'failed', ['plan'], 'Extract projects'), task('extract_2', 'cancelled', ['plan']), task('curate_projects', 'pending', ['extract_1', 'extract_2'], 'Curate projects')];
+  assert.equal(stuckRunText(tasks), 'Extract projects failed and extract_2 was cancelled; Curate projects waits on them.');
 });

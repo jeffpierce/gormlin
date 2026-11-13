@@ -17,6 +17,9 @@ func (w *windowStartup) registerDiagnostics() error {
 	if err := w.d.diagnostics.RegisterComponents(w.readDiagnosticComponents); err != nil {
 		return err
 	}
+	if err := w.d.diagnostics.RegisterToolFaces(w.readDiagnosticToolFaces); err != nil {
+		return err
+	}
 	return w.d.diagnostics.RegisterHostTasks(w.readDiagnosticHostTasks)
 }
 

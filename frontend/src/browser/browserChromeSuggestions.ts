@@ -1,7 +1,7 @@
 import { navigateURL, type BrowserIntent, type BrowserOneFieldSuggestion } from './BrowserOneField';
-import type { BrowserControlAction } from './browserSchemas';
 import type { BrowserViewState } from './browserControl';
 import type { BrowserAskTarget } from './useBrowserAnswer';
+import { chordText } from './browserChord';
 
 export interface SuggestionInput {
   readonly typed: string; readonly mode: BrowserIntent; readonly state: BrowserViewState;
@@ -23,7 +23,10 @@ export function buildSuggestions(input: SuggestionInput): readonly BrowserOneFie
       const targets = forcedAsk ? matchingTargets : [...(defaultAskTarget ? [defaultAskTarget] : []), ...askTargets.filter((target) => target.conversationId !== defaultAskTarget?.conversationId)];
       if (observedURL && (!forcedAsk || targets.length === 1)) rows.push(...targets.slice(0, 3).map((target) => ({ id: `ask:${target.conversationId}`, label: `Ask ${target.label} about this page`, detail: observedURL,
         group: 'ASK' as const, kind: 'ask' as const, value: target.conversationId })));
-      else if (forcedAsk || mode === 'ask') rows.push({ id: 'ask:unavailable', label: 'Choose an exact agent target', detail: !observedURL ? 'No observed page is available to ask about.' : targets.length > 1 ? 'More than one provided target matches this address.' : 'No provided target matches this address.',
+      else if (forcedAsk || mode === 'ask') rows.push({ id: 'ask:unavailable',
+        ...(!observedURL ? { label: 'Nothing to ask about yet', detail: 'Open a page first.' }
+          : targets.length > 1 ? { label: 'More than one agent matches', detail: 'Type more of the name after @.' }
+            : { label: 'No agent matches that name', detail: 'Type @ and an agent or conversation name.' }),
         group: 'ASK', kind: 'unavailable', disabled: true });
     }
     if (forcedAsk) return rows;
@@ -45,10 +48,12 @@ export function buildSuggestions(input: SuggestionInput): readonly BrowserOneFie
       rows.push({ id: `search:${needle}`, label: `Search ${engine} for “${needle}”`, detail: 'Web search', group: 'SEARCH', kind: 'search', value: needle });
     }
     if (forcedSearch) return rows;
-    const commands: [string, string, BrowserControlAction][] = nativeLoading ? [['Stop loading', 'stop loading', 'stop']] : [['Reload page', 'reload page', 'reload']];
-    commands.push(['Go home', 'go home', 'home'], ['Open new tab', 'open new tab', 'new_tab'], ['New secure tab', 'new secure tab', 'new_secure_tab'], ['Reopen closed tab', 'reopen closed tab', 'reopen_closed_tab']);
-    if (state.active_tab_id) commands.push([state.tabs.find((tab) => tab.id === state.active_tab_id)?.pinned ? 'Unpin current tab' : 'Pin current tab', 'pin current tab', 'set_tab_pinned']);
-    rows.push(...commands.filter(([label, value]) => forcedCommand ? explicitCommand === '' || `${label} ${value}`.toLowerCase().includes(explicitCommand.toLowerCase()) : `${label} ${value}`.toLowerCase().includes(typed.toLowerCase())).map(([label, value, action]) => ({ id: `command:${value}`, label, detail: `browser:${action}${action === 'reopen_closed_tab' ? ' · Ctrl+Shift+T' : ''}`,
+    // [label, typed command, second line]: the second line is the command's shortcut, or what it does when it has none.
+    const commands: [string, string, string][] = nativeLoading ? [['Stop loading', 'stop loading', 'Stops loading this page']] : [['Reload page', 'reload page', chordText('R')]];
+    commands.push(['Go home', 'go home', 'Opens your home page'], ['Open new tab', 'open new tab', chordText('T')], ['New secure tab', 'new secure tab', chordText('Shift+N')], ['Reopen closed tab', 'reopen closed tab', chordText('Shift+T')]);
+    const pinned = state.tabs.find((tab) => tab.id === state.active_tab_id)?.pinned === true;
+    if (state.active_tab_id) commands.push(pinned ? ['Unpin current tab', 'pin current tab', 'Gives this tab its close button back'] : ['Pin current tab', 'pin current tab', 'A pinned tab has no close button']);
+    rows.push(...commands.filter(([label, value]) => forcedCommand ? explicitCommand === '' || `${label} ${value}`.toLowerCase().includes(explicitCommand.toLowerCase()) : `${label} ${value}`.toLowerCase().includes(typed.toLowerCase())).map(([label, value, detail]) => ({ id: `command:${value}`, label, detail,
         group: 'COMMAND' as const, kind: 'command' as const, value })));
     return rows.slice(0, 12);
 }

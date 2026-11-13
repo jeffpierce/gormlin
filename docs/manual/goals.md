@@ -97,13 +97,13 @@ Add as many budgets as you like. Each is a **Measure**, a **Limit** and a unit:
 |---|---|
 | Elapsed time | seconds |
 | Observed tokens | tokens |
-| Spend | a three-letter currency such as USD, plus **Cost basis**: **Estimated API cost** or **Actual billed cost** (see the note below) |
+| Spend | a three-letter currency such as USD, plus **Cost basis**: **Estimated API cost** (see the note below) |
 
 **Remove this budget** drops one. With none, the card reads "No budget selected".
 
 The host checks budgets at each turn boundary, not continuously, so a goal can pass its limit by whatever one turn costs before it is noticed. A budget line on the card looks like "12.5 USD of 20 · complete · 7.5 USD headroom", where the word after the amount says how complete the measurement is, and a parenthetical gives the reason when it is not. A spend budget on local models notes that the figure is priced at a stated rate, because local models have no bill. If a budget cannot be measured the goal blocks instead of running unmetered.
 
-Choose **Estimated API cost** for a spend budget. Gormlin has no provider billing data to measure **Actual billed cost** against yet, so a budget on that basis cannot be measured and the goal blocks with "matching actual provider billing evidence is not composed."
+**Estimated API cost** is the only cost basis a new spend budget can use. Gormlin has no provider billing data to measure **Actual billed cost** against, so the host refuses that basis on a new budget. A goal saved earlier with it keeps it: the editor shows it as "Actual billed cost (not measurable; the goal blocks until you change it)", and at the next turn boundary the goal blocks with `budget_measurement_unavailable` while its budget line says "matching actual provider billing evidence is not composed". **Edit** the budget to **Estimated API cost**, then **Resume**.
 
 If the budget is why a goal stopped, **Edit** the limit before you **Resume**, or it will be out of budget again at the next boundary.
 

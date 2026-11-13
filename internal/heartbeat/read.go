@@ -3,6 +3,7 @@ package heartbeat
 import (
 	"context"
 	"errors"
+	"math"
 	"sort"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -94,6 +95,9 @@ func (s *Store) ReadOccurrence(_ context.Context, principal, id seam.OpaqueID) (
 	return copyOccurrence(o), nil
 }
 
+// ListOccurrences pages a schedule's occurrences newest first, so the first page
+// always holds the schedule's last occurrence however many this process has
+// recorded. NextCursor continues to older occurrences.
 func (s *Store) ListOccurrences(_ context.Context, principal, scheduleID seam.OpaqueID, cursor string, limit int) (out seam.HeartbeatOccurrencePage, err error) {
 	if err = s.valid(); err != nil {
 		return out, err
@@ -106,7 +110,7 @@ func (s *Store) ListOccurrences(_ context.Context, principal, scheduleID seam.Op
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	cursorSequence := int64(0)
+	before := int64(math.MaxInt64)
 	if cursor != "" {
 		c, ok := s.occurrences[cursor]
 		if !ok {
@@ -115,15 +119,15 @@ func (s *Store) ListOccurrences(_ context.Context, principal, scheduleID seam.Op
 		if c.PrincipalID != principal || c.ScheduleID != scheduleID {
 			return out, errors.New("heartbeat: occurrence cursor belongs to another schedule")
 		}
-		cursorSequence = c.DueSequence
+		before = c.DueSequence
 	}
 	var rows []*seam.HeartbeatOccurrence
 	for _, o := range s.occurrences {
-		if o.PrincipalID == principal && o.ScheduleID == scheduleID && o.DueSequence > cursorSequence {
+		if o.PrincipalID == principal && o.ScheduleID == scheduleID && o.DueSequence < before {
 			rows = append(rows, o)
 		}
 	}
-	sort.Slice(rows, func(i, j int) bool { return rows[i].DueSequence < rows[j].DueSequence })
+	sort.Slice(rows, func(i, j int) bool { return rows[i].DueSequence > rows[j].DueSequence })
 	if out.HasMore = len(rows) > limit; out.HasMore {
 		rows = rows[:limit]
 	}

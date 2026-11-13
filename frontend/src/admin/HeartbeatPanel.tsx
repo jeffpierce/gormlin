@@ -8,7 +8,7 @@ import { HeartbeatDelete } from './HeartbeatDelete';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 import { stateFor } from '../state-vocab';
 import { canReleaseOccurrence, executionLabel } from './heartbeatExecution';
-import { HeartbeatScheduleHeader, HeartbeatScheduleReadback } from './HeartbeatScheduleReadback';
+import { HeartbeatScheduleHeader } from './HeartbeatScheduleReadback';
 import { heartbeatSettingsFromSchedule } from './heartbeatScheduleSettings';
 import { HeartbeatTimingFields } from './HeartbeatTimingFields';
 import { timingFromForm, timingKindOf, timingLabel, type TimingKind } from './heartbeatTiming';
@@ -241,13 +241,12 @@ export function HeartbeatPanel({ client, agentID }: { readonly client: HostClien
     {schedules === null ? <p>{readError ? 'Refresh to try reading saved heartbeats again.' : 'Reading saved heartbeats…'}</p> : schedules.length === 0 ? <p>No heartbeats configured for this agent.</p> : schedules.map((s) => { const holdReason = activeHoldReason(s, history[s.schedule_id]?.occurrences); return <article key={s.schedule_id} className="heartbeat__schedule">
       <div className="heartbeat__heading"><StatusIndicator state={holdReason ? stateFor('holding') : s.enabled ? stateFor('healthy') : stateFor('unavailable')} showWord={false} /><strong>{!s.enabled ? (s.paused_by === 'pause_all' ? 'Paused by Pause all' : 'Paused') : 'Enabled'}</strong><span>{timingLabel(s)}</span></div>
       <p>{!s.enabled ? 'Saved due time' : 'Next due'}: {when(s.next_due_at)}</p>
-      <HeartbeatScheduleReadback schedule={s} />
       <p className="heartbeat__prompt">{s.prompt.blocks.map((b) => b.text ?? '').join('\n')}</p>
       {holdReason && <p className="heartbeat__error">Held: {holdReason.replace(/_/g, ' ')}</p>}
       <div className="heartbeat__actions">{s.enabled && <button type="button" disabled={busy} onClick={() => pause(s)}>Pause new occurrences</button>}<button type="button" disabled={busy} onClick={() => edit(s)}>Edit heartbeat</button><button type="button" disabled={busy} onClick={() => void readHistory(s)}>Read occurrence history</button><HeartbeatDelete client={client} schedule={s} disabled={busy} onDeleted={() => { setStatus('Heartbeat deleted. Work already queued or accepted for it is unchanged.'); void observe(); }} /></div>
       {history[s.schedule_id] && <div aria-label="Heartbeat occurrences">
         {history[s.schedule_id].occurrences.length === 0 ? <p>No occurrences recorded.</p> : history[s.schedule_id].occurrences.map((o) => <div key={o.occurrence_id}><p>#{o.due_sequence} · {when(o.due_at)} · {occurrenceLabel(o)}</p>{canReleaseOccurrence(o) && <><button type="button" disabled={busy} onClick={() => release(s, o)}>Release occurrence {o.due_sequence}</button><small className="heartbeat__help" title="Releases this exact occurrence so the next cadence may proceed.">Releases this run so the next one can proceed.</small></>}</div>)}
-        {history[s.schedule_id].hasMore && <p>Showing 20 recorded occurrences; more are retained by the host.</p>}
+        {history[s.schedule_id].hasMore && <p>Showing the 20 most recent occurrences; older ones are retained by the host.</p>}
       </div>}
     </article>; })}
     <form onSubmit={(e) => { e.preventDefault(); void create(); }}>

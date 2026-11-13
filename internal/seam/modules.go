@@ -59,6 +59,9 @@ const (
 	// the operator DM gateway. Both tagged records before they could be selected.
 	ModuleTeams   ModuleName = "teams"
 	ModuleDiscord ModuleName = "discord"
+	// ModuleAgents is standing agents: definitions, route initialization,
+	// presence assignment and lifecycle receipts.
+	ModuleAgents ModuleName = "agents"
 	// Capability owners whose records were already tagged with these names but
 	// could not be selected: an unregistered name is rejected by --debug and its
 	// Info records were reachable only through --debug=all. A selected module
@@ -145,6 +148,7 @@ var registry = []ModuleName{
 	ModuleSingleInstance,
 	ModuleTeams,
 	ModuleDiscord,
+	ModuleAgents,
 	ModulePalace,
 	ModulePalaceRecall,
 	ModulePalaceSimilarity,

@@ -3,6 +3,7 @@ import type { BrowserControlAction, BrowserControlOptions } from './browserSchem
 import type { BrowserViewState } from './browserControl';
 import { consumeBrowserKeyboardReceipt } from './browserKeyboardState';
 import { browserHasFocus, zoomChord } from './browserFocus';
+import { macKeyboard, primaryChord } from './browserChord';
 
 export interface BrowserShortcutHandlers {
   readonly openFind: () => void;
@@ -22,11 +23,13 @@ function typingTarget(target: EventTarget | null): boolean {
 }
 
 /**
- * Chrome-on-Windows shortcuts while the browser chrome (not the page) has
- * focus. The page-focused path lives in cmd/gormlin/browserkeyboard.go. The
- * listener is capture-phase so Ctrl+Tab beats the address field's own Tab
- * handling, and it acts only while focus is inside the browser surface, so the
- * chat composer never loses a key.
+ * Chrome's shortcuts while the browser chrome (not the page) has focus. The
+ * page-focused path lives in cmd/gormlin/browserkeyboard.go; like it, chords
+ * take Command on macOS and Control elsewhere (on macOS Control+Tab and
+ * Control+PageUp/PageDown still switch tabs, as in Chrome). The listener is capture-phase so Ctrl+Tab beats the
+ * address field's own Tab handling, and it acts only while focus is inside the
+ * browser surface, so the chat composer never loses a key. On macOS
+ * Option+Left/Right in a text field moves the caret by word, never the page.
  */
 export function useBrowserShortcuts({ state, navigationDisabled, onAction, openFind, openDownloads, openBookmarks, showHistory }: BrowserShortcutProps): void {
   const latest = useRef({ state, navigationDisabled, onAction, openFind, openDownloads, openBookmarks, showHistory });
@@ -35,8 +38,10 @@ export function useBrowserShortcuts({ state, navigationDisabled, onAction, openF
     const onKeyDown = (event: KeyboardEvent): void => {
       if (!browserHasFocus()) return;
       const { state: s, navigationDisabled: disabled, onAction: act } = latest.current;
-      const primary = event.ctrlKey || event.metaKey;
       const key = event.key.toLowerCase();
+      const commandKey = event.ctrlKey || event.metaKey;
+      const tabSwitch = key === 'tab' || key === 'pagedown' || key === 'pageup';
+      const primary = primaryChord(event) || (macKeyboard && tabSwitch && event.ctrlKey && !event.metaKey);
       const take = (): void => { event.preventDefault(); event.stopPropagation(); };
       // Zoom with focus in the chrome is the page's zoom. The host refuses it, with a typed cause, when it cannot apply.
       const zoom = zoomChord(event);
@@ -44,18 +49,19 @@ export function useBrowserShortcuts({ state, navigationDisabled, onAction, openF
       const tabIds = s.tabs.map((tab) => tab.id);
       const at = tabIds.indexOf(s.active_tab_id);
       const select = (index: number): void => { if (!disabled && tabIds[index] !== undefined && tabIds[index] !== s.active_tab_id) act('switch_tab', undefined, { tab_id: tabIds[index] }); };
-      if (!primary && event.altKey && !event.shiftKey && (key === 'arrowleft' || key === 'arrowright')) {
+      if (!commandKey && event.altKey && !event.shiftKey && (key === 'arrowleft' || key === 'arrowright')) {
+        if (macKeyboard && typingTarget(event.target)) return;
         take(); if (!disabled) act(key === 'arrowleft' ? 'back' : 'forward'); return;
       }
-      if (!primary && !event.altKey && key === 'f5') { take(); if (!disabled) act(event.shiftKey ? 'reload_hard' : 'reload'); return; }
-      if (!primary && !event.altKey && !event.shiftKey && key === 'escape') {
+      if (!commandKey && !event.altKey && key === 'f5') { take(); if (!disabled) act(event.shiftKey ? 'reload_hard' : 'reload'); return; }
+      if (!commandKey && !event.altKey && !event.shiftKey && key === 'escape') {
         // Esc in a field belongs to that field; elsewhere it stops a load.
         if (s.loading && !typingTarget(event.target) && !(event.target instanceof Element && event.target.closest('[data-browser-overlay]')) && !disabled) { take(); act('stop'); }
         return;
       }
       if (!primary || event.altKey) return;
       if (key === 'f5') { take(); if (!disabled) act('reload_hard'); return; }
-      if (key === 'tab' || key === 'pagedown' || key === 'pageup') {
+      if (tabSwitch) {
         if (key !== 'tab' && event.shiftKey) return; // Ctrl+Shift+PageUp/Down move the tab
         take();
         if (tabIds.length > 1 && at >= 0) select((at + (key === 'pageup' || (key === 'tab' && event.shiftKey) ? -1 : 1) + tabIds.length) % tabIds.length);

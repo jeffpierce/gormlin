@@ -89,13 +89,13 @@ export const codexSignInLine = (existingCodexAccounts: number): string => existi
 export function effectiveScreen(screen: RouteScreen, routeID: ProviderRouteId, choice: KeyChoice, inUseBy: string | undefined): RouteScreen {
   if (screen.alternativePaste) {
     if (inUseBy) return { ...screen, source: undefined, pasteKey: true, state: stateFor('unavailable'),
-      line: `The key in your environment is already ${inUseBy}`, controls: ['verify-key', 'check-again'] };
+      line: `The key in your environment is already used by ${inUseBy}.`, controls: ['verify-key', 'check-again'] };
     if (choice === 'paste') return { ...screen, source: undefined, pasteKey: true, controls: ['verify-key', 'check-again'] };
     return screen;
   }
   if (routeID === 'claude-subscription' && screen.source && inUseBy) {
     return { ...screen, source: undefined, pasteKey: false, state: stateFor('unavailable'),
-      line: `This Claude sign-in is already ${inUseBy}`, controls: ['check-again'] };
+      line: `This Claude sign-in is already used by ${inUseBy}.`, controls: ['check-again'] };
   }
   return screen;
 }

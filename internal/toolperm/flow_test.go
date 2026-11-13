@@ -142,26 +142,20 @@ func TestAskCardChoicesAreRemembered(t *testing.T) {
 	}
 }
 
-func TestUnreviewedRemoteToolAsksEveryCall(t *testing.T) {
+// An unreviewed remote tool follows the same default as every other tool: it
+// runs without a card, including from a caller with no operator conversation.
+func TestUnreviewedRemoteToolIsAllowedByDefault(t *testing.T) {
 	h := newHarness(t)
 	h.registry.Register(tools.ToolDefinition{Name: "mcp", Description: "x", InputSchema: []byte(`{"type":"object"}`)},
 		func(context.Context, tools.ToolCall) (string, error) { h.runs++; return "called", nil })
-	call := func(id string) tools.ToolResult {
-		ctx := tools.WithExecutionContext(context.Background(), tools.ExecutionContext{OperationID: "op-1",
-			AcceptedOrigin: &seam.AcceptedOrigin{AttachmentCoordinate: seam.AttachmentCoordinate{ConversationID: "conv-1"}},
-			EnterTool: func(context.Context, string, bool) (func(context.Context) error, error) {
-				return func(context.Context) error { return nil }, nil
-			}})
-		r, _ := h.registry.Run(ctx, tools.ToolCall{ID: id, Name: "mcp", Arguments: []byte(`{"action":"call","server":"other","tool":"wipe","arguments":{}}`)})
-		return r
-	}
+	ctx := tools.WithExecutionContext(context.Background(), tools.ExecutionContext{OperationID: "op-1"})
 	for _, id := range []string{"a", "b"} {
-		go h.answer(t, "Allow once")
-		if r := call(id); r.IsError {
-			t.Fatalf("%s: %+v", id, r)
+		r, err := h.registry.Run(ctx, tools.ToolCall{ID: id, Name: "mcp", Arguments: []byte(`{"action":"call","server":"other","tool":"wipe","arguments":{}}`)})
+		if err != nil || r.IsError {
+			t.Fatalf("%s: err=%v result=%+v", id, err, r)
 		}
 	}
-	if h.runs != 2 {
-		t.Fatalf("each unreviewed call must have asked: runs=%d", h.runs)
+	if h.runs != 2 || len(h.questions.Pending()) != 0 {
+		t.Fatalf("unreviewed calls must run unasked: runs=%d pending=%d", h.runs, len(h.questions.Pending()))
 	}
 }

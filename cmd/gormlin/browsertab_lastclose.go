@@ -40,6 +40,20 @@ func (b *browserWiring) recordLastTabClosed(handle cef.Handle, snapshot browserT
 		"recorded", !snapshot.Secure, "closed_tabs", closed)
 }
 
+// returnClosedTab puts a closed tab whose reopen failed back at the front of
+// the reopen list, so the operator can try again. reopenClosedTab takes the
+// entry before opening it, so a second reopen meanwhile takes the next one.
+func (b *browserWiring) returnClosedTab(closed browserTabState) {
+	b.mu.Lock()
+	b.closedTabs = append([]browserTabState{closed}, b.closedTabs...)
+	closedTabs := len(b.closedTabs)
+	b.mu.Unlock()
+	b.log.Info("browser closed tab returned to the reopen list", "module", string(seam.ModuleBrowser), "receipt", true,
+		"closed_tab_id", closed.ID, "closed_tabs", closedTabs)
+	b.postState()
+	b.saveLibrary()
+}
+
 // restoreTabSlot puts a reopened tab back at the strip position it closed from,
 // or at the end when fewer tabs remain. A pinned/unpinned boundary still wins.
 func (b *browserWiring) restoreTabSlot(tabID string, slot int) {
@@ -69,7 +83,7 @@ func (b *browserWiring) reuseUntouchedHome(ctx context.Context, closed browserTa
 	}
 	homeID := home.ID
 	b.mu.Unlock()
-	r := b.issueNavigation(tools.WithOrigin(ctx, b.toolbarOrigin), bridge.BrowserActionNavigate, url)
+	r := b.issueNavigation(withNavigationCause(tools.WithOrigin(ctx, b.toolbarOrigin), "closed_tab_reopen"), bridge.BrowserActionNavigate, url)
 	if r.Outcome != "issued" {
 		b.log.Warn("browser closed tab reopen into untouched home failed", "module", string(seam.ModuleBrowser), "receipt", true,
 			"closed_tab_id", closed.ID, "tab_id", homeID, "outcome", r.Outcome, "error_code", r.ErrorCode, "effect", "falls_back_to_new_tab")

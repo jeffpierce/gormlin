@@ -85,13 +85,14 @@ func (b *browserWiring) issueNavigation(ctx context.Context, action, url string)
 			}
 		}
 	}
-	// A human address-bar submit hands keyboard focus to the page, as a browser does; the page view is
-	// the active tab, and focusNativeTab itself refuses unless the operator owns input.
+	// An operator navigation hands keyboard focus to the page (the active tab's
+	// view); the focus receipt names the caller's cause. focusNativeTab itself
+	// refuses unless the operator owns input.
 	if r.Outcome == "issued" && r.ToolCallID == "" && action == bridge.BrowserActionNavigate {
 		b.mu.Lock()
 		tabID, visible := b.activeTabID, b.stageVisible
 		b.mu.Unlock()
-		_ = b.focusNativeTab(ctx, b.adapter.host, b.adapter.currentHandleNow(), tabID, "address_submit", visible)
+		_ = b.focusNativeTab(ctx, b.adapter.host, b.adapter.currentHandleNow(), tabID, navigationCause(ctx), visible)
 	}
 	if r.Outcome == "issued" && r.ToolCallID != "" && action != bridge.BrowserActionStop {
 		r.ObservationWait = b.waitForBrowserObservation(ctx, r.ExpectedDocumentRevision)
@@ -115,6 +116,23 @@ func (b *browserWiring) issueNavigation(ctx context.Context, action, url string)
 		"elapsed_ms", r.SettledAt.Sub(r.IssuedAt).Milliseconds())
 	b.postState()
 	return r
+}
+
+// navigationCauseKey carries why an operator issued a navigation:
+// toolbar_navigate (the address field, a suggestion, a bookmark or a history
+// entry), final_tab_home or closed_tab_reopen.
+type navigationCauseKey struct{}
+
+func withNavigationCause(ctx context.Context, cause string) context.Context {
+	return context.WithValue(ctx, navigationCauseKey{}, cause)
+}
+
+// navigationCause is the cause its caller named; operator_navigate when none.
+func navigationCause(ctx context.Context) string {
+	if cause, _ := ctx.Value(navigationCauseKey{}).(string); cause != "" {
+		return cause
+	}
+	return "operator_navigate"
 }
 
 func (b *browserWiring) observationLocked() seam.BrowserObservation {

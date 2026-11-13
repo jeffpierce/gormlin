@@ -84,25 +84,38 @@ export function ToolsAdminPanel({ client, ready }: RuntimePanelProps) {
   return <section className="adminView__section" aria-labelledby="admin-tools-heading"><header className="adminView__pageHeader"><h1 id="admin-tools-heading">Tools &amp; Sandbox</h1><p title="Host tool context and the explicit editor process boundary.">Host tool context and the editor process boundary.</p></header>{error && <Notice>{error}</Notice>}<div className="adminRuntime__card"><h2>Registered tools</h2>{tools.length === 0 ? <Notice>No registered tools were advertised by the host.</Notice> : <ToolRegistryList tools={tools} />}<p className="adminRuntime__help" title="These names and descriptions come from the live host registry. Permission rules, sandboxes and egress are set under Security below.">Permission rules, sandboxes and egress are under Security.</p></div><div className="adminRuntime__card"><h2>Workspace</h2><dl><dt>Resolved root</dt><dd><code>{ready?.workspace_root || 'Unavailable'}</code></dd><dt>Source</dt><dd>{ready?.workspace_source || 'Unavailable'}</dd></dl></div><div className="adminRuntime__card"><h2>Editor</h2><label className="adminRuntime__field">Executable<input value={executable} onChange={(event) => setExecutable(event.target.value)} disabled={busy} placeholder="Absolute executable path" /></label><label className="adminRuntime__field">Arguments, one per line<textarea value={argumentsText} onChange={(event) => setArgumentsText(event.target.value)} disabled={busy} rows={3} /></label><p className="adminRuntime__help" title="Arguments are preserved as argv entries. The host never parses a shell command string.">Each line is one argument, passed through unparsed.</p><button type="button" onClick={() => void saveEditor()} disabled={busy || !config}>Save editor settings</button>{status && <p role="status" className="adminRuntime__status">{status}</p>}</div><SecurityPanel client={client} config={config} reload={load} /><ExecRuntimesSettings client={client} /><ReviewAttributionSettings client={client} /></section>;
 }
 
+const SESSION_MODE_WORDS: Readonly<Record<string, string>> = { auto: 'Resume the last chat', manual: 'Start a new chat' };
+
 export function SessionsAdminPanel({ ready, conversationId, onResumeConversation, client }: RuntimePanelProps) {
   const { config, error } = useConfig(client);
   const [catalog, setCatalog] = useState<ConversationCatalogReply | null>(null);
   const [catalogError, setCatalogError] = useState<string | null>(null);
   const [catalogBusy, setCatalogBusy] = useState(false);
-  const loadCatalog = useCallback(async () => {
+  // No cursor reads the newest page; a cursor appends the next older page.
+  const loadCatalog = useCallback(async (cursor?: string) => {
     setCatalogBusy(true);
-    try { setCatalog(await client.conversationCatalog({ limit: 100 })); setCatalogError(null); }
-    catch (cause) { setCatalogError(adminErrorText(cause, 'Conversation catalog readback failed.')); }
+    try {
+      const page = await client.conversationCatalog({ limit: 100, ...(cursor === undefined ? {} : { cursor }) });
+      setCatalog((current) => {
+        if (cursor === undefined || current === null) return page;
+        const seen = new Set(current.conversations.map((entry) => entry.conversation_id));
+        return { ...page, conversations: [...current.conversations, ...page.conversations.filter((entry) => !seen.has(entry.conversation_id))] };
+      });
+      setCatalogError(null);
+    } catch (cause) { setCatalogError(adminErrorText(cause, 'The conversation list could not be read.')); }
     finally { setCatalogBusy(false); }
   }, [client]);
   useEffect(() => { void loadCatalog(); }, [loadCatalog]);
   const sessionTokens = useSessionTokens(client);
   const agents = config?.standing_agents.filter((agent) => agent.enabled) ?? [];
-  const selectedEntry = catalog?.conversations.find((entry) => entry.conversation_id === conversationId);
-  const selectedOwner = selectedEntry === undefined
-    ? (conversationId ? 'Not observed in the current catalog page' : 'No GUI selection observed')
-    : `${selectedEntry.standing_agent_id} · ${selectedEntry.title || 'Untitled conversation'}`;
-  return <section className="adminView__section" aria-labelledby="admin-sessions-heading"><header className="adminView__pageHeader"><h1 id="admin-sessions-heading">Sessions</h1><p title="GUI selection, canonical per-agent routes, and session startup policy from the live host authority.">Which chat is open, and how sessions start.</p></header>{error && <Notice>{error}</Notice>}<div className="adminRuntime__card"><dl><dt>Startup mode</dt><dd>{config?.general.session_mode || 'Unavailable'}</dd><dt>Attached standing agent</dt><dd>{ready?.standing.standing_agent_id || 'Unavailable'}</dd><dt>GUI-selected conversation</dt><dd><code>{conversationId || 'Unavailable'}</code></dd><dt>Selected conversation owner</dt><dd>{selectedOwner}</dd><dt>Attached conversation</dt><dd><code>{ready?.standing.conversation_id || 'Unavailable'}</code></dd><dt>Enabled agents</dt><dd>{config ? agents.length : 'Unavailable'}</dd><dt>Catalog revision</dt><dd>{catalog?.catalog_revision ?? 'Unavailable'}</dd></dl>{conversationId && onResumeConversation && <button type="button" onClick={() => void onResumeConversation(conversationId)}>Open selected conversation</button>}</div><div className="adminRuntime__card"><div className="adminRuntime__cardHeader"><h2>Conversation catalog</h2><button type="button" onClick={() => { void loadCatalog(); void sessionTokens.reload(); }} disabled={catalogBusy}>{catalogBusy ? 'Refreshing…' : 'Refresh catalog'}</button></div>{catalogError && <Notice>{catalogError}</Notice>}{sessionTokens.error && <Notice>{sessionTokens.error}</Notice>}{!catalog && !catalogError && <Notice>Reading durable conversation catalog…</Notice>}{catalog && catalog.conversations.length === 0 ? <Notice>No durable conversations are recorded.</Notice> : catalog && <ul className="adminRuntime__list adminRuntime__list--catalog">{catalog.conversations.map((entry) => <li key={entry.conversation_id}><strong title={entry.title || 'Untitled conversation'}>{entry.title || 'Untitled conversation'}</strong><span><code>{entry.conversation_id}</code><small>generation {entry.generation}</small></span><span>{entry.is_current_agent_main ? `Canonical Main · ${entry.standing_agent_id}` : `Agent ${entry.standing_agent_id} · not canonical Main`}{entry.conversation_id === conversationId ? ' · GUI selected' : ''}</span><span>{sessionTokenText(sessionTokens.tokens, entry.conversation_id)}</span>{entry.conversation_id === conversationId ? <span className="adminRuntime__selected">Open now</span> : onResumeConversation && <button type="button" onClick={() => void onResumeConversation(entry.conversation_id)}>Resume</button>}</li>)}</ul>}</div><p className="adminRuntime__notice" title="Durable catalog entries are available from the conversation authority. Token figures come from the usage authority; Usage remains the live aggregate view.">Token figures come from the usage authority.</p></section>;
+  const agentName = (id: string | undefined): string => !id ? 'None' : config?.standing_agents.find((agent) => agent.standing_agent_id === id)?.display_name || id;
+  const titleOf = (id: string | undefined): string => {
+    if (!id) return 'None';
+    const entry = catalog?.conversations.find((item) => item.conversation_id === id);
+    return entry === undefined ? 'Not in the conversations loaded below' : `${entry.title || 'Untitled conversation'} · ${agentName(entry.standing_agent_id)}`;
+  };
+  const mode = config?.general.session_mode;
+  return <section className="adminView__section" aria-labelledby="admin-sessions-heading"><header className="adminView__pageHeader"><h1 id="admin-sessions-heading">Sessions</h1><p title="Which conversation is open, each agent's main conversation, and what Gormlin opens when it starts.">Which chat is open, and how sessions start.</p></header>{error && <Notice>{error}</Notice>}<div className="adminRuntime__card"><dl><dt>When Gormlin starts</dt><dd>{mode ? SESSION_MODE_WORDS[mode] ?? mode : 'Unavailable'}</dd><dt>Attached agent</dt><dd>{ready ? agentName(ready.standing.standing_agent_id) : 'Unavailable'}</dd><dt>Open conversation</dt><dd>{titleOf(conversationId)}</dd><dt>Agent's main conversation</dt><dd>{ready ? titleOf(ready.standing.conversation_id) : 'Unavailable'}</dd><dt>Enabled agents</dt><dd>{config ? agents.length : 'Unavailable'}</dd></dl>{conversationId && onResumeConversation && <button type="button" onClick={() => void onResumeConversation(conversationId)}>Open selected conversation</button>}</div><div className="adminRuntime__card"><div className="adminRuntime__cardHeader"><h2>Conversations</h2><button type="button" onClick={() => { void loadCatalog(); void sessionTokens.reload(); }} disabled={catalogBusy}>{catalogBusy ? 'Refreshing…' : 'Refresh list'}</button></div>{catalogError && <Notice>{catalogError}</Notice>}{sessionTokens.error && <Notice>{sessionTokens.error}</Notice>}{!catalog && !catalogError && <Notice>Reading conversations…</Notice>}{catalog && catalog.conversations.length === 0 ? <Notice>No conversations yet.</Notice> : catalog && <ul className="adminRuntime__list adminRuntime__list--catalog">{catalog.conversations.map((entry) => <li key={entry.conversation_id}><strong title={entry.title || 'Untitled conversation'}>{entry.title || 'Untitled conversation'}</strong><span>{entry.is_current_agent_main ? `Main conversation of ${agentName(entry.standing_agent_id)}` : agentName(entry.standing_agent_id)}</span><span>{sessionTokenText(sessionTokens.tokens, entry.conversation_id)}</span>{entry.conversation_id === conversationId ? <span className="adminRuntime__selected">Open now</span> : onResumeConversation && <button type="button" onClick={() => void onResumeConversation(entry.conversation_id)}>Resume</button>}</li>)}</ul>}{catalog?.next_cursor && <button type="button" onClick={() => void loadCatalog(catalog.next_cursor ?? undefined)} disabled={catalogBusy}>{catalogBusy ? 'Loading…' : 'Older conversations'}</button>}</div><p className="adminRuntime__notice" title="Token figures for each conversation come from usage records; the Usage page shows the totals.">Token figures come from usage records.</p></section>;
 }
 
 export function IntegrationsAdminPanel({ client, topology, ready }: RuntimePanelProps) {
@@ -115,7 +128,7 @@ export function IntegrationsAdminPanel({ client, topology, ready }: RuntimePanel
     <Ms365TeamsPanel client={client} />
     <MCPServersSettings client={client} />
     <DiscordAdminPanel client={client} />
-    {!view ? <Notice>{topology.error || 'Provider topology has not been observed yet.'}</Notice> : <div className="adminRuntime__card"><dl><dt>Vendors</dt><dd>{view.vendors.length}</dd><dt>Accounts</dt><dd>{view.accounts.length}</dd><dt>Routes</dt><dd>{view.routes.length}</dd><dt>Activated bindings</dt><dd>{view.runtime_bindings.length}</dd><dt>Runtime state</dt><dd><StatusIndicator state={topologyStateIndicator(view.runtime_state)} /></dd></dl><button type="button" onClick={() => void topology.refresh()} disabled={topology.busy}>Refresh integration state</button></div>}
+    {!view ? <Notice>{topology.error || 'Provider topology has not been observed yet.'}</Notice> : <div className="adminRuntime__card"><dl><dt>Providers</dt><dd>{view.vendors.length}</dd><dt>Accounts</dt><dd>{view.accounts.length}</dd><dt>Routes</dt><dd>{view.routes.length}</dd><dt>State</dt><dd><StatusIndicator state={topologyStateIndicator(view.runtime_state)} /></dd></dl><button type="button" onClick={() => void topology.refresh()} disabled={topology.busy}>Refresh integration state</button></div>}
     <SkillsDirectorySettings client={client} />
   </section>;
 }
@@ -147,7 +160,7 @@ function credentialRow(credential: ProviderTopologyCredential, view: ProviderTop
   return {
     credential, state,
     provider: vendorName(vendor?.label, providerName(route?.route_type_id ?? '')),
-    label: account?.label ?? credential.credential_reference_id,
+    label: account?.label ?? 'No account uses this credential',
     kind: routeKind(route?.route_type_id ?? ''),
     ...(credentialExpiryText(credential) ? { expiresAt: credentialExpiryText(credential) } : {}),
     ...(unavailable ? {cause:unavailable.unavailable_message??unavailable.unavailable_cause} : {}),

@@ -144,17 +144,20 @@ A secure tab is for sites you need to keep away from everything else in Gormlin:
 The status line under the toolbar says what a secure tab may reach. The text is the host's own:
 
 - "Reach: unrestricted (SSO not configured)": no sign-on is set up, so a secure tab opens any site.
-- "Reach: signed in, 3 sites": you are signed in and these many sites are allowed.
+- "Reach: signed in, 3 sites": you are signed in and these many sites are allowed. While you sign in again, it adds "signing in again".
+- "Reach: sign-in pages only (signing in to SSO)": a sign-in is under way. Only the sign-in pages load until it finishes.
+- "Reach: none (restoring your SSO sign-in)": Gormlin is restoring your saved sign-in. Only the sign-in pages load until it finishes.
+- "Reach: none (SSO sign-in expired)": your sign-in ran out. Sign in again; only the sign-in pages load until you do.
 - "Reach: none (signed out of SSO)": sign-on is set up but you are signed out. Only the sign-in pages load.
 - "Reach: none (secure browsing settings are invalid)": fix them in Admin.
 
-A site outside reach does not load; the tab shows a "Blocked in secure tab" page and a notice naming the site and the cause. Reach is checked on every navigation, so changing it in Admin takes effect with the next page you open, with no restart.
+A site outside reach does not load; the tab shows a "Blocked in secure tab" page and a notice naming the site and why, for example "This site is not in your SSO reach." or "You are not signed in to SSO". Reach is checked on every navigation, so changing it in Admin takes effect with the next page you open, with no restart.
 
 ### Cookies and history
 
 What a secure session remembers depends on whether SSO is configured, decided when the session starts (the first secure tab opens):
 
-- **SSO configured (sealed):** persistent cookies are saved to a sealed, encrypted jar and restored next time, so you stay signed in to your sites. Pages you visit appear in history. If the OS secret store is unavailable the status line says "Secure tab cookies are kept in memory only and end when the last secure tab closes" instead; nothing is ever written in plain text.
+- **SSO configured (sealed):** persistent cookies are saved to a sealed, encrypted jar and restored next time, so you stay signed in to your sites. Pages you visit appear in history. If the sealed jar cannot be opened (for example, the OS secret store is unavailable), cannot be read, or its cookies cannot be restored into the session, the status line says "Secure tab cookies are kept in memory only and end when the last secure tab closes" and why instead; the jar on disk is left unchanged and nothing is ever written in plain text.
 - **SSO not configured (incognito):** the status line says "Incognito: nothing from secure tabs is kept; cookies and site data end when the last secure tab closes (SSO not configured)." No history and no cookie jar.
 
 ## Single sign-on (SSO)

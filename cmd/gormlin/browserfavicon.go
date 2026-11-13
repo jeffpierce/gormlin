@@ -96,6 +96,25 @@ func (b *browserWiring) applyFetchedFavicon(handle cef.Handle, source, dataURL s
 	b.postState()
 }
 
+// forgetFaviconSource clears the icon a tab is waiting on after its fetch
+// failed for a cause a retry may lift, so the tab's next report of that address
+// fetches again. An image still shown belongs to an earlier address and goes
+// with it, so the chrome shows its placeholder.
+func (b *browserWiring) forgetFaviconSource(handle cef.Handle, source string) {
+	b.mu.Lock()
+	tab := b.tabs[handle]
+	if tab == nil || tab.faviconSource != source {
+		b.mu.Unlock()
+		return
+	}
+	changed := tab.FaviconURL != ""
+	tab.faviconSource, tab.FaviconURL = "", ""
+	b.mu.Unlock()
+	if changed {
+		b.postState()
+	}
+}
+
 // forgetFaviconOnOriginChangeLocked drops a tab's icon when it navigates to
 // another host, so the previous site's icon does not stay on the new page
 // until CEF reports the new one.

@@ -14,7 +14,7 @@ export interface UnreadableAgentRowProps {
   readonly refusal: StandingAgentRefusal;
   readonly disabled: boolean;
   /** Runs after the host deleted the entry, so the panel can read the roster again. */
-  readonly onDeleted: (agentId: string, entry: number) => Promise<void> | void;
+  readonly onDeleted: (agentId: string) => Promise<void> | void;
 }
 
 /** An agent the host can't read: its cause, and (for one agent_def entry that
@@ -31,7 +31,7 @@ export function UnreadableAgentRow({ client, refusal, disabled, onDeleted }: Unr
     setBusy(true); setProblem(null);
     try {
       const memory = await client.palaceMemoryGet({ database: AGENTS_DATABASE, memory_id: entry });
-      if (memory.memory_type !== 'agent_def' || memory.subject !== agentId) setProblem(`Not deleted: agents entry #${entry} is no longer the agent_def for ${agentId}. Reload agents.`);
+      if (memory.memory_type !== 'agent_def' || memory.subject !== agentId) setProblem(`Not deleted: ${agentId} changed since this list was read. Reload agents.`);
       else setConfirming(memory);
     } catch (reason) { setProblem(`Not deleted: ${causeOf(reason)}`); }
     finally { setBusy(false); }
@@ -43,7 +43,7 @@ export function UnreadableAgentRow({ client, refusal, disabled, onDeleted }: Unr
     try {
       await client.palaceMemoryMutate({ command_id: commandId('agent-def-delete'), database: AGENTS_DATABASE, action: 'delete', expected_updated_at: confirming.updated_at, memory });
       setConfirming(null);
-      await onDeleted(agentId, memory.id);
+      await onDeleted(agentId);
     } catch (reason) { setConfirming(null); setProblem(`Not deleted: ${causeOf(reason)}`); }
     finally { setBusy(false); }
   };
@@ -53,7 +53,7 @@ export function UnreadableAgentRow({ client, refusal, disabled, onDeleted }: Unr
     <span><strong>{agentId}</strong><small>{refusal.cause}</small>
       {problem && <small role="alert">{problem}</small>}
       {confirming ? <span className="standingAgents__confirm" role="group" aria-label={`Confirm deleting ${agentId}`}>
-        <em>Delete agents entry #{confirming.id}, the agent_def for {agentId}? It is removed from the agents database and can't be restored.</em>
+        <em title={`Agents entry #${confirming.id}`}>Delete the unreadable definition of {agentId}? It can't be restored. Its soul, role and instructions stay saved.</em>
         <button type="button" className="standingAgents__rowAction" onClick={() => void remove()} disabled={busy || disabled}>Delete {agentId}</button>
         <button type="button" className="standingAgents__rowAction" onClick={() => setConfirming(null)} disabled={busy}>Cancel</button>
       </span> : entry && agentId !== PRIME_ID ? <button type="button" className="standingAgents__rowAction" onClick={() => void ask()} disabled={busy || disabled}>Delete</button> : null}

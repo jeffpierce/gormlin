@@ -1,15 +1,16 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type MutableRefObject, type ReactElement } from 'react';
 import type { BrowserControlAction, BrowserControlOptions } from './browserSchemas';
 import type { BrowserJSDialog as JSDialog, BrowserTab } from './browserClient';
 import { watchDialogKeys } from './browserJSDialogReceipt';
+import { useLastInputZone, type InputZone } from './browserInputZone';
 import './BrowserJSDialog.css';
 
 export interface BrowserJSDialogProps {
   readonly dialogs: readonly JSDialog[];
   readonly tabs: readonly BrowserTab[];
   readonly activeTabId: string;
-  /** True when the operator cannot answer now (the agent owns input, or no target). */
-  readonly disabled: boolean;
+  /** Why the operator cannot answer now, in plain words; empty when they can. */
+  readonly lockedReason: string;
   readonly onAction: (action: BrowserControlAction, url?: string, options?: BrowserControlOptions) => void;
 }
 
@@ -32,21 +33,30 @@ function beforeUnloadText(dialog: JSDialog): string {
  * The alert, confirm, prompt or beforeunload dialog the active tab's page is
  * blocked in. A modal over the page's stage area (a role="alertdialog", so the
  * shell registers it as an occlusion hole above the native page view): focus is
- * trapped in it, Esc cancels, Enter confirms. A dialog on another tab waits for
- * that tab: its tab is badged and this announces it, nothing takes the stage.
+ * trapped in it, Esc cancels, Enter confirms. It takes focus unless the
+ * operator's last input was elsewhere in the shell (the chat beside the stage),
+ * so a key meant for the chat never answers the page; it is announced instead.
+ * A dialog on another tab waits for that tab: its tab is badged and this
+ * announces it, nothing takes the stage.
  */
-export function BrowserJSDialog({ dialogs, tabs, activeTabId, disabled, onAction }: BrowserJSDialogProps): ReactElement | null {
+export function BrowserJSDialog({ dialogs, tabs, activeTabId, lockedReason, onAction }: BrowserJSDialogProps): ReactElement | null {
+  const zone = useLastInputZone();
+  const [unfocusedId, setUnfocusedId] = useState<string | null>(null);
   const mine = dialogs.find((d) => d.tab_id === activeTabId);
   const elsewhere = dialogs.filter((d) => d.tab_id !== activeTabId);
   const titleOf = (tabId: string): string => tabs.find((t) => t.id === tabId)?.title || 'a background tab';
-  const announcement = elsewhere.length === 0 ? '' : `${titleOf(elsewhere[0]!.tab_id)} is waiting on a page dialog. Switch to that tab to answer it.`;
+  const announcement = mine !== undefined && mine.id === unfocusedId ? `The page is waiting on a dialog: ${wording(mine).title}`
+    : elsewhere.length === 0 ? '' : `${titleOf(elsewhere[0]!.tab_id)} is waiting on a page dialog. Switch to that tab to answer it.`;
   return <>
     <span className="gormlin-visually-hidden" role="status" aria-live="polite">{announcement}</span>
-    {mine !== undefined && <DialogBox key={mine.id} dialog={mine} disabled={disabled} onAction={onAction} />}
+    {mine !== undefined && <DialogBox key={mine.id} dialog={mine} lockedReason={lockedReason} zone={zone} onUnfocused={setUnfocusedId} onAction={onAction} />}
   </>;
 }
 
-function DialogBox({ dialog, disabled, onAction }: { readonly dialog: JSDialog; readonly disabled: boolean; readonly onAction: BrowserJSDialogProps['onAction'] }): ReactElement {
+function DialogBox({ dialog, lockedReason, zone, onUnfocused, onAction }: {
+  readonly dialog: JSDialog; readonly lockedReason: string; readonly zone: MutableRefObject<InputZone>;
+  readonly onUnfocused: (dialogId: string) => void; readonly onAction: BrowserJSDialogProps['onAction'];
+}): ReactElement {
   const ref = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const okRef = useRef<HTMLButtonElement>(null);
@@ -54,11 +64,14 @@ function DialogBox({ dialog, disabled, onAction }: { readonly dialog: JSDialog; 
   const [sent, setSent] = useState(false);
   const titleId = useId(), bodyId = useId();
   const words = wording(dialog);
-  const locked = disabled || sent;
+  const locked = lockedReason !== '' || sent;
   useEffect(() => {
-    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    if (dialog.kind === 'prompt' && inputRef.current !== null) { inputRef.current.focus(); inputRef.current.select(); } else okRef.current?.focus();
-    const stop = watchDialogKeys(dialog.id, dialog.kind, (node) => node !== null && ref.current?.contains(node) === true);
+    const lastInput = zone.current;
+    const take = lastInput !== 'shell' || !document.hasFocus();
+    const previous = take && document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    if (!take) onUnfocused(dialog.id);
+    else if (dialog.kind === 'prompt' && inputRef.current !== null) { inputRef.current.focus(); inputRef.current.select(); } else okRef.current?.focus();
+    const stop = watchDialogKeys(dialog.id, dialog.kind, (node) => node !== null && ref.current?.contains(node) === true, { last_input: lastInput, took_focus: take });
     return () => { stop(); if (previous !== null && previous.isConnected) previous.focus(); };
   }, [dialog.id, dialog.kind]);
   const answer = (accept: boolean): void => {
@@ -85,7 +98,7 @@ function DialogBox({ dialog, disabled, onAction }: { readonly dialog: JSDialog; 
     <p id={bodyId} className="browser-js-dialog__message">{message}</p>
     {dialog.truncated && <p className="browser-js-dialog__note">The page sent more text than is shown.</p>}
     {dialog.kind === 'prompt' && <input ref={inputRef} className="browser-js-dialog__input" type="text" aria-label="Your answer" value={text} disabled={locked} onChange={(event) => setText(event.target.value)} />}
-    {disabled && <p className="browser-js-dialog__note">The agent controls input. Take the wheel to answer this yourself.</p>}
+    {lockedReason !== '' && <p className="browser-js-dialog__note">{lockedReason}</p>}
     <div className="browser-js-dialog__actions">
       {words.cancel !== null && <button type="button" disabled={locked} onClick={() => answer(false)}>{words.cancel}</button>}
       <button ref={okRef} type="button" className="browser-js-dialog__ok" disabled={locked} onClick={() => answer(true)}>{words.ok}</button>

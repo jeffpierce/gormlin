@@ -1,6 +1,10 @@
 package main
 
 import (
+	"errors"
+	"log/slog"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -22,5 +26,24 @@ func TestExceptionTraceAfterChromiumStderrIsACrash(t *testing.T) {
 	got := summarizeCrashOutput(crashHeaderPrefix + " pid=1\n" + chromiumStderr + trace)
 	if !got.crashed || got.kind != "signal" || !strings.HasPrefix(got.head, "Exception 0xc0000005") {
 		t.Fatalf("exception trace not reported from its first line: %+v", got)
+	}
+}
+
+// A long session's Chromium output can exceed what the harvest keeps; the
+// trace after it is still reported and archived, never truncated away.
+func TestTraceAfterLongChromiumOutputIsHarvested(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, crashOutputName)
+	noise := strings.Repeat(chromiumStderr, crashHarvestMaxRead/len(chromiumStderr)+100)
+	text := crashHeaderPrefix + " session_id=abc pid=1\n" + noise + "panic: boom\n\ngoroutine 1 [running]:\nmain.main()\n\tC:/src/main.go:3 +0x1\n"
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	reported, kept := harvestCrashOutput(slog.New(slog.DiscardHandler), dir, path)
+	if !reported || !kept {
+		t.Fatalf("harvest reported=%v kept=%v", reported, kept)
+	}
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("crash file was not archived: %v", err)
 	}
 }

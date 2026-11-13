@@ -36,6 +36,8 @@ func TestFetchFaviconImage(t *testing.T) {
 			w.Write([]byte(`<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg"/>`))
 		case "/hop":
 			http.Redirect(w, r, "http://169.254.169.254/latest", http.StatusFound)
+		case "/busy.png":
+			w.WriteHeader(http.StatusServiceUnavailable)
 		default:
 			http.NotFound(w, r)
 		}
@@ -43,7 +45,7 @@ func TestFetchFaviconImage(t *testing.T) {
 	defer srv.Close()
 	cases := []struct{ path, cause string }{
 		{"/ok.png", ""}, {"/a.svg", ""}, {"/big.png", "too_large"}, {"/page.html", "not_an_image"},
-		{"/missing", "http_status"}, {"/hop", "egress_denied"},
+		{"/missing", "http_status"}, {"/busy.png", "http_unavailable"}, {"/hop", "egress_denied"},
 	}
 	for _, c := range cases {
 		data, cause, err := fetchFaviconImage(context.Background(), guard(), srv.URL+c.path)

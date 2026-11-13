@@ -59,36 +59,37 @@ function RuntimeObservation({ face, savedFace, live }: { readonly face: PalaceFa
   </div>;
 }
 
-function AccessTable({ face, onChange }: { readonly face: FaceDraft; readonly onChange: (rows: readonly AccessRow[], defaultLevel?: PalaceAccessLevel) => void }) {
+function AccessTable({ face, disabled, onChange }: { readonly face: FaceDraft; readonly disabled: boolean; readonly onChange: (rows: readonly AccessRow[], defaultLevel?: PalaceAccessLevel) => void }) {
   return <fieldset className="palaceFaces__access"><legend>Database access</legend>
-    <label>Default for every other database<select value={face.accessDefault} onChange={(event) => onChange(face.accessRows, event.target.value as PalaceAccessLevel)}>{levels.map((level) => <option key={level}>{level}</option>)}</select></label>
+    <label>Default for every other database<select disabled={disabled} value={face.accessDefault} onChange={(event) => onChange(face.accessRows, event.target.value as PalaceAccessLevel)}>{levels.map((level) => <option key={level}>{level}</option>)}</select></label>
     <div className="palaceFaces__overrides">{face.accessRows.map((row) => <div className="palaceFaces__override" key={row.key}>
-      <label>Exact database name<input value={row.name} onChange={(event) => onChange(face.accessRows.map((item) => item.key === row.key ? { ...item, name: event.target.value } : item))} /></label>
-      <label>Access<select value={row.level} onChange={(event) => onChange(face.accessRows.map((item) => item.key === row.key ? { ...item, level: event.target.value as PalaceAccessLevel } : item))}>{levels.map((item) => <option key={item}>{item}</option>)}</select></label>
-      <button type="button" onClick={() => onChange(face.accessRows.filter((item) => item.key !== row.key))}>Remove override</button>
+      <label>Exact database name<input disabled={disabled} value={row.name} onChange={(event) => onChange(face.accessRows.map((item) => item.key === row.key ? { ...item, name: event.target.value } : item))} /></label>
+      <label>Access<select disabled={disabled} value={row.level} onChange={(event) => onChange(face.accessRows.map((item) => item.key === row.key ? { ...item, level: event.target.value as PalaceAccessLevel } : item))}>{levels.map((item) => <option key={item}>{item}</option>)}</select></label>
+      <button type="button" disabled={disabled} onClick={() => onChange(face.accessRows.filter((item) => item.key !== row.key))}>Remove override</button>
     </div>)}</div>
-    <button type="button" onClick={() => onChange([...face.accessRows, { key: crypto.randomUUID(), name: '', level: 'read' }])}>Add database override</button>
+    <button type="button" disabled={disabled} onClick={() => onChange([...face.accessRows, { key: crypto.randomUUID(), name: '', level: 'read' }])}>Add database override</button>
   </fieldset>;
 }
 
-function FaceEditor({ face, index, runtime, savedFace, live, onChange, onRemove }: {
+// disabled holds every control while a save runs: its readback replaces the draft.
+function FaceEditor({ face, index, runtime, savedFace, live, disabled, onChange, onRemove }: {
   readonly face: FaceDraft; readonly index: number; readonly runtime?: PalaceFaceState; readonly savedFace?: FaceDraft; readonly live: boolean;
-  readonly onChange: (face: FaceDraft) => void; readonly onRemove: () => void;
+  readonly disabled: boolean; readonly onChange: (face: FaceDraft) => void; readonly onRemove: () => void;
 }) {
   const set = (patch: Partial<FaceDraft>) => onChange({ ...face, ...patch });
   return <article className="palaceFaces__face" aria-labelledby={`palace-face-title-${index}`}>
-    <header><h3 id={`palace-face-title-${index}`}>{face.id || `New face ${index + 1}`}</h3><button type="button" onClick={onRemove}>Remove face</button></header>
+    <header><h3 id={`palace-face-title-${index}`}>{face.id || `New face ${index + 1}`}</h3><button type="button" disabled={disabled} onClick={onRemove}>Remove face</button></header>
     <div className="palaceFaces__fields">
-      <label>Stable face ID<input value={face.id} onChange={(event) => set({ id: event.target.value })} autoComplete="off" /></label>
-      <label>Display label<input value={face.label} onChange={(event) => set({ label: event.target.value })} /></label>
-      <label>Listen address (host:port)<input value={face.listen} onChange={(event) => set({ listen: event.target.value })} spellCheck={false} /></label>
-      <label>Role (standing agent whose tools this face serves)<input value={face.role ?? '' } onChange={(event) => set({ role: event.target.value })} placeholder="agent:prime:main" autoComplete="off" spellCheck={false} /></label>
-      <label className="palaceFaces__check"><input type="checkbox" checked={face.allow_remote === true} onChange={(event) => set({ allow_remote: event.target.checked })} />Allow non-loopback listen address</label>
-      <label className="palaceFaces__check"><input type="checkbox" checked={face.enabled} onChange={(event) => set({ enabled: event.target.checked })} />Enabled</label>
-      <label className="palaceFaces__check"><input type="checkbox" checked={face.hook_enabled} onChange={(event) => set({ hook_enabled: event.target.checked })} />Hook enabled</label>
-      <label className="palaceFaces__wide">Exposed tool families, one exact family name per line<textarea rows={3} value={face.familiesText} onChange={(event) => set({ familiesText: event.target.value })} spellCheck={false} /></label>
+      <label>Stable face ID<input disabled={disabled} value={face.id} onChange={(event) => set({ id: event.target.value })} autoComplete="off" /></label>
+      <label>Display label<input disabled={disabled} value={face.label} onChange={(event) => set({ label: event.target.value })} /></label>
+      <label>Listen address (host:port)<input disabled={disabled} value={face.listen} onChange={(event) => set({ listen: event.target.value })} spellCheck={false} /></label>
+      <label>Role (standing agent whose tools this face serves)<input disabled={disabled} value={face.role ?? '' } onChange={(event) => set({ role: event.target.value })} placeholder="agent:prime:main" autoComplete="off" spellCheck={false} /></label>
+      <label className="palaceFaces__check"><input disabled={disabled} type="checkbox" checked={face.allow_remote === true} onChange={(event) => set({ allow_remote: event.target.checked })} />Allow non-loopback listen address</label>
+      <label className="palaceFaces__check"><input disabled={disabled} type="checkbox" checked={face.enabled} onChange={(event) => set({ enabled: event.target.checked })} />Enabled</label>
+      <label className="palaceFaces__check"><input disabled={disabled} type="checkbox" checked={face.hook_enabled} onChange={(event) => set({ hook_enabled: event.target.checked })} />Hook enabled</label>
+      <label className="palaceFaces__wide">Exposed tool families, one exact family name per line<textarea disabled={disabled} rows={3} value={face.familiesText} onChange={(event) => set({ familiesText: event.target.value })} spellCheck={false} /></label>
     </div>
-    <AccessTable face={face} onChange={(rows, defaultLevel) => set(defaultLevel === undefined ? { accessRows: rows } : { accessRows: rows, accessDefault: defaultLevel })} />
+    <AccessTable face={face} disabled={disabled} onChange={(rows, defaultLevel) => set(defaultLevel === undefined ? { accessRows: rows } : { accessRows: rows, accessDefault: defaultLevel })} />
     <RuntimeObservation face={runtime} savedFace={savedFace} live={live} />
   </article>;
 }
@@ -161,7 +162,7 @@ export function PalaceToolFacesSettings({ client, ready }: { readonly client: Ho
     <div className="palaceFaces__list">{draft.map((face, index) => {
       const savedFace = saved.find((item) => item.draftKey === face.draftKey);
       const runtimeID = savedFace?.id || face.id;
-      return <FaceEditor key={face.draftKey} face={face} index={index} live={liveRuntime} savedFace={savedFace} runtime={runtimeFaces.find((item) => item.id === runtimeID)} onChange={(next) => setDraft((items) => items.map((item) => item.draftKey === face.draftKey ? next : item))} onRemove={() => setDraft((items) => items.filter((item) => item.draftKey !== face.draftKey))} />;
+      return <FaceEditor key={face.draftKey} face={face} index={index} live={liveRuntime} disabled={busy} savedFace={savedFace} runtime={runtimeFaces.find((item) => item.id === runtimeID)} onChange={(next) => setDraft((items) => items.map((item) => item.draftKey === face.draftKey ? next : item))} onRemove={() => setDraft((items) => items.filter((item) => item.draftKey !== face.draftKey))} />;
     })}</div>
     {removedRuntime.length > 0 && <div className="palaceFaces__list" aria-label="Runtime observations without a draft face"><h3>Runtime observations without a draft face</h3>{removedRuntime.map((face) => <div className="palaceFaces__runtime" key={face.id}><strong>{face.id} · {liveRuntime ? 'live observation' : 'startup host-ready snapshot'} · revision {face.config_revision}</strong><span>{face.serving ? 'Serving' : face.cause ? 'Failed' : 'Not serving'} · bound address: <code>{face.address || 'none reported'}</code></span>{saved.some((item) => item.id === face.id) ? <span>This face remains in saved configuration but is removed from the current draft.</span> : <span>No matching saved face.</span>}{face.cause && <span className="palaceFaces__error">{face.cause}</span>}</div>)}</div>}
     <div className="palaceFaces__actions"><span>{dirty ? 'Unsaved changes' : `Saved configuration revision ${revision}`}</span><button type="button" disabled={busy} onClick={() => setDraft((items) => [...items, blankFace()])}>Add face</button><button type="button" disabled={busy || !dirty} onClick={() => { setDraft(cloneDrafts(saved)); setError(null); setStatus(null); }}>Discard</button><button className="palaceFaces__primary" type="button" disabled={busy || !dirty} onClick={() => void save()}>{busy ? 'Saving…' : 'Save faces'}</button></div>

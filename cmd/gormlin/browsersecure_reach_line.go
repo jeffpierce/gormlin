@@ -1,7 +1,7 @@
 package main
 
 import (
-	"fmt"
+	"strconv"
 
 	"github.com/jeffpierce/gormlin/internal/sso"
 )
@@ -9,19 +9,40 @@ import (
 // SecureReachState is the secure tab's reach line from the identity
 // authority's session (secureReachStateReporter, browsersecure_tab.go). It
 // names the state and how many origins are in reach, never who is signed in.
+// Each state's words follow what the reach gate allows in it (internal/sso
+// reach.go): sign-in pages in every configured state, role sites only while
+// a session is live.
 func (r ssoReach) SecureReachState() (reach, cause, label string) {
 	session := r.authority.View("").Session
-	switch session.State {
-	case sso.StateNotConfigured:
-		return "unrestricted", sso.CauseNotConfigured, secureReachUnrestricted
-	case sso.StateConfigInvalid:
-		return "none", sso.CauseConfigInvalid, "Reach: none (secure browsing settings are invalid)"
-	case sso.StateSignedIn:
-		return "signed_in", "", fmt.Sprintf("Reach: signed in, %d sites", len(session.ReachOrigins))
-	}
 	cause = session.Cause
 	if cause == "" {
 		cause = sso.CauseSignedOut
 	}
+	// A session that is still live keeps its reach while a new sign-in runs.
+	live := session.ExpiresAt != "" && session.Cause != sso.CauseSessionExpired
+	switch {
+	case session.State == sso.StateNotConfigured:
+		return "unrestricted", sso.CauseNotConfigured, secureReachUnrestricted
+	case session.State == sso.StateConfigInvalid:
+		return "none", sso.CauseConfigInvalid, "Reach: none (secure browsing settings are invalid)"
+	case session.State == sso.StateSignedIn:
+		return "signed_in", "", "Reach: signed in, " + siteCount(len(session.ReachOrigins))
+	case session.State == sso.StateSigningIn && live:
+		return "signed_in", "", "Reach: signed in, " + siteCount(len(session.ReachOrigins)) + "; signing in again"
+	case session.State == sso.StateSigningIn:
+		return "sign_in_only", cause, "Reach: sign-in pages only (signing in to SSO)"
+	case session.State == sso.StateRestoring:
+		return "none", cause, "Reach: none (restoring your SSO sign-in)"
+	case session.Cause == sso.CauseSessionExpired:
+		return "none", cause, "Reach: none (SSO sign-in expired)"
+	}
 	return "none", cause, "Reach: none (signed out of SSO)"
+}
+
+// siteCount is "1 site" or "N sites".
+func siteCount(n int) string {
+	if n == 1 {
+		return "1 site"
+	}
+	return strconv.Itoa(n) + " sites"
 }

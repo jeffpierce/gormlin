@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/jeffpierce/gormlin/internal/config"
+	"github.com/jeffpierce/gormlin/internal/appdata"
 	"github.com/jeffpierce/gormlin/internal/nativealert"
 )
 
@@ -22,7 +22,8 @@ func alertEarlyFailure(stage string, err error, flags cliFlags, stderr io.Writer
 	if flags.noWindow || flags.dumpTranscript {
 		return
 	}
-	showBootAlert(nil, stage, err, launchRoot(flags), stderr)
+	root, _ := launchRoot(flags) // an unresolved root leaves the Log line out
+	showBootAlert(nil, stage, err, root, stderr)
 }
 
 func alertEarlyFailureArgs(stage string, err error, args []string, stderr io.Writer) {
@@ -58,36 +59,54 @@ func boolFlagValue(arg string, names ...string) (bool, bool) {
 	return false, false
 }
 
-func launchRoot(flags cliFlags) string {
+// launchRoot is the data root the launch log lives under. The default root
+// comes from appdata, which returns an error instead of panicking when the
+// home folder cannot be resolved (the 'user-home' failure the alert reports).
+func launchRoot(flags cliFlags) (string, error) {
 	if flags.dataRoot != "" {
-		return flags.dataRoot
+		return flags.dataRoot, nil
 	}
-	return config.PathDefaults().DataRoot
+	return appdata.DefaultRoot()
+}
+
+// bootStageHeadings names, in the operator's words, what was starting when
+// boot failed. Every stage passed to failBoot (boot.go), preSurfaceFailure
+// (window.go) and alertEarlyFailure has a row; "window" and "headless" never
+// show an alert.
+var bootStageHeadings = map[string]string{
+	"user-home":            "Choosing the data folder",
+	"profile-selector":     "Choosing the data folder",
+	"cef-main-thread":      "Starting the application",
+	"activation-forward":   "Opening the notification in the running Gormlin",
+	"profile-adoption":     "Copying the existing profile",
+	"single-instance":      "Checking for a running Gormlin",
+	"diag-sinks":           "Starting diagnostics",
+	"config-seed":          "Loading configuration",
+	"profile-relocation":   "Updating the copied profile's folders",
+	"homes-open":           "Opening the data folders",
+	"jobs-interrupted":     "Checking jobs from the last session",
+	"goals-interrupted":    "Checking goals from the last session",
+	"config-authority":     "Loading settings",
+	"transcript-authority": "Opening the conversations",
+	"standing-main":        "Opening the main conversation",
+	"diagnostic-wiring":    "Preparing diagnostics",
+	"cef-gate":             "Starting the browser engine",
+	"window-assets":        "Unpacking the app's files",
+	"window-jobs":          "Starting background jobs",
+	"window-tools":         "Loading tools",
+	"window-computer-use":  "Starting computer use",
+	"window-conversation":  "Opening the conversation",
+	"window-usage":         "Loading usage records",
+	"window-objects":       "Opening the image store",
+	"window-shell-start":   "Opening the window",
+	"window-shell-attach":  "Loading the window",
 }
 
 func alertStage(stage string) string {
-	switch stage {
-	case "diag-sinks":
-		return "Starting diagnostics"
-	case "config-seed":
-		return "Loading configuration"
-	case "homes-open":
-		return "Opening the data folders"
-	case "config-authority":
-		return "Loading settings"
-	case "standing-main":
-		return "Opening the main conversation"
-	case "cef-gate":
-		return "Starting the browser engine"
-	case "user-home":
-		return "Choosing the data folder"
-	case "profile-selector":
-		return "Choosing the data folder"
-	case "cef-main-thread":
-		return "Starting the application"
-	default:
-		return "Starting Gormlin"
+	if heading, ok := bootStageHeadings[stage]; ok {
+		return heading
 	}
+	return "Starting Gormlin"
 }
 
 func safeAlertCause(err error) string {
@@ -114,8 +133,13 @@ func boundedAlertText(value string, maxRunes int) string {
 // showBootAlert is the narrow integration hook for a confirmed pre-surface
 // window-creation failure. Call it only when the lifecycle owner knows no app
 // surface could render; failBoot deliberately skips the ambiguous window stage.
+// The alert reads: what was starting, the cause, and the log file under root
+// (left out when root is ""). The error's Go type goes to the log only.
 func showBootAlert(log bootAlertLogger, stage string, err error, root string, stderr io.Writer) {
-	body := fmt.Sprintf("%s\n%s: %s\nLog: %s", alertStage(stage), fmt.Sprintf("%T", err), safeAlertCause(err), filepath.Join(root, "logs", logFileName))
+	body := alertStage(stage) + "\n" + safeAlertCause(err)
+	if root != "" {
+		body += "\nLog: " + filepath.Join(root, "logs", logFileName)
+	}
 	showErr := nativealert.Show(nativealert.Alert{Title: "Gormlin could not start", Body: body})
 	if showErr == nil {
 		if log != nil {

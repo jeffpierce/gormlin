@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import type { BrowserBookmark } from './browserClient';
 import type { BrowserControlAction, BrowserControlOptions } from './browserSchemas';
+import { chordText } from './browserChord';
 import './BrowserPanels.css';
 
 export interface BrowserBookmarksProps {
@@ -10,7 +11,7 @@ export interface BrowserBookmarksProps {
   readonly onAction: (action: BrowserControlAction, url?: string, options?: BrowserControlOptions) => void;
 }
 
-/** The saved pages (Ctrl+Shift+O): open one in the current tab, or remove it. Newest first. */
+/** The saved pages (Ctrl+Shift+O, Cmd+Shift+O on macOS): open one in the current tab, or remove it. Newest first. */
 export function BrowserBookmarks({ bookmarks, disabled, onClose, onAction }: BrowserBookmarksProps): ReactElement {
   const [filter, setFilter] = useState('');
   const [announcement, setAnnouncement] = useState('');
@@ -33,7 +34,7 @@ export function BrowserBookmarks({ bookmarks, disabled, onClose, onAction }: Bro
     <header><strong>BOOKMARKS</strong>
       <input ref={filterRef} type="search" value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="Filter bookmarks" aria-label="Filter bookmarks" />
       <button type="button" aria-label="Close bookmarks" onClick={onClose}>Close</button></header>
-    {bookmarks.length === 0 ? <p className="browser-bookmarks__empty">No bookmarks yet. Press Ctrl+D on a page to save it.</p>
+    {bookmarks.length === 0 ? <p className="browser-bookmarks__empty">No bookmarks yet. Press {chordText('D')} on a page to save it.</p>
       : shown.length === 0 ? <p className="browser-bookmarks__empty">No bookmark matches “{filter.trim()}”.</p>
         : <ul>{shown.map((b) => <li key={b.id}>
           <button type="button" className="browser-bookmarks__open" disabled={disabled} title={b.url} onClick={() => { onAction('navigate', b.url); onClose(); }}>

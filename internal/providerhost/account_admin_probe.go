@@ -74,9 +74,10 @@ func (a *AccountAdmin) planProbe(ctx context.Context, snapshot config.Snapshot, 
 	defer cancel()
 	result, perr := compatinfo.Probe(pctx, client, settings, cred, request.Model)
 	if perr != nil {
+		cause := compatinfo.Cause(perr)
 		a.log.Info("openai-compat probe failed", "module", "providerhost", "receipt", true, "command_id", request.CommandID,
-			"account_id", request.AccountID, "host", host, "cause", compatinfo.Cause(perr))
-		return plan, accountError(seam.CodeProviderRejected, "account_probe_failed")
+			"account_id", request.AccountID, "host", host, "cause", cause, "steps", len(result.Steps))
+		return plan, accountErrorMessage(seam.CodeProviderRejected, "account_probe_failed", probeFailureMessage(result.Steps, cause))
 	}
 	report := &seam.CompatProbeReport{Host: host, Model: request.Model, ModelCount: result.ModelCount}
 	for _, s := range result.Steps {

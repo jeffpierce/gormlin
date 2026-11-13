@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { ConfigView } from '../bridge/configClient';
 import { securityPosition, type SecurityPosition } from '../bridge/securityClient';
@@ -21,7 +21,16 @@ export function SecurityPanel({ client, config, reload }: Props) {
   const [draft, setDraft] = useState<SecurityPosition | null>(null);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
-  useEffect(() => { if (config) setDraft(securityPosition(config.security)); }, [config]);
+  // The saved position the draft was last matched against. The page shares one config read with
+  // other cards, so a reload they cause replaces the draft only when it holds no unsaved edit.
+  const base = useRef<string | null>(null);
+  useEffect(() => {
+    if (!config) return;
+    const saved = securityPosition(config.security);
+    const previous = base.current;
+    base.current = JSON.stringify(saved);
+    setDraft((current) => current === null || JSON.stringify(current) === previous ? saved : current);
+  }, [config]);
   if (!config || !draft) return <div className="adminRuntime__card"><h2>Security</h2><p className="adminRuntime__help">Reading security settings…</p></div>;
   const dirty = JSON.stringify(draft) !== JSON.stringify(securityPosition(config.security));
   const save = async () => {
@@ -29,6 +38,8 @@ export function SecurityPanel({ client, config, reload }: Props) {
     try {
       const receipt = await client.applyConfig({ expected_revision: config.revision, patch: { security: draft } });
       if (receipt.outcome !== 'applied') { setStatus(`${receipt.error_code ?? receipt.outcome}: ${receipt.message}`); return; }
+      // The draft is now what is saved, so the reload replaces it with the host's readback.
+      base.current = JSON.stringify(draft);
       setStatus(receipt.resulting_revision === null ? receipt.message : `Security settings applied as revision ${receipt.resulting_revision} (command ${receipt.command_id}).`); await reload();
     } catch (cause) { setStatus(adminErrorText(cause, 'Security settings could not be saved.')); }
     finally { setBusy(false); }

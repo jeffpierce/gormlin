@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -75,9 +76,62 @@ func TestStandingAgentErrorsNameTheEntry(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), fmt.Sprintf("agent_def #%d", def)) || !strings.Contains(err.Error(), "soul entry #999") {
 		t.Fatalf("missing entry not named: %v", err)
 	}
-	second := saveAgentEntry(t, s, ctx, "agent_def", "agent:prime:main", "name: \"Prime again\"\n")
+	second := seedUnguardedAgentDef(t, s, "agent:prime:main", "name: \"Prime again\"\n")
 	_, err = s.ReadStandingAgent(ctx, "agent:prime:main")
 	if err == nil || !strings.Contains(err.Error(), fmt.Sprintf("#%d", def)) || !strings.Contains(err.Error(), fmt.Sprintf("#%d", second)) {
 		t.Fatalf("duplicate agent_def entries not named: %v", err)
 	}
+}
+
+// A New agent saved under an id that already has an agent_def made both
+// unavailable. Every write path refuses the second one; editing the existing
+// one and archiving it still work.
+func TestSecondAgentDefForOneIDIsRefused(t *testing.T) {
+	s, ctx := agentEntriesStore(t)
+	def := saveAgentEntry(t, s, ctx, "agent_def", "agent:worker:main", "name: \"Worker\"\n")
+	second := seam.PalaceMemory{MemoryType: "agent_def", Subject: "agent:worker:main", Content: "name: \"Worker again\"\n"}
+	if _, err := s.Set(ctx, AgentsDatabase, second); err == nil || !strings.Contains(err.Error(), fmt.Sprintf("#%d", def)) {
+		t.Fatalf("Set made a second agent_def: %v", err)
+	}
+	mutation := seam.PalaceMemoryMutation{CommandID: "second-agent-def", Database: AgentsDatabase, Action: "save", Memory: second}
+	if _, err := s.MutateMemory(ctx, mutation); err == nil || !strings.Contains(err.Error(), fmt.Sprintf("#%d", def)) {
+		t.Fatalf("MutateMemory made a second agent_def: %v", err)
+	}
+	other := saveAgentEntry(t, s, ctx, "agent_def", "agent:other:main", "name: \"Other\"\n")
+	if _, err := s.Set(ctx, AgentsDatabase, seam.PalaceMemory{ID: other, MemoryType: "agent_def", Subject: "agent:worker:main", Content: "name: \"Other\"\n"}); err == nil {
+		t.Fatal("renaming an agent_def onto an existing agent id was allowed")
+	}
+	if _, err := s.Set(ctx, AgentsDatabase, seam.PalaceMemory{ID: def, MemoryType: "agent_def", Subject: "agent:worker:main", Content: "name: \"Worker renamed\"\n"}); err != nil {
+		t.Fatalf("editing the one agent_def was refused: %v", err)
+	}
+	if _, err := s.Set(ctx, AgentsDatabase, seam.PalaceMemory{ID: def, MemoryType: "agent_def", Subject: "agent:worker:main", Content: "name: \"Worker renamed\"\n", Archived: true}); err != nil {
+		t.Fatalf("archiving the agent_def was refused: %v", err)
+	}
+	if _, err := s.Set(ctx, AgentsDatabase, second); err != nil {
+		t.Fatalf("a new agent_def after the old one was archived was refused: %v", err)
+	}
+}
+
+// seedUnguardedAgentDef stores an agent_def the way writes landed before a
+// second one was refused, so data written then still reads as a duplicate.
+func seedUnguardedAgentDef(t *testing.T, s *Store, subject, content string) int64 {
+	t.Helper()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	engine, err := s.readExistingEngineLocked(AgentsDatabase)
+	if err != nil {
+		t.Fatal(err)
+	}
+	candidate := cloneSnapshot(engine)
+	id, err := allocateMemoryID(candidate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	memory := Memory{ID: id, CreatedAt: now, UpdatedAt: now, MemoryType: "agent_def", Subject: subject, Content: content}
+	candidate.Memories[id] = &memory
+	if err := s.appendMemoryJournalLocked(AgentsDatabase, engine, candidate, journalFrame{Action: "save", Memory: memory}); err != nil {
+		t.Fatal(err)
+	}
+	return id
 }

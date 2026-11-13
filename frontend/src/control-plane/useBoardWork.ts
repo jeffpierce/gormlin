@@ -17,6 +17,7 @@ const messageOf = (cause: unknown, fallback: string): string => {
   if (typeof cause === 'object' && cause !== null && 'message' in cause && typeof cause.message === 'string' && cause.message) return cause.message;
   return fallback;
 };
+const notActive = 'That operation is no longer active; refreshed state will show its retained outcome.';
 
 export interface BoardWorkInput {
   readonly client: HostClient;
@@ -87,11 +88,19 @@ export function useBoardWork({ client, active, operations, catalog, runs, refres
     setBusy((current) => new Set(current).add(row.key));
     setStopErrors((current) => { const next = { ...current }; delete next[row.key]; return next; });
     try {
-      if (request.kind === 'conversation') await client.cancel(request.operationId);
-      else if (request.kind === 'child') await client.stopChild(request.row.work_origin_id, request.row.operation_id);
-      else if (request.kind === 'dag-run') await client.stopDAGRun({ command_id: crypto.randomUUID(), action: 'stop_run', run_id: request.run.run_id, expected_run_revision: request.run.revision });
-      else if (request.kind === 'goal') await client.applyGoal(request.goal.scope, goalCommand('stop', request.goal));
-      else await client.jobsCancel({ job_id: request.job.job_id, job_attempt_id: request.job.job_attempt_id, command_id: crypto.randomUUID(), expected_revision: request.job.control_revision });
+      // A settled request can still carry news: the work had already ended, or the stop saved but its follow-up failed.
+      let notice = '';
+      if (request.kind === 'conversation') {
+        if ((await client.cancel(request.operationId)).outcome === 'not_found') notice = notActive;
+      } else if (request.kind === 'child') {
+        const reply = await client.stopChild(request.row.work_origin_id, request.row.operation_id);
+        if (reply.disposition === 'cancel_requested' && reply.cancel_outcome === 'not_found') notice = notActive;
+      } else if (request.kind === 'dag-run') await client.stopDAGRun({ command_id: crypto.randomUUID(), action: 'stop_run', run_id: request.run.run_id, expected_run_revision: request.run.revision });
+      else if (request.kind === 'goal') {
+        const outcome = await client.applyGoal(request.goal.scope, goalCommand('stop', request.goal));
+        if (outcome.follow_up_failure) notice = `Stop saved; follow-up failed: ${outcome.follow_up_failure.cause}`;
+      } else await client.jobsCancel({ job_id: request.job.job_id, job_attempt_id: request.job.job_attempt_id, command_id: crypto.randomUUID(), expected_revision: request.job.control_revision });
+      if (notice) setStopErrors((current) => ({ ...current, [row.key]: notice }));
       await read(); refreshRuns();
     } catch (cause) {
       setStopErrors((current) => ({ ...current, [row.key]: `Stop failed: ${messageOf(cause, 'the host did not settle the request')}` }));

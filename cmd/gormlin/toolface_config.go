@@ -21,14 +21,14 @@ package main
 //   - a rebind that fails keeps the previous listener serving, and the active
 //     access is still the latest validated table (internal/toolface/runtime_apply.go).
 //
-// ★ WHY CHANGE DETECTION IS LOAD-BEARING, NOT AN OPTIMISATION.
-// config.Authority delivers EVERY snapshot to every consumer, including the
-// unchanged one the once-per-second refresh reads (cmd/gormlin/config_live.go
-// startConfigRefresh -> Authority.Read -> refreshConsumers). Reconciling on
-// delivery rather than on change would be a per-second walk of every face, and
-// the diagnostics would fill with receipts describing no operator action. So this
-// consumer compares against the list the faces are currently serving and does
-// nothing when they match.
+// ★ WHY THE CONSUMER COMPARES STORED LISTS.
+// config.Authority delivers every new revision to every consumer, including a
+// revision from an edit that did not touch palace_tool_faces (internal/config/
+// consumers.go). Only an edit of the stored list is a selection edit. So this
+// consumer compares each delivered palace_tool_faces with the stored list it last
+// saw and does nothing when they match: a face that came up from --tool-face
+// keeps serving through unrelated edits, and no revision walks the faces unless
+// the operator changed them.
 
 import (
 	"log/slog"
@@ -42,36 +42,39 @@ import (
 // a valid unwatched state (the face tests, and any composition with no authority):
 // the faces keep serving their startup selection and nothing claims otherwise.
 //
-// applied is the list the faces actually came up with, which is the baseline the
-// first delivered snapshot is compared against. Seeding it from the faces rather
-// than from the stored value is what implements CLAUDE.md's "startup flags are
-// not silently re-applied" in BOTH directions: a face that came up from
-// --tool-face is reconciled the moment the stored list differs from what it is
-// serving, and faces that came up from the stored list are not touched by the
-// delivery of that same list.
+// stored is the palace_tool_faces list this boot read, the baseline the first
+// delivered snapshot is compared against. Only an edit of that list reaches the
+// faces; a revision that changed another setting carries the same list and
+// touches nothing. Faces that came up from the stored list are therefore left
+// alone, and a face that came up from --tool-face keeps serving until the
+// operator edits palace_tool_faces (CLAUDE.md: "Later explicit live edits may
+// change the selection; startup flags are not silently re-applied").
 func watchToolFaceConfig(authority *config.Authority, set *toolface.FaceSet,
-	applied []seam.FaceConfig, log *slog.Logger) {
+	stored []seam.FaceConfig, log *slog.Logger) {
 	if authority == nil || set == nil {
 		return
 	}
-	authority.SubscribeConsumer("palace-tool-face", toolFaceRebinder(set, applied, log))
+	// The subscription ends when the set closes, so a closed set's consumer never
+	// outlives it (a failed composition that is retried, or shutdown before the
+	// configuration authority stops).
+	set.OnClose(authority.SubscribeConsumer("palace-tool-face", toolFaceRebinder(set, stored, log)))
 }
 
 // toolFaceRebinder is the consumer function. It is separate from the subscription
 // so a test can drive snapshots through it directly.
 //
-// The closure owns `applied`, and only this callback writes it. config.Authority
+// The closure owns `stored`, and only this callback writes it. config.Authority
 // dispatches consumers serially from one goroutine (internal/config/consumers.go),
 // so there is no lock here and none is needed; a second writer would need one.
-func toolFaceRebinder(set *toolface.FaceSet, applied []seam.FaceConfig,
+func toolFaceRebinder(set *toolface.FaceSet, stored []seam.FaceConfig,
 	log *slog.Logger) func(config.Snapshot) error {
 	if log == nil {
 		log = slog.Default()
 	}
-	applied = config.ClonePalaceToolFaces(applied)
+	stored = config.ClonePalaceToolFaces(stored)
 	return func(snapshot config.Snapshot) error {
 		wanted := snapshot.Config.PalaceToolFaces
-		if !config.PalaceToolFacesChanged(applied, wanted) {
+		if !config.PalaceToolFacesChanged(stored, wanted) {
 			return nil
 		}
 		// Recorded BEFORE the attempt, and at debug rather than as a receipt: the
@@ -80,19 +83,20 @@ func toolFaceRebinder(set *toolface.FaceSet, applied []seam.FaceConfig,
 		// through `gormlin --debug=palace.toolface` without a source read.
 		log.Debug("palace tool face list changed",
 			"module", string(seam.ModulePalaceToolFace), "operation", "config_apply",
-			"config_revision", snapshot.Revision, "serving_faces", len(applied), "requested_faces", len(wanted))
+			"config_revision", snapshot.Revision, "previous_faces", len(stored), "requested_faces", len(wanted))
 
 		if err := set.Apply(wanted, snapshot.Revision, "configuration"); err != nil {
 			// Each face logged its own refusal and kept what it could serve, and
-			// the faces that did apply are live. `applied` is NOT advanced, so the
+			// the faces that did apply are live. `stored` is NOT advanced, so the
 			// next revision carrying the same bad value is still seen as a change
 			// and refused again in the operator's sight, rather than silently
-			// accepted as the new baseline. The error is returned so the apply
-			// receipt carries a consumer error: an edit that could not be fully
-			// applied is not a clean save.
-			return err
+			// accepted as the new baseline. The error is non-blocking: the apply
+			// receipt carries it as a consumer error, and every other reader of
+			// the configuration keeps working, because a face that cannot bind
+			// leaves its previous listener (or no listener) and nothing else.
+			return &config.NonBlockingConsumerError{Err: err}
 		}
-		applied = config.ClonePalaceToolFaces(wanted)
+		stored = config.ClonePalaceToolFaces(wanted)
 		return nil
 	}
 }

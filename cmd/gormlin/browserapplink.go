@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -186,7 +187,8 @@ func (b *browserWiring) resolvePagePrompt(p pendingPagePrompt, d cef.PagePermiss
 	}
 	scheme, _ := applink.Scheme(p.appLink)
 	if err := b.openAppLink(p.handle, scheme, p.prompt.App, p.prompt.Origin, p.appLink, "operator"); err != nil {
-		return "app_link_open_failed", err
+		// The operator reads this line; the cause is in the receipt openAppLink wrote.
+		return "app_link_open_failed", fmt.Errorf("%s could not be opened", p.prompt.App)
 	}
 	return "", nil
 }

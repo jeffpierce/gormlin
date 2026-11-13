@@ -60,7 +60,7 @@
 .dagJobs__edges path{stroke-width: 1.6; fill: none;}
 .dagJobs__edge--completed{stroke: oklch(0.55 0.14 155);}
 .dagJobs__edge--running{stroke: oklch(0.52 0.11 195);}
-.dagJobs__edge--holding{stroke: oklch(0.58 0.13 80);}
+.dagJobs__edge--holding, .dagJobs__edge--interrupted{stroke: oklch(0.58 0.13 80);}
 .dagJobs__edge--failed{stroke: oklch(0.62 0.22 25);}
 .dagJobs__edge--gated{stroke: oklch(0.75 0.15 80);}
 .dagJobs__edge--cancelled{stroke: oklch(0.78 0.01 260);}

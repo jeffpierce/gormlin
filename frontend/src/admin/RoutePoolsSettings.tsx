@@ -32,6 +32,10 @@ export function RoutePoolsSettings({ client, topology }: { readonly client: Host
     void picker.load();
     return () => { mounted.current = false; };
   }, [client]);
+  // Member choices come from this list; when it fails, the editor says why instead of offering only "Choose a model".
+  // A failed topology read is reported by its owner as topology.error, which this line shows.
+  const modelListCause = picker.error || picker.inventoryRefreshNotice || (topology.view ? '' : topology.error ?? '');
+  const refreshModels = async () => { if (topology.view) await picker.load(); else await topology.refresh().catch(() => undefined); };
   const setMembers = (members: RoutePoolMember[]) => draft && setDraft({ ...draft, members });
   const save = () => draft && run(async () => {
     const list = await client.routePoolSave(draft);
@@ -64,6 +68,8 @@ export function RoutePoolsSettings({ client, topology }: { readonly client: Host
     </article>)}</div>
     {draft && <article className="routePools__pool" aria-label="Pool editor">
       <header><h3>{draft.pool_id ? 'Edit pool' : 'New pool'}</h3></header>
+      {picker.loading ? <p className="routePools__help" role="status">Listing models…</p>
+        : modelListCause && <p className="routePools__error" role="alert"><CodedMessage text={modelListCause} /> <button type="button" onClick={() => void refreshModels()}>Refresh models</button></p>}
       <div className="routePools__fields">
         <label>Pool name<input disabled={busy} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} /></label>
         <label className="routePools__check"><input type="checkbox" disabled={busy} checked={draft.on_failure === 'next'} onChange={(event) => setDraft({ ...draft, on_failure: event.target.checked ? 'next' : undefined })} />On failure, try the next member (every use is reported)</label>

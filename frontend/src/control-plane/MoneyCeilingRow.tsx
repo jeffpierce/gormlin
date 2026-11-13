@@ -2,6 +2,8 @@ import type { AlertMoneyCeiling, AlertCeiling } from '../bridge/generated/alerts
 import { compareMoneyDecimals, isFiniteMoneyDecimal } from '../bridge/moneyDecimal';
 import { StatusIndicator } from '../primitives/status-indicator/StatusIndicator';
 import { stateFor } from '../state-vocab';
+import { requestTargetScope } from '../admin/requestTargetWords';
+import { dateText } from './DAGJobsShared';
 
 const percent = (used: string, limit: string): number | undefined => {
   if (!isFiniteMoneyDecimal(used) || !isFiniteMoneyDecimal(limit)) return undefined;
@@ -14,6 +16,12 @@ const percent = (used: string, limit: string): number | undefined => {
   return Number(basisPoints > 10000n ? 10000n : basisPoints) / 100;
 };
 
+/** A ceiling window in local time. */
+export const ceilingWindowText = (start: string, end: string): string => `${dateText(start)} to ${dateText(end)}`;
+
+/** The lane line under a ceiling row's model name: account, billing class, native-agent mode, then the measure. */
+export const ceilingLaneText = (target: AlertCeiling['target'], measure: string): string => [requestTargetScope(target), measure].filter(Boolean).join(' · ');
+
 export function MoneyCeilingRow({ target, ceiling }: { readonly target: AlertCeiling['target']; readonly ceiling: AlertMoneyCeiling }) {
   const { rule, summary } = ceiling;
   const lower = summary?.valued_subtotal;
@@ -24,10 +32,21 @@ export function MoneyCeilingRow({ target, ceiling }: { readonly target: AlertCei
   const used = summary ? `${summary.complete ? '' : 'at least '}${summary.amount ?? summary.valued_subtotal} ${rule.currency}` : 'no spend summary';
   const reason = ceiling.reason || (summary ? reached ? 'Reached; new work is stopped and held on the Board.' : summary.complete ? 'Accumulated estimated API cost.' : 'Coverage is incomplete; this is a lower bound.' : 'Estimated API cost unavailable.');
   return <div className="alertsCeilings__ceilingRow" role="row">
-    <span className="alertsCeilings__lane" role="rowheader"><StatusIndicator className="alertsCeilings__laneMark" state={stateFor(state)} showWord={false} /><span><strong>{target.label || target.model}</strong><small>{target.account_label} · {target.scope.intended_class || 'billing class not reported'} · {rule.currency} estimated API cost · {target.execution_mode}</small></span></span>
+    <span className="alertsCeilings__lane" role="rowheader"><StatusIndicator className="alertsCeilings__laneMark" state={stateFor(state)} showWord={false} /><span><strong>{target.label || target.model}</strong><small>{ceilingLaneText(target, `${rule.currency} estimated API cost`)}</small></span></span>
     <span className="alertsCeilings__unit" role="cell">estimated API cost / {rule.currency}</span>
     <span className="alertsCeilings__limitCell" role="cell"><span className="alertsCeilings__limit">{rule.enabled ? `${rule.limit_amount} ${rule.currency}` : 'disabled'}</span></span>
     <span className="alertsCeilings__used" role="cell">{usage === undefined || state === 'no-data' ? <span className="alertsCeilings__unknownValue">{used}</span> : <><span className="alertsCeilings__track" role="progressbar" aria-label={`${rule.currency} estimated API cost ceiling for ${target.label || target.model}`} aria-valuetext={`${used} of ${rule.limit_amount} ${rule.currency}${summary?.complete ? '' : ', lower bound'}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={usage}><span style={{ width: `${usage}%` }} /></span><span>{used}</span></>}</span>
-    <span className="alertsCeilings__onHit" role="cell">{reason}<small>{summary ? `UTC ${summary.window_start} to ${summary.window_end} · ${summary.complete ? 'complete coverage' : 'incomplete coverage'}` : `${rule.window_start} to ${rule.window_end}`}</small></span>
+    <span className="alertsCeilings__onHit" role="cell">{reason}<small>{summary ? `${ceilingWindowText(summary.window_start, summary.window_end)} · ${summary.complete ? 'complete coverage' : 'incomplete coverage'}` : ceilingWindowText(rule.window_start, rule.window_end)}</small></span>
+  </div>;
+}
+
+/** The lane's estimated-cost ceiling when the host could not project any money rule for it: the host's reason in place of a measurement. */
+export function MoneyReasonRow({ target, reason }: { readonly target: AlertCeiling['target']; readonly reason: string }) {
+  return <div className="alertsCeilings__ceilingRow" role="row">
+    <span className="alertsCeilings__lane" role="rowheader"><StatusIndicator className="alertsCeilings__laneMark" state={stateFor('unavailable')} showWord={false} /><span><strong>{target.label || target.model}</strong><small>{ceilingLaneText(target, 'Estimated API cost')}</small></span></span>
+    <span className="alertsCeilings__unit" role="cell">estimated API cost</span>
+    <span className="alertsCeilings__limitCell" role="cell"><span className="alertsCeilings__limit">not usable</span></span>
+    <span className="alertsCeilings__used" role="cell"><span className="alertsCeilings__unknownValue">not measured</span></span>
+    <span className="alertsCeilings__onHit" role="cell">{reason}</span>
   </div>;
 }

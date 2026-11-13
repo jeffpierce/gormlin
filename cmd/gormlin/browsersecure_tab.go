@@ -6,6 +6,7 @@ import (
 	"time"
 
 	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
+	"github.com/jeffpierce/gormlin/internal/browser/home"
 	"github.com/jeffpierce/gormlin/internal/browser/origin"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/shell"
@@ -24,11 +25,12 @@ const (
 type secureState struct {
 	// sessionMu serializes a session's start (with its first tab's creation),
 	// its cookie saves and its end (browsersecure_session.go). It also guards
-	// dataRoot, jarOpened and jarCause.
-	sessionMu sync.Mutex
-	dataRoot  string
-	jarOpened bool   // the sealed jar was opened, or failed to open, this process
-	jarCause  string // why there is no jar, when there is none
+	// dataRoot, jarOpened, jarCause and renewPending.
+	sessionMu    sync.Mutex
+	dataRoot     string
+	jarOpened    bool   // the sealed jar was opened, or failed to open, this process
+	jarCause     string // why there is no jar, when there is none
+	renewPending bool   // the last session's profile was not replaced; the next session replaces it first
 
 	mu               sync.Mutex
 	mode             string         // the live session's mode, "" between sessions
@@ -85,7 +87,7 @@ func (b *browserWiring) tabSecureByID(tabID string) bool {
 
 func (b *browserWiring) secureReachLine() (reach, cause, label string) {
 	if b.secureReach == nil {
-		return "none", secureReachUnwired, "Reach: none (secure browsing is not wired to its reach gate: a Gormlin defect)"
+		return "none", secureReachUnwired, "Reach: none (secure browsing could not start its site check)"
 	}
 	if r, ok := b.secureReach.(secureReachStateReporter); ok {
 		return r.SecureReachState()
@@ -104,7 +106,7 @@ func (b *browserWiring) secureStatus() *seam.BrowserSecureStatus {
 	case "":
 		status.Cookies = "pending"
 	case "memory_only":
-		status.CookiesLabel = "Secure tab cookies are kept in memory only and end when the last secure tab closes: " + s.cookiesCause
+		status.CookiesLabel = secureCookiesMemoryOnly(s.cookiesCause)
 	case secureModeIncognito:
 		status.CookiesLabel = secureIncognitoLabel
 	}
@@ -164,7 +166,11 @@ func (b *browserWiring) observeSecureRefusal(ev cef.Event) {
 		b.postSecureNotice(r.Code, secureDownloadsOffText, ev.Handle)
 		return
 	}
-	b.postSecureNotice(r.Code, "Blocked in secure tab: "+r.Origin+" is outside reach ("+r.Code+")", ev.Handle)
+	message := "Blocked in secure tab: " + home.SecureBlockReason(r.Code)
+	if r.Origin != "" && r.Origin != origin.Unreadable {
+		message = "Blocked in secure tab: " + r.Origin + ". " + home.SecureBlockReason(r.Code)
+	}
+	b.postSecureNotice(r.Code, message, ev.Handle) // the code stays in the notice's Code and the native receipt
 	if r.Popup || b.adapter == nil {
 		return // a popup frame stays on its last page; the tab itself did not navigate
 	}

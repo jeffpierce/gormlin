@@ -1,5 +1,5 @@
 import { useState, type ReactElement } from 'react';
-import { recordDiagnosticMetadata } from '../diagnostic/metadataRing';
+import { reportActiveUIEvent } from '../diagnostic/uiEvent';
 
 /**
  * A tab's icon: the spinner while loading, else the page's own icon, else the
@@ -12,7 +12,7 @@ export function TabIcon({ loading, faviconURL }: { readonly loading: boolean; re
   if (loading) return <span className="browser-chrome__spinner" aria-hidden="true" />;
   if (faviconURL !== undefined && faviconURL !== failed) {
     return <img className="browser-chrome__favicon" src={faviconURL} alt="" aria-hidden="true" decoding="async"
-      onError={() => { setFailed(faviconURL); recordDiagnosticMetadata('browser.favicon.load_failed', { bytes: faviconURL.length }, 'warn'); }} />;
+      onError={() => { setFailed(faviconURL); reportActiveUIEvent({ level: 'warn', event: 'browser.favicon.load_failed', surface: 'browser', fields: { bytes: faviconURL.length } }); }} />;
   }
   return <svg className="browser-chrome__globe" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5.5" /><path d="M1.8 7h10.4M7 1.5c1.6 1.5 1.6 9.5 0 11M7 1.5c-1.6 1.6-1.6 9.5 0 11" /></svg>;
 }

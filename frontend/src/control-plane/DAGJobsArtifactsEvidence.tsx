@@ -1,16 +1,26 @@
 import { CodedMessage } from '../shell/CodedMessage';
-import type { DAGJobsArtifactsController } from './useDAGJobsArtifacts';
+import type { ArtifactCommandRecord, DAGJobsArtifactsController } from './useDAGJobsArtifacts';
 
+/** What a failed artifact command was trying to do, in the operator's words. */
+const commandText = (record: ArtifactCommandRecord): string => record.kind === 'capture'
+  ? 'Capturing the run as one change failed'
+  : record.command.action === 'diff' ? 'Opening a file diff failed' : 'Opening a file failed';
+
+/** Every failed artifact command (or only the file opens) with its Retry; succeeded commands are not kept. */
+export function ArtifactCommandFailures({ artifacts, kind }: { readonly artifacts: DAGJobsArtifactsController; readonly kind?: ArtifactCommandRecord['kind'] }) {
+  const failed = artifacts.commands.filter((record) => record.error !== '' && (kind === undefined || record.kind === kind));
+  return <>{failed.map((record) => <p className="dagJobs__error" role="alert" key={record.command.command_id}>
+    {commandText(record)}: <CodedMessage text={record.error} />{' '}
+    <button type="button" disabled={record.pending} onClick={() => artifacts.retry(record)}>Retry</button>
+  </p>)}</>;
+}
+
+/** The artifact read's error, a Refresh, and the failed artifact commands, inside Board's Run history disclosure. */
 export function DAGJobsArtifactsEvidence({ artifacts }: { readonly artifacts: DAGJobsArtifactsController }) {
   return <>
     {artifacts.error && <p className="dagJobs__error" role="alert"><CodedMessage text={artifacts.error} /></p>}
-    {artifacts.loading && !artifacts.snapshot && <p>Reading artifact inventory.</p>}
+    {artifacts.loading && !artifacts.snapshot && <p>Reading this run’s artifacts…</p>}
     <button type="button" disabled={artifacts.loading} onClick={artifacts.refresh}>Refresh artifacts</button>
-    {artifacts.snapshot && <details className="dagJobs__technical"><summary>Technical details: artifact inventory</summary><pre className="dagJobs__instructions">{JSON.stringify(artifacts.snapshot, null, 2)}</pre></details>}
-    {artifacts.commands.map((record) => <div key={record.command.command_id}>
-      <details className="dagJobs__technical"><summary>Technical details: command</summary><pre className="dagJobs__instructions">{JSON.stringify(record, null, 2)}</pre></details>
-      {record.error && <p className="dagJobs__error" role="alert"><CodedMessage text={record.error} /></p>}
-      <button type="button" disabled={record.pending} onClick={() => artifacts.retry(record)}>Retry exact command</button>
-    </div>)}
+    <ArtifactCommandFailures artifacts={artifacts} />
   </>;
 }

@@ -61,16 +61,17 @@ static int CEF_CALLBACK on_pre_key_event(cef_keyboard_handler_t* self,
     }
   }
 #endif
-#if defined(__APPLE__)
+  /* F6 / Shift+F6 in a page leave it for the shell's focus zones on every OS;
+   * the shell's own view keeps F6 for its DOM listener. */
   if (event->windows_key_code == 0x75 &&
-      !(event->modifiers & (EVENTFLAG_COMMAND_DOWN | EVENTFLAG_CONTROL_DOWN | EVENTFLAG_ALT_DOWN))) {
+      !(event->modifiers & (EVENTFLAG_COMMAND_DOWN | EVENTFLAG_CONTROL_DOWN | EVENTFLAG_ALT_DOWN |
+                            EVENTFLAG_ALTGR_DOWN))) {
     int h = shim_table_find_by_browser_id(browser->get_identifier(browser));
     if (!h || !shim_kind_is_page(shim_slot_get(h)->context_kind)) return 0;
     if (is_keyboard_shortcut) *is_keyboard_shortcut = 1;
     goCefEvent(h, SHIM_EV_KEYBOARD, NULL, 0, 0x75 | ((event->modifiers & 0xffff) << 16));
     return 1;
   }
-#endif
   if ((event->modifiers & GORMLIN_PRIMARY_MOD) == 0) return 0;
 #if defined(__APPLE__)
   /* Last native chance for Command-Q when the page has focus; the AppKit

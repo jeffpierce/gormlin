@@ -16,7 +16,9 @@ export interface ActivationNotice {
   /** `available` never reaches a notice: that outcome navigates to the exact event. */
   readonly target: Exclude<AlertActivationTarget, 'available'>;
   readonly state: PresentationState;
-  /** The exact coordinates the notification named, as identity, not a sentence. */
+  /** What the person reads and hears: the event, then what happened to its target. */
+  readonly sentence: string;
+  /** The exact coordinates the notification named; technical detail for the element's title, not for reading. */
   readonly identity: string;
 }
 
@@ -26,6 +28,18 @@ const targetStates: Record<Exclude<AlertActivationTarget, 'available'>, StateKin
   replaced: 'stale',
   unavailable: 'unavailable',
 };
+
+const targetSentences: Record<Exclude<AlertActivationTarget, 'available'>, string> = {
+  settled: 'That hold is no longer waiting for you.',
+  replaced: 'A newer hold replaced the one this notification named.',
+  unavailable: 'What this notification named is no longer available.',
+};
+
+/** The host's own reason when it gave one, else the target's state in words, after the event's label. */
+export function activationSentence(activation: AlertActivation, target: Exclude<AlertActivationTarget, 'available'>): string {
+  const detail = activation.reason || targetSentences[target];
+  return activation.event_kind ? `${eventLabel(activation.event_kind)}. ${detail}` : detail;
+}
 
 /** Identity is the coordinates the host resolved, in the order that selects the event. */
 export function activationIdentity(activation: AlertActivation): string {
@@ -62,7 +76,8 @@ export function activationOutcome(view: AlertsView): ActivationOutcome | null {
   if (!activation) return null;
   const notice = (target: Exclude<AlertActivationTarget, 'available'>): ActivationOutcome => ({
     kind: 'state', sequence: activation.sequence,
-    notice: { sequence: activation.sequence, target, state: stateFor(targetStates[target]), identity: activationIdentity(activation) },
+    notice: { sequence: activation.sequence, target, state: stateFor(targetStates[target]),
+      sentence: activationSentence(activation, target), identity: activationIdentity(activation) },
   });
   if (activation.target !== 'available') return notice(activation.target);
   const event = view.events.find((candidate) => candidate.id === activation.event_id);

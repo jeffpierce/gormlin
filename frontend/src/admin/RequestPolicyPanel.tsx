@@ -7,6 +7,7 @@ import { TimePolicyPanel } from './TimePolicyPanel';
 import { MoneyPolicyPanel } from './MoneyPolicyPanel';
 import { refreshRequestPolicyInventories } from './refreshRequestPolicyInventories';
 import { adminErrorText } from './adminErrorText';
+import { requestTargetChoice, requestTargetScope } from './requestTargetWords';
 import { subscribeProviderModelInvalidation } from '../bridge/providerModelInvalidationEvents';
 import './requestPolicy.css';
 
@@ -96,12 +97,10 @@ export function RequestPolicyPanel({ client }: RequestPolicyPanelProps) {
         }
       }
       let rows: readonly RequestTarget[] = [];
-      let projectionAvailable = false;
       try {
         const projected = await client.readRequestTargets();
         if (projected.config_revision !== current.revision) current = await client.readConfig();
         rows = projected.targets;
-        projectionAvailable = true;
         if (projected.completeness !== 'complete') notes = [...notes, projected.reason || 'Current request targets are incomplete.'];
       } catch (reason) {
         const message = `Current request targets could not be read: ${errorText(reason)}`;
@@ -122,7 +121,7 @@ export function RequestPolicyPanel({ client }: RequestPolicyPanelProps) {
       const nextRule = retainedIdentity ? ruleFor(current, retainedIdentity) : undefined;
       if (!preserveDraft && retainedIdentity) { const nextDraft = draftFor(nextRule); setDraft(nextDraft); setSavedDraft(nextDraft); }
       setError(notes.length > 0 ? notes.join(' ') : null);
-      setStatus(`Saved configuration revision ${current.revision} loaded. ${projectionAvailable ? `${rows.length} route and model choices.` : 'Route and model choices are unavailable.'} ${[...notes, ...inventoryNotices].join(' ')}`);
+      setStatus(inventoryNotices.length > 0 ? inventoryNotices.join(' ') : null);
     } catch (reason) { setError(errorText(reason)); }
     finally { setBusy(false); }
   }, [client, selectedId, selectedIdentity, targets]);
@@ -171,10 +170,10 @@ export function RequestPolicyPanel({ client }: RequestPolicyPanelProps) {
     {status && <div className="requestPolicy__status" role="status">{status}</div>}
     {!config ? <p className="requestPolicy__muted">{busy ? 'Reading saved configuration…' : 'No configuration readback yet.'}</p> : <>
       <label className="requestPolicy__field"><span>Route and model</span><select value={selectedId} onChange={(event) => selectBinding(event.target.value)} disabled={busy || targets.length === 0}>
-        {!target && selectedIdentity && <option value={selectedId} disabled>Unavailable · {selectedIdentity.label} · {selectedIdentity.account_label} · {selectedIdentity.execution_mode}</option>}
-        {targets.map((item) => <option key={requestLimitScopeKey(item.scope)} value={requestLimitScopeKey(item.scope)}>{item.label} · {item.account_label} · {item.execution_mode}{item.current_observed ? '' : ' · saved, inventory not observed'}</option>)}
+        {!target && selectedIdentity && <option value={selectedId} disabled>Unavailable · {requestTargetChoice(selectedIdentity)}</option>}
+        {targets.map((item) => <option key={requestLimitScopeKey(item.scope)} value={requestLimitScopeKey(item.scope)}>{requestTargetChoice(item)}{item.current_observed ? '' : ' · saved, inventory not observed'}</option>)}
       </select></label>
-      {binding && <p className="requestPolicy__scope">{binding.account_label} · {binding.scope.intended_class || 'billing class unknown'} · {binding.execution_mode}</p>}
+      {binding && <p className="requestPolicy__scope">{requestTargetScope(binding)}</p>}
       <label className="requestPolicy__field"><span>Ceiling unit</span><select value={limitKind} onChange={(event) => setLimitKind(event.target.value as 'requests' | 'elapsed')} disabled={busy || !binding}>
         <option value="requests">Requests</option><option value="elapsed">Elapsed time</option><option value="money">Estimated API cost</option>
       </select></label>
@@ -203,7 +202,7 @@ export function RequestPolicyPanel({ client }: RequestPolicyPanelProps) {
           <div><dt>Outside this UTC window</dt><dd>No limit applies.</dd></div>
         </dl>
         {dirty && rule && <p className="requestPolicy__saved">Saved setting: {rule.enabled ? 'enabled' : 'disabled'}, limit {rule.request_limit}, {inputDate(rule.window_start).replace('T', ' ')} UTC to {inputDate(rule.window_end).replace('T', ' ')} UTC.</p>}
-        {summary && <div className="requestPolicy__counts"><h3>Observed count detail</h3><dl>{[['Occupied', summary.occupied], ['Possible effect', summary.possible_effect], ['Reserved', summary.reserved], ['Held', summary.held], ['Released', summary.released], ['Unknown', 'not reported']].map(([label, value]) => <div key={String(label)}><dt>{label}</dt><dd>{String(value)}</dd></div>)}</dl><p>UTC {summary.window_start} to {summary.window_end} · as of {summary.as_of} · completeness {summary.completeness}{summary.reason ? ` · ${summary.reason}` : ''}</p></div>}
+        {summary && <div className="requestPolicy__counts"><h3>Observed count detail</h3><dl>{[['Occupied', summary.occupied], ['Possible effect', summary.possible_effect], ['Reserved', summary.reserved], ['Held', summary.held], ['Released', summary.released], ['Unknown', 'not reported']].map(([label, value]) => <div key={String(label)}><dt>{label}</dt><dd>{String(value)}</dd></div>)}</dl><p>UTC {summary.window_start} to {summary.window_end} · as of {summary.as_of}{summary.completeness === 'complete' ? '' : ' · incomplete'}{summary.reason ? ` · ${summary.reason}` : ''}</p></div>}
       </>
       </>}
     </>}

@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react';
 import { PlusIcon } from './browserChromeIcons';
 import { SecureTabIcon } from './BrowserSecureStatusLine';
+import { chordText } from './browserChord';
 
 export interface BrowserNewTabButtonsProps { readonly onNewTab: () => void; readonly onNewSecureTab: () => void; }
 
@@ -8,6 +9,6 @@ export interface BrowserNewTabButtonsProps { readonly onNewTab: () => void; read
 export function BrowserNewTabButtons({ onNewTab, onNewSecureTab }: BrowserNewTabButtonsProps): ReactElement {
   return <>
     <button type="button" className="browser-chrome__new-tab target-size" aria-label="Open new tab" onClick={onNewTab}><PlusIcon /></button>
-    <button type="button" className="browser-chrome__new-tab browser-chrome__new-secure-tab target-size" aria-label="New secure tab" title="New secure tab (Ctrl+Shift+N)" onClick={onNewSecureTab}><SecureTabIcon /></button>
+    <button type="button" className="browser-chrome__new-tab browser-chrome__new-secure-tab target-size" aria-label="New secure tab" title={`New secure tab (${chordText('Shift+N')})`} onClick={onNewSecureTab}><SecureTabIcon /></button>
   </>;
 }

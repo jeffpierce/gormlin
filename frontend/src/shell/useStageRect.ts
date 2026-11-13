@@ -28,6 +28,7 @@ import { createTransport } from '../bridge/transport';
 import { Schema, type StageRectPayload } from '../bridge/schemas';
 import type { BrowserStateEvent as BrowserStatePayload } from '../browser/browserClient';
 import { recordDiagnosticMetadata } from '../diagnostic/metadataRing';
+import { reportActiveUIEvent } from '../diagnostic/uiEvent';
 import { browserModalVisible, browserOverlayElements, browserOverlayRects } from './browserOverlayRects';
 
 export interface UseStageRectResult {
@@ -85,10 +86,9 @@ export function useStageRect(): UseStageRectResult {
     });
     void client.sendRaw({ kind: 'event', schema_version: Schema.StageRect, correlation_id: correlationId(), payload }).catch((error: unknown) => {
       if (lastPostedRef.current === signature) lastPostedRef.current = '';
-      recordDiagnosticMetadata('browser.stage-rect.send-failed', {
-        visible: payload.visible, mounted: node !== null, reason,
-        error_code: error !== null && typeof error === 'object' && 'code' in error && typeof error.code === 'string' ? error.code : 'not_reported',
-      });
+      reportActiveUIEvent({ level: 'warn', event: 'browser.stage-rect.send-failed', surface: 'browser',
+        cause: error !== null && typeof error === 'object' && 'code' in error && typeof error.code === 'string' ? error.code : 'not_reported',
+        fields: { visible: payload.visible, mounted: node !== null, reason } });
     });
   }, [client]);
 

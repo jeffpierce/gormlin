@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { HeartbeatSchedule } from '../bridge/generated/heartbeat.gen';
+import { adminErrorText } from './adminErrorText';
 
 /** Pause all / Resume all across every agent's schedules (e.g. a vacation).
  * Each schedule's own enabled flag stays the only authority; Resume all
  * re-enables only schedules that Pause all paused. N is read from the host. */
-const message = (cause: unknown): string => cause instanceof Error ? cause.message : 'The host did not answer.';
+const message = (cause: unknown): string => adminErrorText(cause, 'The host did not answer.');
 
 export function HeartbeatPauseAll({ client, version, onChanged }: { readonly client: HostClient; readonly version: unknown; readonly onChanged: () => void }) {
   const [all, setAll] = useState<readonly HeartbeatSchedule[] | null>(null);

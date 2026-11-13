@@ -13,7 +13,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"strconv"
 
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/mcpcatalog"
@@ -86,7 +85,7 @@ func buildToolRegistry(ctx context.Context, cfg config.Config, standingID string
 		"path", artifactsDir, "virtual_host", artifactsVirtualHost)
 
 	// Registry: clock, exec, jobs, web search and fs through the rich seam.
-	// The tier policy reads read-only MCP server flags from the accepted config revision; the local-gui origin and the resolved
+	// The tier policy reads each MCP server's read_only flag from the live configuration at decision time; the local-gui origin and the resolved
 	// workspace root are stamped into ctx around every handler, because
 	// RunToolLoop's dispatch context (dispatch.go, context.Background-derived)
 	// knows nothing about provenance or the workspace — the composition
@@ -98,19 +97,11 @@ func buildToolRegistry(ctx context.Context, cfg config.Config, standingID string
 	policy := tools.TierPolicy{ComputerUseHolders: computerUseHolders(authority), MCPToolRead: func(server, tool string) bool {
 		row, ok := review.Lookup(server, tool)
 		return ok && row.Risk == mcpcatalog.RiskRead
-	}, MCPServerReadOnly: func(readCtx context.Context, revision seam.ConfigRevision, server string) bool {
+	}, MCPServerReadOnly: func(server string) bool {
 		if authority == nil || server == "" {
 			return false
 		}
-		revisionNumber, err := strconv.ParseUint(revision.String(), 10, 64)
-		if err != nil || revisionNumber == 0 {
-			return false
-		}
-		snapshot, err := authority.ReadRevision(readCtx, revisionNumber)
-		if err != nil {
-			return false
-		}
-		for _, configured := range snapshot.Config.MCPServers {
+		for _, configured := range authority.Current().Config.MCPServers {
 			if configured.Name == server {
 				return configured.ReadOnly
 			}

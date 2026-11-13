@@ -11,6 +11,7 @@ package main
 // opens a window, and no fixed port is used.
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -134,21 +135,30 @@ func TestAnAccessOnlyEditSwapsTheGateWithoutARebind(t *testing.T) {
 	}
 }
 
-// A startup flag is not silently re-applied, and its converse: a face that came
-// up from --tool-face IS reconciled when the stored list differs from what is
-// being served, because the stored list is the later explicit edit.
-func TestAStoredListDifferingFromTheLaunchFlagReconcilesOnce(t *testing.T) {
-	set, applied := boundFaces(t, "flagged") // source launch-flag
+// A startup flag is not silently re-applied, and a delivery is not an edit: a
+// face that came up from --tool-face keeps serving through a revision that
+// carries the stored list the boot read, and an edit of that list replaces it
+// once.
+func TestALaunchFlagFaceServesUntilTheStoredListIsEdited(t *testing.T) {
+	set, _ := boundFaces(t, "flagged") // source launch-flag
+	flagged := faceState(t, set, "flagged")
+	apply := toolFaceRebinder(set, nil, nil) // the boot read an empty stored list
+
+	if err := apply(storedFaceSnapshot(3)); err != nil {
+		t.Fatal(err)
+	}
+	if state := faceState(t, set, "flagged"); !state.Serving || state.Address != flagged.Address || state.Source != "launch-flag" {
+		t.Fatalf("a revision that did not edit palace_tool_faces stopped the launch-flag face: %+v", state)
+	}
+
 	stored := witnessFace("codex")
 	stored.Families = []string{"palace_memory"}
-	apply := toolFaceRebinder(set, applied, nil)
-
 	if err := apply(storedFaceSnapshot(4, stored)); err != nil {
 		t.Fatal(err)
 	}
 	states := set.States()
 	if len(states) != 1 || states[0].ID != "codex" || states[0].Source != "configuration" || !states[0].Serving {
-		t.Fatalf("the stored list did not replace the flag face: %+v", states)
+		t.Fatalf("the edited stored list did not replace the flag face: %+v", states)
 	}
 	first := states[0].Address
 	// Delivered again unchanged: exactly one reconcile, so the baseline advanced.
@@ -160,8 +170,9 @@ func TestAStoredListDifferingFromTheLaunchFlagReconcilesOnce(t *testing.T) {
 	}
 }
 
-// A refused edit leaves the previous listener serving, returns the error so the
-// apply receipt carries a consumer error, and does NOT advance the baseline.
+// A refused edit leaves the previous listener serving, returns a non-blocking
+// consumer error so the apply receipt carries it while every other reader of the
+// configuration keeps working, and does NOT advance the baseline.
 func TestARefusedRebindKeepsTheFaceAndStaysRefused(t *testing.T) {
 	set, applied := boundFaces(t, "codex")
 	before := faceState(t, set, "codex").Address
@@ -169,8 +180,13 @@ func TestARefusedRebindKeepsTheFaceAndStaysRefused(t *testing.T) {
 	bad.Listen = "not-a-host-port"
 	apply := toolFaceRebinder(set, applied, nil)
 
-	if err := apply(storedFaceSnapshot(2, bad)); err == nil {
+	err := apply(storedFaceSnapshot(2, bad))
+	if err == nil {
 		t.Fatal("a malformed address was accepted by the rebind consumer")
+	}
+	var nonBlocking *config.NonBlockingConsumerError
+	if !errors.As(err, &nonBlocking) {
+		t.Fatalf("a refused rebind returned %T (%v); a blocking error makes every configuration read fail", err, err)
 	}
 	if state := faceState(t, set, "codex"); !state.Serving || state.Address != before {
 		t.Fatalf("a refused rebind cost the operator the face they had: %+v", state)

@@ -19,8 +19,10 @@ const (
 )
 
 func keyboardAction(key, modifiers int64) (string, string, bool) {
-	if runtime.GOOS == "darwin" && modifiers&(cefCommandDown|cefControlDown|cefAltDown|cefAltGrDown) == 0 {
-		if key == 0x75 || key == 0 {
+	if modifiers&(cefCommandDown|cefControlDown|cefAltDown|cefAltGrDown) == 0 {
+		// F6 / Shift+F6 leave a focused page for the shell's focus zones on
+		// every OS. Key zero is macOS native focus traversal out of the page.
+		if key == 0x75 || (key == 0 && runtime.GOOS == "darwin") {
 			name := "F6"
 			if key == 0 {
 				name = "NativeFocusTraversal"
@@ -30,7 +32,8 @@ func keyboardAction(key, modifiers int64) (string, string, bool) {
 			}
 			return name, "focus_zone_next", true
 		}
-		if key == 0x1b {
+		// macOS: Esc leaves the page; elsewhere it stops a load (bareKeyAction).
+		if key == 0x1b && runtime.GOOS == "darwin" {
 			return "Escape", "focus_chatbar", true
 		}
 	}
@@ -147,7 +150,8 @@ func (b *browserWiring) routeKeyboardShortcut(ev cef.Event) {
 		err = b.focusAddress(ctx)
 		if err != nil {
 			receipt.ErrorCode = "native_focus_failed"
-			b.log.Warn("browser native focus handoff failed", "effect", "address_bar_focus_not_moved_to_the_page_view", "module", "browser", "receipt_id", receipt.ReceiptID, "error", err)
+			b.log.Warn("browser native focus handoff failed", "effect", "keyboard_focus_stayed_in_the_page_view", "module", "browser",
+				"receipt_id", receipt.ReceiptID, "action", action, "error", err)
 		}
 	case "new_tab", "new_secure_tab":
 		if _, err = b.createTabWith(ctx, b.newTabURL("", "keyboard_"+action, true), false, tabCreateOptions{secure: action == "new_secure_tab"}); err != nil {

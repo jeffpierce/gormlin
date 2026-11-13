@@ -12,6 +12,23 @@ export interface BrowserTabItem {
   readonly onContextMenu?: (anchor: { readonly x: number; readonly y: number }) => void;
 }
 
+/**
+ * Where an answer stands, in a word for its tab; empty once it is answered or before its
+ * conversation is loaded. The state is the ask's operation state (shell/composerTypes.ts),
+ * or queued before the host accepted it and unavailable before its conversation loads.
+ */
+function answerStatus(state: string): string {
+  switch (state) {
+    case 'queued': case 'requested': case 'pending': return 'Working';
+    case 'cancelling': return 'Stopping';
+    case 'cancelled': return 'Stopped';
+    case 'failed': return 'Failed';
+    case 'held': return 'Waiting';
+    case 'interrupted': return 'Interrupted';
+    default: return '';
+  }
+}
+
 /** Page tabs followed by answer tabs, in the order the tab strip shows them. */
 export function buildTabItems(
   state: BrowserViewState, answer: BrowserAnswerState | null | undefined,
@@ -27,8 +44,12 @@ export function buildTabItems(
     width: tab.pinned ? 44 : tab.id === state.active_tab_id ? 180 : 140, pinned: tab.pinned,
     onClose: tab.pinned ? undefined : () => onAction('close_tab', undefined, { tab_id: tab.id }),
     onContextMenu: (anchor: { readonly x: number; readonly y: number }) => openTabMenu(anchor, tab.id),
-  })), ...(answer?.tabs.map((item) => ({
-    id: `answer:${item.answerId}`, label: `Answer · ${item.state}`, ariaLabel: `Answer ${item.state}`,
-    icon: <AnswerIcon />, width: 180, onClose: () => answer.onCloseAnswer(item.answerId),
-  })) ?? [])];
+  })), ...(answer?.tabs.map((item) => {
+    const question = item.prompt || 'Answer';
+    const status = answerStatus(item.state);
+    return {
+      id: `answer:${item.answerId}`, label: status ? `${status} · ${question}` : question, ariaLabel: `Answer: ${question}${status ? `, ${status.toLowerCase()}` : ''}`,
+      icon: <AnswerIcon />, width: 180, onClose: () => answer.onCloseAnswer(item.answerId),
+    };
+  }) ?? [])];
 }

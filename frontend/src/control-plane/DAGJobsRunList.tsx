@@ -1,5 +1,4 @@
 import { useMemo } from 'react';
-import type { DAGRunSummary } from '../bridge/generated/dag.gen';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 import '../primitives/target-size/target-size.css';
 import type { ControlPlane } from './useControlPlane';
@@ -9,17 +8,16 @@ export interface DAGJobsRunListProps {
   readonly plane: ControlPlane;
   readonly filter: RunFilter;
   readonly onFilter: (filter: RunFilter) => void;
-  readonly knownRuns: readonly DAGRunSummary[];
 }
 
 /**
- * Literal Jobs run filters and list. Search and page coverage live in Admin.
+ * Literal Jobs run filters and list. Each filter counts the runs this list can show; search and paging live in Admin.
  */
-export function DAGJobsRunList({ plane, filter, onFilter, knownRuns }: DAGJobsRunListProps) {
+export function DAGJobsRunList({ plane, filter, onFilter }: DAGJobsRunListProps) {
   const snapshot = plane.snapshot;
   const runs = useMemo(() => (snapshot?.runs ?? []).filter((run) => summaryMatches(run, filter)), [snapshot, filter]);
   const groups = useMemo(() => runGroups(runs), [runs]);
-  const filterCount = (kind: RunFilter) => (snapshot === undefined && knownRuns.length === 0 ? undefined : knownRuns.filter((run) => summaryMatches(run, kind)).length);
+  const filterCount = (kind: RunFilter) => (snapshot ? snapshot.runs.filter((run) => summaryMatches(run, kind)).length : undefined);
   return <aside className="dagJobs__runList" aria-label="Job run list">
     <div className="dagJobs__filters" role="toolbar" aria-label="Job filters">
       {(['all', 'active', 'holds', 'failed'] as const).map((kind) => <button type="button" className="target-size" data-filter={kind} key={kind} aria-pressed={filter === kind} onClick={() => onFilter(kind)}><span>{FILTER_LABELS[kind]}</span><span>{count(filterCount(kind))}</span></button>)}

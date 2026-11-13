@@ -113,14 +113,14 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 	palaceIndex := palacestore.NewIndexService(w.ctx, palace)
 	palaceSide := composeWindowPalace(w.registry, palace, palaceIndex, d, w.log)
 	normal.palaceBootstrap = palaceSide.bootstrap
-	globalWork := newGlobalWorkReader(w.store, palaceIndex)
+	globalWork := newGlobalWorkReader(w.store, palaceIndex, w.log)
 	attachTrayStatus(w.sh, globalWork)
 	localModels := onboardinglocal.New(w.ctx, func(readCtx context.Context) (uint64, string, error) {
 		snapshot, readErr := d.configAuthority.Read(readCtx)
 		return snapshot.Revision, snapshot.Config.MemoryEmbeddingOllamaURL, readErr
 	}, w.log)
 	localModels.SetTargetReader(func(readCtx context.Context, bindingID string) (uint64, string, string, error) {
-		return resolveLocalModelTarget(readCtx, d.configAuthority, w.providers, bindingID)
+		return resolveLocalModelTarget(readCtx, d.configAuthority, w.providers, bindingID, w.log)
 	})
 	w.configureEmbeddingSetup(d, localModels)
 	catalog := configuredMessageCatalog(d.cfg)
@@ -188,7 +188,8 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 		teamsInventory = w.providers.ModelDiscovery
 	}
 	teamsHost := composeTeamsAuthority(d.configAuthority, w.store, d.homes, teamsInventory, &w.surface.Endpoint, w.log)
-	*normal = windowNormal{pricing: prices, billing: newWindowBillingHost(w.ctx, d.homes, d.configAuthority, w.log), goalUsage: goalUsage, authority: authority, teams: teamsHost, alerts: toastDelivery, palace: palace, palaceIndex: palaceIndex, localModels: localModels, imports: imports, browser: browser, goals: goalHost}
+	// Field by field: alerts, palace, pricing, goalUsage and palaceBootstrap were set above and must survive.
+	normal.billing, normal.authority, normal.teams, normal.palaceIndex, normal.localModels, normal.imports, normal.browser, normal.goals = newWindowBillingHost(w.ctx, d.homes, d.configAuthority, w.log), authority, teamsHost, palaceIndex, localModels, imports, browser, goalHost
 	selectGoalRoute := goalContinuationSelection(d.configAuthority, goalInventory, w.store, w.surface.Endpoint)
 	normal.recoverGoals = composeGoalChildJobs(w.ctx, w.jobs, w.store, goalHost, selectGoalRoute, w.surface.Endpoint.PrincipalID, d.standing.StandingAgentID, w.log)
 	if w.jobs != nil {
@@ -199,7 +200,6 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 	toolsmcpgateway.Register(w.registry, toolsmcpgateway.Deps{Gateway: normal.mcpClients.manager, MapResult: mapper.Map, ReadResult: mapper.Read})
 	normal.palaceMaint = palaceSide.maintenance
 	normal.toolFace = normal.startFace(d, palace, palaceIndex, palaceSide, w.log) // same startToolFace as headless.go
-	registerToolFaceDiagnostics(d.diagnostics, normal.toolFace, w.log)
 	normal.workspaceChooser, normal.onboardingAPIKey = w.composeWorkspaceChooser(d), w.composeOnboardingAPIKey(d)
 	noteNativeAlertStart(w.log, toastDelivery.Start(w.ctx))
 	identity := w.startNormalBrowser(d, browser, authority, palace)

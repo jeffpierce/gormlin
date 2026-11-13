@@ -7,13 +7,10 @@ package main
 // palace_recall.go, palace_crosslink.go, palace_maintenance.go,
 // palace_similarity.go, palace_backup.go and palace_citations.go follow.
 //
-// It closes the gap docs/claude-code-palace-2f-result-2026-09-22.md records as the
-// palace-scoped-bootstrap verdict, verbatim: "Leaf service sound in isolation (8/8
-// unit tests) but totally unexposed: no tool, no bridge route, no `palace.profiles`
-// config field, no composition-root caller, no frontend consumer, 0/6 witness
-// legs." The `palace.profiles` field landed on 2026-09-22
-// (internal/config/palace_profiles.go); this file is the caller, and the two
-// remaining items on that list are the tool family and the bridge route it feeds.
+// The service is reached through the palace_bootstrap agent tool, the tool face
+// (toolface.FamilyDeps.Bootstrap) and context compaction (context_compaction.go).
+// The contract also names a bridge query gormlin.palace.bootstrap.v1 and an Admin
+// Memory Bank orientation panel; neither exists.
 //
 // ★ TWO DEPENDENCIES, AND THE SECOND ONE IS WHY THIS FILE EXISTS AT ALL.
 // The Store owns the live profile registry beside its database catalog. The
@@ -36,13 +33,12 @@ import (
 
 // palaceBootstrapWiring is the orientation half of one open Palace store. A zero
 // value is a valid unwired state — no Palace store, therefore no orientation — and
-// the field is nil-safe at every consumer: the bridge route refuses
-// capability-not-wired and the tool family is reported unavailable at bring-up,
-// never an orientation with every arm empty.
+// the field is nil-safe at every consumer: the tool family is reported unavailable
+// at bring-up, never an orientation with every arm empty.
 //
 // service is held as the seam INTERFACE rather than the concrete *BootstrapService
 // NewBootstrapService returns, so a zero value can never become a non-nil interface
-// holding a nil pointer at a bridge Deps literal or a tool-face family mount.
+// holding a nil pointer at a tool-face family mount.
 type palaceBootstrapWiring struct {
 	service seam.PalaceBootstrapService
 	// profilesWired reports whether this native catalog has an initialized
@@ -69,36 +65,7 @@ func composePalaceBootstrap(palace *palacestore.Store, authority *config.Authori
 	}
 	out := palaceBootstrapWiring{}
 	if authority != nil {
-		initial := authority.PalaceProfilesConfigInput()
-		migrated, err := palace.InitializePalaceProfiles(context.Background(), initial)
-		if err != nil {
-			log.Warn("Palace profile catalog migration unavailable", "effect", "palace_profiles_not_migrated", "module", string(seam.ModulePalace),
-				"cause_type", "native_profile_catalog_initialize_failed", "cause", err.Error())
-		} else if migrated {
-			log.Info("Palace profile catalog migrated", "module", string(seam.ModulePalace),
-				"receipt", true, "profiles", len(initial), "source", "configuration-projection")
-		}
-		projection := func(ctx context.Context) ([]seam.PalaceProfile, uint64, error) {
-			profiles, revision, ready, err := palace.ReadPalaceProfiles(ctx)
-			if err != nil {
-				return nil, 0, err
-			}
-			if !ready {
-				return nil, 0, errors.New("Palace native profile catalog is not initialized")
-			}
-			return profiles, revision, nil
-		}
-		writer := func(ctx context.Context, profiles []seam.PalaceProfile) error {
-			_, err := palace.ReplacePalaceProfiles(ctx, profiles)
-			return err
-		}
-		release, err := authority.BindPalaceProfiles(projection, writer)
-		if err != nil {
-			log.Warn("Palace profile configuration projection unavailable", "effect", "palace_profile_settings_not_synced", "module", string(seam.ModulePalace),
-				"cause_type", "native_profile_projection_install_failed", "cause", err.Error())
-		} else {
-			out.releaseProfiles = release
-		}
+		out.releaseProfiles = bindPalaceProfiles(palace, authority, log)
 	}
 	if _, _, ready, err := palace.ReadPalaceProfiles(context.Background()); err == nil {
 		out.profilesWired = ready
@@ -130,6 +97,52 @@ func composePalaceBootstrap(palace *palacestore.Store, authority *config.Authori
 	return out
 }
 
+// bindPalaceProfiles imports the saved palace.profiles list into a native catalog
+// that has no profile registry yet, then makes that registry the configuration's
+// profile view and the target of later profile edits. A catalog still without a
+// registry is not bound: config.Authority.Read fails whenever the bound projection
+// fails, so binding it would fail every configuration read in the process. The
+// release is nil when nothing was bound.
+func bindPalaceProfiles(palace *palacestore.Store, authority *config.Authority, log *slog.Logger) func() {
+	initial := authority.PalaceProfilesConfigInput()
+	migrated, initErr := palace.InitializePalaceProfiles(context.Background(), initial)
+	if _, _, ready, readErr := palace.ReadPalaceProfiles(context.Background()); readErr != nil || !ready {
+		cause := errors.Join(initErr, readErr)
+		if cause == nil {
+			cause = errors.New("Palace native profile catalog is not initialized")
+		}
+		log.Warn("Palace profile catalog not initialized", "effect", "palace_profile_routing_unavailable_until_restart",
+			"module", string(seam.ModulePalace), "cause_type", "native_profile_catalog_initialize_failed",
+			"profiles", len(initial), "cause", cause.Error())
+		return nil
+	}
+	if migrated {
+		log.Info("Palace profile catalog migrated", "module", string(seam.ModulePalace),
+			"receipt", true, "profiles", len(initial), "source", "configuration-projection")
+	}
+	projection := func(ctx context.Context) ([]seam.PalaceProfile, uint64, error) {
+		profiles, revision, ready, err := palace.ReadPalaceProfiles(ctx)
+		if err != nil {
+			return nil, 0, err
+		}
+		if !ready {
+			return nil, 0, errors.New("Palace native profile catalog is not initialized")
+		}
+		return profiles, revision, nil
+	}
+	writer := func(ctx context.Context, profiles []seam.PalaceProfile) error {
+		_, err := palace.ReplacePalaceProfiles(ctx, profiles)
+		return err
+	}
+	release, err := authority.BindPalaceProfiles(projection, writer)
+	if err != nil {
+		log.Warn("Palace profile configuration projection unavailable", "effect", "palace_profile_settings_not_synced", "module", string(seam.ModulePalace),
+			"cause_type", "native_profile_projection_install_failed", "cause", err.Error())
+		return nil
+	}
+	return release
+}
+
 func nativeProfileRoutingCounts(palace *palacestore.Store) (routed, unresolved int) {
 	profiles, _, ready, err := palace.ReadPalaceProfiles(context.Background())
 	if err != nil || !ready {
@@ -158,8 +171,8 @@ func nativeProfileCount(palace *palacestore.Store) int {
 	return len(profiles)
 }
 
-// bootstrapService is the palace_bootstrap family's and the bridge route's
-// dependency, or nil when no Palace store was opened.
+// bootstrapService is the dependency of the palace_bootstrap family, the tool face
+// and context compaction, or nil when no Palace store was opened.
 func (w palaceBootstrapWiring) bootstrapService() seam.PalaceBootstrapService {
 	if w.service == nil {
 		return nil
@@ -174,10 +187,6 @@ func (w palaceBootstrapWiring) close() {
 }
 
 // registerBootstrapTool mounts the palace_bootstrap agent tool on one registry.
-// The contract's Consumer sentence names "the agent tool palace_bootstrap, the
-// bridge query gormlin.palace.bootstrap.v1, the Admin Memory Bank orientation
-// panel, and the loopback HTTP/MCP face with its origin allowlist"; this call and
-// the route beside it are the first two.
 //
 // It lives here beside the one construction of the service for the same reason
 // registerRecallTool lives in palace_recall.go, and it reports the same two facts

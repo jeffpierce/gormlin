@@ -34,6 +34,12 @@ export function useDAGJobsRunListObservation(plane: ControlPlane) {
       // QueryDAG returns the same bounded global page even
       // when it also includes the selected exact run in `snapshot.run`.
       // Cache only that page; the selected detail is not page membership.
+      // The page holds every run with a sequence below `before`, down to its last run when it has more:
+      // a cached run in that range that the page no longer lists has been deleted. Older runs are outside it.
+      const above = plane.beforeSequence ?? Number.POSITIVE_INFINITY;
+      const floor = snapshot.has_more && snapshot.runs.length > 0 ? Math.min(...snapshot.runs.map((run) => run.sequence)) : Number.NEGATIVE_INFINITY;
+      const listed = new Set(snapshot.runs.map((run) => run.run_id));
+      for (const [id, run] of previous.pageRuns) if (run.sequence < above && run.sequence >= floor && !listed.has(id)) pageRuns.delete(id);
       for (const run of snapshot.runs) pageRuns.set(run.run_id, run);
       pages.set(pageKey(plane.beforeSequence), { hasMore: snapshot.has_more, nextBeforeSequence: snapshot.next_before_sequence });
       return { pageRuns, pages };

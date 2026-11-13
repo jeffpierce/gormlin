@@ -5,7 +5,6 @@
 .heartbeat header p { color: var(--color-text-secondary); }
 .heartbeat__schedule { padding: var(--space-md); background: var(--color-surface-raised); border: 1px solid var(--color-border-default); border-radius: var(--radius-control); }
 .heartbeat__heading, .heartbeat__actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-sm); }
-.heartbeat__identity { font-family: var(--font-mono); font-size: var(--font-size-12); }
 .heartbeat__prompt { white-space: pre-wrap; }
 .heartbeat__help { color: var(--color-text-secondary); font-size: var(--font-size-12-5); line-height: var(--line-height-prose); }
 .heartbeat__error { color: var(--color-error-text); }

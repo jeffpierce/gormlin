@@ -41,6 +41,8 @@ func (h contextControlHost) recover(ctx context.Context, authority *message.Auth
 		defer ticker.Stop()
 		for {
 			attempt, cancel := context.WithTimeout(ctx, 30*time.Second)
+			// FinishPending logs its own failures. ResumePendingInbox also runs
+			// on every work executor pass, which logs its failures.
 			finished, _ := h.service.FinishPending(attempt, "")
 			if len(finished) > 0 {
 				_ = authority.ResumePendingInbox(attempt, endpoint)

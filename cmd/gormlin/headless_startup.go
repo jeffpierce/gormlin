@@ -2,8 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"log/slog"
 	"time"
 
@@ -47,7 +45,7 @@ func retryHeadlessProviderStartup(ctx context.Context, log *slog.Logger, current
 			return nil, ctx.Err()
 		}
 
-		attributes := headlessStartupFailureAttributes(err)
+		attributes := providerStartupFailureAttributes(err)
 		// Warn once on the transition to failing; the identical retries that follow are DEBUG.
 		level := slog.LevelDebug
 		if attempt == 1 {
@@ -69,17 +67,4 @@ func retryHeadlessProviderStartup(ctx context.Context, log *slog.Logger, current
 			}
 		}
 	}
-}
-
-func headlessStartupFailureAttributes(err error) []any {
-	var typed seam.TypedError
-	if errors.As(err, &typed) {
-		attributes := []any{"cause_type", typed.UnderlyingCause.Type,
-			"cause_source", typed.UnderlyingCause.Source, "code", typed.Code}
-		if typed.Phase != "" {
-			attributes = append(attributes, "cause_stage", typed.Phase)
-		}
-		return attributes
-	}
-	return []any{"cause_type", fmt.Sprintf("%T", err)}
 }

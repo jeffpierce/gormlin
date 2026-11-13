@@ -1,8 +1,7 @@
 import { useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { HeartbeatSchedule } from '../bridge/generated/heartbeat.gen';
-
-const message = (cause: unknown): string => cause instanceof Error ? cause.message : 'The host did not answer.';
+import { adminErrorText } from './adminErrorText';
 
 /** Delete one schedule, after an explicit confirm. Pausing keeps the schedule;
  * deleting frees its slot toward the 128-schedule cap. Work already admitted
@@ -14,7 +13,7 @@ export function HeartbeatDelete({ client, schedule, disabled, onDeleted }: { rea
   const remove = async () => {
     setBusy(true); setFailure(null);
     try { await client.heartbeatDelete({ command_id: crypto.randomUUID(), schedule_id: schedule.schedule_id, expected_revision: schedule.revision }); setConfirming(false); onDeleted(); }
-    catch (cause) { setFailure(`Delete failed: ${message(cause)}`); }
+    catch (cause) { setFailure(`Delete failed: ${adminErrorText(cause, 'The host did not answer.')}`); }
     finally { setBusy(false); }
   };
   return <>

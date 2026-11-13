@@ -20,7 +20,10 @@ const subagentTierPending = "subagents cannot be held to this tier yet, so this 
 // TierPolicy is the single host admission policy. Its MCP reader resolves the
 // configured server flag at decision time so live config edits take effect.
 type TierPolicy struct {
-	MCPServerReadOnly func(context.Context, seam.ConfigRevision, string) bool
+	// MCPServerReadOnly reports one MCP server's read_only flag from the live
+	// configuration. The turn's accepted revision is not kept once an edit
+	// replaces it, so the flag is never read from that revision.
+	MCPServerReadOnly func(server string) bool
 	// ComputerUseHolders returns the live configured holder list. computer_use
 	// is refused for every agent outside it, at every tier.
 	ComputerUseHolders func() []string
@@ -37,10 +40,10 @@ func (p TierPolicy) Decide(ctx context.Context, origin Origin, family, action st
 		logToolTierDecision(ctx, origin, resolved, family, action, class, resource, decision)
 		return decision
 	}
-	// Full admits every class, so the read-only lookup (a config revision read)
-	// runs only where its answer can change the decision.
+	// Full admits every class, so the read-only lookup (a live configuration
+	// read) runs only where its answer can change the decision.
 	if resolved.Tier != seam.PermissionTierFull && family == "mcp" && action == "call" {
-		if p.MCPServerReadOnly != nil && p.MCPServerReadOnly(ctx, resolved.ConfigRevision, resource.Secondary) ||
+		if p.MCPServerReadOnly != nil && p.MCPServerReadOnly(resource.Secondary) ||
 			p.MCPToolRead != nil && p.MCPToolRead(resource.Secondary, resource.Primary) {
 			class = ActionRead
 		}

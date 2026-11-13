@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react';
 import { BoardArchived } from './BoardArchived';
 import { BoardWorkRow } from './BoardWorkRow';
 import type { BoardRow } from './boardWork';
 import type { useBoardWork } from './useBoardWork';
+import { useNow } from './useNow';
 import './BoardWork.css';
 
 type Work = ReturnType<typeof useBoardWork>;
@@ -15,12 +15,6 @@ export interface BoardWorkListsProps {
 }
 
 const HEADER = ['', 'AGENT', 'STATE', 'CURRENT TASK', 'PROGRESS', 'ELAPSED', ''];
-
-function useNow(live: boolean): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => { if (!live) return undefined; const timer = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(timer); }, [live]);
-  return now;
-}
 
 function Table({ rows, recent, props, now }: { rows: readonly BoardRow[]; recent: boolean; props: BoardWorkListsProps; now: number }) {
   const { work, selectedRunId, detailOpen, onOpenConversation, onSelectRun } = props;

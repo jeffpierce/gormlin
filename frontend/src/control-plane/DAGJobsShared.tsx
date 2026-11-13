@@ -1,5 +1,5 @@
 import { stateFor, type PresentationState } from '../state-vocab';
-import type { DAGRunSummary } from '../bridge/generated/dag.gen';
+import type { DAGAgentSummary, DAGRunSummary } from '../bridge/generated/dag.gen';
 
 /**
  * Shared, pure helpers for the Jobs surface (run list, tally, task table).
@@ -33,10 +33,10 @@ export const count = (value: number | undefined): string => (value === undefined
 
 export const dateText = (value: string): string => { const date = new Date(value); return Number.isFinite(date.valueOf()) ? date.toLocaleString() : 'date not observed'; };
 
-export const ageText = (value: string): string => {
+export const ageText = (value: string, now: number = Date.now()): string => {
   const date = new Date(value);
   if (!Number.isFinite(date.valueOf())) return 'time not observed';
-  const minutes = Math.max(0, Math.floor((Date.now() - date.getTime()) / 60_000));
+  const minutes = Math.max(0, Math.floor((now - date.getTime()) / 60_000));
   if (minutes < 1) return 'now';
   if (minutes < 60) return `${minutes}m`;
   const hours = Math.floor(minutes / 60);
@@ -44,16 +44,23 @@ export const ageText = (value: string): string => {
   return `${Math.floor(hours / 24)}d`;
 };
 
+/** True while a task's elapsed time still runs to `now`. */
+export const elapsedRunning = (state: string): boolean => !terminalTask.has(state);
+
 /** A finished task's elapsed time runs to `ended` (when the host observed its result); without one it is unknown. */
-export const elapsedText = (value: string | undefined, state: string, ended?: string): string => {
+export const elapsedText = (value: string | undefined, state: string, ended: string | undefined, now: number): string => {
   if (!value) return 'not started';
   if (terminalTask.has(state) && !ended) return 'not recorded';
   const start = new Date(value);
-  const end = terminalTask.has(state) && ended ? new Date(ended).getTime() : Date.now();
+  const end = terminalTask.has(state) && ended ? new Date(ended).getTime() : now;
   if (!Number.isFinite(start.valueOf()) || !Number.isFinite(end)) return 'not recorded';
   const seconds = Math.max(0, Math.floor((end - start.getTime()) / 1000));
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 };
+
+/** An agent's display name from the run's agent summaries; the standing agent id only when no name was observed. */
+export const agentName = (agents: readonly DAGAgentSummary[], id: string): string =>
+  agents.find((agent) => agent.standing_agent_id === id)?.display_name || id;
 
 /** A hold that still needs (or is mid-) a ruling — matches DAGHolds.tsx's own isActiveHold. */
 export const isActiveHold = (state: string): boolean => state === 'open' || state === 'ruled' || state === 'cancel_requested';

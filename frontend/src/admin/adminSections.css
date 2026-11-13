@@ -109,11 +109,9 @@
  * within 3px of the heading's box, which is the line's leading, never on the next line's text. */
 .adminView__match { outline: 2px solid var(--color-border-focus); outline-offset: 1px; border-radius: var(--radius-control); scroll-margin-top: 16px; }
 
-/* Conversation catalog: fixed columns so every row's id, state, tokens and action line up; titles stay on one line. */
-.adminRuntime__list--catalog li { grid-template-columns: minmax(8rem, 1fr) 16.5rem minmax(0, 1.2fr) minmax(0, 11rem) 6rem; }
+/* Conversation catalog: fixed columns so every row's agent, tokens and action line up; titles stay on one line. */
+.adminRuntime__list--catalog li { grid-template-columns: minmax(8rem, 1fr) minmax(0, 1.2fr) minmax(0, 11rem) 6rem; }
 .adminRuntime__list--catalog strong { overflow: hidden; font-family: var(--font-sans); font-size: var(--font-size-13); text-overflow: ellipsis; white-space: nowrap; }
-.adminRuntime__list--catalog li > span > code { display: block; font-family: var(--font-mono); font-size: var(--font-size-12); overflow-wrap: anywhere; }
-.adminRuntime__list--catalog small { display: block; color: var(--color-text-secondary); font-size: var(--font-size-12); }
 .adminRuntime__list--catalog li > :last-child { justify-self: end; }
 .adminRuntime__selected { color: var(--color-text-secondary); font-size: var(--font-size-12-5); font-weight: var(--font-weight-semibold); }
 @container stage-panel (max-width: 900px) { .adminRuntime__list--catalog li { grid-template-columns: minmax(0, 1fr) auto; } .adminRuntime__list--catalog strong { grid-column: 1; } .adminRuntime__list--catalog li > :last-child { grid-column: 2; grid-row: 1; } }

@@ -118,7 +118,7 @@ func (r *agentPresenceRuntime) reportAgentRefusals(observed configuredAgentRoute
 				r.log.Info("agent.presence.assignment_skipped", "module", "agents", "receipt", true, "standing_agent_id", id,
 					"config_revision", observed.configRevision, "catalog_revision", observed.catalogRevision, "cause", cause)
 			} else if cause == "agent_route_missing" {
-				r.log.Info("agent.presence.assignment_pending", "module", "agents", "standing_agent_id", id,
+				r.log.Info("agent.presence.assignment_pending", "module", "agents", "receipt", true, "standing_agent_id", id,
 					"config_revision", observed.configRevision, "catalog_revision", observed.catalogRevision, "cause", cause)
 			} else if _, unreadable := observed.refusals[id]; unreadable {
 				r.log.Warn("agent.definition.unreadable", "effect", "agent_is_not_started_or_routed_until_its_definition_is_removed_or_fixed",

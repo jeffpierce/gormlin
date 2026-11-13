@@ -6,7 +6,8 @@ const (
 	// CodeAgentBusy refuses retiring an agent that has a running turn or job.
 	CodeAgentBusy Code = "ERR-AGENT-BUSY"
 	// CodeAgentProtected refuses retiring Prime, retiring an agent whose
-	// entries another agent uses, and retire/restore by a non-Prime agent.
+	// entries another agent uses, retire/restore by a non-Prime agent, and a
+	// second active agent_def for an agent id that already has one.
 	CodeAgentProtected Code = "ERR-AGENT-PROTECTED"
 )
 

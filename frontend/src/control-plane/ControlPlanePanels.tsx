@@ -10,7 +10,7 @@ import { useControlPlane } from './useControlPlane';
 import { ControlPlaneStatus, ControlPlaneObservation, ControlPlaneObservationBody } from './ControlPlaneStatus';
 import { BoardSurface } from './BoardSurface';
 import { DAGJobsSurface } from './DAGJobsSurface';
-import { DAGJobsRunEvidence } from './DAGJobsRunEvidence';
+import { DAGJobsRunEvidence, DAGJobsRunWork } from './DAGJobsRunEvidence';
 import { useDAGJobsArtifacts } from './useDAGJobsArtifacts';
 import { useDAGJobsReviews } from './useDAGJobsReviews';
 import { useDAGJobsRunListObservation } from './useDAGJobsRunListObservation';
@@ -23,6 +23,7 @@ import { useTeamsController } from './useTeamsController';
 import { useTeamsChannelsController } from './useTeamsChannelsController';
 import { TeamsChannelsPage } from '../admin/TeamsChannelsPage';
 import type { HoldTarget } from './useControlPlane';
+import { namesHold } from './alertDestination';
 import { useReview } from '../review/useReview';
 import { offeredChangesetIds } from '../review/offeredChangesets';
 import { ReviewPane } from '../review/ReviewPane';
@@ -52,7 +53,7 @@ export function useControlPlanePanels(client: HostClient, enabled: boolean, read
   }, [onSelectSurface, plane.selectHold]);
   const onOpenAlertRun = useCallback((event: AlertEvent): boolean => {
     if (!event.run_id) return false;
-    if (event.hold_id && event.hold_generation && event.task_id && event.attempt_id) {
+    if (namesHold(event)) {
       onNavigateToHold({ runId: event.run_id, taskId: event.task_id, attemptId: event.attempt_id,
         holdId: event.hold_id, generation: event.hold_generation, nonce: crypto.randomUUID() });
     } else {
@@ -82,7 +83,8 @@ export function useControlPlanePanels(client: HostClient, enabled: boolean, read
   const onSelectRetainedReview = (runId: string, proposalId: string) => { review.selectIn(runId, proposalId); plane.selectRun(runId); if (reviewLayout === 'single') setReviewLayout('stacked'); onSelectSurface('board'); };
   const artifactController = useDAGJobsArtifacts(client, { runId: plane.selectedRunId, enabled: enabled && ready, active: enabled && ready && (activeSurface === 'jobs' || activeSurface === 'board'), onReviewProposal });
   const jobReviews = useDAGJobsReviews(client, selectedRun?.run_id, selectedRun?.revision);
-  const runEvidence = selectedRun ? <DAGJobsRunEvidence client={client} run={selectedRun} task={selectedRun.tasks.find((item) => item.task_id === plane.selectedTaskId)} artifacts={artifactController} review={jobReviews} onReviewProposal={onReviewProposal} /> : null;
+  const runEvidence = selectedRun ? <DAGJobsRunEvidence run={selectedRun} artifacts={artifactController} /> : null;
+  const runWork = selectedRun ? <DAGJobsRunWork client={client} run={selectedRun} review={jobReviews} onReviewProposal={onReviewProposal} /> : null;
   const status = <ControlPlaneStatus plane={plane} />;
   const observationControls = <ControlPlaneObservation plane={plane} />;
   return {
@@ -95,9 +97,9 @@ export function useControlPlanePanels(client: HostClient, enabled: boolean, read
     runListObservation: <DAGJobsRunListObservationView plane={plane} observation={runList} />,
     rulingBanner: <RulingBanner model={rulingBanner} />, rulingBannerState: rulingBanner, onRuleHold: rulingBanner.onRule,
     boardLayoutControl: <ReviewLayoutControl layout={reviewLayout} onChange={setReviewLayout} />,
-    board: <>{status}<BoardReviewLayout layout={reviewLayout} review={<ReviewPane model={review} projection={{ agents: plane.snapshot?.agents, tasks: plane.snapshot?.run?.tasks }} onSelectRetained={onSelectRetainedReview} />} board={<div data-board-run-view="" tabIndex={-1} aria-label="Board run view"><BoardSurface active={activeSurface === 'board'} plane={plane} client={client} onOpenConversation={onOpenConversation} onOpenJobs={onOpenJobs} dismissal={dismissal} taskActions={taskActions} observationBody={<ControlPlaneObservationBody plane={plane} />} runEvidence={runEvidence} policyParkFocusId={policyParkFocusId} rulingBannerState={rulingBanner} operations={boardWork?.operations} catalog={boardWork?.catalog} spendToday={boardWork?.spendToday} waitingCount={boardWork?.waitingCount} runningCount={boardWork?.runningCount} /></div>} /></>,
+    board: <>{status}<BoardReviewLayout layout={reviewLayout} review={<ReviewPane model={review} projection={{ agents: plane.snapshot?.agents, tasks: plane.snapshot?.run?.tasks }} onSelectRetained={onSelectRetainedReview} />} board={<div data-board-run-view="" tabIndex={-1} aria-label="Board run view"><BoardSurface active={activeSurface === 'board'} plane={plane} client={client} onOpenConversation={onOpenConversation} onOpenJobs={onOpenJobs} dismissal={dismissal} taskActions={taskActions} observationBody={<ControlPlaneObservationBody plane={plane} />} runEvidence={runEvidence} runWork={runWork} policyParkFocusId={policyParkFocusId} rulingBannerState={rulingBanner} operations={boardWork?.operations} catalog={boardWork?.catalog} spendToday={boardWork?.spendToday} waitingCount={boardWork?.waitingCount} runningCount={boardWork?.runningCount} /></div>} /></>,
     teams: TEAMS_UI_RELEASED ? <>{status}<TeamsSurface observationControls={<>{teamsWorkerRoster}{observationControls}</>} plane={plane} client={client} onOpenConversation={onOpenConversation} onOpenJobs={onOpenJobs} projection={teamsController.projection} teamsError={teamsController.error} onTeamsSelectChannel={teamsController.onTeamsSelectChannel} onTeamsHistory={teamsController.onTeamsHistory} onTeamsSend={teamsController.onTeamsSend} onTeamsMarkRead={teamsController.onTeamsMarkRead} resolvedSend={teamsController.resolvedSend} pendingSendCount={teamsController.pendingCount} selectedRouteModel={selectedRouteModel} onChooseModel={onOpenChat} namedChannels={teamsChannels.activeChannels} /> </> : null,
     teamsChannels: TEAMS_UI_RELEASED ? teamsChannelsPage : null, onOpenTeamChannel,
-    jobs: <>{status}<DAGJobsSurface active={activeSurface === 'jobs'} artifacts={artifactController} plane={plane} taskActions={taskActions} client={client} onOpenConversation={onOpenConversation} onOpenBoard={onOpenBoard} knownRuns={runList.knownRuns} /></>
+    jobs: <>{status}<DAGJobsSurface active={activeSurface === 'jobs'} artifacts={artifactController} plane={plane} taskActions={taskActions} client={client} onOpenConversation={onOpenConversation} onOpenBoard={onOpenBoard} /></>
   };
 }

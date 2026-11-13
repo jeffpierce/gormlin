@@ -14,11 +14,14 @@ import (
 type bootProfile struct {
 	root    string
 	options config.InitialSeedOptions
+	// adoption is the --adopt-profile-from receipt, nil without the flag.
+	// Adoption runs before the log file opens; reportProfileAdoption writes it.
+	adoption *appdata.Receipt
 }
 
 // A normal fresh launch has an empty desired graph. Explicit bootstrap files
 // and existing durable configuration still take precedence over this seed.
-func prepareBootProfile(ctx context.Context, flags cliFlags, log *slog.Logger) (bootProfile, error) {
+func prepareBootProfile(ctx context.Context, flags cliFlags) (bootProfile, error) {
 	profile := bootProfile{root: flags.dataRoot, options: config.InitialSeedOptions{FreshEmptyProviders: true}}
 	if profile.root == "" {
 		var err error
@@ -50,13 +53,28 @@ func prepareBootProfile(ctx context.Context, flags cliFlags, log *slog.Logger) (
 	if err != nil {
 		return profile, fmt.Errorf("copy existing profile: %w", err)
 	}
-	log.Info("profile adoption observed", "module", "config", "receipt", true,
-		"outcome", receipt.Outcome, "source", receipt.SourceRoot,
-		"target", receipt.TargetRoot, "files", receipt.FileCount,
-		"bytes", receipt.ByteCount)
+	profile.adoption = &receipt
 	if receipt.Outcome == "copied" || receipt.Outcome == "recovered_interrupted_target" {
 		profile.options.ProfileRelocation = &config.ProfileRelocation{OwnerIdentity: "gormlin.boot.profile.v1",
 			SourceRoot: receipt.SourceRoot, TargetRoot: receipt.TargetRoot, AdoptionReceipt: receipt}
 	}
 	return profile, nil
+}
+
+// reportProfileAdoption writes the adoption receipt. Boot calls it once the
+// file sink is open, or with the early logger on the exits before that. A
+// target that already held a profile is a WARN: nothing was copied and the
+// launch runs on the profile already there.
+func reportProfileAdoption(log *slog.Logger, profile bootProfile) {
+	r := profile.adoption
+	if r == nil {
+		return
+	}
+	args := []any{"module", "config", "receipt", true, "outcome", r.Outcome, "source", r.SourceRoot,
+		"target", r.TargetRoot, "files", r.FileCount, "bytes", r.ByteCount}
+	if r.Outcome == "target_exists" || r.Outcome == "target_initialized" {
+		log.Warn("profile adoption observed", append(args, "effect", "requested_profile_not_copied")...)
+		return
+	}
+	log.Info("profile adoption observed", args...)
 }

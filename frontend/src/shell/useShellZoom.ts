@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import type { HostClient, HostReady } from '../bridge/client';
 import type { ShellZoomAction, ShellZoomReply } from '../bridge/generated/nativeZoom.gen';
 import { recordDiagnosticMetadata } from '../diagnostic/metadataRing';
+import { reportActiveUIEvent } from '../diagnostic/uiEvent';
 import { browserHasFocus, zoomChord } from '../browser/browserFocus';
 
 const STORAGE_KEY = 'gormlin.shell.zoom.v1';
@@ -45,7 +46,7 @@ export function useShellZoom(client: Pick<HostClient, 'shellZoom'>, ready: HostR
         try { persistLevel(reply.level); }
         catch {
           saved = false;
-          recordDiagnosticMetadata('shell.zoom.preference.save_failed', { action }, 'warn');
+          reportActiveUIEvent({ level: 'warn', event: 'shell.zoom.preference.save_failed', surface: 'shell', fields: { action } });
         }
         const percent = Math.round(reply.factor * 100);
         announceRef.current(saved ? 'polite' : 'assertive', saved
@@ -61,10 +62,11 @@ export function useShellZoom(client: Pick<HostClient, 'shellZoom'>, ready: HostR
     if (ready === null || restored.current || typeof window === 'undefined') return;
     restored.current = true;
     const preference = readPreference();
-    recordDiagnosticMetadata('shell.zoom.preference.read', { state: preference.kind }, preference.kind === 'malformed' || preference.kind === 'unavailable' ? 'warn' : 'info');
+    reportActiveUIEvent({ level: preference.kind === 'malformed' || preference.kind === 'unavailable' ? 'warn' : 'debug',
+      event: 'shell.zoom.preference.read', surface: 'shell', fields: { state: preference.kind } });
     if (preference.kind === 'valid') {
       void enqueue('restore', 'startup', preference.level).catch((error: unknown) => {
-        recordDiagnosticMetadata('shell.zoom.restore.failed', { cause: causeCode(error) }, 'warn');
+        reportActiveUIEvent({ level: 'warn', event: 'shell.zoom.restore.failed', surface: 'shell', cause: causeCode(error) });
         announceRef.current('assertive', 'Saved app zoom could not be restored by the native host.');
       });
       return;
@@ -73,7 +75,7 @@ export function useShellZoom(client: Pick<HostClient, 'shellZoom'>, ready: HostR
       announceRef.current('assertive', 'Saved app zoom could not be read; native zoom was left unchanged.');
     }
     void enqueue('observe', 'startup').catch((error: unknown) => {
-      recordDiagnosticMetadata('shell.zoom.observe.failed', { cause: causeCode(error) }, 'warn');
+      reportActiveUIEvent({ level: 'warn', event: 'shell.zoom.observe.failed', surface: 'shell', cause: causeCode(error) });
       announceRef.current('assertive', 'Native app zoom could not be observed.');
     });
   }, [enqueue, ready]);
@@ -87,7 +89,7 @@ export function useShellZoom(client: Pick<HostClient, 'shellZoom'>, ready: HostR
       if (action === null) return;
       event.preventDefault();
       void enqueue(action, 'keyboard').catch((error: unknown) => {
-        recordDiagnosticMetadata('shell.zoom.command.failed', { action, cause: causeCode(error) }, 'warn');
+        reportActiveUIEvent({ level: 'warn', event: 'shell.zoom.command.failed', surface: 'shell', cause: causeCode(error), fields: { action } });
         announceRef.current('assertive', 'The native host did not confirm the app zoom change.');
       });
     };

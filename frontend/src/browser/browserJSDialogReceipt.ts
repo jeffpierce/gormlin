@@ -6,11 +6,13 @@ function report(event: string, fields: Record<string, string | boolean | number>
 
 /**
  * Debug receipts (module ui.events) for a page dialog's keyboard path: who holds
- * DOM focus and whether this window has native focus when the dialog mounts, and
- * which key reached the document first. Role and key name only, never page content.
+ * DOM focus and whether this window has native focus when the dialog mounts, the
+ * zone of the operator's last input and whether the dialog took focus, and which
+ * key reached the document first. Role and key name only, never page content.
  */
-export function watchDialogKeys(dialogId: string, kind: string, inside: (node: Element | null) => boolean): () => void {
-  report('browser.js_dialog.mounted', { dialog_id: dialogId, kind, window_focused: document.hasFocus(), focus_in_dialog: inside(document.activeElement) });
+export function watchDialogKeys(dialogId: string, kind: string, inside: (node: Element | null) => boolean,
+  focusDecision: { readonly last_input: string; readonly took_focus: boolean }): () => void {
+  report('browser.js_dialog.mounted', { dialog_id: dialogId, kind, window_focused: document.hasFocus(), focus_in_dialog: inside(document.activeElement), ...focusDecision });
   const onKey = (event: KeyboardEvent): void => {
     report('browser.js_dialog.first_key', { dialog_id: dialogId, kind, key: event.key, window_focused: document.hasFocus(), focus_in_dialog: inside(document.activeElement) });
     document.removeEventListener('keydown', onKey, true);

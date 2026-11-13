@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/url"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -106,6 +107,7 @@ func (r *shellRecovery) reload(attempt *shellRecoveryAttempt) {
 	query := url.Values{}
 	query.Set("recovered", "renderer")
 	query.Set("status", attempt.status)
+	query.Set("cause", rendererStopCause(attempt.status))
 	query.Set("count", strconv.Itoa(attempt.count))
 	query.Set("recovery_id", attempt.id)
 	target := cef.ShellURL + "?" + query.Encode()
@@ -199,9 +201,9 @@ func (r *shellRecovery) giveUp(attempt *shellRecoveryAttempt, reason string, cau
 	r.log.Error("shell.renderer.recovery_exhausted", "effect", "gormlin_closes_after_alert", "module", string(seam.ModuleShell), "receipt", true,
 		"operation_id", attempt.id, "reason", reason, "status", attempt.status,
 		"crashes_in_window", attempt.count, "cause", cause.Error(), "action", "native_alert_then_quit")
-	body := fmt.Sprintf("The Gormlin window's page process stopped (%s) and could not be restored: %s.\n\n"+
+	body := fmt.Sprintf("The page inside Gormlin's window stopped because %s, and Gormlin could not restore it: %s.\n\n"+
 		"Gormlin will close now. Your conversations are saved. Reopen Gormlin to continue; "+
-		"Admin > Diagnostics shows this event (operation %s).", humanStatus(attempt.status), cause.Error(), attempt.id)
+		"Admin > Diagnostics shows this event (operation %s).", rendererStopCause(attempt.status), cause.Error(), attempt.id)
 	go func() {
 		if err := r.alert(nativealert.Alert{Title: "Gormlin's window stopped working", Body: body}); err != nil {
 			r.log.Error("shell.renderer.alert_failed", "effect", "operator_not_told_why_window_closed", "module", string(seam.ModuleShell), "receipt", true,
@@ -211,17 +213,25 @@ func (r *shellRecovery) giveUp(attempt *shellRecoveryAttempt, reason string, cau
 	}()
 }
 
-func humanStatus(status string) string {
+// rendererStopCause is the operator's words for a renderer termination status
+// (cef.RenderGoneInfo.StatusName), read after "because". The native alert uses
+// it, and the reload address carries it to the page's recovery notice, so one
+// table names every status.
+func rendererStopCause(status string) string {
 	switch status {
 	case "out_of_memory":
-		return "out of memory"
+		return "it ran out of memory"
 	case "process_crashed":
 		return "it crashed"
 	case "process_was_killed":
 		return "it was killed"
+	case "abnormal_termination":
+		return "it ended abnormally"
 	case "launch_failed":
 		return "it could not start"
+	case "integrity_failure":
+		return "an integrity check failed"
 	default:
-		return status
+		return "its process ended (" + strings.ReplaceAll(status, "_", " ") + ")"
 	}
 }

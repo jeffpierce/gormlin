@@ -190,8 +190,10 @@ func startToolFace(c faceComposition, log *slog.Logger) *toolface.FaceSet {
 	// Watch palace_tool_faces for a live edit. Registered even when a bind
 	// failed, because fixing a bad address by editing the configuration is
 	// exactly what an operator staring at that ERROR receipt needs to be able to
-	// do without a restart.
-	watchToolFaceConfig(c.configAuthority, set, faces, log)
+	// do without a restart. The baseline is the stored list this boot read, not
+	// the faces it serves, so a --tool-face face is replaced only by an edit of
+	// that list.
+	watchToolFaceConfig(c.configAuthority, set, c.stored, log)
 	return set
 }
 

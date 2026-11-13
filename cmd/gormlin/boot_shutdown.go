@@ -49,11 +49,13 @@ func shutdown(log *slog.Logger, l *homes.Homes, fileSink *diag.FileSinkSlot, std
 
 // failBoot names the typed cause on the active diag sinks, releases whatever
 // was already constructed in reverse order, and returns the failure code.
+// ctx is boot's context: a stage that returned only its cancellation after a
+// quit signal or an application quit is a clean exit with no alert.
 // The ambiguous window stage is left to the window lifecycle owner, which can
 // distinguish a creation failure from an ordinary failure after a surface ran.
-func failBoot(log *slog.Logger, stage string, err error, l *homes.Homes, fileSink *diag.FileSinkSlot, stderrSink *diag.AsyncSink, flags cliFlags, afterHomesClose ...func()) int {
+func failBoot(ctx context.Context, log *slog.Logger, stage string, err error, l *homes.Homes, fileSink *diag.FileSinkSlot, stderrSink *diag.AsyncSink, flags cliFlags, afterHomesClose ...func()) int {
 	code := exitFailure
-	if bootCancellationOnly(err) && platformBootContext().Err() != nil {
+	if bootCancellationOnly(err) && ctx.Err() != nil {
 		code = exitOK
 		log.Info("boot cancelled", "module", "cli", "receipt", true, "stage", stage,
 			"reason", "application-exit-requested")
@@ -64,8 +66,9 @@ func failBoot(log *slog.Logger, stage string, err error, l *homes.Homes, fileSin
 	for _, closeOwner := range afterHomesClose {
 		closeOwner()
 	}
-	if code != exitOK && !flags.noWindow && !flags.dumpTranscript && stage != "window" && stage != "headless" && platformBootContext().Err() == nil {
-		showBootAlert(log, stage, err, launchRoot(flags), nil)
+	if code != exitOK && !flags.noWindow && !flags.dumpTranscript && stage != "window" && stage != "headless" && ctx.Err() == nil {
+		root, _ := launchRoot(flags) // an unresolved root leaves the Log line out
+		showBootAlert(log, stage, err, root, nil)
 	}
 	if fileSink != nil {
 		if closeErr := fileSink.Close(); closeErr != nil {

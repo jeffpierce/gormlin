@@ -3,6 +3,7 @@ import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 import { stateFor } from '../state-vocab';
 import { alertDetails, alertPresentation } from './alertPresentation';
 import type { ActivationNotice } from './alertActivation';
+import { ALERT_DESTINATION_LABEL, alertDestination } from './alertDestination';
 import './AlertActivity.css';
 
 export interface AlertActivityProps {
@@ -17,12 +18,12 @@ export interface AlertActivityProps {
 
 /**
  * A clicked notification whose target is no longer the one it named. The state
- * is the glyph and its word; the identity names the exact coordinates the
- * notification carried, so the operator can see what moved.
+ * is the glyph and its word; the sentence says which event and what happened to
+ * it, and the exact coordinates the notification carried stay in the title.
  */
 function ActivationRow({ activation }: { readonly activation: ActivationNotice }) {
   return <p className="alertActivity__state" role="status" data-activation-sequence={activation.sequence}>
-    <StatusIndicator state={activation.state} /> <span>Notification target · {activation.identity}</span>
+    <StatusIndicator state={activation.state} /> <span title={activation.identity}>{activation.sentence}</span>
   </p>;
 }
 
@@ -63,6 +64,7 @@ export function AlertActivity({ view, loading = false, stale = false, error = nu
       {activation && <ActivationRow activation={activation} />}
       {events.length === 0 ? <p className="alertActivity__empty">No retained in-app notifications are observed.</p> : <div className="alertActivity__cards">{events.map((event) => {
         const presentation = alertPresentation(event);
+        const destination = alertDestination(event);
         const inApp = view.preferences.some((item) => item.event_kind === event.event_kind && item.channel === 'in_app' && item.enabled);
         return <article key={event.id} className="alertActivity__item"><span className="alertActivity__label">{inApp ? 'IN-APP NOTIFICATION' : 'DISCORD NOTIFICATION'}</span><div className="alertActivity__card" data-event-id={event.id}>
           <header className="alertActivity__cardHeader"><span>Gormlin</span><time dateTime={event.observed_at || undefined}>{observedTime(event.observed_at)}</time></header>
@@ -70,7 +72,8 @@ export function AlertActivity({ view, loading = false, stale = false, error = nu
           <p>{presentation.body}</p>
           {event.discord_delivery && <p className="alertActivity__discordReceipt" role="status">Discord · {discordReceiptLabel(event.discord_delivery.state)}{event.discord_delivery.reason ? ` · ${event.discord_delivery.reason}` : ''}</p>}
           {alertDetails(event) && <details className="alertActivity__details"><summary>Observed details</summary><p>{alertDetails(event)}</p></details>}
-          <div className="alertActivity__actions"><button type="button" onClick={() => onOpenEvent(event)}>{event.policy_park_id ? 'Open Board' : event.event_kind === 'tokens:ceiling_reached' ? 'View ceilings' : event.run_id ? event.hold_id ? 'View hold' : 'View run' : 'View details'}</button></div>
+          {/* An event whose only destination is this list has no open control. */}
+          {destination !== 'notifications' && <div className="alertActivity__actions"><button type="button" onClick={() => onOpenEvent(event)}>{ALERT_DESTINATION_LABEL[destination]}</button></div>}
         </div></article>;
       })}</div>}
     </section>

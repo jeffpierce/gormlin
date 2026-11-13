@@ -35,19 +35,18 @@ type cardOption struct {
 	option askuser.Option
 }
 
-func cardOptions(v Verdict, subject, scope, agent string) []cardOption {
-	options := []cardOption{{ChoiceOnce, askuser.Option{Label: "Allow once", Description: "Run this call only."}}}
-	if v.Grantable {
-		options = append(options, cardOption{ChoiceConversation, askuser.Option{Label: "Allow for this conversation",
-			Description: "Until Gormlin stops. Never saved; you can revoke it in Admin."}})
-	}
+func cardOptions(subject, scope, agent string) []cardOption {
 	rule := fmt.Sprintf("Saved rule: %s for %s on %s.", subject, agent, scope)
 	if len(rule) > askuser.MaxOptionDescriptionChars {
 		rule = rule[:askuser.MaxOptionDescriptionChars-3] + "..."
 	}
-	return append(options,
-		cardOption{ChoiceAlways, askuser.Option{Label: "Always allow", Description: rule}},
-		cardOption{ChoiceDeny, askuser.Option{Label: "Deny", Description: "Refuse it. Type your own reply instead to tell the agent why."}})
+	return []cardOption{
+		{ChoiceOnce, askuser.Option{Label: "Allow once", Description: "Run this call only."}},
+		{ChoiceConversation, askuser.Option{Label: "Allow for this conversation",
+			Description: "Until Gormlin stops. Never saved; you can revoke it in Admin."}},
+		{ChoiceAlways, askuser.Option{Label: "Always allow", Description: rule}},
+		{ChoiceDeny, askuser.Option{Label: "Deny", Description: "Refuse it. Type your own reply instead to tell the agent why."}},
+	}
 }
 
 func cardQuestion(req Request, v Verdict, intro string) string {
@@ -76,7 +75,7 @@ func cardQuestion(req Request, v Verdict, intro string) string {
 // caller owns the operator-wait lifetime. An error means no decision was made.
 func (a *Authority) Ask(ctx context.Context, req Request, v Verdict, intro string) (Decision, error) {
 	started := time.Now()
-	options := cardOptions(v, v.GrantSubject, v.GrantScope, agentOrStar(req.Agent))
+	options := cardOptions(v.GrantSubject, v.GrantScope, agentOrStar(req.Agent))
 	cardOpts := make([]askuser.Option, len(options))
 	for i, o := range options {
 		cardOpts[i] = o.option

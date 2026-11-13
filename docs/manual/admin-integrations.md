@@ -86,7 +86,7 @@ Which tools an agent may call, and whether it must ask first, is set by permissi
 
 ## Microsoft 365
 
-A Microsoft 365 connection (mail, calendar, files, Teams and the rest of the suite, reading and writing) runs as a sandboxed MCP server named "ms365". Setup, sign-in, and the checklist your Microsoft 365 tenant administrator must complete are in [Microsoft Teams in Gormlin](teams-mcp.md).
+A Microsoft 365 connection (mail, calendar, files, Teams and the rest of the suite, reading and writing) runs as a sandboxed MCP server named "ms365". Setup, sign-in, and the checklist your Microsoft 365 tenant administrator must complete are in [Microsoft 365 in Gormlin](teams-mcp.md).
 
 ## Discord operator DM
 

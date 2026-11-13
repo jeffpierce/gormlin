@@ -143,13 +143,13 @@ A WARN or ERROR line almost always has an `effect` field. Read `msg`, then `effe
 
 ### Receipts you can always find
 
-Startup writes one `boot receipt` per stage, each with `receipt=true`, in this order: `diag-sinks`, the browser-engine check (`cef-gate`), `config-seed`, `homes-open`, `jobs-interrupted`, `goals-interrupted`, `standing-main`, then the window. A clean shutdown writes `shutdown receipt` at stage `shutdown-diag` (with `dropped` and `stderr_dropped` counts) and then stage `exit` with `code=0`. If you see the boot receipts but no shutdown receipt for an earlier session, that session ended abruptly. Gormlin says so itself at the next start (see Crashes).
+Startup writes one `boot receipt` per stage, each with `receipt=true`, in this order: `diag-sinks`, the browser-engine check (`cef-gate`), `config-seed`, `homes-open`, `jobs-interrupted`, `goals-interrupted`, `standing-main`, then the window. A headless launch (`--no-window`, `--dump-transcript`) does not own the profile, so it writes `jobs-interrupted` with `skipped=true` and leaves jobs and goals as a running window has them. A clean shutdown writes `shutdown receipt` at stage `shutdown-diag` (with `dropped` and `stderr_dropped` counts) and then stage `exit` with `code=0`. If you see the boot receipts but no shutdown receipt for an earlier session, that session ended abruptly. Gormlin says so itself at the next start (see Crashes).
 
 ## Symptom, what the log says, what to do
 
 ### Gormlin will not start
 
-An alert titled **Gormlin could not start** appears with a short stage name, the type and cause, and a `Log:` line giving the log file's path. The log has an ERROR:
+An alert titled **Gormlin could not start** appears with a short heading naming what was starting, the cause, and a `Log:` line giving the log file's path (left out when the data folder itself could not be found). The log has an ERROR:
 
 ```
 msg="boot failed" effect=gormlin_did_not_start module=cli receipt=true stage=<stage> error_type=<type> error=<cause>
@@ -161,16 +161,32 @@ The alert's heading is the stage in plain words:
 
 | `stage` | Alert heading | What failed |
 | --- | --- | --- |
-| `diag-sinks` | Starting diagnostics | The log folder or file under the data root could not be created or opened |
-| `config-seed` | Loading configuration | The starting configuration could not be read |
-| `homes-open` | Opening the data folders | The data folders under the data root could not be opened |
-| `config-authority` | Loading settings | The settings could not be loaded |
-| `standing-main` | Opening the main conversation | The main conversation could not be opened |
-| `cef-gate` | Starting the browser engine | The browser engine is missing (see below) |
 | `user-home`, `profile-selector` | Choosing the data folder | Your home folder or the profile selector could not be resolved |
 | `cef-main-thread` | Starting the application | The application thread could not start |
+| `profile-adoption` | Copying the existing profile | `--adopt-profile-from` could not copy the profile |
+| `single-instance` | Checking for a running Gormlin | The running copy of Gormlin for this data folder could not be reached |
+| `diag-sinks` | Starting diagnostics | The log folder or file under the data root could not be created or opened |
+| `config-seed` | Loading configuration | The starting configuration could not be read |
+| `profile-relocation` | Updating the copied profile's folders | The copied profile's saved paths could not be moved to the new folder |
+| `homes-open` | Opening the data folders | The data folders under the data root could not be opened |
+| `jobs-interrupted` | Checking jobs from the last session | Jobs left running by the last session could not be marked interrupted |
+| `goals-interrupted` | Checking goals from the last session | Goals left active by the last session could not be marked interrupted |
+| `config-authority` | Loading settings | The settings could not be loaded |
+| `transcript-authority` | Opening the conversations | The conversation files could not be opened |
+| `standing-main` | Opening the main conversation | The main conversation could not be opened |
+| `diagnostic-wiring` | Preparing diagnostics | The diagnostics view could not be prepared |
+| `cef-gate` | Starting the browser engine | The browser engine is missing (see below) |
+| `window-assets` | Unpacking the app's files | The window's files could not be written under the data root |
+| `window-jobs` | Starting background jobs | Background jobs could not be started |
+| `window-tools` | Loading tools | The tools could not be loaded |
+| `window-computer-use` | Starting computer use | Computer use could not be started |
+| `window-conversation` | Opening the conversation | The conversation could not be opened for the window |
+| `window-usage` | Loading usage records | The usage records could not be loaded |
+| `window-objects` | Opening the image store | The image store under the data root could not be opened |
+| `window-shell-start` | Opening the window | The window could not be created |
+| `window-shell-attach` | Loading the window | The window could not load the app |
 
-Other stages (`profile-adoption`, `profile-relocation`, `single-instance`, `jobs-interrupted`, `goals-interrupted`, `transcript-authority`, `diagnostic-wiring`, `window`) show the heading "Starting Gormlin"; the `stage` and `error` fields say which one. Anything that looks like a key or token in the error text is replaced with `[redacted]` in the alert.
+The `stage` and `error` fields in the log say which one failed. A failure after the window opened (`stage=window`) shows no alert. Anything that looks like a key or token in the error text is replaced with `[redacted]` in the alert.
 
 What to do: read the `error` field, fix the named folder or file (check disk space and folder permissions first), and start again. If the data root is the problem, `--data-root DIR` starts Gormlin on a different folder.
 
@@ -267,13 +283,13 @@ Crash traces list every task (`traceback=all`), not just the one that failed, be
 
 ### Gormlin seems stuck
 
-If the window stops responding, start it from a terminal with a dump armed:
+A dump can only be armed when Gormlin starts, and a second launch on the same data root hands over to the running one and exits (see [Starting a second copy](#starting-a-second-copy)), so it cannot capture the stuck process itself. End the stuck Gormlin first (Task Manager on Windows, Force Quit in Activity Monitor on macOS, or `kill` with its process ID on Linux). Then start it from a terminal with a dump armed, and make it stop responding again before the dump is taken:
 
 ```
 gormlin --dump-goroutines-after-seconds 60
 ```
 
-Sixty seconds after boot Gormlin writes `logs/goroutines-<unix time>.txt` holding the stack of every running task and logs `boot receipt` stage `goroutine-dump` with the `path`, `bytes` and `goroutines` count. Send the file with your report. Other diagnostics-only flags: `--exit-after-seconds N` closes Gormlin N seconds after boot (0 means immediately), `--no-window` runs without the window, and `--dump-transcript` prints the main conversation as JSON and exits.
+Sixty seconds after boot Gormlin writes `logs/goroutines-<unix time>.txt` holding the stack of every running task and logs `boot receipt` stage `goroutine-dump` with the `path`, `bytes` and `goroutines` count. Send the file with your report. `--exit-after-seconds N` closes Gormlin N seconds after boot (0 means immediately).
 
 ### Gormlin did not pick up a setting from `gormlin.json`
 

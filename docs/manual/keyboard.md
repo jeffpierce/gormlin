@@ -10,7 +10,7 @@ The Quick Actions list prints its hints with "Ctrl" (for example "Ctrl+7") on ev
 
 ## Moving around the app
 
-These work anywhere in the main window, except while a dialog is open (a dialog keeps its own keys, see [Dialogs and menus](#dialogs-and-menus)) and while first-run setup is showing.
+These work anywhere in the main window, except while a dialog is open (a dialog keeps its own keys, see [Dialogs and menus](#dialogs-and-menus)) and while first-run setup is showing. While keyboard focus is in the Browser (its toolbar, a panel or the page), or on no control at all while the Browser is showing, Ctrl/Cmd+1 to 9 pick a browser tab instead (see [The Browser](#the-browser)), so Ctrl/Cmd+1, 2, 6, 7 and 8 do not do what this table says there. Press F6 from the Browser toolbar, or click the chat, to leave the Browser first.
 
 | Keys | What it does |
 | --- | --- |
@@ -124,7 +124,7 @@ When focus is in the page, tab and navigation keys only work while you, not an a
 | Ctrl/Cmd+Tab / Ctrl/Cmd+Shift+Tab | Next / previous tab (wraps around). |
 | Ctrl/Cmd+PageDown / PageUp | Next / previous tab. |
 | Ctrl/Cmd+Shift+PageDown / PageUp | Move the current tab right / left (page focus). |
-| Ctrl/Cmd+1 to 8 | Go to that tab by position. Ignored if there is no such tab. |
+| Ctrl/Cmd+1 to 8 | Go to that tab by position. Ignored if there is no such tab. With Browser focus these take the place of the app's Ctrl/Cmd+1, 2, 6, 7 and 8. |
 | Ctrl/Cmd+9 | Go to the last tab. |
 | Ctrl/Cmd+R, or F5 | Reload. |
 | Ctrl/Cmd+Shift+R, or Shift+F5, or Ctrl+F5 | Reload, ignoring the cache. |
@@ -143,7 +143,8 @@ In the address bar, Tab cycles the bar's intent (the small button at its left na
 
 - Windows and Linux: Alt+Left, Alt+Right, F5 and Esc-to-stop work while the page has focus.
 - macOS: Alt+Left, Alt+Right, F5 and Esc-to-stop are not handled while the page has focus; they work with focus in the Browser toolbar. Cmd takes the place of Ctrl for every other chord. Cmd+Tab is taken by macOS to switch applications, so use Cmd+PageDown or PageUp to change tabs.
-- macOS: with the page focused, F6 and Shift+F6 hand focus back to the Gormlin window, and Esc moves focus to the Browser's address bar. On Windows and Linux, Esc on a loaded page belongs to the page.
+- Every system: with the page focused, F6 and Shift+F6 hand focus back to the Gormlin window and move to the next or previous zone.
+- macOS: with the page focused, Esc moves focus to the Browser's address bar. On Windows and Linux, Esc on a loaded page belongs to the page.
 
 ## Admin
 

@@ -26,7 +26,7 @@ const task = (key, state, dependencies = []) => ({ task_id: key, state,
 function graph(left = 'completed', right = 'completed') {
   return renderToStaticMarkup(React.createElement(DAGJobsGraph, {
     run: { tasks: [task('left', left), task('right', right), task('join', 'completed', ['left', 'right'])] },
-    selectedTaskId: 'join', onSelectTask: () => {},
+    agents: [], selectedTaskId: 'join', onSelectTask: () => {},
   }));
 }
 const edgeMarkup = (html) => html.match(/<g[^>]*class="dagJobs__edges"[^>]*>([\s\S]*?)<\/g>/)?.[1] ?? '';

@@ -19,7 +19,6 @@
 .alertsCeilings__matrixHead { min-height: 44px; padding-block: 0; border-top: 0; color: var(--color-text-emphasis); background: var(--color-alerts-header); font: var(--font-weight-bold) var(--font-size-12)/1.2 var(--font-sans); letter-spacing: .07em; text-transform: uppercase; }
 .alertsCeilings__event { min-width: 0; padding-inline-end: 12px; }
 .alertsCeilings__event strong { display: block; color: var(--color-text-primary); font-size: var(--font-size-14-5); font-weight: var(--font-weight-medium); line-height: 1.2; }
-.alertsCeilings__event small { display: block; margin-top: .25rem; color: var(--color-text-emphasis); font: var(--font-size-12)/1.2 var(--font-mono); }
 .alertsCeilings__toggle { position: relative; display: inline-flex; min-width: 88px; min-height: var(--target-sm); align-items: center; justify-content: center; gap: .4rem; margin: 0 auto; padding: 0 .55rem; border: 1px solid transparent; border-radius: var(--radius-control); color: var(--color-text-emphasis); background: transparent; font: inherit; font-size: var(--font-size-12-5); cursor: pointer; }
 /* 32px visual / 44px hit region fits the 56px row without expanding it. */
 .alertsCeilings__toggle::after { content: ''; position: absolute; inset-inline: 0; inset-block: 50% auto; height: max(100%, var(--target-min)); transform: translateY(-50%); border-radius: inherit; }

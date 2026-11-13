@@ -99,14 +99,17 @@ export function createUIEventReporter(send: SendEvent): { report(event: UIEventI
   };
 }
 
-/** Send a bounded UI observation through the currently active host reporter. */
+/** Send a bounded UI observation through the currently active host reporter.
+ * WARN/ERROR wait in the outbox until a reporter is active; DEBUG/INFO without one are kept only in the ring. */
 export function reportActiveUIEvent(raw: UIEventInput): void {
   const send = activeSender;
-  if (send === undefined || owners.size === 0) return;
   const input = safeInput(raw);
   const level = input.level as DiagnosticLevel;
   recordDiagnosticMetadata(input.event, { ...(input.fields ?? {}), ...(input.cause ? { cause: input.cause } : {}), ...(input.surface ? { surface: input.surface } : {}) }, level);
-  if (input.level === 'debug' || input.level === 'info') { void send(input).catch(() => undefined); return; }
+  if (input.level === 'debug' || input.level === 'info') {
+    if (send !== undefined && owners.size > 0) void send(input).catch(() => undefined);
+    return;
+  }
   const now = Date.now();
   const key = identity(input);
   const previous = [...outbox].reverse().find((item) => item.key === key && now - item.last <= 5000);

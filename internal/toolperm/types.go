@@ -13,17 +13,16 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Risk is the reviewed class of a remote MCP tool. Empty means the call has no
-// risk class (every local tool): only operator rules and the agent's own asks
-// apply to it.
+// Risk is the reviewed class of a remote MCP tool, shown on its permission
+// card. It never decides a call: operator rules and the agent's own asks do.
+// Empty for every local tool.
 type Risk string
 
 const (
 	RiskRead        Risk = "read"
 	RiskWrite       Risk = "write"
 	RiskDestructive Risk = "destructive"
-	// RiskUnreviewed is a remote tool with no reviewed descriptor row. It is
-	// treated as destructive: an Ask before each call.
+	// RiskUnreviewed is a remote tool with no reviewed descriptor row.
 	RiskUnreviewed Risk = "unreviewed"
 )
 
@@ -60,8 +59,7 @@ func (r Request) Subject() string {
 	return r.Subjects[0]
 }
 
-// Verdict is a decision with its cause. Source is "default", "rule", "grant"
-// or "risk".
+// Verdict is a decision with its cause. Source is "default", "rule" or "grant".
 type Verdict struct {
 	Outcome  Outcome
 	Source   string
@@ -72,9 +70,6 @@ type Verdict struct {
 	// "Always allow" rule would cover if the operator picks them.
 	GrantSubject string
 	GrantScope   string
-	// Grantable is false for risk-driven asks: those ask before each call, so
-	// the card offers no conversation grant.
-	Grantable bool
 }
 
 // SubjectChain returns the subjects a call matches, most specific first. An MCP

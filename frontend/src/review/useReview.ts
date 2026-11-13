@@ -20,6 +20,7 @@ import { useReviewOfferDiagnostics } from './useReviewOfferDiagnostics';
 
 const proposalKey = (item: ReviewProposal) => `${item.proposal_id}:${item.revision}:${item.digest}:${item.state}`;
 const diffKey = (item: ReviewProposal) => `${item.proposal_id}:${item.digest}`;
+const listSignature = (items: readonly ReviewProposal[], hasMore: boolean, nextCursor?: string) => `${items.map(proposalKey).join(',')}|${hasMore}|${nextCursor ?? ''}`;
 const same = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
 const SETTLING = ['approved', 'landing', 'revert_queued', 'reverting'];
 const SUPERSEDED = Symbol('review read superseded');
@@ -123,6 +124,7 @@ export function useReview(client: HostClient, enabled: boolean, runId: string, o
         const reply = await client.reviewQuery({ action: 'list', run_id: runId });
         if (!current()) return;
         const items = reply.proposals ?? [];
+        idle.observe(listSignature(items, reply.has_more, reply.next_cursor));
         setList((previous) => previous.view === view && previous.offeredKey === offeredKey && previous.proposals.length === items.length
           && previous.proposals.every((item, index) => proposalKey(item) === proposalKey(items[index] as ReviewProposal))
           && previous.hasMore === reply.has_more && previous.nextCursor === reply.next_cursor

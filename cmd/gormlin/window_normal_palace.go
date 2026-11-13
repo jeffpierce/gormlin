@@ -118,14 +118,12 @@ func composeWindowPalace(registry *tools.Registry, palace *palacestore.Store,
 // half — and naming it at each one is what keeps "the Store is the single owner of
 // bytes" readable at this seam.
 //
-// TWO NIL-SAFETY CHANGES came with the move and are the only behaviour that is not a
-// transcription. PalaceRecall now takes recallService() rather than the concrete
-// *palacestore.RecallService field, and PalaceSimilarity/PalaceBackup take their own
-// accessors, for the reason palace_recall.go states at that method: a concrete nil
-// pointer assigned into an interface field is a NON-NIL interface, so the route's own
+// PalaceRecall takes recallService() rather than the concrete *palacestore.RecallService
+// field, for the reason palace_recall.go states at that method: a concrete nil pointer
+// assigned into an interface field is a NON-NIL interface, so the route's own
 // `deps.X == nil` check would pass and the first call would panic instead of the route
-// refusing capability-not-wired. On the windowed path the store is never nil (Open
-// errors out above), so this changes no observed behaviour today and removes the trap.
+// refusing capability-not-wired. Backup, similarity, citations and bootstrap have no
+// bridge route; agents and the tool face reach them.
 func (p palaceComposition) applyDeps(deps *bridge.Deps, palace *palacestore.Store,
 	index *palacestore.IndexService) {
 	if deps == nil {

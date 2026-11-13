@@ -4,6 +4,7 @@ import type { HostClient } from '../bridge/client';
 import { newJobCommandId } from '../bridge/jobsClient';
 import type { JobAction, JobOutputCoverage, JobOutputPage, JobRecord, JobStatus, JobTarget } from '../bridge/generated/jobs.gen';
 import { JobGoalTag } from './JobGoalTag';
+import { deliveryText, waiterText } from './jobForegroundText';
 import { StatusIndicator } from '../primitives/status-indicator/StatusIndicator';
 import { stateFor, type PresentationState } from '../state-vocab';
 import { reasonText } from '../control-plane/reasonText';
@@ -127,7 +128,7 @@ export function useJobsPanel(client: HostClient | undefined): ReactElement {
       <section className="jobs__detail" aria-label="Selected command job">
         {shownJob ? <>
           <div className="jobs__detail-heading"><StatusIndicator state={statusState(shownJob)} /><div><h2>{commandLabel(shownJob)}</h2><p>{displayId(shownJob.job_id)} · attempt {displayId(shownJob.job_attempt_id)}</p></div></div>
-          <dl className="jobs__facts jobs__facts--essential"><div><dt>State</dt><dd>{shownJob.state}</dd></div><div><dt>Revision</dt><dd>{shownJob.control_revision}</dd></div><div><dt>Outcome</dt><dd>{shownJob.outcome || 'not observed'}</dd></div><div><dt>Reason</dt><dd title={shownJob.reason_code || undefined}>{shownJob.reason_code ? reasonText(shownJob.reason_code) : 'not observed'}</dd></div>{status?.owner_observation ? <div><dt>Owner hold</dt><dd>{textValue(status.owner_observation.state)}: {textValue(status.owner_observation.reason)}</dd></div> : null}</dl>
+          <dl className="jobs__facts jobs__facts--essential"><div><dt>State</dt><dd>{shownJob.state}</dd></div><div><dt>Revision</dt><dd>{shownJob.control_revision}</dd></div><div><dt>Outcome</dt><dd>{shownJob.outcome || 'not observed'}</dd></div><div><dt>Reason</dt><dd title={shownJob.reason_code || undefined}>{shownJob.reason_code ? reasonText(shownJob.reason_code) : 'not observed'}</dd></div>{status?.owner_observation ? <div><dt>Owner hold</dt><dd>{textValue(status.owner_observation.state)}: {textValue(status.owner_observation.reason)}</dd></div> : null}{status?.waiter ? <div><dt>Conversation turn</dt><dd title={status.waiter.fence_reason || undefined}>{waiterText(status.waiter)}</dd></div> : null}{status?.result_delivery ? <div><dt>Result delivery</dt><dd title={status.result_delivery.reason_code || undefined}>{deliveryText(status.result_delivery)}</dd></div> : null}</dl>
           {latestAction ? <p className="jobs__action-state" role="status">{actionHeading(latestAction)}: {actionMessage(latestAction)}</p> : null}
           {canCancel ? <button type="button" className="jobs__cancel" disabled={pendingCurrent} onClick={() => void cancel()}>{pendingCurrent ? 'Requesting cancellation…' : 'Cancel command'}</button> : null}
           <JobGoalTag client={client} jobId={shownJob.job_id} running={shownJob.state !== 'terminal'} />

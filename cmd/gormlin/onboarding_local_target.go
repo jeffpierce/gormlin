@@ -6,29 +6,55 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/onboardinglocal"
 	"github.com/jeffpierce/gormlin/internal/providerconfig"
 	"github.com/jeffpierce/gormlin/internal/providerhost"
+	"github.com/jeffpierce/gormlin/internal/providerruntime"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func resolveLocalModelTarget(ctx context.Context, authority *config.Authority, resources *providerhost.Resources, bindingID string) (uint64, string, string, error) {
-	if authority == nil || resources == nil || resources.Runtime == nil || bindingID == "" {
-		return 0, "", "", &onboardinglocal.Error{Cause: "binding_unavailable", Message: "The selected local model binding is unavailable."}
+// resolveLocalModelTarget resolves a model binding to the local Ollama endpoint
+// and model that onboarding pulls into. Each refusal logs its own reason beside
+// the wire cause, which stays binding_unavailable or configuration_stale.
+func resolveLocalModelTarget(ctx context.Context, authority *config.Authority, resources *providerhost.Resources, bindingID string, log *slog.Logger) (uint64, string, string, error) {
+	var revision uint64
+	refuse := func(reason, cause, message string, attrs ...any) (uint64, string, string, error) {
+		log.InfoContext(ctx, "local model target refused", append([]any{"module", string(seam.ModuleProviderOllama),
+			"receipt", true, "model_binding_id", bindingID, "config_revision", revision,
+			"reason", reason, "cause", cause}, attrs...)...)
+		return 0, "", "", &onboardinglocal.Error{Cause: cause, Message: message}
+	}
+	const unavailable = "The selected local model binding is unavailable."
+	switch {
+	case authority == nil:
+		return refuse("configuration_unwired", "binding_unavailable", unavailable)
+	case resources == nil || resources.Runtime == nil:
+		return refuse("provider_runtime_unwired", "binding_unavailable", unavailable)
+	case bindingID == "":
+		return refuse("binding_id_missing", "binding_unavailable", unavailable)
 	}
 	snapshot, err := authority.Read(ctx)
-	if err != nil || snapshot.Config.Providers == nil {
-		return 0, "", "", &onboardinglocal.Error{Cause: "binding_unavailable", Message: "The selected local model binding is unavailable."}
+	if err != nil {
+		return refuse("configuration_read_failed", "binding_unavailable", unavailable, "error_type", fmt.Sprintf("%T", err), "error", err.Error())
+	}
+	revision = snapshot.Revision
+	if snapshot.Config.Providers == nil {
+		return refuse("provider_configuration_absent", "binding_unavailable", unavailable)
 	}
 	state, _, err := config.ValidateProviderState(snapshot.Config.Providers.DeepCopy(), providerconfig.DefaultRegistry())
-	if err != nil || state.Desired.SchemaVersion == 0 {
-		return 0, "", "", &onboardinglocal.Error{Cause: "binding_unavailable", Message: "The selected local model binding is unavailable."}
+	if err != nil {
+		return refuse("provider_state_invalid", "binding_unavailable", unavailable, "error_type", fmt.Sprintf("%T", err), "error", err.Error())
+	}
+	if state.Desired.SchemaVersion == 0 {
+		return refuse("provider_state_empty", "binding_unavailable", unavailable)
 	}
 	diagnostics := resources.Runtime.Diagnostics()
 	if diagnostics.Closed || diagnostics.Held {
-		return 0, "", "", &onboardinglocal.Error{Cause: "binding_unavailable", Message: "The selected local model binding is not active."}
+		return refuse("provider_runtime_inactive", "binding_unavailable", "The selected local model binding is not active.",
+			"runtime_closed", diagnostics.Closed, "runtime_held", diagnostics.Held)
 	}
 	var selected providerconfig.Binding
 	for _, binding := range state.Desired.Bindings {
@@ -37,8 +63,15 @@ func resolveLocalModelTarget(ctx context.Context, authority *config.Authority, r
 			break
 		}
 	}
-	if selected.ID == "" || !selected.Enabled || selected.VendorModelID == "" || selected.Mode != seam.ExecutionModeOrdinary {
-		return 0, "", "", &onboardinglocal.Error{Cause: "binding_unavailable", Message: "The selected local model binding is unavailable."}
+	switch {
+	case selected.ID == "":
+		return refuse("binding_missing", "binding_unavailable", unavailable)
+	case !selected.Enabled:
+		return refuse("binding_disabled", "binding_unavailable", unavailable)
+	case selected.VendorModelID == "":
+		return refuse("binding_model_missing", "binding_unavailable", unavailable)
+	case selected.Mode != seam.ExecutionModeOrdinary:
+		return refuse("binding_mode_not_ordinary", "binding_unavailable", unavailable, "execution_mode", selected.Mode)
 	}
 	var route providerconfig.Route
 	for _, candidate := range state.Desired.Routes {
@@ -47,41 +80,94 @@ func resolveLocalModelTarget(ctx context.Context, authority *config.Authority, r
 			break
 		}
 	}
-	if route.ID == "" || route.TypeID != providerconfig.RouteTypeOllamaLocalProxy || !route.Enabled || state.RouteGenerations[route.ID] < 1 {
-		return 0, "", "", &onboardinglocal.Error{Cause: "binding_unavailable", Message: "The selected binding is not an active local Ollama route."}
+	const notLocalRoute = "The selected binding is not an active local Ollama route."
+	switch {
+	case route.ID == "":
+		return refuse("route_missing", "binding_unavailable", notLocalRoute, "route_id", selected.RouteID)
+	case route.TypeID != providerconfig.RouteTypeOllamaLocalProxy:
+		return refuse("route_not_local_ollama", "binding_unavailable", notLocalRoute, "route_id", route.ID, "route_type_id", route.TypeID)
+	case !route.Enabled:
+		return refuse("route_disabled", "binding_unavailable", notLocalRoute, "route_id", route.ID)
+	case state.RouteGenerations[route.ID] < 1:
+		return refuse("route_generation_unset", "binding_unavailable", notLocalRoute, "route_id", route.ID)
 	}
-	accounts := map[string]providerconfig.Account{}
-	for _, account := range state.Desired.Accounts {
-		accounts[account.ID] = account
-	}
-	vendors := map[string]providerconfig.Vendor{}
-	for _, vendor := range state.Desired.Vendors {
-		vendors[vendor.ID] = vendor
-	}
-	account := accounts[route.AccountID]
-	if !account.Enabled || vendors[account.VendorID].Enabled == false {
-		return 0, "", "", &onboardinglocal.Error{Cause: "binding_unavailable", Message: "The selected binding account is not active."}
-	}
-	active := false
-	for _, row := range diagnostics.Bindings {
-		b := row.Binding
-		if string(b.ModelBindingID) == bindingID && string(b.AccountID) == account.ID && string(b.RouteInstanceID) == route.ID && string(b.RouteTypeID) == route.TypeID && b.RouteGeneration == state.RouteGenerations[route.ID] && b.VendorModelID == selected.VendorModelID && row.Metadata.VendorID == account.VendorID && row.Metadata.BillingLaneID == selected.BillingLaneID && b.ExecutionMode == seam.ExecutionModeOrdinary && string(row.CredentialReference) == route.CredentialID {
-			active = true
+	var account providerconfig.Account
+	for _, candidate := range state.Desired.Accounts {
+		if candidate.ID == route.AccountID {
+			account = candidate
 			break
 		}
 	}
-	if !active {
-		return 0, "", "", &onboardinglocal.Error{Cause: "binding_unavailable", Message: "The selected local model binding is not runtime active."}
+	vendorEnabled := false
+	for _, vendor := range state.Desired.Vendors {
+		if vendor.ID == account.VendorID {
+			vendorEnabled = vendor.Enabled
+			break
+		}
+	}
+	if !account.Enabled || !vendorEnabled {
+		return refuse("account_inactive", "binding_unavailable", "The selected binding account is not active.",
+			"account_id", route.AccountID, "account_found", account.ID != "", "account_enabled", account.Enabled,
+			"vendor_id", account.VendorID, "vendor_enabled", vendorEnabled)
+	}
+	if field := runtimeBindingMismatch(diagnostics.Bindings, selected, route, account, state.RouteGenerations[route.ID]); field != "" {
+		return refuse("runtime_binding_mismatch", "binding_unavailable", "The selected local model binding is not runtime active.",
+			"differing_field", field, "route_id", route.ID)
 	}
 	baseURL, err := localRouteBaseURL(route)
 	if err != nil {
-		return 0, "", "", &onboardinglocal.Error{Cause: "binding_unavailable", Message: "The selected local Ollama endpoint is unavailable."}
+		return refuse("endpoint_settings_invalid", "binding_unavailable", "The selected local Ollama endpoint is unavailable.", "route_id", route.ID)
 	}
 	final, finalErr := authority.Read(ctx)
-	if finalErr != nil || final.Revision != snapshot.Revision {
-		return 0, "", "", &onboardinglocal.Error{Cause: "configuration_stale", Message: "Configuration changed while resolving the selected local model binding."}
+	if finalErr != nil {
+		return refuse("configuration_reread_failed", "configuration_stale", "Configuration changed while resolving the selected local model binding.",
+			"error_type", fmt.Sprintf("%T", finalErr), "error", finalErr.Error())
+	}
+	if final.Revision != snapshot.Revision {
+		return refuse("configuration_changed", "configuration_stale", "Configuration changed while resolving the selected local model binding.",
+			"observed_revision", final.Revision)
 	}
 	return snapshot.Revision, baseURL, selected.VendorModelID, nil
+}
+
+// runtimeBindingMismatch names the first field in which the runtime's row for the
+// binding differs from the desired configuration, "binding_not_running" when the
+// runtime has no row for it, or "" when a row matches.
+func runtimeBindingMismatch(rows []providerruntime.BindingSnapshot, binding providerconfig.Binding,
+	route providerconfig.Route, account providerconfig.Account, generation int) string {
+	mismatch := "binding_not_running"
+	for _, row := range rows {
+		b := row.Binding
+		if string(b.ModelBindingID) != binding.ID {
+			continue
+		}
+		field := ""
+		switch {
+		case string(b.AccountID) != account.ID:
+			field = "account_id"
+		case string(b.RouteInstanceID) != route.ID:
+			field = "route_instance_id"
+		case string(b.RouteTypeID) != route.TypeID:
+			field = "route_type_id"
+		case b.RouteGeneration != generation:
+			field = "route_generation"
+		case b.VendorModelID != binding.VendorModelID:
+			field = "vendor_model_id"
+		case row.Metadata.VendorID != account.VendorID:
+			field = "vendor_id"
+		case row.Metadata.BillingLaneID != binding.BillingLaneID:
+			field = "billing_lane_id"
+		case b.ExecutionMode != seam.ExecutionModeOrdinary:
+			field = "execution_mode"
+		case string(row.CredentialReference) != route.CredentialID:
+			field = "credential_reference"
+		}
+		if field == "" {
+			return ""
+		}
+		mismatch = field
+	}
+	return mismatch
 }
 
 func localRouteBaseURL(route providerconfig.Route) (string, error) {

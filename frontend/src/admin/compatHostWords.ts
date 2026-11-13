@@ -23,11 +23,21 @@ export const dialectAllUnknown = (dialect: readonly CompatDialectView[]): boolea
 
 const HOST_CAUSES: readonly (readonly [RegExp, string])[] = [
   [/credential_rejected/, 'The host rejected this key'],
+  [/credential_unavailable/, 'Gormlin could not read the stored key'],
   [/payment_required/, 'The host says this account needs payment or credit before it can be used'],
   [/rate_limited/, 'The host is rate limiting this key; try again shortly'],
   [/provider_unavailable/, 'The host could not be reached or is unavailable'],
   [/inventory_invalid/, 'The host answered, but its model list was not in a shape Gormlin can read'],
+  [/inventory_too_large/, 'The host’s model list is larger than Gormlin reads'],
+  [/listing_not_supported/, 'The host does not offer a model list'],
+  [/tools_unsupported/, 'The host refused tool calling for this model'],
+  [/stream_invalid/, 'The host answered, but sent no readable streamed reply'],
+  [/request_timeout/, 'The host did not answer in time'],
+  [/request_cancelled/, 'The request was cancelled'],
 ];
+
+/** The compatinfo probe steps in words. */
+export const PROBE_STEP_WORDS: Readonly<Record<string, string>> = { model_listing: 'Model list', chat_stream: 'Test chat' };
 /** The host cause in words; the raw cause is kept only when it is not one of the known ones. */
 export function hostCauseWords(cause: string | undefined): string | undefined {
   if (!cause) return undefined;

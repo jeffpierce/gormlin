@@ -34,6 +34,7 @@ export function useMemoryGraphView(client: GraphViewClient, database: string, ar
     try {
       log('read_nodes');
       const page = await client.palaceMemoryQuery({ database, archive, offset: 0, limit: GRAPH_VIEW_NODE_LIMIT });
+      if (generation.current !== mine) { log('superseded'); return; }
       const nodes = page.memories.slice(0, GRAPH_VIEW_NODE_LIMIT).map((m) => ({ id: m.id, subject: m.subject, memoryType: m.memory_type, archived: m.archived }));
       const known = new Set(nodes.map((n) => n.id)); const edges: GraphViewEdge[] = []; const cut: number[] = []; let outside = 0; let observedAt = '';
       for (let i = 0; i < nodes.length; i += GRAPH_VIEW_PARALLEL) {

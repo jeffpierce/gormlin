@@ -50,7 +50,7 @@ export function GoalsPanel({ client, coordinate, enabled }: Props) {
     if (!quiet) { setLoading(true); setError(''); }
     try {
       const result = await client.readGoals(target, { allPages: !quiet });
-      if (currentScope.current.key === key && currentScope.current.epoch === epoch && openRef.current) {
+      if (currentScope.current.key === key && currentScope.current.epoch === epoch) {
         setLoadedScopeKey(key);
         setGoals((previous) => {
           if (!quiet) return result.goals;
@@ -74,15 +74,15 @@ export function GoalsPanel({ client, coordinate, enabled }: Props) {
     setError('');
     setSaving(false);
     setView({ kind: 'list' });
-    if (!open || !scope) { setLoading(false); return; }
-    void refresh(scopeKey, scope);
+    setLoading(false);
   }, [scopeKey]);
 
+  // The trigger's count is read whenever the Board shows and the host is ready, open or not; opening reads every page again.
   useEffect(() => {
-    if (!open || !scope) return;
+    if (!scope || !enabled) return;
     void refresh(scopeKey, scope);
     return subscribePushedRead(client, ['jobs', 'global_work'], async () => { await refresh(scopeKey, scope, true); }, { minGapMs: 1000 });
-  }, [open, scopeKey]);
+  }, [open, scopeKey, enabled]);
 
   useEffect(() => {
     if (!open) return;

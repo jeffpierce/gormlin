@@ -16,7 +16,6 @@ import (
 	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/diaghost"
-	goalstore "github.com/jeffpierce/gormlin/internal/goals"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -55,17 +54,19 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 	// or default). config.Seed resolves gormlin.json from the same root; a
 	// data_root set inside that file re-roots the data folders but not this launch
 	// log, which is a wave-1 limitation worth one comment, not a second sink.
-	profile, err := prepareBootProfile(ctx, flags, early)
+	profile, err := prepareBootProfile(ctx, flags)
 	if err != nil {
-		return failBoot(early, "profile-adoption", err, nil, nil, stderrSink, flags)
+		return failBoot(ctx, early, "profile-adoption", err, nil, nil, stderrSink, flags)
 	}
 	launchRoot := profile.root
 	instance, forwarded, err := claimWindowInstance(ctx, flags, launchRoot, early)
 	if err != nil {
-		return failBoot(early, "single-instance", err, nil, nil, stderrSink, flags)
+		reportProfileAdoption(early, profile)
+		return failBoot(ctx, early, "single-instance", err, nil, nil, stderrSink, flags)
 	}
 	defer instance.Close()
 	if forwarded {
+		reportProfileAdoption(early, profile)
 		fmt.Fprintf(stdout, "gormlin: launch acknowledged by the running host (root %s)\n", instance.Names().Key)
 		_ = stderrSink.CloseWithin(stderrFlushTimeout)
 		return exitOK
@@ -76,12 +77,12 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 		early.Warn("previous diagnostics could not be read", "effect", "earlier_sessions_not_shown_in_diagnostics", "module", "cli", "cause", "previous_log_unreadable")
 	}
 	if err := os.MkdirAll(logsDir, 0o755); err != nil {
-		return failBoot(early, "diag-sinks", err, nil, nil, stderrSink, flags)
+		return failBoot(ctx, early, "diag-sinks", err, nil, nil, stderrSink, flags)
 	}
 	initialFileSink, err := diag.NewRetainedFileSink(logPath, "json", diag.DefaultLogFileMaxBytes,
 		diag.DefaultLogRetentionBudgetBytes, diag.DefaultLogRetentionAge)
 	if err != nil {
-		return failBoot(early, "diag-sinks", err, nil, nil, stderrSink, flags)
+		return failBoot(ctx, early, "diag-sinks", err, nil, nil, stderrSink, flags)
 	}
 	fileSink := diag.NewFileSinkSlot(initialFileSink, "json", logPath)
 	handler := diag.New(stderrSink, fileSink.Handler(), ringHandler)
@@ -102,6 +103,7 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 		// main process's crash report from a CEF helper's, window_owner tells a
 		// session this profile's instance lock proves dead from a headless one.
 		"pid", os.Getpid(), "window_owner", instance.Primary())
+	reportProfileAdoption(log, profile)
 	reportStaleInstanceSocket(log, instance)
 	armGoroutineDump(log, logsDir, flags.dumpGoroutinesAfterSeconds)
 	crashReported := armCrashOutput(log, logsDir, sessionID, instance.Primary())
@@ -123,12 +125,12 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 		DataRoot: flags.dataRoot, DataRootSource: flags.dataRootSource(), Debug: flags.debug, DebugSet: flags.debugSet,
 	}, profile.options, log)
 	if err != nil {
-		return failBoot(log, "config-seed", err, nil, fileSink, stderrSink, flags)
+		return failBoot(ctx, log, "config-seed", err, nil, fileSink, stderrSink, flags)
 	}
 	if profile.options.ProfileRelocation != nil {
 		cfg, err = config.RelocateProfilePaths(cfg, profile.options.ProfileRelocation)
 		if err != nil {
-			return failBoot(log, "profile-relocation", err, nil, fileSink, stderrSink, flags)
+			return failBoot(ctx, log, "profile-relocation", err, nil, fileSink, stderrSink, flags)
 		}
 	}
 	log.Info("boot receipt", "module", "cli", "receipt", true, "stage", "config-seed",
@@ -138,27 +140,18 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 	// files live under the data root; nothing is read until used.
 	l, err := homes.Open(cfg.DataRoot, log)
 	if err != nil {
-		return failBoot(log, "homes-open", err, nil, fileSink, stderrSink, flags)
+		return failBoot(ctx, log, "homes-open", err, nil, fileSink, stderrSink, flags)
 	}
 	log.Info("boot receipt", "module", "cli", "receipt", true, "stage", "homes-open", "data_root", cfg.DataRoot)
 
-	// Stage: interrupted jobs. A job file whose state is still running was
-	// owned by a process that is gone; show it interrupted.
-	interrupted, err := l.Jobs.MarkInterrupted()
-	if err != nil {
-		return failBoot(log, "jobs-interrupted", err, l, fileSink, stderrSink, flags)
+	// Stage: interrupted work. The window owner settles jobs and goals left
+	// running by a process that is gone (boot_interrupted.go).
+	if stage, err := settleInterruptedWork(l, instance.Primary(), log); err != nil {
+		return failBoot(ctx, log, stage, err, l, fileSink, stderrSink, flags)
 	}
-	log.Info("boot receipt", "module", "cli", "receipt", true, "stage", "jobs-interrupted", "count", interrupted)
-	// A goal's state lives in its goal body; the goals package settles an
-	// active goal from the earlier run as blocked (interrupted) there.
-	interruptedGoals, err := goalstore.MarkInterruptedAtBoot(l.Jobs, log)
-	if err != nil {
-		return failBoot(log, "goals-interrupted", err, l, fileSink, stderrSink, flags)
-	}
-	log.Info("boot receipt", "module", "cli", "receipt", true, "stage", "goals-interrupted", "count", interruptedGoals)
 	authority, startConfig, stopConfig, err := openLiveConfig(ctx, l, cfg, flags, profile.options, log, handler, loggingConsumer{slot: fileSink, diagnostics: diagnostics})
 	if err != nil {
-		return failBoot(log, "config-authority", err, l, fileSink, stderrSink, flags)
+		return failBoot(ctx, log, "config-authority", err, l, fileSink, stderrSink, flags)
 	}
 	_, _, observedFormat, observedPath, _ := fileSink.State()
 	if err := ring.SeedPreviousFormatBefore(observedPath, diag.PreviousLogReadLimit, observedFormat, bootStarted); err != nil {
@@ -169,21 +162,21 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 	usageStore := buildUsageStore(l, authority, log)
 	transcripts, err := openBootTranscriptStore(l, authority.Current().Config, profile, log)
 	if err != nil {
-		return failBoot(log, "transcript-authority", err, l, fileSink, stderrSink, flags)
+		return failBoot(ctx, log, "transcript-authority", err, l, fileSink, stderrSink, flags)
 	}
 	// Stage: standing main. EnsureStandingMain logs created|found with ids.
 	st, err := conversation.EnsureStandingMain(ctx, l, log)
 	if err != nil {
 		stopConfig()
-		return failBoot(log, "standing-main", err, l, fileSink, stderrSink, flags)
+		return failBoot(ctx, log, "standing-main", err, l, fileSink, stderrSink, flags)
 	}
 	log.Info("boot receipt", "module", "cli", "receipt", true, "stage", "standing-main",
 		"conversation_id", st.ConversationID, "head_id", st.HeadID, "generation", st.Generation)
 	if err := registerBootDiagnostics(diagnostics, sessionID, bootStarted, cfg, sources, gate, l, logsDir); err != nil {
-		return failBoot(log, "diagnostic-wiring", err, l, fileSink, stderrSink, flags)
+		return failBoot(ctx, log, "diagnostic-wiring", err, l, fileSink, stderrSink, flags)
 	}
 	if err := registerDurabilityDiagnostics(diagnostics, l, transcripts, authority); err != nil {
-		return failBoot(log, "diagnostic-wiring", err, l, fileSink, stderrSink, flags)
+		return failBoot(ctx, log, "diagnostic-wiring", err, l, fileSink, stderrSink, flags)
 	}
 	lateEnvironment := make(chan struct{}, 1)
 	environment := StartLoginShellEnvironment(ctx, log, func(status LoginEnvironmentStatus) {
@@ -206,7 +199,7 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 				log.Info("boot receipt", "module", "cli", "receipt", true, "stage", "run-complete", "reason", "exit-after-seconds")
 				return shutdown(log, l, fileSink, stderrSink)
 			}
-			return failBoot(log, "headless", err, l, fileSink, stderrSink, flags)
+			return failBoot(ctx, log, "headless", err, l, fileSink, stderrSink, flags)
 		}
 		return shutdown(log, l, fileSink, stderrSink)
 	}
@@ -216,7 +209,7 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 			cause = &ErrBrowserEngineMissing{Code: ErrCodeBrowserEngineMissing,
 				ReleaseDir: gate.ReleaseDir, Reason: gate.Reason}
 		}
-		return failBoot(log, "cef-gate", cause, l, fileSink, stderrSink, flags)
+		return failBoot(ctx, log, "cef-gate", cause, l, fileSink, stderrSink, flags)
 	}
 
 	// Bind the already-claimed instance to the window activation consumer.
@@ -267,7 +260,7 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 		if errors.As(err, &creation) {
 			stage = creation.stage
 		}
-		return failBoot(log, stage, err, l, fileSink, stderrSink, flags, closeActivation)
+		return failBoot(ctx, log, stage, err, l, fileSink, stderrSink, flags, closeActivation)
 	}
 	log.Info("boot receipt", "module", "cli", "receipt", true, "stage", "run-complete", "reason", reason)
 	return shutdown(log, l, fileSink, stderrSink, closeActivation)

@@ -2,8 +2,6 @@
 .controlPlaneObservation > summary { min-height: 44px; align-content: center; padding-inline: 8px; cursor: pointer; white-space: nowrap; }
 .controlPlaneObservation__body { min-width: 0; padding: 8px 12px; border: 1px solid var(--color-shell-border); border-radius: 7px; background: var(--color-shell-stage-chrome); }
 .controlPlaneObservation__body p { margin: 0 0 8px; overflow-wrap: anywhere; }
-.controlPlaneObservation__body dl { min-width: 0; }
-.controlPlaneObservation__body dd { min-width: 0; overflow-wrap: anywhere; }
 .controlPlaneObservation__body button, .controlPlaneJobsSwitch select { min-height: 44px; padding: 4px 8px; border: 1px solid var(--color-shell-border); border-radius: 7px; color: var(--color-text-primary); background: var(--color-shell-control); font: var(--font-weight-medium) var(--font-size-12-5)/1.35 var(--font-sans); }
 .controlPlaneObservation :is(summary, button):focus-visible, .controlPlaneJobsSwitch select:focus-visible { outline: var(--focus-outline-width) solid var(--color-border-focus); outline-offset: var(--focus-outline-offset); box-shadow: 0 0 0 var(--focus-shadow-spread) var(--color-text-primary); }
 .controlPlaneJobsSwitch { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 0; color: var(--color-text-secondary); font-size: var(--font-size-12-5); }

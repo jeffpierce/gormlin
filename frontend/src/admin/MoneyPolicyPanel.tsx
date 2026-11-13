@@ -5,6 +5,7 @@ import type { ConfigView, MoneyLimitRule, RequestTarget } from '../bridge/config
 import type { MoneyPolicyQuery, MoneyPolicySummary } from '../bridge/generated/moneyPolicy.gen';
 import { isFiniteMoneyDecimal } from '../bridge/moneyDecimal';
 import { adminErrorText } from './adminErrorText';
+import { billingClassWord, requestTargetScope } from './requestTargetWords';
 
 interface Draft { policyId: string; enabled: boolean; amount: string; currency: string; windowStart: string; windowEnd: string }
 interface Props {
@@ -81,7 +82,7 @@ export function MoneyPolicyPanel({ client, config, target, rules, reload, onErro
       <option value="new">Add another window</option>
     </select></label>}
     {!selectedRule && <p className="requestPolicy__muted">No estimated-money ceiling is saved for this exact route and model. New rules start disabled.</p>}
-    <p className="requestPolicy__scope">{target.account_label} · {target.scope.intended_class || 'billing class unknown'} · {target.execution_mode}</p>
+    <p className="requestPolicy__scope">{requestTargetScope(target)}</p>
     <div className="requestPolicy__form">
       <label className="requestPolicy__field requestPolicy__check"><input type="checkbox" checked={draft.enabled} onChange={(event) => update({ enabled: event.target.checked })} disabled={busy} /> Enabled</label>
       <label className="requestPolicy__field"><span>Estimated API cost ceiling</span><input type="text" inputMode="decimal" maxLength={128} value={draft.amount} onChange={(event) => update({ amount: event.target.value })} disabled={busy} /></label>
@@ -91,6 +92,6 @@ export function MoneyPolicyPanel({ client, config, target, rules, reload, onErro
     </div>
     <div className="requestPolicy__actions"><button type="button" onClick={() => void save()} disabled={busy || !dirty}>Save estimated-money limit</button><button type="button" onClick={() => void refresh()} disabled={busy || !selectedRule}>Refresh estimated API cost</button></div>
     {selectedRule && dirty && <p className="requestPolicy__saved">Saved: {selectedRule.enabled ? 'enabled' : 'disabled'}, {selectedRule.limit_amount} {selectedRule.currency}, {inputDate(selectedRule.window_start).replace('T', ' ')} UTC to {inputDate(selectedRule.window_end).replace('T', ' ')} UTC.</p>}
-    {summary && <div className="requestPolicy__counts"><h3>Estimated API cost</h3>{summaryIsMetered ? <><dl><div><dt>Valued amount</dt><dd>{summary.complete ? summary.amount : `at least ${summary.valued_subtotal}`} {summary.currency}</dd></div><div><dt>Coverage</dt><dd>{summary.complete ? 'Complete' : 'Incomplete'}</dd></div><div><dt>Valued attempts</dt><dd>{summary.valued_attempts}</dd></div><div><dt>No effect</dt><dd>{summary.no_effect_attempts}</dd></div></dl><p>UTC {summary.window_start} to {summary.window_end} · as of {summary.as_of} · {summary.scanned_attempts} attempts scanned{summary.has_more ? ' · more candidates remain' : ''}</p>{summary.gaps.length > 0 && <ul>{summary.gaps.map((gap) => <li key={gap.reason}>{gap.reason}: {gap.attempt_count} observed candidate(s)</li>)}</ul>}</> : <><p>{summaryIsNonMetered ? `Not applicable to ${summary.scope.intended_class} work.` : 'Unavailable for this billing class.'}</p><p>UTC {summary.window_start} to {summary.window_end} · as of {summary.as_of}</p></>}</div>}
+    {summary && <div className="requestPolicy__counts"><h3>Estimated API cost</h3>{summaryIsMetered ? <><dl><div><dt>Valued amount</dt><dd>{summary.complete ? summary.amount : `at least ${summary.valued_subtotal}`} {summary.currency}</dd></div><div><dt>Coverage</dt><dd>{summary.complete ? 'Complete' : 'Incomplete'}</dd></div><div><dt>Valued attempts</dt><dd>{summary.valued_attempts}</dd></div><div><dt>No effect</dt><dd>{summary.no_effect_attempts}</dd></div></dl><p>UTC {summary.window_start} to {summary.window_end} · as of {summary.as_of} · {summary.scanned_attempts} attempts scanned{summary.has_more ? ' · more candidates remain' : ''}</p>{summary.gaps.length > 0 && <ul>{summary.gaps.map((gap) => <li key={gap.reason}>{gap.reason}: {gap.attempt_count} observed candidate(s)</li>)}</ul>}</> : <><p>{summaryIsNonMetered ? `Not applicable to ${billingClassWord(summary.scope.intended_class).toLowerCase()} work.` : 'Unavailable for this billing class.'}</p><p>UTC {summary.window_start} to {summary.window_end} · as of {summary.as_of}</p></>}</div>}
   </div>;
 }

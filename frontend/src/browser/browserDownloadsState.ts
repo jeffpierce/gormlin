@@ -21,6 +21,29 @@ export function formatBytes(bytes: number): string {
   return `${value.toFixed(value >= 10 ? 0 : 1)} ${units[unit]}`;
 }
 
+/**
+ * Why a download stopped, from CEF's cef_download_interrupt_reason_t
+ * (third_party/cef/include/internal/cef_types.h): its groups are file 1-19,
+ * network 20-29, server 30-39, user 40-49 and crash 50. The number itself is in
+ * the host's "browser download state" log line.
+ */
+function interruptWords(reason: number): string {
+  switch (reason) {
+    case 2: return 'Gormlin could not write the file';
+    case 3: return 'the disk is full';
+    case 7: case 11: case 12: return 'a security check blocked it';
+    case 21: return 'the network timed out';
+    case 34: case 36: return 'the server refused it';
+    case 41: return 'Gormlin closed during the download';
+  }
+  if (reason >= 1 && reason < 20) return 'the file could not be saved';
+  if (reason >= 20 && reason < 30) return 'the network connection failed';
+  if (reason >= 30 && reason < 40) return 'the server ended it';
+  if (reason >= 40 && reason < 50) return 'it was cancelled';
+  if (reason === 50) return 'the browser process ended';
+  return 'the reason was not reported';
+}
+
 /** Plain-words status for a row: progress while running, the outcome after. */
 export function downloadStatus(d: BrowserDownload): string {
   switch (d.state) {
@@ -32,6 +55,6 @@ export function downloadStatus(d: BrowserDownload): string {
     }
     case 'complete': return `Done, ${formatBytes(d.received_bytes)}`;
     case 'cancelled': return 'Cancelled';
-    case 'interrupted': return `Failed (code ${d.interrupt_reason}) after ${formatBytes(d.received_bytes)}`;
+    case 'interrupted': return `Failed after ${formatBytes(d.received_bytes)}: ${interruptWords(d.interrupt_reason)}`;
   }
 }

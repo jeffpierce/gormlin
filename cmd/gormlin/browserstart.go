@@ -32,7 +32,8 @@ func (b *browserWiring) Start(ctx context.Context, reg *tools.Registry, dataRoot
 	if b.libraryStore != nil {
 		loaded, loadErr := b.libraryStore.Load(ctx)
 		if loadErr != nil {
-			return fmt.Errorf("browser wiring: load browser library: %w", loadErr)
+			return b.startFailed("The Browser did not start: its saved tabs or bookmarks could not be read.",
+				fmt.Errorf("browser wiring: load browser library: %w", loadErr))
 		}
 		saved = loaded
 		if saved.BookmarksTruncated || saved.HistoryTruncated {
@@ -109,14 +110,14 @@ func (b *browserWiring) Start(ctx context.Context, reg *tools.Registry, dataRoot
 		GuardTarget:      b.guardAgentTarget,
 	}
 	if err := b.startOwnership(ctx); err != nil {
-		return err
+		return b.startFailed("The Browser did not start: its input ownership could not be set up.", err)
 	}
 	if err := b.ensureRendererViewport(ctx, handle); err != nil {
 		b.log.Warn("browser initial renderer viewport unavailable", "effect", "page_view_size_set_on_next_stage_or_mutation", "module", "browser", "cause", err, "retry", "stage_or_mutation")
 	}
 	// WebMCP comes up before any family is registered or any page loads.
 	if err := b.startWebMCP(ctx, reg, host); err != nil {
-		return err
+		return b.startFailed("The Browser did not start: its page tools (WebMCP) could not be set up.", err)
 	}
 	origin := tools.Origin{Kind: "local-gui", ID: standingID}
 	// Spawned children and DAG workers browse in an invisible browser of their
@@ -151,7 +152,7 @@ func (b *browserWiring) Start(ctx context.Context, reg *tools.Registry, dataRoot
 	}
 	if err := b.restoreSavedTabs(ctx, host, remainingTabs, saved.ActiveID); err != nil {
 		cancel()
-		return err
+		return b.startFailed("The Browser did not start: a saved tab could not be restored.", err)
 	}
 	navigationURL := homepage
 	if len(saved.Tabs) > 0 {
@@ -164,7 +165,8 @@ func (b *browserWiring) Start(ctx context.Context, reg *tools.Registry, dataRoot
 		// observes the real CEF address/loading transitions.
 		if err := host.Navigate(handle, navigationURL); err != nil {
 			cancel()
-			return fmt.Errorf("browser wiring: homepage navigation: %w", err)
+			return b.startFailed("The Browser did not start: its first page could not be opened.",
+				fmt.Errorf("browser wiring: homepage navigation: %w", err))
 		}
 		// Address/loading state comes from CEF callbacks. Do not overwrite a
 		// newer callback or the restored active tab with this command's URL.
@@ -198,6 +200,16 @@ func (b *browserWiring) Start(ctx context.Context, reg *tools.Registry, dataRoot
 	b.postState()
 	b.saveLibrary()
 	return nil
+}
+
+// startFailed shows the operator why Start stopped: the posted state carries
+// reason, and err goes back to the caller's receipt (window_normal_browser.go).
+func (b *browserWiring) startFailed(reason string, err error) error {
+	b.mu.Lock()
+	b.attached, b.reason = false, reason
+	b.mu.Unlock()
+	b.postState()
+	return err
 }
 
 // readHostSnapshot samples host-owned browser state and ownership separately

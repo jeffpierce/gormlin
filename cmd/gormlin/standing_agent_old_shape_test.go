@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -36,9 +37,18 @@ func TestBootConvertsAnOldShapeAgentDef(t *testing.T) {
 	role := save(seam.PalaceMemory{MemoryType: "role", Subject: "Prime", Content: "the role"})
 	old := "name: Prime\nenabled: true\nstanding: false\ndatabase: prime\npersona:\n  database: agents\n  memory_id: 1\n  digest: \"a2\"\n" +
 		"role:\n  database: agents\n  memory_id: 2\n  digest: \"54\"\ninstructions: \"line one\\nline \\\"two\\\"\"\n"
-	save(seam.PalaceMemory{MemoryType: "agent_def", Subject: string(seam.StandingAgentID), Content: old})
+	def := save(seam.PalaceMemory{MemoryType: "agent_def", Subject: string(seam.StandingAgentID), Content: old,
+		Keywords: []string{"prime"}, Tags: []string{"standing"}, Foundational: true})
 
 	ensureStandingAgentEntries(ctx, palace, slog.New(slog.DiscardHandler))
+
+	rewritten, err := palace.Get(ctx, palacestore.AgentsDatabase, def)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(rewritten.Keywords, []string{"prime"}) || !slices.Equal(rewritten.Tags, []string{"standing"}) || !rewritten.Foundational {
+		t.Fatalf("the conversion dropped the entry's keywords %v, tags %v or foundational %v", rewritten.Keywords, rewritten.Tags, rewritten.Foundational)
+	}
 
 	agent, err := palace.ReadStandingAgent(ctx, seam.StandingAgentID)
 	if err != nil || agent == nil {

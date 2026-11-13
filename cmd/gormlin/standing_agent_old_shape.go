@@ -17,9 +17,11 @@ import (
 // and role as agents entries in "persona:" and "role:" blocks and carries the
 // instructions text inline; the new one names soul, role and
 // agent_instructions entries by number. Soul and role keep their entries, the
-// instructions text moves unchanged to its own agent_instructions entry, and
-// every other line is kept; only the digests go, which nothing reads. An
-// entry it cannot convert is left untouched and logged with the cause.
+// instructions text moves unchanged to its own agent_instructions entry, every
+// top-level line is kept, and the entry keeps its keywords, tags and
+// foundational flag. The indented lines of the persona and role blocks other
+// than database and memory_id (the digests, which nothing reads) go. An entry
+// it cannot convert is left untouched and logged with the cause.
 //
 // Every agent_def leaves one receipt per boot naming its shape and what boot
 // did (converted, current, or not converted with the cause), so a missed
@@ -57,7 +59,8 @@ func convertOldShapeAgentDef(ctx context.Context, palace *palacestore.Store, ent
 		body = append(body, fmt.Sprintf("agent_instructions: %d", saved.ID))
 	}
 	if _, err := palace.Set(ctx, palacestore.AgentsDatabase, seam.PalaceMemory{ID: entry.ID, MemoryType: "agent_def",
-		Subject: entry.Subject, Content: strings.Join(body, "\n") + "\n"}); err != nil {
+		Subject: entry.Subject, Content: strings.Join(body, "\n") + "\n",
+		Keywords: entry.Keywords, Tags: entry.Tags, Foundational: entry.Foundational}); err != nil {
 		notConverted(log, entry, err)
 		return
 	}

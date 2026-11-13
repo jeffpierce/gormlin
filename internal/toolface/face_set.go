@@ -57,6 +57,10 @@ type FaceSet struct {
 	// refused holds an entry that could not become a Runtime at all (no id, or
 	// a duplicate id), so Admin still shows it with its cause.
 	refused []seam.FaceState
+	// closed is set by Close; a closed set starts no face from a later list.
+	closed bool
+	// onClose holds the releases Close runs once, after the faces stop.
+	onClose []func()
 }
 
 // StartSet brings up every enabled face in the list. It returns a FaceSet in
@@ -75,13 +79,37 @@ func StartSet(cfg SetConfig, faces []seam.FaceConfig, revision uint64, source st
 
 // Apply reconciles the running faces with the desired list. Unchanged faces are
 // untouched. The returned error joins each face's own refusal, each named by id.
+// A closed set applies nothing: a list delivered after Close starts no listener.
 func (s *FaceSet) Apply(faces []seam.FaceConfig, revision uint64, source string) error {
 	if s == nil {
 		return nil
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.closed {
+		s.log.Debug("tool face list ignored: the face set is closed", seam.LogKeyModule, string(seam.ModulePalaceToolFace),
+			"config_revision", revision, "source", source, "requested_faces", len(faces))
+		return nil
+	}
 	return s.reconcileLocked(faces, revision, source)
+}
+
+// OnClose registers release to run once when the set closes, after its faces
+// stop. The composition root passes the set's configuration subscription here,
+// so the subscription ends with the set it drives. On a closed set release runs
+// at once.
+func (s *FaceSet) OnClose(release func()) {
+	if s == nil || release == nil {
+		return
+	}
+	s.mu.Lock()
+	if !s.closed {
+		s.onClose = append(s.onClose, release)
+		s.mu.Unlock()
+		return
+	}
+	s.mu.Unlock()
+	release()
 }
 
 func (s *FaceSet) reconcileLocked(faces []seam.FaceConfig, revision uint64, source string) error {
@@ -203,16 +231,25 @@ func (s *FaceSet) Face(id string) *Runtime {
 	return s.faces[id]
 }
 
-// Close stops every face. Safe on a nil set and safe to call twice.
+// Close stops every face, refuses every later list, and then runs the releases
+// registered with OnClose. Safe on a nil set and safe to call twice.
 func (s *FaceSet) Close() {
 	if s == nil {
 		return
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.closed = true
 	for id, runtime := range s.faces {
 		runtime.Close()
 		delete(s.faces, id)
 	}
 	s.order, s.refused = nil, nil
+	releases := s.onClose
+	s.onClose = nil
+	s.mu.Unlock()
+	// Outside the lock: a release may take its owner's lock (the configuration
+	// authority's unsubscribe does).
+	for _, release := range releases {
+		release()
+	}
 }

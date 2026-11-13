@@ -11,6 +11,7 @@ import { stateFor } from '../state-vocab';
 import { OnboardingWizard } from '../onboarding/OnboardingWizard';
 import { useAlertNotifications } from '../control-plane/useAlertNotifications';
 import { useAlertActivationRoute } from '../control-plane/useAlertActivationRoute';
+import { alertDestination } from '../control-plane/alertDestination';
 import type { AlertEvent } from '../bridge/generated/alerts.gen';
 import type { AnnouncementLevel } from './useAnnouncer';
 import { useMemoryBankController } from '../admin/useMemoryBankController';
@@ -64,13 +65,14 @@ export function useWorkspacePanels({ host, usage, enabled, activeSurface, onSele
     requestAnimationFrame(() => setPolicyParkFocusId(parkId));
     onSelectSurface('board');
   };
+  // Navigates by alertDestination, the same answer the Alerts list labels its button with.
   const onOpenAlertEvent = (event: AlertEvent) => {
-    if (event.policy_park_id) { onOpenPolicyPark(event.policy_park_id); return; }
-    if (panels.onOpenAlertRun(event)) return;
-    // A blocked goal opens its conversation, whose goal panel shows the cause with Resume and Stop.
-    if (event.event_kind === 'goal:blocked' && event.conversation_id) { void onOpenConversation(event.conversation_id); return; }
+    const destination = alertDestination(event);
+    if (destination === 'policy_park' && event.policy_park_id) { onOpenPolicyPark(event.policy_park_id); return; }
+    if (destination === 'hold' || destination === 'run') { panels.onOpenAlertRun(event); return; }
+    if (destination === 'conversation' && event.conversation_id) { void onOpenConversation(event.conversation_id); return; }
     onOpenAdmin('alerts');
-    requestAnimationFrame(() => { const target = document.getElementById(event.event_kind === 'tokens:ceiling_reached' ? 'alerts-ceilings-heading-table' : 'alert-activity-heading'); target?.focus({ preventScroll: true }); target?.scrollIntoView({ block: 'start' }); });
+    requestAnimationFrame(() => { const target = document.getElementById(destination === 'ceilings' ? 'alerts-ceilings-heading-table' : 'alert-activity-heading'); target?.focus({ preventScroll: true }); target?.scrollIntoView({ block: 'start' }); });
   };
   // A clicked OS notification arrives on the alerts projection the host already
   // publishes. An exact event opens through the same navigation as the in-app

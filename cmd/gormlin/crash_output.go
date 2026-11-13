@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -47,8 +48,9 @@ func armCrashOutput(log *slog.Logger, logsDir, sessionID string, owner bool) boo
 	}
 	reported, kept := harvestCrashOutput(log, logsDir, path)
 	if !kept {
-		// The previous crash could be neither archived nor copied, and the WARN
-		// above cites this file: truncating it would destroy that evidence.
+		// The previous file could not be read, or its crash could be neither
+		// archived nor copied; the receipt above cites this file, and
+		// truncating it would destroy that evidence.
 		log.Warn("crash output unavailable", "module", "cli", "receipt", true, "stage", "crash-output",
 			"path", path, "cause", "previous_crash_output_kept_unarchived",
 			"effect", "a Go runtime crash in this session is recorded only on stderr")
@@ -89,21 +91,22 @@ func armCrashOutput(log *slog.Logger, logsDir, sessionID string, owner bool) boo
 }
 
 // harvestCrashOutput reports and archives a previous process's runtime crash.
-// A header-only file is the normal case: that process wrote nothing fatal. It
-// reports whether it logged a crash; kept is false only when crash-output.txt
-// still holds the only copy of a reported crash, so the caller must not
-// truncate it.
+// A header-only file is the normal case: that process wrote nothing fatal. On
+// Windows Chromium's log lines share the file, so the whole file is scanned
+// for the runtime trace. It reports whether it logged a crash; kept is false
+// when crash-output.txt could not be read or still holds the only copy of a
+// reported crash, so the caller must not truncate it.
 func harvestCrashOutput(log *slog.Logger, logsDir, path string) (reported, kept bool) {
-	data, err := readCrashHead(path, crashHarvestMaxRead)
+	data, err := readCrashTrace(path, crashHarvestMaxRead)
 	if errors.Is(err, os.ErrNotExist) {
 		return false, true
 	}
 	if err != nil {
 		log.Error("previous crash output unreadable", "effect", "previous_crash_not_analyzed", "module", "cli", "receipt", true,
 			"path", path, "cause", err.Error())
-		return false, true
+		return false, false
 	}
-	summary := summarizeCrashOutput(string(data))
+	summary := summarizeCrashOutput(data)
 	if !summary.crashed {
 		return false, true
 	}
@@ -167,13 +170,59 @@ func errorText(err error) string {
 	return err.Error()
 }
 
-func readCrashHead(path string, limit int64) ([]byte, error) {
+// crashLineMax bounds one line held for the summary; the rest of a longer
+// line stays in the file and its archive.
+const crashLineMax = 64 << 10
+
+// readCrashTrace returns the header line and up to limit bytes from the first
+// Go runtime trace line on. Lines before the trace are read and dropped, so a
+// trace written after any amount of Chromium log output is still found.
+func readCrashTrace(path string, limit int) (string, error) {
 	file, err := os.Open(path)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 	defer file.Close()
-	return io.ReadAll(io.LimitReader(file, limit))
+	reader := bufio.NewReader(file)
+	var out strings.Builder
+	first, inTrace := true, false
+	for out.Len() < limit {
+		line, err := readCrashLine(reader, crashLineMax)
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return "", err
+		}
+		header := first && strings.HasPrefix(line, crashHeaderPrefix)
+		first = false
+		if !header && !inTrace {
+			inTrace = runtimeTraceLine(line)
+		}
+		if header || inTrace {
+			out.WriteString(line)
+			out.WriteByte('\n')
+		}
+	}
+	return out.String(), nil
+}
+
+// readCrashLine reads one line without its line end, keeping at most keep
+// bytes of it and consuming the rest.
+func readCrashLine(reader *bufio.Reader, keep int) (string, error) {
+	var line []byte
+	for {
+		chunk, more, err := reader.ReadLine()
+		if err != nil {
+			return string(line), err
+		}
+		if room := keep - len(line); room > 0 {
+			line = append(line, chunk[:min(len(chunk), room)]...)
+		}
+		if !more {
+			return string(line), nil
+		}
+	}
 }
 
 func shortID(id string) string {

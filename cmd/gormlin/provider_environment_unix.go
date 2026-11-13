@@ -1,4 +1,4 @@
-//go:build darwin
+//go:build !windows
 
 package main
 
@@ -9,17 +9,18 @@ import (
 	"strings"
 )
 
-// Managed Codex receives the host environment here, then managedprocess.New
-// applies the explicit allowlist and records dropped names without values. The
-// normalized PATH includes common CLI locations for Finder launches.
+// Managed Codex on macOS and Linux receives the host environment here, then
+// managedprocess.New applies the explicit allowlist and records dropped names
+// without values. The normalized PATH adds the existing common CLI locations,
+// because an app started from Finder or a desktop launcher has a short PATH.
 func providerHostEnvironment() ([]string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil || !existingDirectory(home) {
-		return nil, fmt.Errorf("provider host: macOS home directory unavailable")
+		return nil, fmt.Errorf("provider host: home directory unavailable")
 	}
 	tmp := os.TempDir()
 	if !existingDirectory(tmp) {
-		return nil, fmt.Errorf("provider host: macOS temporary directory unavailable")
+		return nil, fmt.Errorf("provider host: temporary directory unavailable")
 	}
 
 	paths := []string{}
@@ -38,7 +39,8 @@ func providerHostEnvironment() ([]string, error) {
 		addPath(path)
 	}
 	for _, path := range []string{
-		filepath.Join(home, ".local", "bin"), filepath.Join(home, ".volta", "bin"),
+		filepath.Join(home, ".local", "bin"), filepath.Join(home, ".npm-global", "bin"),
+		filepath.Join(home, ".volta", "bin"),
 		"/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin",
 	} {
 		addPath(path)

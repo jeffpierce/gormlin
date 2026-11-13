@@ -1,0 +1,30 @@
+import type { JobStatus } from '../bridge/generated/jobs.gen';
+import { reasonText } from '../control-plane/reasonText';
+
+type Waiter = NonNullable<JobStatus['waiter']>;
+type Delivery = NonNullable<JobStatus['result_delivery']>;
+
+/** Why the host stopped a foreground job on its waiting turn's behalf. */
+function fenceText(reason: string | undefined): string {
+  if (!reason) return '';
+  if (reason === 'parent_cancelled') return ' · stopped because the turn was cancelled';
+  if (reason === 'execution_deadline') return ' · stopped at its time limit';
+  return ` · stopped: ${reasonText(reason)}`;
+}
+
+/** The conversation turn that started a foreground job: still waiting, detached, or done. */
+export function waiterText(waiter: Waiter): string {
+  const fence = fenceText(waiter.fence_reason);
+  if (waiter.state === 'attached') return `Waiting for this job${fence}`;
+  if (waiter.state === 'transferred') return `Detached; gets the result when the job ends${fence}`;
+  return waiter.transfer_command_id ? `Detached; the job has ended${fence}` : `The job ended while it waited${fence}`;
+}
+
+/** Delivery of a detached job's result to its conversation. A held result is retried on every executor pass. */
+export function deliveryText(delivery: Delivery): string {
+  if (delivery.state === 'wake_enrolled') return 'Sent to the conversation';
+  if (delivery.state === 'pending') return 'Waiting to be sent to the conversation';
+  const reason = delivery.reason_code ?? '';
+  const cause = reason.includes(':') ? reason.slice(reason.indexOf(':') + 1) : '';
+  return `Not sent yet; retrying${cause ? ` (${reasonText(cause)})` : ''}`;
+}

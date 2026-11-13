@@ -56,6 +56,22 @@ func startHostProviders(ctx context.Context, authority *config.Authority, db *ho
 	return resources, nil
 }
 
+// providerStartupFailureAttributes names a provider startup failure for a retry
+// line on both boot paths. A typed error gives its typed cause fields only; an
+// untyped one gives its type and text, as startHostProviders already logs it.
+func providerStartupFailureAttributes(err error) []any {
+	var typed seam.TypedError
+	if errors.As(err, &typed) {
+		attributes := []any{"cause_type", typed.UnderlyingCause.Type,
+			"cause_source", typed.UnderlyingCause.Source, "code", typed.Code}
+		if typed.Phase != "" {
+			attributes = append(attributes, "cause_stage", typed.Phase)
+		}
+		return attributes
+	}
+	return []any{"cause_type", fmt.Sprintf("%T", err), "cause", err.Error()}
+}
+
 // This is an optional legacy/default discovery hint. Each normalized route
 // validates and prepares its own executable; one bad route cannot stop Open.
 func providerHostBinary(snapshot config.Snapshot, flags cliFlags) (string, error) {

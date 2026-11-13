@@ -10,6 +10,27 @@ import (
 
 const secureCookieSaveInterval = 30 * time.Second
 
+// Why a sealed session keeps its cookies in memory only.
+const (
+	causeSealedJarUnavailable = "sealed_jar_unavailable"
+	causeSealedJarUnreadable  = "sealed_jar_unreadable"
+	causeSealedJarNotRestored = "sealed_jar_not_restored"
+)
+
+// secureCookiesMemoryOnly is the operator text for a session without the jar.
+func secureCookiesMemoryOnly(cause string) string {
+	why := "the sealed cookie jar is not in use"
+	switch cause {
+	case causeSealedJarUnavailable:
+		why = "the sealed cookie jar could not be opened on this machine"
+	case causeSealedJarUnreadable:
+		why = "the sealed cookie jar could not be read, so it is left unchanged"
+	case causeSealedJarNotRestored:
+		why = "the saved cookies could not be restored, so the sealed jar is left unchanged"
+	}
+	return "Secure tab cookies are kept in memory only and end when the last secure tab closes: " + why + "."
+}
+
 // secureJarStore is the sealed cookie jar as the browser uses it: Load drops
 // expired cookies, Save keeps only persistent ones, encrypted at rest.
 type secureJarStore interface {
@@ -29,7 +50,7 @@ func (b *browserWiring) loadSealedCookies(ctx context.Context) {
 		// Fails, never falling back to plaintext, when the OS secret store is unavailable.
 		jar, err := openSealedJar(s.dataRoot)
 		if err != nil {
-			s.jarCause = "sealed_jar_unavailable"
+			s.jarCause = causeSealedJarUnavailable
 			b.log.Warn("browser.secure.cookies_memory_only", "module", string(seam.ModuleBrowser), "receipt", true,
 				"cause", s.jarCause, "error", err, "effect", "secure_tabs_work_cookies_end_with_the_session")
 		} else {
@@ -52,7 +73,7 @@ func (b *browserWiring) loadSealedCookies(ctx context.Context) {
 		s.mu.Lock()
 		s.jar = nil
 		s.mu.Unlock()
-		s.jarCause = "sealed_jar_unreadable"
+		s.jarCause = causeSealedJarUnreadable
 		b.log.Warn("browser.secure.cookies_memory_only", "module", string(seam.ModuleBrowser), "receipt", true,
 			"cause", s.jarCause, "error", err, "effect", "secure_tabs_work_cookies_end_with_the_session")
 		b.setSecureCookies("memory_only", s.jarCause)
@@ -61,11 +82,19 @@ func (b *browserWiring) loadSealedCookies(ctx context.Context) {
 	importCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	set, failed, err := b.adapter.host.ImportSecureCookies(importCtx, saved)
 	cancel()
-	b.setSecureCookies("sealed", "")
 	args := []any{"module", string(seam.ModuleBrowser), "receipt", true, "saved", len(saved),
 		"set", set, "failed", failed, "wait_ms", time.Since(started).Milliseconds()}
-	if err != nil || failed > 0 {
-		b.log.Warn("browser.secure.cookies_loaded", append(args, "effect", "some_saved_secure_cookies_not_restored", "error", err)...)
+	if err != nil {
+		// The import did not finish, so this session holds fewer cookies than the
+		// jar: it keeps them in memory only and never saves over the jar.
+		b.log.Warn("browser.secure.cookies_memory_only", append(args, "cause", causeSealedJarNotRestored, "error", err,
+			"effect", "secure_tabs_work_cookies_end_with_the_session")...)
+		b.setSecureCookies("memory_only", causeSealedJarNotRestored)
+		return
+	}
+	b.setSecureCookies(secureModeSealed, "")
+	if failed > 0 {
+		b.log.Warn("browser.secure.cookies_loaded", append(args, "effect", "some_saved_secure_cookies_not_restored")...)
 	} else {
 		b.log.Info("browser.secure.cookies_loaded", args...)
 	}
@@ -79,14 +108,16 @@ func (b *browserWiring) setSecureCookies(state, cause string) {
 }
 
 // saveSecureCookies seals the profile's persistent cookies. It saves only
-// inside a live sealed session: after a session ends the profile is a new,
-// empty one, and saving it would erase the jar. Session cookies stay in memory
-// and end with the session. Caller holds b.secure.sessionMu.
+// inside a live session whose cookies are sealed (restored from the jar):
+// after a session ends the profile is a new, empty one, and a session that did
+// not get the saved cookies back holds fewer than the jar; saving either would
+// erase cookies. Session cookies stay in memory and end with the session.
+// Caller holds b.secure.sessionMu.
 func (b *browserWiring) saveSecureCookies(ctx context.Context, why string) {
 	b.secure.mu.Lock()
-	jar, mode := b.secure.jar, b.secure.mode
+	jar, state := b.secure.jar, b.secure.cookies
 	b.secure.mu.Unlock()
-	if jar == nil || mode != secureModeSealed || b.adapter == nil {
+	if jar == nil || state != secureModeSealed || b.adapter == nil {
 		return
 	}
 	started := time.Now()
@@ -120,7 +151,7 @@ func (b *browserWiring) saveSecureCookies(ctx context.Context, why string) {
 func (b *browserWiring) ensureSecureSaveLoop() {
 	s := &b.secure
 	s.mu.Lock()
-	if s.savingGeneration == s.generation || s.jar == nil || s.mode != secureModeSealed {
+	if s.savingGeneration == s.generation || s.jar == nil || s.cookies != secureModeSealed {
 		s.mu.Unlock()
 		return
 	}

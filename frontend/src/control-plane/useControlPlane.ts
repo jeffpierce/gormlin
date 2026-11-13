@@ -116,23 +116,20 @@ export function useControlPlane(client: HostClient, enabled: boolean) {
       if (selected.runId && next.run?.run_id !== selected.runId) throw new RunMismatch('The host returned a different run; refresh the selected run.');
       const newest = pinned.current ? undefined : newestRun(next.runs);
       const autoRunId = newest && newest.run_id !== selected.runId ? newest.run_id : '';
-      // Moving off an earlier default drops that run's detail and holds with it.
-      setSnapshot(autoRunId && selected.runId ? null : next); setError(null);
+      // With no run selected yet the page alone is a true observation. An earlier default keeps its own detail
+      // and holds until the newest run's detail is read, so a failed read leaves the last observed run in view.
+      if (!autoRunId || !selected.runId) { setSnapshot(next); setError(null); }
       if (newest && autoRunId) {
-        console.info('control_plane.run.default_selected', { run_id: autoRunId, created_at: newest.created_at, previous_run_id: selected.runId || undefined, page_runs: next.runs.length, generated_at: next.generated_at });
+        // The page query carried no run or the earlier default; the newest run's detail and holds need their own read.
+        const withRun = await client.queryDAG({ run_id: autoRunId,
+          ...(selected.before === undefined ? {} : { before_sequence: selected.before }),
+          ...(holdSelection.current.after === undefined ? {} : { holds_after_sequence: holdSelection.current.after }),
+          include_settled_holds: holdSelection.current.includeSettled, limit: 32, hold_limit: 100 });
+        if (!mounted.current || token !== generation.current) return;
+        console.info('control_plane.run.default_selected', { run_id: autoRunId, created_at: newest.created_at, previous_run_id: selected.runId || undefined, page_runs: withRun.runs.length, generated_at: withRun.generated_at });
         selection.current = { ...selected, runId: autoRunId };
         setSelectedRunId(autoRunId);
-        // Teams' machine rows only render once snapshot.run is populated, and the
-        // query above carried no run or the earlier default. Without this, machine rows
-        // stayed gated behind an explicit operator run pick for a full poll cycle
-        // (teams-machine-rows-gated) instead of auto-showing the just-selected run.
-        try {
-          const withRun = await client.queryDAG({ run_id: autoRunId,
-            ...(selected.before === undefined ? {} : { before_sequence: selected.before }),
-            ...(holdSelection.current.after === undefined ? {} : { holds_after_sequence: holdSelection.current.after }),
-            include_settled_holds: holdSelection.current.includeSettled, limit: 32, hold_limit: 100 });
-          if (mounted.current && token === generation.current) setSnapshot(withRun);
-        } catch { /* the next 2s poll retries the now-selected run */ }
+        setSnapshot(withRun); setError(null);
       }
     } catch (failure) {
       // A failed or expired background read keeps the last observed snapshot and shows nothing (the bridge already

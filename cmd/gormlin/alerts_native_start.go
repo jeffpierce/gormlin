@@ -5,9 +5,10 @@ import (
 	"strings"
 )
 
-// noteNativeAlertStart levels a native alert sink start failure. A host with no
-// native sink (Linux without a toast service) is a designed state whose effect
-// is stated: in-app alerts still deliver. Any other failure loses native alerts.
+// noteNativeAlertStart levels a native alert sink start failure. A build with
+// no native toast sink (Linux: no OS notification or launcher badge sender
+// exists there) reports it unavailable at INFO, with its effect stated: in-app
+// alerts still deliver. Any other failure loses native alerts.
 func noteNativeAlertStart(log *slog.Logger, startErr error) {
 	if startErr == nil {
 		return

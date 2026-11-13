@@ -78,20 +78,30 @@ func Lookup(rawURL string) (body []byte, mime string, status int) {
 	}
 }
 
+// SecureBlockReason is the operator sentence for why a secure tab refused a
+// site, for a refusal cause code (internal/sso reach causes and the native
+// gate's own). The block page and the shell's notice both show it.
+func SecureBlockReason(cause string) string {
+	switch cause {
+	case "sso_signed_out":
+		return "You are not signed in to SSO; sign in under Admin, Secure browsing, to open this site."
+	case "sso_config_invalid":
+		return "The secure browsing settings are invalid; fix them under Admin, Secure browsing."
+	case "origin_not_in_reach":
+		return "This site is not in your SSO reach."
+	case "origin_unreadable":
+		return "The address could not be read, so it was not opened."
+	case "secure_reach_unwired":
+		return "Secure browsing could not check this site, so it was not opened."
+	}
+	return "This site is outside what this secure tab may reach."
+}
+
 // secureBlocked is the page a secure tab shows instead of an origin outside
-// its reach. cause is a stable snake_case code; anything else is not echoed.
+// its reach. Only a known cause changes the text; the cause is never echoed.
 func secureBlocked(cause string) ([]byte, string, int) {
-	valid := cause != "" && len(cause) <= 64
-	for _, r := range cause {
-		if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '_' {
-			valid = false
-		}
-	}
-	if !valid {
-		cause = "unknown"
-	}
 	return statusDocument("Blocked in secure tab",
-			"This site is outside what this secure tab may reach. Cause: "+cause+
-				".<br>Use Back to return, or open the site in a normal tab if it holds no protected data."),
+			SecureBlockReason(cause)+
+				"<br>Use Back to return, or open the site in a normal tab if it holds no protected data."),
 		"text/html; charset=utf-8", 403
 }

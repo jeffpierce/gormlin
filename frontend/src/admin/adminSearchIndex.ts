@@ -31,11 +31,15 @@ export const sectionMatches = (label: string, section: AdminSection, query: stri
 
 const TARGETS = 'h1, h2, h3, h4, legend, label, summary, dt';
 
-/** The first element on the page whose own text contains the query, or null. */
+/**
+ * The first element on the page whose own text contains the query, or null.
+ * A section kept mounted behind another (it holds unsaved edits) is hidden and skipped.
+ */
 export function findSearchTarget(root: ParentNode, query: string): HTMLElement | null {
   const needle = query.trim().toLocaleLowerCase();
   if (needle === '') return null;
   for (const element of Array.from(root.querySelectorAll<HTMLElement>(TARGETS))) {
+    if (element.closest('[hidden]') !== null) continue;
     if ((element.textContent ?? '').toLocaleLowerCase().includes(needle)) return element;
   }
   return null;

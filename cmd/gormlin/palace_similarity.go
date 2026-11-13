@@ -117,9 +117,9 @@ func composePalaceSimilarity(palace *palacestore.Store, coverage seam.PalaceInde
 	if log == nil {
 		log = slog.Default()
 	}
-	projection := palacestore.NewSimilarityProjection(palace,
-		similarityPolicyReader(authority, configRevision),
-		similarityCohortReader(palace, authority, model), log)
+	policyReader := similarityPolicyReader(authority, configRevision, log)
+	projection := palacestore.NewSimilarityProjection(palace, policyReader,
+		similarityCohortReader(palace, authority, model, log), log)
 	var service seam.PalaceSimilarityService = palacestore.NewSimilarityService(palace, projection)
 	out := palaceSimilarityWiring{projection: projection}
 	if coverage != nil {
@@ -140,11 +140,12 @@ func composePalaceSimilarity(palace *palacestore.Store, coverage seam.PalaceInde
 	// observed, which is why it is reported beside config_revision (the boot
 	// revision) rather than in place of it — an operator can see whether the two
 	// already differ.
-	policy, policyRevision, _ := similarityPolicyReader(authority, configRevision)(context.Background())
+	policy, policyRevision, policyErr := policyReader(context.Background())
 	log.Info("palace similarity receipt", "module", string(seam.ModulePalaceSimilarity), "receipt", true,
 		"stage", "similarity-wiring", "similarity_wired", out.service != nil,
 		"projection", projection.ProjectionName(), "coverage_wired", out.coverageWired,
-		"policy_source", similarityPolicySource(authority), "policy_revision", policyRevision,
+		"policy_source", similarityPolicySource(authority), "policy_read", policyErr == nil,
+		"policy_revision", policyRevision,
 		"threshold", policy.Threshold, "top_k", policy.TopK, "margin", policy.Margin,
 		"require_reciprocal", policy.RequireReciprocal, "config_revision", configRevision,
 		"pinned_model", cohort.Model, "pinned_dimensions", cohort.Dimensions,
@@ -169,20 +170,22 @@ func similarityPolicySource(authority *config.Authority) string {
 // rebuild start: the live `palace.similarity` selection and the exact revision it
 // was read at, which together are BuiltUnder's ConfigRevision half (ruling 4).
 //
-// A FAILED authority read returns the contract default at the BOOT revision rather
-// than revision 0: replacing a known revision with a blank one would make a later
-// rebuild look like it was built under a different selection, and returning the
-// error instead would turn a transient authority read into a refused neighbors
-// call on a projection whose bytes are fine.
-func similarityPolicyReader(authority *config.Authority, bootRevision uint64) palacestore.SimilarityPolicyReader {
+// A FAILED authority read is returned as an error. The projection treats a failed
+// read as no change, so a built state keeps being served, and a rebuild refuses by
+// name (similarity_freshness.go, similarity_projection_rebuild.go). Substituting
+// the default here would discard a state built under the configured policy and
+// stamp the next rebuild with a revision whose configured policy may differ.
+func similarityPolicyReader(authority *config.Authority, bootRevision uint64, log *slog.Logger) palacestore.SimilarityPolicyReader {
+	watch := newSimilarityReadWatch(log, "policy")
 	return func(ctx context.Context) (palacestore.SimilarityPolicy, uint64, error) {
 		if authority == nil {
 			return palacestore.DefaultSimilarityPolicy(), bootRevision, nil
 		}
 		snapshot, err := authority.Read(ctx)
 		if err != nil {
-			return palacestore.DefaultSimilarityPolicy(), bootRevision, nil
+			return palacestore.SimilarityPolicy{}, 0, watch.failed(ctx, err)
 		}
+		watch.succeeded()
 		return similarityPolicyOf(snapshot.Config.PalaceSimilarity), snapshot.Revision, nil
 	}
 }
@@ -203,15 +206,21 @@ func similarityPolicyOf(stored seam.PalaceSimilarityPolicy) palacestore.Similari
 // scan cohort with: the live configured embedding model from the one configuration
 // authority, completed from what the Store already persisted, with NO network call.
 // An incomplete pin refuses by name — see "THE COHORT" in the file header for why
-// that is better than scanning a cohort nothing can match.
+// that is better than scanning a cohort nothing can match. A failed authority read
+// is returned as an error rather than scanning under the boot model, which may no
+// longer be the configured one.
 func similarityCohortReader(palace *palacestore.Store, authority *config.Authority,
-	bootModel string) palacestore.SimilarityCohortReader {
+	bootModel string, log *slog.Logger) palacestore.SimilarityCohortReader {
+	watch := newSimilarityReadWatch(log, "cohort")
 	return func(ctx context.Context) (palacestore.VectorCohort, error) {
 		model := bootModel
 		if authority != nil {
-			if snapshot, err := authority.Read(ctx); err == nil {
-				model = snapshot.Config.MemoryEmbeddingModel
+			snapshot, err := authority.Read(ctx)
+			if err != nil {
+				return palacestore.VectorCohort{}, watch.failed(ctx, err)
 			}
+			watch.succeeded()
+			model = snapshot.Config.MemoryEmbeddingModel
 		}
 		cohort, source := pinnedCohort(palace, model)
 		if !palacestore.PinnedCohortComplete(cohort) {

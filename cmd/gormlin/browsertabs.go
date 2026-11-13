@@ -106,7 +106,7 @@ func (b *browserWiring) closeTab(ctx context.Context, tabID string) (*seam.Brows
 		// and the child that stays gets a new tab identity (recordLastTabClosed).
 		// The configurable toolbar Home action remains a separate command.
 		b.closePopupsWithTab(target.Handle, tabID, "final_tab_home")
-		r := b.issueNavigation(tools.WithOrigin(ctx, b.toolbarOrigin), bridge.BrowserActionNavigate, localBrowserHomeURL)
+		r := b.issueNavigation(withNavigationCause(tools.WithOrigin(ctx, b.toolbarOrigin), "final_tab_home"), bridge.BrowserActionNavigate, localBrowserHomeURL)
 		b.presentationMu.Unlock()
 		if r.Outcome == "issued" {
 			b.recordLastTabClosed(snapshot.Handle, snapshot, tabID)
@@ -282,8 +282,12 @@ func (b *browserWiring) reopenClosedTab(ctx context.Context) error {
 	tabID, err := b.createTabWith(ctx, url, closed.Pinned, tabCreateOptions{secure: closed.Secure})
 	b.log.Info("browser closed tab reopened", "module", string(seam.ModuleBrowser), "receipt", true,
 		"closed_tab_id", closed.ID, "reopen_as", "new_tab", "error", err)
-	if err == nil && closed.reopenSlot > 0 {
+	if err != nil {
+		b.returnClosedTab(closed)
+		return err
+	}
+	if closed.reopenSlot > 0 {
 		b.restoreTabSlot(tabID, closed.reopenSlot-1)
 	}
-	return err
+	return nil
 }

@@ -6,6 +6,9 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+// CauseSessionExpired is the session's cause once its ID token has expired.
+const CauseSessionExpired = "session_expired"
+
 // Raw reads the section without validating it, so Admin can show an invalid
 // hand edit next to its cause.
 func (s *Store) Raw() Settings {
@@ -53,7 +56,7 @@ func (a *Authority) View(commandID seam.OpaqueID) Reply {
 		}
 		view.State = StateSignedIn
 		if !a.now().Before(s.claims.Expiry) {
-			view.State, view.Cause = StateSignedOut, "session_expired"
+			view.State, view.Cause = StateSignedOut, CauseSessionExpired
 		}
 	}
 	switch {

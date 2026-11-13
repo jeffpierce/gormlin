@@ -35,11 +35,15 @@ export function usePolicyParks(client: HostClient, active: boolean): PolicyParkC
   const [retained, setRetained] = useState<PolicyParkController['retained']>(null);
   const mounted = useRef(true), reading = useRef(false), mutating = useRef(false), refreshQueued = useRef(false);
   const epoch = useRef(0), inspectRef = useRef<() => void>(() => undefined);
+  const pageRef = useRef(page); pageRef.current = page;
   const refresh = useCallback(async () => {
     if (!active || reading.current || mutating.current) return;
     reading.current = true; const token = ++epoch.current; setLoading(true);
     try { const next = await client.readPolicyParks(after); if (mounted.current && token === epoch.current) { setPage(next); setError(null); } }
-    catch { /* A failed background read keeps the last observed page; the bridge already logged the cause. */ }
+    catch (cause) {
+      // A failed read keeps the last observed page; with no page observed yet the failure is shown.
+      if (mounted.current && token === epoch.current && pageRef.current === null) setError(`Parked requests could not be read. ${message(cause)}`);
+    }
     finally {
       reading.current = false;
       if (mounted.current && token === epoch.current) setLoading(false);

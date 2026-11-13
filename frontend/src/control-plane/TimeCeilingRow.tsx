@@ -1,6 +1,7 @@
 import type { AlertCeiling } from '../bridge/generated/alerts.gen';
 import { StatusIndicator } from '../primitives/status-indicator/StatusIndicator';
 import { stateFor } from '../state-vocab';
+import { ceilingLaneText, ceilingWindowText } from './MoneyCeilingRow';
 
 const duration = (milliseconds: number): string => {
   const seconds = Math.floor(milliseconds / 1000); const hours = Math.floor(seconds / 3600);
@@ -22,10 +23,10 @@ export function TimeCeilingRow({ ceiling }: { readonly ceiling: AlertCeiling }) 
   const limit = rule ? rule.enabled ? duration(rule.limit_milliseconds) : 'disabled' : 'no rule';
   const reason = ceiling.time_reason || (summary && !summary.complete ? 'Coverage is incomplete; elapsed time is a lower bound.' : 'Elapsed time for this window.');
   return <div className="alertsCeilings__ceilingRow" role="row">
-    <span className="alertsCeilings__lane" role="rowheader"><StatusIndicator className="alertsCeilings__laneMark" state={stateFor(state)} showWord={false} /><span><strong>{target.label || target.model}</strong><small>{target.account_label} · {target.scope.intended_class || 'billing class not reported'} · Elapsed time · {target.execution_mode}</small></span></span>
-    <span className="alertsCeilings__unit" role="cell">elapsed time / UTC window</span>
+    <span className="alertsCeilings__lane" role="rowheader"><StatusIndicator className="alertsCeilings__laneMark" state={stateFor(state)} showWord={false} /><span><strong>{target.label || target.model}</strong><small>{ceilingLaneText(target, 'Elapsed time')}</small></span></span>
+    <span className="alertsCeilings__unit" role="cell">elapsed time / window</span>
     <span className="alertsCeilings__limitCell" role="cell"><span className="alertsCeilings__limit">{limit}</span></span>
     <span className="alertsCeilings__used" role="cell">{value === undefined ? <span className="alertsCeilings__unknownValue">{used}</span> : <><span className="alertsCeilings__track" role="progressbar" aria-label={`Elapsed-time ceiling for ${target.label || target.model}`} aria-valuetext={`${used} of ${duration(rule!.limit_milliseconds)}${summary!.complete ? '' : ', coverage incomplete'}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={value}><span style={{ width: `${value}%` }} /></span><span>{used}</span></>}</span>
-    <span className="alertsCeilings__onHit" role="cell">{reason}{summary ? <small>UTC {summary.window_start} to {summary.window_end} · {summary.complete ? 'complete coverage' : 'incomplete coverage'}</small> : null}</span>
+    <span className="alertsCeilings__onHit" role="cell">{reason}{summary ? <small>{ceilingWindowText(summary.window_start, summary.window_end)} · {summary.complete ? 'complete coverage' : 'incomplete coverage'}</small> : null}</span>
   </div>;
 }

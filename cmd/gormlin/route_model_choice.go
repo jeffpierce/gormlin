@@ -2,7 +2,10 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log/slog"
+	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/modeldiscovery"
@@ -14,33 +17,46 @@ import (
 // current provider graph. Retained inventory adds provenance when available;
 // it never decides whether the selected model may be sent to the provider.
 // The message authority then leases the exact route and credential generation.
+//
+// Every refusal carries the observed cause in UnderlyingCause.Message, which a
+// send's rejection receipt logs, and is logged here at debug (module routing)
+// with the choice's account and route.
 func routeModelChoiceReader(authority *config.Authority, inventory *modeldiscovery.Authority) func(context.Context, seam.ConfigRevision, seam.RouteModelIntent) (seam.RouteModelCoordinate, seam.UsageBindingMetadata, *seam.TypedError) {
+	log := slog.Default().With(seam.LogKeyModule, string(seam.ModuleRouting))
 	return func(ctx context.Context, _ seam.ConfigRevision, expected seam.RouteModelIntent) (seam.RouteModelCoordinate, seam.UsageBindingMetadata, *seam.TypedError) {
 		var zero seam.RouteModelCoordinate
 		var noMetadata seam.UsageBindingMetadata
-		if authority == nil {
-			return zero, noMetadata, routeModelError(seam.CodePolicyUnavailable, "route_authority_unavailable")
+		refuse := func(typed *seam.TypedError) (seam.RouteModelCoordinate, seam.UsageBindingMetadata, *seam.TypedError) {
+			log.Debug("routing: route model choice refused", "decision_point", "route_model_choice",
+				"account_id", expected.AccountID, "route_instance_id", expected.RouteInstanceID,
+				"route_type_id", expected.RouteTypeID, "billing_lane_id", expected.BillingLaneID,
+				"execution_mode", expected.ExecutionMode, "code", typed.Code,
+				"cause_type", typed.UnderlyingCause.Type, "cause", typed.UnderlyingCause.Message)
+			return zero, noMetadata, typed
 		}
-		if expected.AccountID == "" || expected.RouteInstanceID == "" || expected.RouteTypeID == "" ||
-			expected.BillingLaneID == "" || expected.VendorModelID == "" || !expected.ExecutionMode.Valid() {
-			return zero, noMetadata, routeModelError(seam.CodeModelSelectionHold, "route_choice_incomplete")
+		if authority == nil {
+			return refuse(routeModelError(seam.CodePolicyUnavailable, "route_authority_unavailable",
+				errors.New("no configuration authority is composed")))
+		}
+		if err := incompleteRouteChoice(expected); err != nil {
+			return refuse(routeModelError(seam.CodeModelSelectionHold, "route_choice_incomplete", err))
 		}
 		snapshot, err := authority.Read(ctx)
 		if err != nil {
-			return zero, noMetadata, routeModelError(seam.CodePolicyUnavailable, "configuration_read_failed")
+			return refuse(routeModelError(seam.CodePolicyUnavailable, "configuration_read_failed", err))
 		}
 		current, err := currentRouteModelIntent(snapshot, expected)
 		if err != nil {
 			// Name a disabled or removed account or route (providerhost) before
 			// falling back to the generic sentence.
 			if named := providerhost.ExplainRouteChoice(snapshot, expected); named != nil {
-				return zero, noMetadata, named
+				return refuse(named)
 			}
-			return zero, noMetadata, routeModelError(seam.CodeRouteUnavailable, "selected_route_unavailable")
+			return refuse(routeModelError(seam.CodeRouteUnavailable, "selected_route_unavailable", err))
 		}
 		metadata, err := config.RouteModelMetadata(snapshot.Config, current)
 		if err != nil {
-			return zero, noMetadata, routeModelError(seam.CodeRouteUnavailable, "selected_route_unavailable")
+			return refuse(routeModelError(seam.CodeRouteUnavailable, "selected_route_unavailable", err))
 		}
 		choice := seam.RouteModelCoordinate{RouteModelIntent: current, ObservationProvenance: seam.RouteModelObservationUnavailable}
 		if inventory != nil {
@@ -64,7 +80,31 @@ func currentRouteModelIntent(snapshot config.Snapshot, selected seam.RouteModelI
 	return config.ResolveRouteModelIntent(snapshot, selected)
 }
 
-func routeModelError(code seam.Code, cause string) *seam.TypedError {
+// incompleteRouteChoice names each part of the choice that is missing, or
+// returns nil when the choice names all of them.
+func incompleteRouteChoice(choice seam.RouteModelIntent) error {
+	var missing []string
+	for _, part := range []struct {
+		name   string
+		absent bool
+	}{
+		{"account", choice.AccountID == ""}, {"route", choice.RouteInstanceID == ""},
+		{"route type", choice.RouteTypeID == ""}, {"billing lane", choice.BillingLaneID == ""},
+		{"model", choice.VendorModelID == ""}, {"valid execution mode", !choice.ExecutionMode.Valid()},
+	} {
+		if part.absent {
+			missing = append(missing, part.name)
+		}
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	return fmt.Errorf("the choice has no %s", strings.Join(missing, ", "))
+}
+
+// routeModelError is the typed refusal: the operator sentence for cause, and
+// the observed error as the underlying cause's message.
+func routeModelError(code seam.Code, cause string, observed error) *seam.TypedError {
 	message := "The selected provider route is unavailable for this message."
 	switch cause {
 	case "route_choice_incomplete":
@@ -78,5 +118,5 @@ func routeModelError(code seam.Code, cause string) *seam.TypedError {
 		Retryability: seam.RetryExplicitPolicyOnly, Fallback: seam.FallbackNever,
 		Resumption: seam.ResumptionNone, Presentation: seam.PresentationUserAction,
 		Message:         message,
-		UnderlyingCause: seam.UnderlyingCause{Source: "route_model_choice", Type: cause, Message: fmt.Sprintf("code=%s", code)}}
+		UnderlyingCause: seam.UnderlyingCause{Source: "route_model_choice", Type: cause, Message: observed.Error()}}
 }

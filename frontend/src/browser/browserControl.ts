@@ -7,6 +7,7 @@ import { controlResultOf, initialBrowserState, stateEventOf, viewFromEvent, view
 import { chromeOptionsWire } from './browserDownloadsState';
 import { historyRetryError, historyStatusIsFresh } from './browserHistoryState';
 import { recordDiagnosticMetadata } from '../diagnostic/metadataRing';
+import { reportActiveUIEvent } from '../diagnostic/uiEvent';
 export type { BrowserViewState } from './browserClient';
 export interface BrowserControlApi {
   readonly state: BrowserViewState;
@@ -71,7 +72,8 @@ export function useBrowserControl(): BrowserControlApi {
       if (mounted.current) applyReply(result, correlation_id);
       return result;
     } catch (cause: unknown) {
-      recordDiagnosticMetadata('browser.control.timeout', { correlation_id, action: payload.action });
+      const code = typeof cause === 'object' && cause !== null && 'code' in cause && typeof cause.code === 'string' ? cause.code : 'unclassified';
+      reportActiveUIEvent({ level: 'warn', event: 'browser.control.failed', surface: 'browser', cause: code, fields: { correlation_id, action: payload.action } });
       const text = typeof cause === 'object' && cause !== null && 'message' in cause && typeof cause.message === 'string' ? cause.message : '';
       throw new Error(text || 'Browser control failed');
     }

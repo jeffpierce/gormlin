@@ -30,7 +30,9 @@ func (b *browserWiring) createTabWith(ctx context.Context, url string, pinned bo
 		// cookies are in the profile before its first request.
 		b.secure.sessionMu.Lock()
 		defer b.secure.sessionMu.Unlock()
-		b.beginSecureSessionLocked(ctx)
+		if err := b.beginSecureSessionLocked(ctx); err != nil {
+			return "", err // no session started, so none is ended
+		}
 		defer func() { // runs before the unlock; the session end waits for it
 			if createErr != nil {
 				b.secureTabRemoved("secure_tab_create_failed")

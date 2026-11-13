@@ -36,8 +36,8 @@ func (b *browserWiring) BrowserControl(ctx context.Context, cmd bridge.BrowserCo
 		valid = false
 	}
 	targetCause := ""
-	if !valid && newTab {
-		targetCause = b.newTabTargetCauseLocked(cmd)
+	if !valid {
+		targetCause = b.controlTargetCauseLocked(cmd, newTab)
 	}
 	b.mu.Unlock()
 	if !valid {
@@ -45,8 +45,8 @@ func (b *browserWiring) BrowserControl(ctx context.Context, cmd bridge.BrowserCo
 		result.ErrorCode = "invalid_target"
 		if newTab {
 			result.Error = "New tab refused: " + targetCause
-			b.logNewTabRefused(result.ErrorCode, targetCause)
 		}
+		b.logControlRefused(cmd, binding, owner, result.ErrorCode, targetCause)
 		return result, nil
 	}
 	if cmd.Action == bridge.BrowserActionState {
@@ -74,10 +74,11 @@ func (b *browserWiring) BrowserControl(ctx context.Context, cmd bridge.BrowserCo
 	if b.ownership == nil || owner.State != "human" {
 		result.Outcome = "rejected"
 		result.ErrorCode = "human_does_not_own_input"
+		result.Error = ownerRefusalText(owner.State)
 		if newTab {
-			result.Error = "New tab refused: input is owned by " + string(owner.State) + ", not the operator"
-			b.logNewTabRefused(result.ErrorCode, "owner_state="+string(owner.State))
+			result.Error = "New tab refused: " + result.Error
 		}
+		b.logControlRefused(cmd, binding, owner, result.ErrorCode, "owner_state="+string(owner.State))
 		return result, nil
 	}
 	b.mu.Lock()
@@ -87,8 +88,13 @@ func (b *browserWiring) BrowserControl(ctx context.Context, cmd bridge.BrowserCo
 		result.Outcome, result.ErrorCode = "rejected", "stale_target"
 		if newTab {
 			result.Error = "New tab refused: the active Browser tab changed while the request was checked"
-			b.logNewTabRefused(result.ErrorCode, "active_tab_changed_during_check")
 		}
+		b.logControlRefused(cmd, binding, owner, result.ErrorCode, "active_tab_changed_during_check")
+		return result, nil
+	}
+	reject := func(code string, err error) (bridge.BrowserControlResult, error) {
+		result.Outcome, result.ErrorCode, result.Error = "rejected", code, err.Error()
+		b.logControlRefused(cmd, binding, owner, code, err.Error())
 		return result, nil
 	}
 	ctx = withBrowserTarget(cef.WithInputGuard(ctx, b.ownership.HumanGuard(owner.Revision)), binding)
@@ -96,16 +102,13 @@ func (b *browserWiring) BrowserControl(ctx context.Context, cmd bridge.BrowserCo
 	case bridge.BrowserActionNewTab, bridge.BrowserActionNewSecureTab:
 		_, err := b.createTabWith(ctx, b.newTabURL(cmd.URL, "control_"+string(cmd.Action), true), false, tabCreateOptions{secure: cmd.Action == bridge.BrowserActionNewSecureTab})
 		if err != nil {
-			result.Outcome, result.ErrorCode, result.Error = "rejected", "tab_create_failed", err.Error()
-			b.logNewTabRefused(result.ErrorCode, err.Error())
-			return result, nil
+			return reject("tab_create_failed", err)
 		}
 		result.Outcome = "accepted"
 	case bridge.BrowserActionCloseTab:
 		navigation, err := b.closeTab(ctx, cmd.TabID)
 		if err != nil {
-			result.Outcome, result.ErrorCode, result.Error = "rejected", "tab_close_failed", err.Error()
-			return result, nil
+			return reject("tab_close_failed", err)
 		}
 		if navigation != nil {
 			result.Navigation = navigation
@@ -115,26 +118,22 @@ func (b *browserWiring) BrowserControl(ctx context.Context, cmd bridge.BrowserCo
 		}
 	case bridge.BrowserActionSwitchTab:
 		if err := b.switchTab(ctx, cmd.TabID); err != nil {
-			result.Outcome, result.ErrorCode, result.Error = "rejected", "tab_switch_failed", err.Error()
-			return result, nil
+			return reject("tab_switch_failed", err)
 		}
 		result.Outcome = "accepted"
 	case bridge.BrowserActionReopenClosedTab:
 		if err := b.reopenClosedTab(ctx); err != nil {
-			result.Outcome, result.ErrorCode, result.Error = "rejected", "tab_reopen_failed", err.Error()
-			return result, nil
+			return reject("tab_reopen_failed", err)
 		}
 		result.Outcome = "accepted"
 	case bridge.BrowserActionSetTabPinned:
 		if err := b.setTabPinned(cmd.TabID, cmd.Pinned != nil && *cmd.Pinned); err != nil {
-			result.Outcome, result.ErrorCode, result.Error = "rejected", "tab_pin_failed", err.Error()
-			return result, nil
+			return reject("tab_pin_failed", err)
 		}
 		result.Outcome = "accepted"
 	case bridge.BrowserActionMoveTab:
 		if err := b.moveTab(cmd.TabID, *cmd.ToIndex); err != nil {
-			result.Outcome, result.ErrorCode, result.Error = "rejected", "tab_move_failed", err.Error()
-			return result, nil
+			return reject("tab_move_failed", err)
 		}
 		result.Outcome = "accepted"
 	case bridge.BrowserActionCloseOtherTabs, bridge.BrowserActionFind, bridge.BrowserActionStopFind,
@@ -143,37 +142,32 @@ func (b *browserWiring) BrowserControl(ctx context.Context, cmd bridge.BrowserCo
 		bridge.BrowserActionDownloadPause, bridge.BrowserActionDownloadResume,
 		bridge.BrowserActionPageZoomIn, bridge.BrowserActionPageZoomOut, bridge.BrowserActionPageZoomReset:
 		if code, err := b.controlChrome(ctx, cmd); err != nil {
-			result.Outcome, result.ErrorCode, result.Error = "rejected", code, err.Error()
-			return result, nil
+			return reject(code, err)
 		}
 		result.Outcome = "accepted"
 	case bridge.BrowserActionPagePermissionAllowOnce, bridge.BrowserActionPagePermissionAlways,
 		bridge.BrowserActionPagePermissionBlock, bridge.BrowserActionPagePermissionDismiss:
 		if code, err := b.decidePagePermission(ctx, cmd); err != nil {
-			result.Outcome, result.ErrorCode, result.Error = "rejected", code, err.Error()
-			return result, nil
+			return reject(code, err)
 		}
 		result.Outcome = "accepted"
 	case bridge.BrowserActionJSDialogAccept, bridge.BrowserActionJSDialogDismiss:
 		if code, err := b.decideJSDialog(cmd); err != nil {
-			result.Outcome, result.ErrorCode, result.Error = "rejected", code, err.Error()
-			return result, nil
+			return reject(code, err)
 		}
 		result.Outcome = "accepted"
 	case bridge.BrowserActionPagePermissionForget:
 		if err := b.forgetPagePermission(ctx, cmd.Origin, cmd.Permission); err != nil {
-			result.Outcome, result.ErrorCode, result.Error = "rejected", "page_permission_store_failed", err.Error()
-			return result, nil
+			return reject("page_permission_store_failed", err)
 		}
 		result.Outcome = "accepted"
 	case bridge.BrowserActionToggleBookmark:
 		if err := b.toggleBookmark(); err != nil {
-			result.Outcome, result.ErrorCode, result.Error = "rejected", "bookmark_failed", err.Error()
-			return result, nil
+			return reject("bookmark_failed", err)
 		}
 		result.Outcome = "accepted"
 	default:
-		r := b.issueNavigation(tools.WithOrigin(ctx, b.toolbarOrigin), string(cmd.Action), cmd.URL)
+		r := b.issueNavigation(withNavigationCause(tools.WithOrigin(ctx, b.toolbarOrigin), "toolbar_navigate"), string(cmd.Action), cmd.URL)
 		result.Navigation = &r
 		result.Outcome, result.ErrorCode = seam.BrowserControlOutcome(r.Outcome), r.ErrorCode
 	}

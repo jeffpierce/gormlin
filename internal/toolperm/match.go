@@ -78,7 +78,7 @@ func bestRule(rules []seam.PermissionRule, req Request) *seam.PermissionRule {
 // Evaluate decides one call. It never blocks: an Ask verdict is settled by Ask.
 func (a *Authority) Evaluate(req Request) Verdict {
 	security, revision := a.security()
-	verdict := Verdict{Revision: revision, GrantSubject: req.Subject(), GrantScope: "*", Grantable: true}
+	verdict := Verdict{Revision: revision, GrantSubject: req.Subject(), GrantScope: "*"}
 	rule := bestRule(security.Permissions, req)
 	if rule != nil {
 		verdict.RuleKey = config.SecurityRuleKey(*rule)
@@ -99,15 +99,12 @@ func (a *Authority) Evaluate(req Request) Verdict {
 		verdict.Outcome, verdict.Source, verdict.RuleKey = Allow, "grant", grant.ID
 		return verdict
 	}
-	switch {
-	case rule != nil:
+	// Tools are allowed by default; only an operator rule makes a call ask.
+	if rule != nil {
 		verdict.Outcome, verdict.Source = Ask, "rule"
 		verdict.Reason = "the operator's rule [" + verdict.RuleKey + "] asks first"
-	case req.Risk == RiskDestructive || req.Risk == RiskUnreviewed:
-		verdict.Outcome, verdict.Source, verdict.Grantable = Ask, "risk", false
-		verdict.Reason = "a " + string(req.Risk) + " remote tool asks before each call"
-	default:
-		verdict.Outcome, verdict.Source = Allow, "default"
+		return verdict
 	}
+	verdict.Outcome, verdict.Source = Allow, "default"
 	return verdict
 }

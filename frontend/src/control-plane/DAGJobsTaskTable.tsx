@@ -1,16 +1,21 @@
 import { Fragment, useState } from 'react';
-import type { DAGHoldSnapshot, DAGRunSnapshot } from '../bridge/generated/dag.gen';
+import type { DAGAgentSummary, DAGHoldSnapshot, DAGRunSnapshot } from '../bridge/generated/dag.gen';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
-import { elapsedText, indicator, isActiveHold, taskSearchMatches } from './DAGJobsShared';
+import { CodedMessage } from '../shell/CodedMessage';
+import { agentName, elapsedRunning, elapsedText, indicator, isActiveHold, taskSearchMatches } from './DAGJobsShared';
 import type { HostClient } from '../bridge/client';
 import { DAGJobsResultCell } from './DAGJobsResultCell';
 import { childResultTextKey } from './childResultTextReader';
 import { reasonText } from './reasonText';
+import { controlPlaneError } from './useControlPlane';
+import { useNow } from './useNow';
 
 export interface DAGJobsTaskTableProps {
   readonly client: HostClient;
   readonly active: boolean;
   readonly run: DAGRunSnapshot;
+  /** The run's agent summaries, for the Agent column's display names. */
+  readonly agents: readonly DAGAgentSummary[];
   readonly holds: readonly DAGHoldSnapshot[];
   readonly selectedTaskId: string;
   readonly onSelectTask: (id: string) => void;
@@ -26,9 +31,16 @@ export interface DAGJobsTaskTableProps {
  * actions the reference table row shows — Rule on it / Open tab / Copy log
  * path — instead of leaving an error or held row with no affordance at all.
  */
-export function DAGJobsTaskTable({ client, active, run, holds, selectedTaskId, onSelectTask, onView, onOpenBoard, onOpenConversation, search }: DAGJobsTaskTableProps) {
+export function DAGJobsTaskTable({ client, active, run, agents, holds, selectedTaskId, onSelectTask, onView, onOpenBoard, onOpenConversation, search }: DAGJobsTaskTableProps) {
   const [opening, setOpening] = useState<string | null>(null);
-  const openTab = async (conversationId: string) => { setOpening(conversationId); try { await onOpenConversation(conversationId); } finally { setOpening(null); } };
+  const [openError, setOpenError] = useState<{ readonly conversationId: string; readonly message: string } | null>(null);
+  const now = useNow(run.tasks.some((task) => task.current_attempt_id !== undefined && elapsedRunning(task.state)));
+  const openTab = async (conversationId: string) => {
+    setOpening(conversationId); setOpenError(null);
+    try { await onOpenConversation(conversationId); }
+    catch (cause) { setOpenError({ conversationId, message: controlPlaneError(cause) }); }
+    finally { setOpening(null); }
+  };
   const tasks = run.tasks.filter((task) => taskSearchMatches(task.spec.title, task.spec.key, task.task_id, search));
   return <div className="dagJobs__tableWrap"><table><caption>Tasks in {run.title || run.run_id}</caption><thead><tr><th scope="col">Task</th><th scope="col">Agent</th><th scope="col">State</th><th scope="col">Result</th><th scope="col">Elapsed</th></tr></thead><tbody>{tasks.length === 0 ? <tr><td colSpan={5}>No task matches this search.</td></tr> : tasks.map((task) => {
     const attempt = task.attempts.find((item) => item.attempt_id === task.current_attempt_id);
@@ -42,10 +54,10 @@ export function DAGJobsTaskTable({ client, active, run, holds, selectedTaskId, o
     return <Fragment key={task.task_id}>
       <tr className={task.task_id === selectedTaskId ? 'dagJobs__row--selected' : ''}>
         <th scope="row"><button type="button" onClick={() => { onSelectTask(task.task_id); onView('table'); }} aria-pressed={task.task_id === selectedTaskId}><StatusIndicator state={indicator(task.state)} showWord={false} />{task.spec.title || task.spec.key}</button></th>
-        <td>{task.spec.standing_agent_id || 'not set'}</td>
+        <td>{task.spec.standing_agent_id ? agentName(agents, task.spec.standing_agent_id) : 'not set'}</td>
         <td><StatusIndicator state={indicator(task.state)} /></td>
         {target ? <DAGJobsResultCell key={childResultTextKey(target)} client={client} target={target} active={active} /> : <td><span className="dagJobs__muted">no result</span></td>}
-        <td className="dagJobs__mono">{elapsedText(attempt?.created_at, task.state, ended)}</td>
+        <td className="dagJobs__mono">{elapsedText(attempt?.created_at, task.state, ended, now)}</td>
       </tr>
       {task.task_id === selectedTaskId && <tr className="dagJobs__expandedRow"><td colSpan={5}><div className="dagJobs__expanded">
         {task.reason && task.reason !== task.state && !task.review_hold && <strong title={task.reason}>{reasonText(task.reason)}</strong>}
@@ -55,6 +67,7 @@ export function DAGJobsTaskTable({ client, active, run, holds, selectedTaskId, o
           {conversationId && <button type="button" disabled={opening !== null} onClick={() => { void openTab(conversationId); }}>{opening === conversationId ? 'Opening tab…' : 'Open tab'}</button>}
           {run.log_export && <button type="button" onClick={() => { void navigator.clipboard?.writeText(run.log_export!.path).catch(() => undefined); }}>Copy log path</button>}
         </div>}
+        {openError && openError.conversationId === conversationId && <p className="dagJobs__error" role="alert"><CodedMessage text={openError.message} /></p>}
       </div></td></tr>}
     </Fragment>;
   })}</tbody></table></div>;

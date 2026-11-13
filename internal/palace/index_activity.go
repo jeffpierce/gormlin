@@ -147,8 +147,8 @@ func (s *IndexService) ReadIndexActivity(ctx context.Context) (seam.PalaceIndexA
 }
 
 // activityUnavailable records why an aggregate index observation could not be
-// trusted. The consumer collapses every one of these to one unavailable
-// aggregate, so the exact cause has to survive here or nowhere.
+// trusted. The global work consumer leaves index runs out of its counts on any
+// of these, so the exact cause has to survive here or nowhere.
 func (s *IndexService) activityUnavailable(cause string, args ...any) {
 	if s == nil {
 		return

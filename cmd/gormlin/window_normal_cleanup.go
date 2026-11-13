@@ -5,19 +5,30 @@ import (
 	"errors"
 )
 
+// closePartial tears down a composition that failed before it was published.
 func (n *windowNormal) closePartial() error {
 	if n == nil {
 		return nil
 	}
+	result := n.closeOwners()
+	if n.authority != nil {
+		n.authority.Close()
+	}
+	return result
+}
+
+// closeOwners stops every composed owner except the message authority, in the
+// one order both the ordinary shutdown and a failed composition use. The policy
+// park loop goes first because it writes through the message authority and the
+// alerts store. The caller closes the message authority last: shutdown stops the
+// shell in between.
+func (n *windowNormal) closeOwners() error {
 	var result error
 	if n.billing != nil {
 		n.billing.Close()
 	}
 	if n.policyParks != nil {
 		n.policyParks.Close()
-	}
-	if n.discordHost != nil {
-		result = errors.Join(result, n.discordHost.Close())
 	}
 	if n.goalUsage != nil {
 		n.goalUsage.Close()
@@ -31,20 +42,23 @@ func (n *windowNormal) closePartial() error {
 	if n.codexInstall != nil {
 		result = errors.Join(result, n.codexInstall.Close())
 	}
+	if n.presence != nil {
+		n.presence.Close()
+	}
+	if n.discordHost != nil {
+		result = errors.Join(result, n.discordHost.Close())
+	}
 	if n.heartbeats != nil {
 		result = errors.Join(result, n.heartbeats.Close())
 	}
-	if n.presence != nil {
-		n.presence.Close()
+	if n.alerts != nil {
+		n.alerts.Close()
 	}
 	if n.dag != nil {
 		n.dag.Close()
 	}
 	if n.work != nil {
 		n.work.Close()
-	}
-	if n.alerts != nil {
-		n.alerts.Close()
 	}
 	result = errors.Join(result, n.closePalaceOwners())
 	if n.localModels != nil {
@@ -66,9 +80,6 @@ func (n *windowNormal) closePartial() error {
 		ctx, cancel := context.WithTimeout(context.Background(), windowCloseTimeout)
 		result = errors.Join(result, n.browser.Shutdown(ctx))
 		cancel()
-	}
-	if n.authority != nil {
-		n.authority.Close()
 	}
 	return result
 }

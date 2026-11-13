@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactElement } from 'react';
 import type { BrowserControlAction, BrowserControlOptions } from './browserSchemas';
 import { downloadStatus } from './browserDownloadsState';
 import type { BrowserDownload } from './browserClient';
+import { chordAria, chordText } from './browserChord';
 import './BrowserPanels.css';
 
 export interface BrowserDownloadsProps {
@@ -16,7 +17,7 @@ function DownloadIcon(): ReactElement {
   return <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8M4.5 7 8 10.5 11.5 7M3 13.5h10" /></svg>;
 }
 
-/** Toolbar button (Ctrl+J) and the panel listing downloads started in this run. */
+/** Toolbar button (Ctrl+J, Cmd+J on macOS) and the panel listing downloads started in this run. */
 export function BrowserDownloads({ downloads, open, disabled, onOpenChange, onAction }: BrowserDownloadsProps): ReactElement {
   const panelRef = useRef<HTMLElement>(null);
   const running = downloads.filter((d) => d.state === 'in_progress' || d.state === 'awaiting_save_as').length;
@@ -37,7 +38,7 @@ export function BrowserDownloads({ downloads, open, disabled, onOpenChange, onAc
   return <span className="browser-downloads">
     <span className="gormlin-visually-hidden" role="status" aria-live="polite">{announcement}</span>
     <button type="button" data-browser-panel="downloads-toggle" className="browser-chrome__icon-button target-size" aria-label={running > 0 ? `Downloads, ${running} running` : 'Downloads'}
-      aria-expanded={open} aria-keyshortcuts="Control+J" title="Downloads (Ctrl+J)" onClick={() => onOpenChange(!open)}>
+      aria-expanded={open} aria-keyshortcuts={chordAria('J')} title={`Downloads (${chordText('J')})`} onClick={() => onOpenChange(!open)}>
       <DownloadIcon />{running > 0 && <span className="browser-downloads__badge" aria-hidden="true">{running}</span>}
     </button>
     {open && <section ref={panelRef} className="browser-downloads__panel" aria-label="Downloads" data-browser-panel="downloads" data-browser-overlay="downloads" data-browser-overlay-rect="downloads"

@@ -1,13 +1,21 @@
 import { CodedMessage } from '../shell/CodedMessage';
 import { ChipChevron } from '../shell/ChipChevron';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import type { WorkerRosterRow } from '../bridge/workerRosterClient';
 import { recordDiagnosticMetadata } from '../diagnostic/metadataRing';
 import { useWorkerRoster } from './useWorkerRoster';
 import type { HostClient } from '../bridge/client';
 import { workerRosterWaitText, type RosterRouteName } from './workerRosterWait';
+import { opState } from './boardWork';
 import './workerRoster.css';
+
+/** The state in words: the qualifier when the vocabulary word needs one ("waiting for you", "stopping"), else the word. */
+const stateWords = (state: string): string => { const shown = opState(state); return shown.note ?? shown.state.word; };
+
+/** Error code, phase and underlying cause: technical detail for the title, never the first words on screen. */
+const errorDetail = (error: NonNullable<WorkerRosterRow['error']>): string =>
+  `${error.code} · ${error.phase}${error.underlying_cause.message ? ` · ${error.underlying_cause.source}: ${error.underlying_cause.message}` : ''}`;
 
 export function WorkerRoster({ client, enabled, onOpenConversation, parentConversationId, onRename, routeName }: { client: HostClient; enabled: boolean; onOpenConversation: (id: string) => Promise<void>; parentConversationId?: string; onRename?: (id: string, revision: number, title: string) => Promise<void>; routeName?: RosterRouteName }) {
   const model = useWorkerRoster(client, enabled, parentConversationId);
@@ -70,6 +78,8 @@ export function WorkerRoster({ client, enabled, onOpenConversation, parentConver
       }
     };
     position();
+    // The panel is portaled to the end of the page, so focus moves into it rather than waiting for Tab to reach it.
+    if (detailsRef.current?.open) contentRef.current?.focus({ preventScroll: true });
     window.addEventListener('resize', position);
     window.addEventListener('scroll', position, true);
     const viewport = window.visualViewport;
@@ -110,11 +120,21 @@ export function WorkerRoster({ client, enabled, onOpenConversation, parentConver
     try { await onRename(edit.conversationId, edit.revision, title); setEdit(null); setRenameError(''); }
     catch (cause) { setRenameError(cause instanceof Error ? cause.message : 'The child title could not be saved. Refresh the child list and try again.'); }
   };
+  /** Tab past the panel's last control, or Shift+Tab before its first, returns to the summary that opened it. */
+  const keepTabOrder = (event: ReactKeyboardEvent<HTMLElement>) => {
+    if (event.key !== 'Tab') return;
+    const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled)'));
+    const at = document.activeElement;
+    const leaving = event.shiftKey ? at === event.currentTarget || at === controls[0] : controls.length === 0 || at === controls[controls.length - 1];
+    if (!leaving) return;
+    event.preventDefault();
+    summaryRef.current?.focus();
+  };
   return <>
     <details ref={detailsRef} data-browser-overlay="worker-roster" className="workerRoster" onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary ref={summaryRef} className="workerRoster__summary" aria-label={rosterLabel} aria-controls="spawned-workers-panel">{title}<span>{countLabel}</span><ChipChevron /></summary>
+      <summary ref={summaryRef} className="workerRoster__summary" aria-label={rosterLabel} aria-controls={open ? 'spawned-workers-panel' : undefined}>{title}<span>{countLabel}</span><ChipChevron /></summary>
     </details>
-    {open && createPortal(<section ref={contentRef} id="spawned-workers-panel" data-browser-overlay="worker-roster-panel" data-browser-overlay-rect="worker-roster" className="workerRoster__content" aria-labelledby="spawned-workers-heading">
+    {open && createPortal(<section ref={contentRef} id="spawned-workers-panel" data-browser-overlay="worker-roster-panel" data-browser-overlay-rect="worker-roster" className="workerRoster__content" aria-labelledby="spawned-workers-heading" tabIndex={-1} onKeyDown={keepTabOrder}>
       <div className="workerRoster__heading"><h2 id="spawned-workers-heading">{title}</h2><button type="button" onClick={() => void model.refresh()}>Refresh</button></div>
       {model.error && <p role="status">{model.error}</p>}
       {renameError && <p role="alert"><CodedMessage text={renameError} /></p>}
@@ -124,7 +144,7 @@ export function WorkerRoster({ client, enabled, onOpenConversation, parentConver
         <div>{edit?.originId === row.work_origin_id ? <form onSubmit={(event) => { event.preventDefault(); void saveRename(); }}>
           <label>Child title<input autoFocus maxLength={200} value={edit.title} onChange={(event) => setEdit({ ...edit, title: event.target.value })} /></label>
           <button type="submit">Save title</button><button type="button" onClick={() => { setEdit(null); setRenameError(''); }}>Cancel</button>
-        </form> : <strong>{row.title || row.standing_agent_id}</strong>}<span>{row.state === 'operator_wait' ? 'waiting for you' : row.state} · {row.actual_model || row.requested_model || 'model not recorded'}{row.invocation_sequence ? ` · run ${row.invocation_sequence}` : ''}</span>{workerRosterNote(row) && <small>{workerRosterNote(row)}</small>}{workerRosterWaitText(row.provider_wait, routeName) && <small data-wait-reason={row.provider_wait?.reason} role="status">{workerRosterWaitText(row.provider_wait, routeName)}</small>}{row.error && <small>{row.error.code} · {row.error.phase}: {row.error.message} {row.error.underlying_cause.message && `(${row.error.underlying_cause.source}: ${row.error.underlying_cause.message})`}</small>}</div>
+        </form> : <strong>{row.title || row.standing_agent_id}</strong>}<span>{stateWords(row.state)} · {row.actual_model || row.requested_model || 'model not recorded'}{row.invocation_sequence ? ` · run ${row.invocation_sequence}` : ''}</span>{workerRosterNote(row) && <small>{workerRosterNote(row)}</small>}{workerRosterWaitText(row.provider_wait, routeName) && <small data-wait-reason={row.provider_wait?.reason} role="status">{workerRosterWaitText(row.provider_wait, routeName)}</small>}{row.error && <small title={errorDetail(row.error)}><CodedMessage text={row.error.message} /></small>}</div>
         <div className="workerRoster__actions"><button type="button" onClick={() => void onOpenConversation(row.current_target?.conversation_id ?? row.conversation_id)}>{row.current_target && row.current_target.conversation_id !== row.conversation_id ? 'Open continued chat' : 'Open'}</button>
           {row.parent_conversation_id && <button type="button" onClick={() => void onOpenConversation(row.parent_conversation_id)}>Parent</button>}
           {onRename && <button type="button" onClick={() => { setRenameError(''); setEdit({ originId: row.work_origin_id, conversationId: row.conversation_id, revision: row.metadata_revision, title: row.title }); }}>Rename</button>}

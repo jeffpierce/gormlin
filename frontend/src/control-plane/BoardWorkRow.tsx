@@ -35,7 +35,6 @@ export function BoardWorkRow({ row, now, recent = false, busy, stopError, fileBu
     catch (cause) { setOpenError(cause instanceof Error && cause.message ? cause.message : 'The conversation could not be opened.'); }
     finally { setOpening(false); }
   };
-  const workerFileReason = 'A job worker has no job file of its own; archive or delete its run instead.';
   const stopReason = row.stop.kind === 'none' ? row.stop.reason : '';
   const pct = row.progress && row.progress.total > 0 ? Math.round((row.progress.done / row.progress.total) * 100) : 0;
   const elapsed = !row.live && !row.endedAt ? 'unknown' : elapsedText(row.startedAt, row.endedAt, now);
@@ -61,7 +60,8 @@ export function BoardWorkRow({ row, now, recent = false, busy, stopError, fileBu
         {!recent && row.goal && onGoalAction && ['paused', 'blocked', 'budget_exhausted'].includes(row.goal.state) && <button type="button" onClick={() => onGoalAction(row, 'resume')} disabled={busy} aria-label={`Resume goal ${row.name}`}>Resume</button>}
         {!recent && <button type="button" className="boardWork__stop" onClick={() => onStop(row)} disabled={row.stop.kind === 'none' || busy}
           title={stopReason || undefined} aria-label={stopReason ? `Stop unavailable for ${row.name}: ${stopReason}` : `Stop ${row.name}`}>{busy ? 'Stopping…' : 'Stop'}</button>}
-        {recent && row.jobId === undefined && <><button type="button" disabled title={workerFileReason} aria-label={`Archive unavailable for ${row.name}: ${workerFileReason}`}>Archive</button><button type="button" disabled title={workerFileReason} aria-label={`Delete unavailable for ${row.name}: ${workerFileReason}`}>Delete</button></>}
+        {/* A job worker has no job file of its own: its run is what is archived or deleted. */}
+        {recent && row.kind === 'dag-worker' && row.runId && <button type="button" onClick={() => onSelectRun(row.runId!)} aria-label={`Show the run ${row.name} worked in`}>Show run</button>}
         {recent && row.jobId && onArchive && onDelete && !confirming && <><button type="button" disabled={fileBusy} onClick={() => onArchive(row)} aria-label={`Archive ${row.name}`}>{fileBusy ? 'Working…' : 'Archive'}</button>
           <button type="button" disabled={fileBusy} onClick={() => setConfirming(true)} aria-label={`Delete ${row.name}`}>Delete</button></>}
       </div>

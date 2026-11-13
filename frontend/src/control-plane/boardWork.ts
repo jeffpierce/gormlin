@@ -60,6 +60,7 @@ export function opState(state: string): Shown {
     case 'cancelled': case 'stopped': return plain(stateFor('cancelled'));
     case 'held': return plain(stateFor('holding'));
     case 'interrupted': return plain(stateFor('interrupted'));
+    case 'unavailable': return plain(stateFor('unavailable'));
     default: return word(stateFor('unavailable'), state);
   }
 }

@@ -51,6 +51,9 @@ func (s *Store) MutateMemory(ctx context.Context, in seam.PalaceMemoryMutation) 
 	if err == nil && in.Action == "save" {
 		err = s.guardAgentsWrite(writer, in.Database, engine.Memories[result.ID], result)
 	}
+	if err == nil && in.Action == "save" {
+		err = s.guardAgentDefUnique(writer, in.Database, engine.Memories, engine.Memories[result.ID], result)
+	}
 	if err != nil {
 		var stale seam.TypedError
 		if errors.As(err, &stale) {

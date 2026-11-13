@@ -1,7 +1,7 @@
 import { type FocusEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactElement, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { BrowserControlAction, BrowserControlOptions } from './browserSchemas';
 import type { BrowserAskTarget } from './useBrowserAnswer';
-import { ADDRESS_SCHEME, BrowserOneFieldSuggestions, intentLabel, navigateURL, nextIntent, searchURL, type BrowserIntent, type BrowserOneFieldSuggestion } from './BrowserOneField';
+import { addressURL, BrowserOneFieldSuggestions, intentLabel, navigateURL, nextIntent, searchURL, type BrowserIntent, type BrowserOneFieldSuggestion } from './BrowserOneField';
 import { BrowserTrail } from './BrowserTrail';
 import { BrowserAnswerPage } from './BrowserAnswerPage';
 import { BrowserBookmarks } from './BrowserBookmarks';
@@ -65,7 +65,7 @@ export function BrowserChrome({
   const observedURL = answerSelected ? answer.observedURL : state.url;
   const activeTarget = askTargets.find((target) => target.conversationId === (answerSelected ? answer.conversationId : askTargetId));
   const defaultAskTarget = activeTarget ?? (!answerSelected && askTargets.length === 1 ? askTargets[0] : undefined);
-  const addressLike = !/^[@/>]/.test(typed) && (ADDRESS_SCHEME.test(typed) || (typed.includes('.') && !/\s/.test(typed)));
+  const addressLike = !/^[@/>]/.test(typed) && addressURL(typed) !== null;
   const inferredMode: BrowserIntent = addressLike ? 'page' : typed.startsWith('>') ? 'command' : typed.startsWith('@') ? 'ask'
     : defaultAskTarget !== undefined && /^(why|what|how|when|where|who|explain|summari[sz]e|compare|can|should)\b|\?$/.test(typed.toLowerCase()) ? 'ask' : 'page';
   const mode = typed.startsWith('>') ? 'command' : typed.startsWith('@') ? 'ask' : typed.startsWith('/') ? 'page' : modeOverride ?? inferredMode;
@@ -155,7 +155,7 @@ export function BrowserChrome({
     setHighlightedSuggestionId(suggestions[next].id);
   };
   // Like a browser, a submitted address leaves the address bar and its Send button: DOM focus is released here and
-  // the host moves keyboard focus to the page view once the navigation is issued. Tab to Send is untouched.
+  // the host moves keyboard focus to the page view once the navigation is issued.
   const releaseToPage = (): void => {
     const held = document.activeElement;
     if (held instanceof HTMLElement && toolbarRef.current?.contains(held)) held.blur();
@@ -169,7 +169,7 @@ export function BrowserChrome({
     if (suggestion.kind === 'ask' && onAsk && observedURL) { const target = askTargets.find((candidate) => candidate.conversationId === suggestion.value); if (target) onAsk(promptForTarget(target), observedURL, target.conversationId); return; }
     if (suggestion.kind === 'search') { const url = searchURL(suggestion.value ?? '', searchURLPrefix); if (url) dispatchNavigation('navigate', url); return; }
     if (suggestion.kind === 'navigate' || suggestion.kind === 'history' || suggestion.kind === 'bookmark') { dispatchNavigation('navigate', suggestion.value); return; }
-    setNotice('No exact agent target is attached for this address.');
+    setNotice('There is no agent to ask.');
   };
   const submit = (event: FormEvent<HTMLFormElement>): void => { runSubmit(event); reportFocusAfterSubmit(mode); };
   const runSubmit = (event: FormEvent<HTMLFormElement>): void => {
@@ -178,7 +178,7 @@ export function BrowserChrome({
     if (navigationDisabled) { setNotice('Browser input is unavailable until human ownership is observed.'); return; }
     const selected = selectedSuggestion;
     if (selected) { activate(selected); return; }
-    if (mode === 'ask' && typed !== '') { const target = typed.startsWith('@') ? (matchingTargets.length === 1 ? matchingTargets[0] : undefined) : defaultAskTarget; if (target && onAsk && observedURL) onAsk(promptForTarget(target), observedURL, target.conversationId); else setNotice('Choose an exact agent target and observed page before asking.'); markEditing(false); return; }
+    if (mode === 'ask' && typed !== '') { const target = typed.startsWith('@') ? (matchingTargets.length === 1 ? matchingTargets[0] : undefined) : defaultAskTarget; if (target && onAsk && observedURL) onAsk(promptForTarget(target), observedURL, target.conversationId); else setNotice('Open a page and choose one agent with @ before asking.'); markEditing(false); return; }
     if (mode === 'command' || typed.startsWith('>')) { if (!runCommand(explicitCommand)) setNotice('That browser command is unavailable.'); markEditing(false); return; }
     if (typed !== '') { const url = typed.startsWith('/') ? searchURL(explicitSearch, searchURLPrefix) : navigateURL(typed, searchURLPrefix); if (url) dispatchNavigation('navigate', url); markEditing(false); return; }
     onSubmit(event); markEditing(false);
@@ -209,7 +209,7 @@ export function BrowserChrome({
     if (event.key === 'Enter' && suggestionOpen) {
       event.preventDefault();
       if (selectedSuggestion) { activate(selectedSuggestion); reportFocusAfterSubmit(`suggestion:${selectedSuggestion.kind}`); }
-      else if (typed.startsWith('@')) setNotice('Choose an exact agent target before asking.');
+      else if (typed.startsWith('@')) setNotice('Choose one agent with @ before asking.');
     }
   };
   const activeSecure = state.tabs.find((tab) => tab.id === state.active_tab_id)?.secure === true;
@@ -267,7 +267,7 @@ export function BrowserChrome({
         </button>
         <BrowserDownloads downloads={state.downloads ?? []} open={downloadsOpen} disabled={navigationDisabled} onOpenChange={(next) => (next ? panels.show('downloads') : panels.hide('downloads'))} onAction={onAction} />
         <BrowserExtensions />
-        <WebMCPSiteTools />
+        <WebMCPSiteTools open={panels.open === 'site_tools'} onOpenChange={(next) => (next ? panels.show('site_tools') : panels.hide('site_tools'))} />
         <BrowserCommandMenu state={state} nativeLoading={nativeLoading} onBookmarks={() => panels.show('bookmarks')} onSitePermissions={() => panels.show('site_rules')} onNavigate={dispatchNavigation} onAction={onAction} />
         </form>
         {activeSecure && <BrowserSecureStatusLine secure={state.secure} />}

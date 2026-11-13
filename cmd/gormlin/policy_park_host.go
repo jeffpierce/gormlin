@@ -14,6 +14,9 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+// policyParkRecoveryTimeout bounds one recovery pass over the active parks.
+const policyParkRecoveryTimeout = 5 * time.Second
+
 // policyParkHost owns only recovery scheduling. Conversation and usage retain
 // the ruling/admission/effect authority; message retains original terminal work.
 type policyParkHost struct {
@@ -89,11 +92,18 @@ func (h *policyParkHost) run() {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	for {
-		ctx, cancel := context.WithTimeout(h.ctx, 5*time.Second)
-		if err := h.restore(ctx); err != nil && ctx.Err() == nil {
-			h.observeError("park_recovery", err)
-		} else if err == nil {
+		started := time.Now()
+		ctx, cancel := context.WithTimeout(h.ctx, policyParkRecoveryTimeout)
+		err := h.restore(ctx)
+		switch {
+		case err == nil:
 			delete(h.lastCauses, "park_recovery")
+		case h.ctx.Err() != nil:
+			// Shutdown ended the cycle; that is not a recovery failure.
+		case errors.Is(ctx.Err(), context.DeadlineExceeded):
+			h.observeCause("park_recovery", "recovery_timeout", "elapsed_ms", time.Since(started).Milliseconds())
+		default:
+			h.observeError("park_recovery", err)
 		}
 		cancel()
 		select {
@@ -146,12 +156,18 @@ func (h *policyParkHost) observeError(id seam.OpaqueID, err error) {
 	if errors.As(err, &typed) {
 		cause = string(typed.Code) + "/" + typed.UnderlyingCause.Type
 	}
+	h.observeCause(id, cause)
+}
+
+// observeCause warns once per change of cause for one park or for the recovery
+// pass itself.
+func (h *policyParkHost) observeCause(id seam.OpaqueID, cause string, attrs ...any) {
 	if h.lastCauses[id] == cause {
 		return
 	}
 	h.lastCauses[id] = cause
-	h.log.Warn("policypark.recovery_pending", "effect", "parked_work_not_resumed_yet", "module", "conversation", "park_or_recovery_id", id,
-		"cause_type", cause, "provider_dispatch_attempted", false, "terminal_written", false)
+	h.log.Warn("policypark.recovery_pending", append([]any{"effect", "parked_work_not_resumed_yet", "module", "conversation",
+		"park_or_recovery_id", id, "cause_type", cause, "provider_dispatch_attempted", false, "terminal_written", false}, attrs...)...)
 }
 
 // Restored work publishes through message's journalSink before these callbacks.

@@ -4,10 +4,6 @@ import { activationOutcome, type ActivationNotice } from './alertActivation';
 
 type Announce = (level: 'polite' | 'assertive', text: string) => void;
 
-const words: Record<ActivationNotice['target'], string> = {
-  settled: 'completed', replaced: 'stale', unavailable: 'unavailable',
-};
-
 /**
  * Acts on each OS notification activation exactly once.
  *
@@ -38,8 +34,8 @@ export function useAlertActivationRoute(view: AlertsView | null, onOpenEvent: (e
     }
     setNotice(outcome.notice);
     // Assertive: the operator clicked and is waiting to be taken somewhere. The
-    // word is the state; the identity names the exact target that moved.
-    say.current('assertive', `Notification target ${words[outcome.notice.target]}. ${outcome.notice.identity}.`);
+    // sentence names the event and what happened to its target.
+    say.current('assertive', outcome.notice.sentence);
   }, [view]);
 
   return notice;

@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import type { BrowserControlAction, BrowserControlOptions } from './browserSchemas';
 import type { BrowserViewState } from './browserControl';
+import { takeWheelAvailable } from './browserOwnerActions';
+import { chordAria } from './browserChord';
 
 export interface BrowserCommandMenuProps {
-  readonly state: Pick<BrowserViewState, 'active_tab_id' | 'tabs' | 'input_owner'>;
+  readonly state: Pick<BrowserViewState, 'active_tab_id' | 'tabs' | 'input_owner' | 'attached'>;
   readonly nativeLoading: boolean;
   readonly onSitePermissions: () => void;
   readonly onBookmarks: () => void;
@@ -37,6 +39,7 @@ export function BrowserCommandMenu({ state, nativeLoading, onSitePermissions, on
     close(true);
   };
   const activeTab = state.tabs.find((tab) => tab.id === state.active_tab_id);
+  const canTakeWheel = takeWheelAvailable(state);
   return <details ref={menuRef} className="browser-chrome__menu" data-browser-overlay="menu" open={open}
     onToggle={(event) => {
       const isOpen = event.currentTarget.open;
@@ -50,13 +53,13 @@ export function BrowserCommandMenu({ state, nativeLoading, onSitePermissions, on
     <summary ref={summaryRef} className="target-size" aria-label="Browser menu"><MenuIcon /></summary>
     <div className="browser-chrome__menu-panel" data-browser-overlay-rect="menu">
       <strong>COMMAND</strong>
-      <button type="button" className="target-size" onClick={() => run('take_wheel')}>Take the wheel</button>
+      <button type="button" className="target-size" disabled={!canTakeWheel} title={canTakeWheel ? undefined : 'No agent is driving this browser'} onClick={() => run('take_wheel')}>Take the wheel</button>
       <button type="button" className="target-size" disabled={state.input_owner.state !== 'agent'} title={state.input_owner.state === 'agent' ? undefined : 'No agent is driving this browser'} onClick={() => run('stop_agent')}>Stop agent</button>
       <button type="button" onClick={() => run('reopen_closed_tab')}>Reopen closed tab</button>
       <button type="button" disabled={state.active_tab_id === ''} onClick={() => run('set_tab_pinned', { tab_id: activeTab?.id ?? '', pinned: !(activeTab?.pinned ?? false) })}>
         {activeTab?.pinned ? 'Unpin this tab' : 'Pin this tab'}
       </button>
-      <button type="button" aria-keyshortcuts="Control+Shift+O" onClick={() => { onBookmarks(); close(false); }}>Bookmarks</button>
+      <button type="button" aria-keyshortcuts={chordAria('Shift+O')} onClick={() => { onBookmarks(); close(false); }}>Bookmarks</button>
       <button type="button" onClick={() => { onSitePermissions(); close(true); }}>Site permissions</button>
       <button type="button" disabled={!nativeLoading} onClick={() => run('stop')}>Stop loading</button>
     </div>

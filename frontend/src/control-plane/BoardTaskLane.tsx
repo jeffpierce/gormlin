@@ -9,6 +9,8 @@ import { controlPlaneError } from './useControlPlane';
 import type { BoardLaneDismissalController } from './useBoardLaneDismissal';
 import type { DAGTaskActions } from './useDAGTaskActions';
 import { reasonText } from './reasonText';
+import { indicator } from './DAGJobsShared';
+import { useNow } from './useNow';
 
 const cancelableAttemptStates = new Set(['pending', 'ready', 'running', 'held']);
 
@@ -20,24 +22,12 @@ function laneProgress(tasks: readonly DAGTaskSnapshot[]): { readonly text: strin
 }
 
 /** Elapsed time since the lane's current attempt was created; absent while there is no live attempt. */
-function laneElapsed(attempt: DAGAttemptSnapshot | undefined): { readonly text: string; readonly known: boolean } {
+function laneElapsed(attempt: DAGAttemptSnapshot | undefined, now: number): { readonly text: string; readonly known: boolean } {
   if (!attempt || !cancelableAttemptStates.has(attempt.state)) return { text: 'not running', known: false };
   const start = new Date(attempt.created_at);
   if (!Number.isFinite(start.valueOf())) return { text: 'start not reported', known: false };
-  const seconds = Math.max(0, Math.floor((Date.now() - start.getTime()) / 1000));
+  const seconds = Math.max(0, Math.floor((now - start.getTime()) / 1000));
   return { text: `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`, known: true };
-}
-
-export function boardState(state: string) {
-  switch (state) {
-    case 'completed': return stateFor('completed');
-    case 'failed': return stateFor('failed');
-    case 'cancelled': return stateFor('cancelled');
-    case 'held': return stateFor('holding');
-    case 'running': return stateFor('running');
-    case 'pending': case 'ready': return stateFor('pending');
-    default: return stateFor('unavailable');
-  }
 }
 
 interface BoardAgentLaneProps {
@@ -84,7 +74,8 @@ export function BoardAgentLane({ agent, tasks, parentConversationId, client, sel
   const task = currentTask(tasks);
   const attempt = currentAttempt(task);
   const progress = laneProgress(tasks);
-  const elapsed = laneElapsed(attempt);
+  const now = useNow(attempt !== undefined && cancelableAttemptStates.has(attempt.state));
+  const elapsed = laneElapsed(attempt, now);
   // Keep a live task authoritative. A terminal fallback is only valid when
   // the lane has no nonterminal task; never jump from a pending task to an
   // older child merely because that older attempt has a conversation.
@@ -152,7 +143,7 @@ export function BoardAgentLane({ agent, tasks, parentConversationId, client, sel
     <details className="boardLane__details"><summary>{tasks.length ? `${tasks.length} task${tasks.length === 1 ? '' : 's'} in this lane` : 'No task assigned in this run'}</summary>
       {tasks.length > 0 && <ul>{tasks.map((item) => <li key={item.task_id}>
         <button type="button" onClick={() => onInspect(item.task_id)} aria-current={item.task_id === selectedTaskId ? 'true' : undefined}>{taskTitle(item)}</button>
-        <StatusIndicator state={boardState(item.state)} />
+        <StatusIndicator state={indicator(item.state)} />
         <span className="boardSurface__muted" title={item.reason || undefined}>{item.reason ? reasonText(item.reason) : item.state}</span>
       </li>)}</ul>}
       {controlsAttempt?.operation_id && <WorkerControlsDisclosure key={controlsAttempt.operation_id} client={client} operationId={controlsAttempt.operation_id}

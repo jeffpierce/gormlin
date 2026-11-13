@@ -103,6 +103,31 @@ func TestFaceSetAddAndRemoveStartAndStopOnlyThatFace(t *testing.T) {
 	}
 }
 
+// A closed set stays closed: a list delivered after Close (a configuration
+// delivery already in flight) starts no listener, and each OnClose release runs
+// once, including one registered after Close.
+func TestFaceSetAppliesNothingAfterClose(t *testing.T) {
+	set, err := StartSet(SetConfig{Deps: FamilyDeps{Memory: &stampingMemory{}}, ReadPermissionTier: fullPermissionTierReader(), RoleTools: testRoleTools},
+		[]seam.FaceConfig{accessFace("a", seam.PalaceFaceAccess{})}, 1, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	released := 0
+	set.OnClose(func() { released++ })
+	set.Close()
+	set.Close()
+	if err := set.Apply([]seam.FaceConfig{accessFace("b", seam.PalaceFaceAccess{})}, 2, "live-edit"); err != nil {
+		t.Fatal(err)
+	}
+	if states := set.States(); len(states) != 0 {
+		t.Fatalf("a closed set started a face from a later list: %+v", states)
+	}
+	set.OnClose(func() { released++ })
+	if released != 2 {
+		t.Fatalf("releases ran %d times, want once per registration", released)
+	}
+}
+
 func TestFaceSetRefusesAnEntryWithNoIdOrADuplicateId(t *testing.T) {
 	good := accessFace("one", seam.PalaceFaceAccess{})
 	noID := accessFace("", seam.PalaceFaceAccess{})

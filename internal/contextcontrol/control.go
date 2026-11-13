@@ -24,6 +24,8 @@ type Authority struct {
 	Logger    *slog.Logger
 	active    sync.Map
 	causes    sync.Map
+	listMu    sync.Mutex
+	listCause string
 }
 
 func (a *Authority) log() *slog.Logger {
@@ -66,6 +68,7 @@ func (a *Authority) FinishPending(ctx context.Context, sourceOperation seam.Opaq
 		return nil, nil
 	}
 	pending, err := a.Store.ListPendingContextRollovers(ctx)
+	a.observeListing(err)
 	if err != nil {
 		return nil, err
 	}
@@ -100,6 +103,31 @@ func (a *Authority) FinishPending(ctx context.Context, sourceOperation seam.Opaq
 		a.causes.Delete(item.CommandID)
 	}
 	return completed, errors.Join(failures...)
+}
+
+// observeListing logs a failed read of the pending closeouts once per cause,
+// and its recovery. The periodic recovery pass keeps no other record of it.
+// A cancelled read is shutdown, not a fault.
+func (a *Authority) observeListing(err error) {
+	if errors.Is(err, context.Canceled) {
+		return
+	}
+	cause := ""
+	if err != nil {
+		cause = err.Error()
+	}
+	a.listMu.Lock()
+	previous := a.listCause
+	a.listCause = cause
+	a.listMu.Unlock()
+	switch {
+	case cause == previous:
+	case cause == "":
+		a.log().Info("context: pending closeouts readable again", "module", "message", "previous_cause", previous)
+	default:
+		a.log().Warn("context: pending closeouts unreadable", "module", "message", "cause", cause,
+			"effect", "pending controlled closeouts are not finished; retried on the next pass")
+	}
 }
 
 func (a *Authority) finish(ctx context.Context, item seam.ContextRollover) (seam.ContextRollover, error) {

@@ -1,5 +1,6 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { recordDiagnosticMetadata } from '../diagnostic/metadataRing';
+import { reportActiveUIEvent } from '../diagnostic/uiEvent';
 
 const KEY = 'gormlin.shell.text.v1';
 export interface TextPreferences { readonly ui: number; readonly prose: number; readonly code: number; }
@@ -12,7 +13,7 @@ function read(): TextPreferences {
     const value = JSON.parse(raw) as Partial<TextPreferences>;
     return { ui: bounded(value.ui), prose: bounded(value.prose), code: bounded(value.code) };
   } catch {
-    recordDiagnosticMetadata('shell.text.preference.read_failed', {}, 'warn');
+    reportActiveUIEvent({ level: 'warn', event: 'shell.text.preference.read_failed', surface: 'shell' });
     return DEFAULT_TEXT_PREFERENCES;
   }
 }

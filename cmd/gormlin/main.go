@@ -191,7 +191,7 @@ func run(args []string, stdout, stderr io.Writer, gate Gate, gateErr error) int 
 	// It is handled before boot so the forwarding process never materializes a
 	// window, the homes, or a second host for one data root.
 	if uri, present := activationArgument(fs.Args()); present {
-		if code, handled := forwardActivation(uri, flags.dataRoot, stdout, stderr); handled {
+		if code, handled := forwardActivation(uri, flags, stdout, stderr); handled {
 			return code
 		}
 		flags.activationURI = uri

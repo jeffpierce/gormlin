@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react';
+import { chordText } from './browserChord';
 
 const SHOW_MS = 1500;
 
@@ -24,7 +25,7 @@ export function BrowserZoomBadge({ tabId, percent, onReset }: {
   return <>
     <span className="gormlin-visually-hidden" role="status" aria-live="polite">{shown === null ? '' : `Page zoom ${shown}%.`}</span>
     {shown !== null && (shown !== 100
-      ? <button type="button" className="browser-chrome__zoom-badge" aria-label={`Reset zoom (${shown}%)`} title="Reset zoom (Ctrl+0)" onClick={onReset}>{shown}%</button>
+      ? <button type="button" className="browser-chrome__zoom-badge" aria-label={`Reset zoom (${shown}%)`} title={`Reset zoom (${chordText('0')})`} onClick={onReset}>{shown}%</button>
       : <span className="browser-chrome__zoom-badge" aria-hidden="true">{shown}%</span>)}
   </>;
 }

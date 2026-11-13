@@ -3,6 +3,7 @@ import type { BrowserControlAction, BrowserControlOptions } from './browserSchem
 import type { BrowserViewState } from './browserControl';
 import type { BrowserAnswerState } from './useBrowserAnswer';
 import { browserHasFocus } from './browserFocus';
+import { primaryChord } from './browserChord';
 
 export interface BrowserChromeKeysInput {
   readonly state: BrowserViewState; readonly answer: BrowserAnswerState | null | undefined; readonly answerSelected: boolean;
@@ -11,11 +12,14 @@ export interface BrowserChromeKeysInput {
   readonly onDraftChange: (value: string) => void; readonly beginInputEditing: () => void; readonly markEditing: (value: boolean) => void;
 }
 
-/** Ctrl/Cmd+L focuses the address, +W closes the tab or answer, +T opens or reopens a tab, +Shift+N opens a secure tab, while the browser surface has focus. */
+/**
+ * Cmd+L (macOS) or Ctrl+L (elsewhere) focuses the address, +W closes the tab or answer, +T opens or reopens a tab,
+ * +Shift+N opens a secure tab, while the browser surface has focus. The other key keeps its text-field meaning.
+ */
 export function useBrowserChromeKeys({ state, answer, answerSelected, navigationDisabled, inputRef, onAction, onDraftChange, beginInputEditing, markEditing }: BrowserChromeKeysInput): void {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (!browserHasFocus() || event.defaultPrevented || !(event.ctrlKey || event.metaKey) || event.altKey) return;
+      if (!browserHasFocus() || event.defaultPrevented || !primaryChord(event) || event.altKey) return;
       const key = event.key.toLowerCase();
       if (key === 'l') {
         event.preventDefault(); event.stopPropagation();

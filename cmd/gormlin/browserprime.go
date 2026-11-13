@@ -15,10 +15,12 @@ func (b *browserWiring) controlAnswerPrime(ctx context.Context, cmd bridge.Brows
 	b.mu.Unlock()
 	if closed {
 		result.Outcome, result.ErrorCode = "rejected", "answer_reference_closed"
+		b.logAnswerPrimeRejected(cmd, result)
 		return result
 	}
 	if b.answerPrime == nil {
 		result.Outcome, result.ErrorCode, result.Error = "rejected", "answer_prime_unavailable", "Prime chat admission is unavailable."
+		b.logAnswerPrimeRejected(cmd, result)
 		return result
 	}
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
@@ -30,6 +32,7 @@ func (b *browserWiring) controlAnswerPrime(ctx context.Context, cmd bridge.Brows
 		if errors.As(err, &typed) {
 			result.ErrorCode = string(typed.Code)
 		}
+		b.logAnswerPrimeRejected(cmd, result)
 		return result
 	}
 	result.AnswerPrime, result.Outcome = &state, "observed"
@@ -39,4 +42,17 @@ func (b *browserWiring) controlAnswerPrime(ctx context.Context, cmd bridge.Brows
 		"source_conversation_id", state.Source.ConversationID, "source_operation_id", state.Source.OperationID,
 		"endpoint_id", cmd.Endpoint.EndpointID, "target_id", cmd.TargetID, "generation", cmd.Generation)
 	return result
+}
+
+// logAnswerPrimeRejected records why a send-to-prime preparation or status
+// read was refused; the bridge reply carries only the outcome.
+func (b *browserWiring) logAnswerPrimeRejected(cmd bridge.BrowserControlEvent, result bridge.BrowserControlResult) {
+	effect := "answer_prime_status_not_shown"
+	if cmd.Action == bridge.BrowserActionPrepareAnswerPrime {
+		effect = "answer_not_sent_to_prime"
+	}
+	b.log.Warn("browser.answer.forward.rejected", "effect", effect, "module", string(seam.ModuleBrowser), "receipt", true,
+		"action", cmd.Action, "answer_id", cmd.AnswerID, "endpoint_id", cmd.Endpoint.EndpointID,
+		"target_id", cmd.TargetID, "generation", cmd.Generation,
+		"error_code", result.ErrorCode, "error", result.Error)
 }

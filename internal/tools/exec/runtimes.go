@@ -150,11 +150,15 @@ func resolveWindows(cfg Config, log *slog.Logger) (Table, error) {
 }
 
 // resolveUnix populates only ID Bash (posix sh); pwsh/cmd/wsl are recorded
-// unresolved since those concepts do not exist off Windows.
+// unresolved since those concepts do not exist off Windows. A saved override
+// for one of them is named as unused.
 func resolveUnix(cfg Config, log *slog.Logger) (Table, error) {
 	t := newTable()
 	for _, id := range []ID{Pwsh, Cmd, WSL} {
 		probe := fmt.Sprintf("not applicable: GOOS=%s", runtime.GOOS)
+		if cfg.Overrides[id] != "" {
+			probe += "; the saved " + configKey(id) + " override is not used"
+		}
 		t.setUnresolved(id, probe)
 		logRuntime(log, id, "", "", probe)
 	}

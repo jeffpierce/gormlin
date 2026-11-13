@@ -43,10 +43,31 @@ func (b *browserWiring) observeSourceRead(ctx context.Context, observedURL strin
 	}
 	b.sourceProgress = &next
 	b.mu.Unlock()
+	if fresh && execution.OperationDone != nil {
+		go b.clearSourceProgressWhenDone(execution.OperationID, execution.OperationDone)
+	}
 	b.log.Debug("browser source read observed", "module", string(seam.ModuleBrowser),
 		"operation_id", execution.OperationID, "standing_agent_id", execution.StandingAgentID,
 		"tool_call_id", execution.ToolCallID, "target_id", targetID, "generation", generation,
 		"sources_read", next.SourcesRead, "restarted_count", fresh, "latest_host", host)
+	b.postState()
+}
+
+// clearSourceProgressWhenDone withdraws an operation's count when the
+// operation ends, so no later owner is shown it.
+func (b *browserWiring) clearSourceProgressWhenDone(operationID seam.OpaqueID, done <-chan struct{}) {
+	<-done
+	b.mu.Lock()
+	cleared := b.sourceProgress != nil && b.sourceProgress.OperationID == operationID
+	if cleared {
+		b.sourceProgress = nil
+	}
+	b.mu.Unlock()
+	if !cleared {
+		return
+	}
+	b.log.Debug("browser source progress cleared", "module", string(seam.ModuleBrowser),
+		"operation_id", operationID, "reason", "operation_done")
 	b.postState()
 }
 

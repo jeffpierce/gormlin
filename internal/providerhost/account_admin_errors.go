@@ -29,6 +29,14 @@ var accountMessages = map[string]string{
 	"account_key_store_unavailable":      "Gormlin could not store the new key in its protected store. The account keeps its current key.",
 	"account_readback_unavailable":       "The change was saved, but Gormlin could not read back the current provider settings. Refresh to see them.",
 	"account_key_rollback_failed":        "The new key was stored, but this account's activation did not apply and Gormlin could not put the previous key back, so the stored key no longer matches the active account. Use Replace key again to choose the key this account should use.",
+
+	// The probe refusals. An aborted probe is worded by probeFailureMessage.
+	"account_probe_routes_ambiguous":       "This account has more than one OpenAI-compatible route, so Gormlin cannot tell which host to probe. Nothing was changed.",
+	"account_has_no_probe":                 "This account has no OpenAI-compatible host to probe. Nothing was changed.",
+	"account_probe_model_required":         "Enter the model id to probe with, at most 256 characters. Nothing was changed.",
+	"account_probe_settings_invalid":       "This account's saved host settings could not be read or updated, so the probe result was not recorded. Nothing was changed.",
+	"account_probe_route_unavailable":      "This account's route is not available right now, so the probe did not run. Nothing was changed.",
+	"account_probe_credential_unavailable": "Gormlin could not read this account's stored key, so the probe did not run. Nothing was changed.",
 }
 
 func accountError(code seam.Code, cause string) error {

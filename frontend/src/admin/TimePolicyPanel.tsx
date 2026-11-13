@@ -3,6 +3,7 @@ import type { HostClient } from '../bridge/client';
 import { requestLimitScopeKey } from '../bridge/configClient';
 import type { ConfigView, RequestTarget, TimeLimitRule, TimePolicySummary } from '../bridge/configClient';
 import { adminErrorText } from './adminErrorText';
+import { requestTargetScope } from './requestTargetWords';
 
 interface Draft { policyId: string; enabled: boolean; milliseconds: string; windowStart: string; windowEnd: string }
 interface Props {
@@ -58,7 +59,7 @@ export function TimePolicyPanel({ client, config, target, rules, reload, onError
   const save = async () => {
     if (!target) return;
     const limit = Number(draft.milliseconds); const start = utcDate(draft.windowStart); const end = utcDate(draft.windowEnd);
-    if (draft.milliseconds.trim() === '' || !Number.isSafeInteger(limit) || limit < 0) { onError('Enter a whole-number elapsed limit in milliseconds, zero or more.'); return; }
+    if (draft.milliseconds.trim() === '' || !Number.isSafeInteger(limit) || limit < 0) { onError('Enter an elapsed limit of zero or more seconds.'); return; }
     if (!start || !end || Date.parse(end) <= Date.parse(start)) { onError('Enter an explicit UTC period with end after start.'); return; }
     setBusy(true); onError(null);
     try {
@@ -86,7 +87,7 @@ export function TimePolicyPanel({ client, config, target, rules, reload, onError
       <option value="new">Add another window</option>
     </select></label>}
     {!selectedRule && <p className="requestPolicy__muted">No elapsed-time ceiling is saved for this exact route and model. New rules start disabled.</p>}
-    {target && <p className="requestPolicy__scope">{target.account_label} · {target.scope.intended_class || 'billing class unknown'} · {target.execution_mode}</p>}
+    {target && <p className="requestPolicy__scope">{requestTargetScope(target)}</p>}
     <div className="requestPolicy__form">
       <label className="requestPolicy__field requestPolicy__check"><input type="checkbox" checked={draft.enabled} onChange={(event) => update({ enabled: event.target.checked })} disabled={busy || !target} /> Enabled</label>
       <label className="requestPolicy__field"><span>Elapsed limit (seconds)</span><input type="number" min="0" step="0.001" value={draft.milliseconds === '' ? '' : Number(draft.milliseconds) / 1000} onChange={(event) => update({ milliseconds: event.target.value === '' ? '' : String(Math.round(Number(event.target.value) * 1000)) })} disabled={busy || !target} /></label>

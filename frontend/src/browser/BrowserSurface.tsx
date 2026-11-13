@@ -4,6 +4,7 @@ import { stateFor } from '../state-vocab';
 import type { BrowserControlAction, BrowserControlOptions } from './browserSchemas';
 import type { BrowserControlApi } from './browserControl';
 import { BrowserChrome } from './BrowserChrome';
+import { takeWheelAvailable } from './browserOwnerActions';
 import { BrowserJSDialog } from './BrowserJSDialog';
 import { DefaultBrowserOffer } from './DefaultBrowserOffer';
 import { sourceProgressText } from './browserSourceProgress';
@@ -69,15 +70,18 @@ export function BrowserSurface({ hostRef, attachedNote, browser, onAsk, answer, 
     : owner.state === 'agent' ? 'Agent controls input'
       : owner.state === 'transition' ? 'Input ownership changing'
         : 'Browser input unavailable';
+  // The owner arrives as a standing-agent id, which is not a name: the prime is named, any other agent is "An agent".
   const ownerAgentId = owner.owner?.standing_agent_id;
-  const ownerAgentName = ownerAgentId === PRIME_AGENT_ID ? 'prime' : ownerAgentId;
+  const browsingLabel = ownerAgentId === PRIME_AGENT_ID ? 'prime is browsing' : 'An agent is browsing';
   // The host attributes each observed read to its operation and target. Progress
-  // belongs to the displayed target only, and it is a detail of the banner: a
-  // page read acquires no lease, so it never opens the banner or restates owner
-  // state (browser-ownership.v1.md: owner state, not tool activity, drives UI).
+  // belongs to the displayed target and to the operation the banner names (its
+  // owner) only: a page read acquires no lease, so it never opens the banner or
+  // restates owner state (browser-ownership.v1.md: owner state, not tool
+  // activity, drives UI).
   const observedProgress = state.source_progress ?? null;
   const progress = observedProgress !== null && observedProgress.target_id === state.target_id
-    && observedProgress.generation === state.generation ? observedProgress : null;
+    && observedProgress.generation === state.generation
+    && observedProgress.operation_id === owner.owner?.operation_id ? observedProgress : null;
   const ownerVisible = owner.state !== 'human' || !owner.auto_acquire || owner.effect_unobserved || owner.resumable || owner.previous_owner !== null;
   // Wire-driven, not gated to owner.state === 'human': a displaced operation can
   // stay resumable while a different acquisition currently owns input, and
@@ -85,9 +89,15 @@ export function BrowserSurface({ hostRef, attachedNote, browser, onAsk, answer, 
   // Redesign-C2-MissionControl.dc.html Browser section, both shown together
   // while an agent is browsing) rather than being mutually exclusive with it.
   const resumable = owner.resumable && owner.previous_owner?.operation_id !== undefined;
-  const takeoverAvailable = (agentOwned || (transition && owner.owner !== null))
-    || (owner.state === 'unavailable' && state.attached && (owner.owner !== null || owner.cause !== ''));
+  const takeoverAvailable = takeWheelAvailable(state);
   const stopAvailable = (agentOwned || transition) && owner.owner !== null;
+  // Why a page dialog cannot be answered here, by cause; Take the wheel is named only when the banner offers it.
+  const takeWheel = takeoverAvailable ? ' Take the wheel to answer this yourself.' : '';
+  const dialogLock = !navigationDisabled ? ''
+    : unavailable ? 'The browser is not attached, so this dialog cannot be answered here.'
+      : agentOwned ? `The agent controls input.${takeWheel}`
+        : transition ? `Input ownership is changing.${takeWheel || ' You can answer once it settles.'}`
+          : `Browser input is unavailable.${takeWheel}`;
 
   const surfaceStyle = { '--browser-trail-width': trail.collapsed ? '0px' : `${trail.width}px` } as CSSProperties;
   return (
@@ -120,7 +130,7 @@ export function BrowserSurface({ hostRef, attachedNote, browser, onAsk, answer, 
           ? <span className="browser-surface__owner-dot" aria-hidden="true" />
           : <StatusIndicator state={ownerIndicator(owner.state)} />}
         <span className="browser-surface__owner-copy">
-          <strong>{agentOwned && ownerAgentName ? `${ownerAgentName} is browsing` : ownerLabel}</strong>
+          <strong>{agentOwned && ownerAgentId ? browsingLabel : ownerLabel}</strong>
           {progress !== null && <span className="browser-surface__owner-progress">
             <span className="browser-surface__owner-progress-text">{sourceProgressText(progress)}</span>
           </span>}
@@ -139,7 +149,7 @@ export function BrowserSurface({ hostRef, attachedNote, browser, onAsk, answer, 
           {statusText}
         </div>
       )}
-      <BrowserJSDialog dialogs={state.js_dialogs ?? []} tabs={state.tabs} activeTabId={state.active_tab_id} disabled={navigationDisabled} onAction={(action, url, options) => invoke(action, url, options)} />
+      <BrowserJSDialog dialogs={state.js_dialogs ?? []} tabs={state.tabs} activeTabId={state.active_tab_id} lockedReason={dialogLock} onAction={(action, url, options) => invoke(action, url, options)} />
       <div ref={hostRef} data-browser-host role="region" aria-label="Browser page" className="stage__browser-host browser-surface__host" />
       <span className="gormlin-visually-hidden" aria-live="polite">{attachedNote}</span>
     </div>

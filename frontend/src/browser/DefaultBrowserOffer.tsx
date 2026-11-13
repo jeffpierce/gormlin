@@ -4,7 +4,7 @@ import { defaultBrowserOutcome, useDefaultBrowser } from './useDefaultBrowser';
 
 /** The one-time offer on the Browser stage. It records that it was shown the first time it appears, so a later launch never offers again; Make default and Not now both close it. Never a nag. */
 export function DefaultBrowserOffer(): ReactElement | null {
-  const { state, busy, act } = useDefaultBrowser(pageHostClient());
+  const { state, error, busy, act } = useDefaultBrowser(pageHostClient());
   const [open, setOpen] = useState(false);
   const [closed, setClosed] = useState(false);
   const recorded = useRef(false);
@@ -22,6 +22,7 @@ export function DefaultBrowserOffer(): ReactElement | null {
     <span className="browser-surface__offer-copy">
       <strong>Make Gormlin your default browser?</strong>
       <span>{outcome || 'Links you click in other apps will open here, in a new tab. You can change this any time in Admin.'}</span>
+      {error !== '' && <span role="alert">{error}</span>}
     </span>
     <span className="browser-surface__owner-actions">
       <button type="button" className="browser-surface__owner-button browser-surface__owner-button--primary" disabled={busy} onClick={() => void act('make_default')}>Make default</button>

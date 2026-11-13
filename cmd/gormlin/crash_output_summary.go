@@ -111,14 +111,23 @@ func runtimeFatalMessage(frame string) string {
 // process dies, or -1 when the text holds none (Chromium log lines only).
 func runtimeTraceStart(lines []string) int {
 	for i, raw := range lines {
-		line := strings.TrimSpace(raw)
-		for _, prefix := range []string{"goroutine ", "panic: ", "fatal error: ", "runtime: ", "unexpected fault address", "SIG", "Exception 0x"} {
-			if strings.HasPrefix(line, prefix) {
-				return i
-			}
+		if runtimeTraceLine(raw) {
+			return i
 		}
 	}
 	return -1
+}
+
+// runtimeTraceLine reports whether a line is one Go's runtime prints first
+// when a process dies.
+func runtimeTraceLine(raw string) bool {
+	line := strings.TrimSpace(raw)
+	for _, prefix := range []string{"goroutine ", "panic: ", "fatal error: ", "runtime: ", "unexpected fault address", "SIG", "Exception 0x"} {
+		if strings.HasPrefix(line, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 func namedCrashKind(kind string) bool { return kind == "panic" || kind == "fatal_error" }

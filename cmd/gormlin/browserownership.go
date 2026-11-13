@@ -41,14 +41,21 @@ func (b *browserWiring) ownerSnapshot() seam.BrowserOwnership {
 	return b.ownership.Snapshot()
 }
 
+// admitBrowserMutation writes one admission receipt per call: admitted, or
+// refused with its cause. The WebMCP refusal writes its own receipt.
 func (b *browserWiring) admitBrowserMutation(ctx context.Context, action string) (context.Context, error) {
-	if b.ownership == nil {
-		return nil, fmt.Errorf("browser ownership unavailable")
-	}
 	e := tools.ExecutionContextFrom(ctx)
+	receipt := []any{"module", "browser", "receipt", true, "operation_id", e.OperationID, "tool_call_id", e.ToolCallID, "action", action}
+	refuse := func(cause string, err error) (context.Context, error) {
+		b.log.Info("browser ownership admission", append(receipt, "admitted", false, "cause", cause, "error", err.Error())...)
+		return nil, err
+	}
+	if b.ownership == nil {
+		return refuse("ownership_unavailable", fmt.Errorf("browser ownership unavailable"))
+	}
 	o := e.AcceptedOrigin
 	if o == nil {
-		return nil, fmt.Errorf("browser ownership: accepted origin unavailable")
+		return refuse("accepted_origin_unavailable", fmt.Errorf("browser ownership: accepted origin unavailable"))
 	}
 	actor := seam.BrowserActor{OperationID: e.OperationID, ConversationID: o.ConversationID, StandingAgentID: e.StandingAgentID, HostID: o.Endpoint.HostID,
 		EndpointID: o.Endpoint.EndpointID, AttachmentID: o.AttachmentID, AttachmentRevision: o.AttachmentRevision, AcceptedAt: e.AcceptedAt}
@@ -56,26 +63,26 @@ func (b *browserWiring) admitBrowserMutation(ctx context.Context, action string)
 	binding := browserTargetBinding{handle: b.activeHandle, targetID: b.targetID, generation: b.generation}
 	b.mu.Unlock()
 	if binding.handle == 0 {
-		return nil, fmt.Errorf("browser target unavailable")
+		return refuse("target_unavailable", fmt.Errorf("browser target unavailable"))
 	}
 	if err := b.admitWebMCPInteraction(binding.handle, action, e.OperationID, e.ToolCallID); err != nil {
 		return nil, err
 	}
 	guard, err := b.ownership.Acquire(ctx, actor, e.OperationDone)
-	b.log.Info("browser ownership admission", "module", "browser", "receipt", true, "operation_id", e.OperationID, "tool_call_id", e.ToolCallID, "action", action, "admitted", err == nil)
 	if err != nil {
-		return nil, err
+		return refuse("ownership_refused", err)
 	}
 	b.mu.Lock()
 	unchanged := b.activeHandle == binding.handle && b.targetID == binding.targetID && b.generation == binding.generation
 	b.mu.Unlock()
 	if !unchanged {
-		return nil, fmt.Errorf("browser target changed during admission")
+		return refuse("target_changed_during_admission", fmt.Errorf("browser target changed during admission"))
 	}
 	guarded := withBrowserTarget(cef.WithInputGuard(ctx, guard), binding)
 	if err := b.ensureRendererViewport(guarded, binding.handle); err != nil {
-		return nil, err
+		return refuse("renderer_viewport_unavailable", err)
 	}
+	b.log.Info("browser ownership admission", append(receipt, "admitted", true)...)
 	return guarded, nil
 }
 
@@ -88,6 +95,7 @@ func (b *browserWiring) controlOwnership(ctx context.Context, cmd bridge.Browser
 	if b.ownership == nil {
 		result.Outcome = "rejected"
 		result.ErrorCode = "ownership_unavailable"
+		b.logOwnershipControl(cmd, result, "")
 		return result
 	}
 	var cancelErr error
@@ -116,10 +124,17 @@ func (b *browserWiring) controlOwnership(ctx context.Context, cmd bridge.Browser
 	} else {
 		result.Outcome = "accepted"
 	}
+	b.logOwnershipControl(cmd, result, resolvedOperation)
+	b.postState()
+	return result
+}
+
+// logOwnershipControl writes the one receipt for an operator ownership
+// control, with the error code and cause of a rejection.
+func (b *browserWiring) logOwnershipControl(cmd bridge.BrowserControlEvent, result bridge.BrowserControlResult, resolved seam.OpaqueID) {
 	b.log.Info("browser ownership control", "module", "browser", "receipt", true, "action", cmd.Action,
 		"requested_target_id", cmd.TargetID, "requested_generation", cmd.Generation,
 		"target_id", result.TargetID, "generation", result.Generation,
-		"resolved_operation_id", resolvedOperation, "outcome", result.Outcome, "revision", result.InputOwner.Revision)
-	b.postState()
-	return result
+		"resolved_operation_id", resolved, "outcome", result.Outcome, "revision", result.InputOwner.Revision,
+		"error_code", result.ErrorCode, "error", result.Error)
 }

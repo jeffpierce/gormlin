@@ -72,18 +72,19 @@ func TestActionClassDefaultsUnknownPairsToExternal(t *testing.T) {
 	}
 }
 
-func TestReadOnlyMCPClassificationUsesAcceptedRevision(t *testing.T) {
-	revision := seam.ConfigRevisionInt(9)
-	seenRevision := seam.ConfigRevision{}
-	policy := tools.TierPolicy{MCPServerReadOnly: func(_ context.Context, got seam.ConfigRevision, server string) bool {
-		seenRevision = got
-		return server == "docs" && got.String() == revision.String()
+// A call to a server the reader reports read-only is a read, so the plan tier
+// admits it; the reader is asked about the called server.
+func TestReadOnlyMCPServerCallIsARead(t *testing.T) {
+	asked := ""
+	policy := tools.TierPolicy{MCPServerReadOnly: func(server string) bool {
+		asked = server
+		return server == "docs"
 	}}
 	decision := policy.Decide(context.Background(), tools.Origin{PermissionTier: seam.ResolvedPermissionTier{
-		Tier: seam.PermissionTierPlan, Source: seam.PermissionTierSourceAdminDefault, ConfigRevision: revision,
+		Tier: seam.PermissionTierPlan, Source: seam.PermissionTierSourceAdminDefault, ConfigRevision: seam.ConfigRevisionInt(9),
 	}}, "mcp", "call", tools.Resource{Kind: "mcp", Secondary: "docs"})
-	if !decision.Allow || seenRevision.String() != revision.String() {
-		t.Fatalf("read-only MCP decision=%+v observed revision=%q", decision, seenRevision.String())
+	if !decision.Allow || asked != "docs" {
+		t.Fatalf("read-only MCP decision=%+v asked server=%q", decision, asked)
 	}
 }
 
