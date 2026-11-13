@@ -26,6 +26,12 @@ type loadErrorReport struct {
 func (b *browserWiring) applyLoadErrorLocked(tab *browserTabState, ev cef.Event) loadErrorReport {
 	code, failedURL := ev.LoadError.Code, ev.LoadError.URL
 	r := loadErrorReport{tabID: tab.ID, code: code, failedURL: failedURL}
+	// A page's link to another application is cancelled before it loads
+	// (cef.IsAppLink); the page it came from stands and has not failed.
+	if code == netErrAborted && cef.IsAppLink(failedURL) {
+		r.decision, r.reported = "app_link_page_kept", tab.loadErrorCode
+		return r
+	}
 	// The error page stands at the failed address, as in Chrome, so a tab
 	// restored to an unreachable site is not saved as about:blank. A
 	// cancelled navigation (ERR_ABORTED) leaves the committed page.

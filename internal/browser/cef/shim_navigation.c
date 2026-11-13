@@ -97,6 +97,8 @@ static int CEF_CALLBACK on_before_browse(cef_request_handler_t* self,
     goCefNavigationRefused(handle, 2, url, url_len);
     return 1;
   }
+  if (goCefAppLinkKept(handle, bid, url, url_len, user_gesture))
+    return 1; /* another application's link: the page stays (app_link.go) */
   if (shim_secure_navigation_refused(handle, bid, url, url_len, trunc_url))
     return 1; /* outside the secure tab's reach: Go shows the block page */
   shim_shell_navigation(handle); /* retire the prior renderer generation */
@@ -183,7 +185,6 @@ static cef_resource_request_handler_t* CEF_CALLBACK request_get_resource(
               h->url_len, h->truncated);
   return &h->handler;
 }
-
 
 static void CEF_CALLBACK on_frame_created(cef_frame_handler_t* self,
                                           cef_browser_t* browser,

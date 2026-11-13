@@ -125,6 +125,7 @@ int shim_shell_bind(int handle);
 int shim_shell_is_bound(int handle);
 extern void goCefNavigationRefused(int handle, int kind, const unsigned short* url, int url_len);
 extern void goCefExtMismatch(int handle, int where);
+extern int goCefAppLinkKept(int handle, int browser_id, const unsigned short* url, int url_len, int user_gesture);
 #define SHELL_URL_PREFIX "gormlin://shell/"
 #define EXT_URL_PREFIX "chrome://extensions"
 int shim_utf16_has_prefix(const unsigned short* s, int len, const char* prefix);
