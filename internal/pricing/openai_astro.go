@@ -37,7 +37,7 @@ func appendOpenAIIslandRows(doc *html.Node, page *parsedPage) (int, error) {
 				if !ok || len(cells) < 4 || len(cells) > 5 {
 					return fmt.Errorf("openai_island_row_shape_changed")
 				}
-				label := strings.TrimSpace(astroString(cells[0]))
+				label := strings.TrimSpace(astroRowLabel(cells[0]))
 				if label == "" {
 					return fmt.Errorf("openai_island_model_missing")
 				}
@@ -109,6 +109,15 @@ func astroString(value any) string {
 		return text
 	}
 	return ""
+}
+
+// astroRowLabel reads a row's model cell. The page ships it as a string, or
+// for a deprecated model as {"label":[0,"gpt-5.4-nano"],"deprecated":[0,true]}.
+func astroRowLabel(value any) string {
+	if fields, ok := astroUnwrap(value).(map[string]any); ok {
+		return astroString(fields["label"])
+	}
+	return astroString(value)
 }
 
 func astroUnwrap(value any) any {

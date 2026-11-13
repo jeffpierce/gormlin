@@ -63,7 +63,7 @@ func openAIAnchors(doc *html.Node, tables []tableDoc, islands map[string]int) []
 			}
 		}
 	}
-	rowCount, rejected := 0, 0
+	rowCount, rejected, unlabeled := 0, 0, 0
 	var walk func(*html.Node)
 	walk = func(n *html.Node) {
 		if n.Type == html.ElementNode && n.Data == "astro-island" && attribute(n, "component-export") == "TextTokenPricingTables" {
@@ -78,6 +78,8 @@ func openAIAnchors(doc *html.Node, tables []tableDoc, islands map[string]int) []
 					rowCount++
 					if !ok || len(cells) < 4 || len(cells) > 5 {
 						rejected++
+					} else if strings.TrimSpace(astroRowLabel(cells[0])) == "" {
+						unlabeled++
 					}
 				}
 			}
@@ -89,7 +91,7 @@ func openAIAnchors(doc *html.Node, tables []tableDoc, islands map[string]int) []
 	walk(doc)
 	return []any{"anchor_html_context_tables", contextTables, "html_rows_rejected_shape", badRows,
 		"anchor_text_token_islands", islands["TextTokenPricingTables"], "island_candidate_rows", rowCount,
-		"island_rows_rejected_shape", rejected, "anchor_grouped_islands", islands["GroupedPricingTable"]}
+		"island_rows_rejected_shape", rejected, "island_rows_label_unrecognized", unlabeled, "anchor_grouped_islands", islands["GroupedPricingTable"]}
 }
 
 func anthropicAnchors(tables []tableDoc) []any {
