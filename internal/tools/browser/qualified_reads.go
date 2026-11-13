@@ -91,6 +91,7 @@ func (f *Family) readPage(ctx context.Context, params map[string]any) (tools.Too
 		"observed_at":          page.ObservedAt, "truncated": page.Truncated,
 		"truncation_reasons": append([]string{}, page.TruncationReasons...), "limits": page.Limits,
 		"read_consistency": "single_context_evaluation", "elapsed_ms": time.Since(start).Milliseconds(),
+		"form_values": page.FormValues,
 	}
 	if page.Viewport != nil {
 		resultPayload["viewport"] = page.Viewport
@@ -111,7 +112,9 @@ func (f *Family) readPage(ctx context.Context, params map[string]any) (tools.Too
 		"document_ready_state", page.DocumentReadyState,
 		"truncated", page.Truncated, "truncation_reasons", page.TruncationReasons,
 		"visited_nodes", page.Limits.VisitedNodes, "returned_elements", page.Limits.ReturnedElements,
-		"root_candidate_scan_limited", page.Limits.RootCandidateScanLimited)
+		"root_candidate_scan_limited", page.Limits.RootCandidateScanLimited,
+		"form_values_read", page.FormValues.Read, "form_values_withheld", page.FormValues.Withheld,
+		"form_values_withheld_reasons", page.FormValues.WithheldReasons)
 	if hostSnapshot != nil {
 		slog.InfoContext(ctx, "browser page read host snapshot", "module", FamilyModule, "action", "read_page",
 			"operation_id", string(execution.OperationID), "tool_call_id", execution.ToolCallID,

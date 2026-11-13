@@ -104,6 +104,9 @@ static int CEF_CALLBACK on_before_popup(
   /* aux: popup id (20 bits), gesture, no_javascript_access, as_tab, disposition. */
   int aux = (popup_id & 0xfffff) | ((user_gesture ? 1 : 0) << 20) | (no_js << 21) |
             (as_tab << 22) | (((int)target_disposition & 0x3f) << 23);
+  /* Another application's link opens no tab or window, whatever the cap:
+   * it is offered on the opener's tab like a same-tab link. */
+  if (shim_app_link_popup_kept(browser, handle, target_url, user_gesture)) return 1;
   if (!as_tab && popup_count() >= POPUP_MAX) {
     shim_emit_event(handle, SHIM_EV_POPUP_REFUSED, target_url, popup_count());
     return 1;
@@ -245,6 +248,15 @@ int shim_popup_close_for_opener(int handle) {
     n++;
   }
   return n;
+}
+
+/* One popup window an app link left blank. 1 when its close was issued, 0
+ * when it is not tracked or already closing. CEF UI thread only. */
+int shim_popup_close_one(int browser_id) {
+  popup_t* p = popup_find(browser_id);
+  if (p == NULL || p->closing) return 0;
+  close_popup(p, 1);
+  return 1;
 }
 
 #if defined(_WIN32)

@@ -19,6 +19,7 @@ import { ImageOutputChip } from './ImageOutputChip';
 import { SlashMenu } from './SlashMenu';
 import { useSlashMenu } from './useSlashMenu';
 import { recordDiagnosticMetadata } from '../diagnostic/metadataRing';
+import { inputMethodOwnsKey } from '../primitives/keyboard/inputMethodKey';
 
 export type { ComposerProps, ComposerFocusObservation } from './composerInterface';
 import { clipboardImages, DEFAULT_PLACEHOLDER, imageInputNotes, MAX_TEXTAREA_HEIGHT_PX, type ComposerProps, type ComposerFocusObservation } from './composerInterface';
@@ -142,13 +143,15 @@ export function Composer({
   } });
 
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>): void {
-    if (slash.onKeyDown(event)) return;
-    if (event.key === 'Escape' && inbox?.escape()) { event.preventDefault(); event.stopPropagation(); return; }
     if (!inputProbe.current.keySeen) {
       inputProbe.current.keySeen = true;
       recordDiagnosticMetadata('composer.key.received', { focused: document.activeElement === event.currentTarget,
         category: event.key === 'Enter' ? 'enter' : event.key.length === 1 ? 'character' : 'control' });
     }
+    // A key the input method is composing with accepts or cancels its text: it sends nothing and works no slash row.
+    if (inputMethodOwnsKey(event, 'composer', 'chat')) return;
+    if (slash.onKeyDown(event)) return;
+    if (event.key === 'Escape' && inbox?.escape()) { event.preventDefault(); event.stopPropagation(); return; }
     if (event.key !== 'Enter') return;
     if (event.shiftKey) return;
     event.preventDefault();

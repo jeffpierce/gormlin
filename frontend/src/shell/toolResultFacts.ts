@@ -190,7 +190,7 @@ function specificResult(name: string, action: string, rows: Row[], rawArguments?
   if (name === 'context_compact') {
     const phase = text(rows[0] ?? null, 'phase');
     if (phase === 'requested' && action === 'controlled') return 'Request recorded; handoff will be prepared after this turn';
-    if (phase === 'requested' && action === 'summarize') return 'Summary request recorded for the next provider step';
+    if (action === 'summarize') { if (phase === 'requested') return 'Summary request recorded for the next provider step'; if (phase === 'already_summarized') return 'Already summarized with nothing new since; no second summary made'; }
   }
   if (name === 'review') {
     const proposal = text(rows[0] ?? null, 'proposal_id');

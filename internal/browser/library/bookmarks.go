@@ -63,7 +63,7 @@ func (s *Store) loadBookmarks(ctx context.Context) ([]seam.BrowserBookmark, bool
 // findBookmark searches the whole bookmarks database, not the loaded page, so
 // a bookmark outside the page is still found rather than duplicated.
 func findBookmark(ctx context.Context, p Palace, url string) (m seam.PalaceMemory, r bookmarkRecord, found bool, err error) {
-	page, err := p.QueryMemories(ctx, seam.PalaceMemoryQuery{Database: bookmarksDB, Text: url, Archive: "all", Limit: pageSize})
+	page, err := p.QueryMemories(ctx, seam.PalaceMemoryQuery{Database: bookmarksDB, Text: addressNeedle(url), Archive: "all", Limit: pageSize})
 	if err != nil {
 		return m, r, false, fmt.Errorf("browser bookmarks: look up address: %w", err)
 	}
@@ -109,6 +109,8 @@ func (s *Store) RemoveBookmark(ctx context.Context, url string) (seam.BrowserBoo
 		return seam.BrowserBookmark{}, err
 	}
 	ctx = writerCtx(ctx)
+	s.marks.Lock()
+	defer s.marks.Unlock()
 	m, r, found, err := findBookmark(ctx, p, url)
 	if err != nil {
 		return seam.BrowserBookmark{}, err
@@ -123,8 +125,29 @@ func (s *Store) RemoveBookmark(ctx context.Context, url string) (seam.BrowserBoo
 	return seam.BrowserBookmark{ID: r.ID, URL: r.URL, Title: r.Title, CreatedAt: r.CreatedAt}, nil
 }
 
-// ToggleBookmark removes the bookmark for url when one exists, else creates it.
-func (s *Store) ToggleBookmark(ctx context.Context, url, title string) (mark seam.BrowserBookmark, added bool, err error) {
+// IsBookmarked reports whether url has a bookmark anywhere in the bookmarks
+// database, including bookmarks older than the loaded page. An address that
+// AddBookmark refuses (empty or over the length bound) has none.
+func (s *Store) IsBookmarked(ctx context.Context, url string) (bool, error) {
+	if err := s.usable("browser bookmarks"); err != nil {
+		return false, err
+	}
+	if checkBookmarkURL(url) != nil {
+		return false, nil
+	}
+	p, err := s.palace(ctx)
+	if err != nil {
+		return false, err
+	}
+	_, _, found, err := findBookmark(ctx, p, url)
+	return found, err
+}
+
+// AddBookmark keeps the bookmark for url when one exists (added is false) and
+// otherwise creates it. It never removes one: removal is RemoveBookmark, which
+// the operator asks for by name, so pressing bookmark on a page that is already
+// bookmarked cannot delete it.
+func (s *Store) AddBookmark(ctx context.Context, url, title string) (mark seam.BrowserBookmark, added bool, err error) {
 	if err := s.usable("browser bookmarks"); err != nil {
 		return mark, false, err
 	}
@@ -136,15 +159,14 @@ func (s *Store) ToggleBookmark(ctx context.Context, url, title string) (mark sea
 		return mark, false, err
 	}
 	ctx = writerCtx(ctx)
+	s.marks.Lock()
+	defer s.marks.Unlock()
 	m, r, found, err := findBookmark(ctx, p, url)
 	if err != nil {
 		return mark, false, err
 	}
 	if found {
-		if err := p.Delete(ctx, bookmarksDB, m.ID); err != nil {
-			return mark, false, fmt.Errorf("browser bookmarks: remove memory %d: %w", m.ID, err)
-		}
-		slog.Default().Info("browser bookmark removed", "module", "browser", "bookmark_id", r.ID, "memory_id", m.ID)
+		slog.Default().Info("browser bookmark kept", "module", "browser", "bookmark_id", r.ID, "memory_id", m.ID, "cause", "already_bookmarked")
 		return seam.BrowserBookmark{ID: r.ID, URL: r.URL, Title: r.Title, CreatedAt: r.CreatedAt}, false, nil
 	}
 	title = clipBytes(title, maxTitleBytes)

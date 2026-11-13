@@ -9,6 +9,7 @@ import type { ConversationCoordinate } from '../bridge/generated/conversation.ge
 import { GoalCard } from './GoalCard';
 import { GoalEfficiencyPanel } from './GoalEfficiencyPanel';
 import { GoalsEditor, type GoalDraft } from './GoalsEditor';
+import { inputMethodOwnsKey } from '../primitives/keyboard/inputMethodKey';
 import './GoalsPanel.css';
 
 type Props = { readonly client: HostClient; readonly coordinate: ConversationCoordinate | null; readonly enabled: boolean };
@@ -87,6 +88,8 @@ export function GoalsPanel({ client, coordinate, enabled }: Props) {
   useEffect(() => {
     if (!open) return;
     const keydown = (event: KeyboardEvent) => {
+      // Esc that cancels an input method's composition in a goal field keeps the panel and the draft.
+      if (inputMethodOwnsKey(event, 'goals_panel', 'shell')) return;
       if (event.key === 'Escape') {
         event.preventDefault();
         setOpen(false);

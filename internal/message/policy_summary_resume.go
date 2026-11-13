@@ -245,6 +245,7 @@ func (a *Authority) saveResumedContextSummary(ctx context.Context, job *dispatch
 	a.mu.Lock()
 	job.op.forceContextSummary = false
 	a.mu.Unlock()
+	a.recordSummaryCheckpoint(job.op, created, cursor.Manual)
 	prepared.Keyframe = strings.ReplaceAll(prepared.Keyframe, "context trimmed: unknown", "context compacted: yes; checkpoint "+string(created.ID))
 	a.log.Info("message: resumed conversation context compaction completed", "module", "message",
 		"operation_id", job.op.operationID, "conversation_id", target.ConversationID,

@@ -44,4 +44,15 @@ static inline int shim_linux_page_input(int handle, int enabled) { (void)handle;
  * Returns the number of popup closes issued. CEF UI thread only. */
 int shim_popup_close_for_opener(int handle);
 
+/* Closes one popup window by its native browser id (an app link left it
+ * blank). Returns 1 when a close was issued. CEF UI thread only. */
+int shim_popup_close_one(int browser_id);
+
+/* Whether a popup committed a document of its own (shim_popup_history.c),
+ * read when its main frame asks for another application's link. */
+#define SHIM_POPUP_HISTORY_NONE 0       /* not a popup: not read */
+#define SHIM_POPUP_HISTORY_BLANK 1      /* only about:blank, or nothing */
+#define SHIM_POPUP_HISTORY_OWN 2        /* an address other than about:blank */
+#define SHIM_POPUP_HISTORY_UNREADABLE 3 /* not read; kept as if its own */
+
 #endif

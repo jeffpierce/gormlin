@@ -14,13 +14,15 @@ import (
 
 // qualifyDispatch observes route status and model facts before sending. Only
 // positive evidence stops dispatch: the exact model targets another
-// destination, or the connection to Ollama never opened (nothing could reach
-// it, so the chat request would not either). Incomplete inventory and show
-// metadata remain advisory and are logged at WARN with their cause.
+// destination, the relay reports cloud turned off or a different or
+// unconfirmed account (relay_status.go), or the connection to Ollama never
+// opened (nothing could reach it, so the chat request would not either).
+// Incomplete status, inventory and show metadata remain advisory and are
+// logged at WARN with their cause.
 func (a *Adapter) qualifyDispatch(ctx context.Context, log *slog.Logger, c seam.CredentialHandle) (dispatchFacts, error) {
 	facts := dispatchFacts{tools: toolsUnreported}
 	if a.relay {
-		if err := a.cloudEnabled(ctx, c); err != nil {
+		if err := a.qualifyRelayStatus(ctx, log, c); err != nil {
 			return facts, err
 		}
 	}
@@ -67,6 +69,7 @@ func (a *Adapter) qualifyDispatch(ctx context.Context, log *slog.Logger, c seam.
 			return facts, a.unreachable(kind)
 		}
 		a.logModelAdvice(log, "show", "unavailable", err)
+		facts.destination = a.observeDestination(log, selected, showWire{})
 		return facts, nil
 	}
 	facts = show.facts()
@@ -91,7 +94,33 @@ func (a *Adapter) qualifyDispatch(ctx context.Context, log *slog.Logger, c seam.
 	default:
 		a.logModelAdvice(log, "show", "completion_advertised", nil)
 	}
+	facts.destination = a.observeDestination(log, selected, show)
 	return facts, nil
+}
+
+// observeDestination names where the daemon reported the selected model runs:
+// remote when its inventory entry or show reply carries remote coordinates,
+// local when the inventory lists it without them or show names a local weight
+// file, and "" when neither read said. The direct cloud API serves every model
+// itself, so it records none. Valuation prefers this over the model's name.
+func (a *Adapter) observeDestination(log *slog.Logger, selected *ollamatags.Model, show showWire) seam.ObservedDestination {
+	if !a.local && !a.relay {
+		return ""
+	}
+	destination, basis := seam.ObservedDestination(""), "not_observed"
+	switch {
+	case show.RemoteModel != "" || show.RemoteHost != "":
+		destination, basis = seam.DestinationRemote, "api_show_remote_coordinates"
+	case selected != nil && (selected.RemoteModel != "" || selected.RemoteHost != ""):
+		destination, basis = seam.DestinationRemote, "api_tags_remote_coordinates"
+	case selected != nil:
+		destination, basis = seam.DestinationLocal, "api_tags_without_remote_coordinates"
+	case localBlobSource(show.Modelfile):
+		destination, basis = seam.DestinationLocal, "api_show_local_weight_file"
+	}
+	log.Info("ollama model destination observed", "model_binding_id", a.binding.ModelBindingID,
+		"destination", destination, "basis", basis)
+	return destination
 }
 
 func (a *Adapter) qualifyObservedDestination(m ollamatags.Model) error {
@@ -136,26 +165,4 @@ func boundedError(err error) string {
 		return fmt.Sprintf("http_status_%d", httpErr.Code)
 	}
 	return "observation_failed"
-}
-
-func (a *Adapter) cloudEnabled(ctx context.Context, c seam.CredentialHandle) error {
-	var status struct {
-		Cloud *struct {
-			Disabled *bool `json:"disabled"`
-		} `json:"cloud"`
-	}
-	if _, err := a.metadata(ctx, http.MethodGet, "/api/status", nil, c, &status); err != nil {
-		var adapterErr *Error
-		if errors.As(err, &adapterErr) && (adapterErr.Reason == "relay_account_mismatch" || adapterErr.Reason == "relay_account_unavailable") {
-			return err // the account check's own cause, not a status read failure
-		}
-		return preflightFail("relay_cloud_status_unavailable", err)
-	}
-	if status.Cloud == nil || status.Cloud.Disabled == nil {
-		return fail("relay_cloud_status_unavailable")
-	}
-	if *status.Cloud.Disabled {
-		return fail("relay_cloud_disabled")
-	}
-	return nil
 }

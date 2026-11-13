@@ -3,7 +3,7 @@ package dom
 import "strconv"
 
 func nativePageExpression(format string) string {
-	return nativePagePrefix + "\n" + nativePageBody(format) + "\n})()"
+	return nativePagePrefix + nativeFieldFunctions + "\n" + nativePageBody(format) + "\n})()"
 }
 
 func nativePageBody(format string) string {
@@ -21,6 +21,7 @@ try {
     document_ready_state:(function(){try{var value=String(document.readyState||"");return value==="loading"||value==="interactive"||value==="complete"?value:(value===""?"unavailable":value.slice(0,64));}catch(_){return "unavailable";}})(),
     text:text,elements:elements,viewport:readViewport(),
     truncated:state.truncated,truncation_reasons:state.reasons,
+    form_values:{read:fieldState.read,withheld:fieldState.withheld,withheld_reasons:fieldState.reasons},
     limits:{max_nodes:5000,max_elements:256,max_text_chars:20000,visited_nodes:state.visited,returned_elements:state.returned,root_candidate_scan_limited:state.rootScanLimited}
   };
   return JSON.stringify(result);
@@ -34,7 +35,7 @@ var state={visited:0,returned:0,truncated:false,reasons:[],rootScanLimited:false
 function noteTruncation(reason){state.truncated=true;if(state.reasons.indexOf(reason)<0)state.reasons.push(reason);}
 function clip(value,limit){value=String(value||"");if(value.length>limit){noteTruncation("field_char_limit");return value.substring(0,limit);}return value;}
 function readableTextNode(node){
-  var el=node.parentElement,depth=0;
+  var el=node.nodeType===1?node:node.parentElement,depth=0;
   while(el&&depth++<16){
     var tag=String(el.tagName||"").toLowerCase();
     if(tag==="script"||tag==="style"||tag==="noscript"||tag==="template")return false;
@@ -46,12 +47,12 @@ function readableTextNode(node){
 }
 function textWalk(root,limit,nodeLimit,markTruncated){
   if(!root)return "";
-  var out="",walker=document.createTreeWalker(root,4,null),node,count=0,rawScanned=0;
+  var out="",walker=document.createTreeWalker(root,5,null),node,count=0,rawScanned=0;
   var rawScanLimit=Math.min(320000,Math.max(8192,limit*16));
-  while(count<nodeLimit&&state.visited<5000&&(node=walker.nextNode())){
+  while(count<nodeLimit&&state.visited<5000&&(node=nextWalked(walker))){
     count++;state.visited++;
     if(!readableTextNode(node))continue;
-    var raw=String(node.nodeValue||""),rawRemaining=rawScanLimit-rawScanned;
+    var raw=node.nodeType===1?fieldShownText(node,markTruncated):String(node.nodeValue||""),rawRemaining=rawScanLimit-rawScanned;
     if(rawRemaining<=0){if(markTruncated)noteTruncation("raw_text_scan_limit");break;}
     var inspected=raw.substring(0,rawRemaining),scanLimited=inspected.length<raw.length;
     rawScanned+=inspected.length;
@@ -63,7 +64,7 @@ function textWalk(root,limit,nodeLimit,markTruncated){
     out+=segment;
     if(scanLimited)break;
   }
-  if(markTruncated&&(count>=nodeLimit||state.visited>=5000)&&walker.nextNode()){
+  if(markTruncated&&(count>=nodeLimit||state.visited>=5000)&&nextWalked(walker)){
     if(count>=nodeLimit)noteTruncation("text_node_limit");
     if(state.visited>=5000)noteTruncation("node_visit_limit");
   }
@@ -111,13 +112,15 @@ function collectElements(){
     if(!/^(h[1-6]|a|button|input|textarea|select|img)$/.test(tag)&&!role)continue;
     if(out.length>=256){noteTruncation("element_limit");break;}
     var rect=el.getBoundingClientRect(),href=el.getAttribute&&el.getAttribute("href")||"";
-    out.push({
+    var item={
       tag:tag,role:clip(role,200),text:textWalk(el,200,32,true),
       href:clip(href,4096),selector:cssPath(el),
       x:Math.round(rect.x),y:Math.round(rect.y),
       width:Math.round(rect.width),height:Math.round(rect.height),
       visible:visible(el,rect)
-    });
+    };
+    if(tag==="input"||tag==="textarea"||tag==="select")readField(el,tag,item);
+    out.push(item);
     state.returned=out.length;
   }
   if(state.visited>=5000&&walker.nextNode())noteTruncation("node_visit_limit");

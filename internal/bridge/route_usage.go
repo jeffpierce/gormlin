@@ -71,8 +71,10 @@ func (r *Router) routeUsageSummary(env Envelope, deps Deps, log *slog.Logger) {
 			return
 		}
 		var targetRoute, targetObservation, targetModel string
+		var targetUnverified, targetComplete bool
 		if choice := request.SelectedRouteModel; choice != nil {
 			targetRoute, targetObservation, targetModel = string(choice.RouteInstanceID), string(choice.ObservationID), choice.VendorModelID
+			targetUnverified, targetComplete = choice.ExplicitUnverified, choice.Complete()
 		}
 		log.Info("usage query reply", "revision", reply.Revision, "window_start", reply.WindowStart,
 			"window_end", reply.WindowEnd, "attempts", reply.Totals.Attempts,
@@ -83,7 +85,8 @@ func (r *Router) routeUsageSummary(env Envelope, deps Deps, log *slog.Logger) {
 			"active_operations", usageCountForLog(reply.Live.ActiveOperations), "live_as_of", reply.Live.AsOf,
 			"context_status", reply.ContextWindow.Status, "context_reason", reply.ContextWindow.Reason,
 			"context_target_route_id", targetRoute, "context_target_inventory_id", targetObservation,
-			"context_target_model_id", targetModel,
+			"context_target_model_id", targetModel, "context_target_explicit_unverified", targetUnverified,
+			"context_target_complete", targetComplete,
 			"context_attempt_id", reply.ContextWindow.AttemptID, "context_inventory_id", reply.ContextWindow.ObservationID,
 			"context_newer_attempt_id", reply.ContextWindow.NewerAttemptID,
 			"context_newer_admitted_at", reply.ContextWindow.NewerAdmittedAt,

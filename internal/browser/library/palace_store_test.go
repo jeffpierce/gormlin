@@ -23,7 +23,7 @@ func TestBookmarksAndHistoryLiveInPalace(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := library.NewStore(h, p)
-	m, added, err := s.ToggleBookmark(ctx, "https://a.example/x", "A")
+	m, added, err := s.AddBookmark(ctx, "https://a.example/x", "A")
 	t.Log(m, added, err)
 	if err != nil || !added {
 		t.Fatal(err)
@@ -53,12 +53,12 @@ func TestBookmarksAndHistoryLiveInPalace(t *testing.T) {
 	if len(hist) != 1 || hist[0].Title != "T2" {
 		t.Fatal(hist)
 	}
-	_, added, err = s2.ToggleBookmark(ctx, "https://a.example/x", "A")
+	_, added, err = s2.AddBookmark(ctx, "https://a.example/x", "A")
 	if err != nil || added {
 		t.Fatal(added, err)
 	}
 	b, _ := s2.Load(ctx)
-	if len(b.Bookmarks) != 0 {
+	if len(b.Bookmarks) != 1 {
 		t.Fatal(b.Bookmarks)
 	}
 }

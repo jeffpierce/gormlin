@@ -10,7 +10,7 @@ import (
 )
 
 func (b *browserWiring) routeEvent(ev cef.Event) {
-	if b.adapter != nil && b.browserWindowTearingDown() {
+	if b.adapter != nil && b.browserWindowRetiring() { // a quit asking the pages still routes them
 		return
 	}
 	if ev.Kind == cef.EventConsole {
@@ -25,6 +25,10 @@ func (b *browserWiring) routeEvent(ev cef.Event) {
 	}
 	if ev.Kind == cef.EventOpenLinkTab {
 		b.openContextLinkTab(ev)
+		return
+	}
+	if ev.Kind == cef.EventContextViewSource || ev.Kind == cef.EventContextSearchSelection {
+		b.openContextMenuItemTab(ev)
 		return
 	}
 	if ev.Kind == cef.EventSecureRefusal {
@@ -78,8 +82,12 @@ func (b *browserWiring) routeEvent(ev cef.Event) {
 		if ev.Handle == b.activeHandle {
 			historyReason, historyEntryID, historyRequestID = b.recordHistoryAddressLocked(tab, ev.Address)
 		}
+		markURL, markEpoch, readMark := b.claimBookmarkReadLocked(tab)
 		b.mu.Unlock()
 		go b.refreshTabZoom(ev.Handle, "navigation_commit")
+		if readMark {
+			go b.readTabBookmark(ev.Handle, markURL, markEpoch, "navigation_commit")
+		}
 		if historyReason != "" {
 			b.log.Info("browser history address observed", "module", string(seam.ModuleBrowser),
 				"receipt", true, "reason", historyReason, "entry_id", historyEntryID,
@@ -148,7 +156,7 @@ func (b *browserWiring) postState() {
 	if b.router == nil {
 		return
 	}
-	if b.browserWindowTearingDown() {
+	if b.browserWindowRetiring() { // a quit asking the pages still shows their prompts
 		return
 	}
 	owner := b.ownerSnapshot()
@@ -161,6 +169,11 @@ func (b *browserWiring) postState() {
 		// Any tab activation path ends here: read the newly shown tab's zoom.
 		b.chrome.zoomSeenHandle = b.activeHandle
 		go b.refreshTabZoom(b.activeHandle, "tab_activated")
+	}
+	if markURL, markEpoch, readMark := b.claimBookmarkReadLocked(b.activeTabLocked()); readMark {
+		// The active tab's star is read when its address is not known yet: a
+		// restored tab, a tab never read, or the address of a failed load.
+		go b.readTabBookmark(b.activeHandle, markURL, markEpoch, "active_tab_address_unread")
 	}
 	state := seam.BrowserStateEvent{
 		InputOwner: owner,
@@ -196,7 +209,7 @@ func (b *browserWiring) postState() {
 	state.Secure = b.secureStatus()
 	b.reconcileCaptureExclusion(secureActive)
 	if err := b.router.PostBrowserState(state); err != nil {
-		if b.browserWindowTearingDown() {
+		if b.browserWindowRetiring() {
 			b.log.Info("browser state post superseded by shell close", "module", string(seam.ModuleBrowser),
 				"receipt", true)
 			return

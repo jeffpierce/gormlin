@@ -226,11 +226,13 @@ void shim_key_event(int handle, int type, int windows_key_code,
                      unsigned short character,
                      unsigned short unmodified_character);
 
-/* Requests a close (force_close=0, lets the page's beforeunload run). The
- * browser's slot is released and SHIM_EV_BEFORECLOSE fires asynchronously
- * once CEF finishes tearing it down; wait for that event before treating the
- * handle as gone. */
+/* shim_close forces the close on Windows and Linux (no beforeunload: teardown
+ * and shutdown); a Mac page closes through its window's can_close, which asks.
+ * shim_close_ask asks a page tab: its beforeunload may ask the person (Leave
+ * this page?), who may Stay. 1 asked, 0 no such browser, -1 refused. Either
+ * way SHIM_EV_BEFORECLOSE fires once CEF tears the browser down. */
 void shim_close(int handle);
+int shim_close_ask(int handle);
 
 /* cef_shutdown. Must be called on the host thread, after every outstanding
  * browser has reported SHIM_EV_BEFORECLOSE (the CEF shutdown sequence). */

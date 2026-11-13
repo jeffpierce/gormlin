@@ -97,7 +97,9 @@ func (b *browserWiring) observeJSDialog(ev cef.Event) {
 		b.log.Debug("browser js dialog message", "module", string(seam.ModuleBrowser), "dialog_id", req.DialogID, "message_bounded", shown)
 	}
 	b.postState()
-	go b.focusShellForDialog(req.DialogID, ev.Handle, active)
+	go func() { // a close prompt on a background tab brings that tab forward first
+		b.focusShellForDialog(req.DialogID, ev.Handle, b.closePromptRaised(req.DialogID, ev.Handle, tabID, dialog, active))
+	}()
 }
 
 // focusShellForDialog makes Esc, Enter and Tab reach the dialog. Witnessed cause on
@@ -157,7 +159,7 @@ func (b *browserWiring) resetJSDialog(ev cef.Event) {
 	b.log.Info("browser js dialog reset", "module", string(seam.ModuleBrowser), "receipt", true, "dialog_id", gone.dialogID,
 		"tab_id", gone.dialog.TabID, "kind", string(gone.dialog.Kind), "origin", gone.dialog.Origin,
 		"cause", ev.JSDialog.ResetCause, "waited_ms", time.Since(gone.raised).Milliseconds())
-	if !b.browserWindowTearingDown() {
+	if !b.browserWindowRetiring() { // a quit still asking the pages shows the change
 		b.postState()
 	}
 }
@@ -241,6 +243,7 @@ func (b *browserWiring) answerJSDialog(id string, accept bool, text, source stri
 		return d, code, respondErr
 	}
 	b.log.Info("browser js dialog decided", append(args, "decision", "answered")...)
+	b.closePromptAnswered(d, accept, source)
 	return d, "", nil
 }
 

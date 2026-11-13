@@ -118,7 +118,24 @@ func (b *browserWiring) reconcileClosedTabLocked(handle cef.Handle, source strin
 	return true, presentationErr
 }
 
-// Linux drains native children before the shell accepts Close. Preserve the
+// browserWindowRetiring: the shell has accepted its close (or is gone). Until
+// then the window is live, including while a quit asks the pages, and its
+// state is still routed and posted so a page that asks can be answered.
+func (b *browserWiring) browserWindowRetiring() bool {
+	if b.adapter == nil || b.adapter.host == nil {
+		return false
+	}
+	select {
+	case <-b.adapter.host.WindowClosing():
+		return true
+	case <-b.adapter.host.WindowClosed():
+		return true
+	default:
+		return false
+	}
+}
+
+// Windows and Linux ask the pages before the shell accepts Close. Preserve the
 // logical session during that phase too; WindowClosing/Closed fence later work.
 func (b *browserWiring) browserWindowTearingDown() bool {
 	if b.adapter == nil || b.adapter.host == nil {

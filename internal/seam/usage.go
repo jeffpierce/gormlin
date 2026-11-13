@@ -95,17 +95,33 @@ type UsageObservation struct {
 	Reason        string     `json:"reason"`
 }
 
+// ObservedDestination is where the serving endpoint itself reported the
+// selected model runs, read before the request was sent. Empty means nothing
+// was observed, or the route has only one destination (a direct cloud API).
+type ObservedDestination string
+
+const (
+	// DestinationLocal: the endpoint holds the model's weights and runs it.
+	DestinationLocal ObservedDestination = "local"
+	// DestinationRemote: the endpoint forwards the model to its remote host.
+	DestinationRemote ObservedDestination = "remote"
+)
+
 type UsageEffect struct {
-	ProviderSession    *ProviderSession      `json:"provider_session"`
-	NativeContinuation *ContinuationDecision `json:"native_continuation,omitempty"`
-	ObservedAt         time.Time             `json:"observed_at"`
+	ProviderSession     *ProviderSession      `json:"provider_session"`
+	NativeContinuation  *ContinuationDecision `json:"native_continuation,omitempty"`
+	ObservedDestination ObservedDestination   `json:"observed_destination,omitempty"`
+	ObservedAt          time.Time             `json:"observed_at"`
 }
 
 type UsageAttemptResult struct {
 	TerminalEvent StreamEventType `json:"terminal_event"`
-	Outcome       string          `json:"outcome"`
-	Reason        string          `json:"reason"`
-	FinishedAt    time.Time       `json:"finished_at"`
+	// StopReason is why the provider ended the turn, when it said; empty for
+	// a request that ended without one (refused, failed or cancelled early).
+	StopReason StopReason `json:"stop_reason,omitempty"`
+	Outcome    string     `json:"outcome"`
+	Reason     string     `json:"reason"`
+	FinishedAt time.Time  `json:"finished_at"`
 	// NoEffectQualified is true only when the adapter synchronously returned
 	// before UsageObserver.BeforeEffect was ever called. It is not inferred
 	// from a failed, cancelled, or timed-out outcome.

@@ -14,6 +14,7 @@ import WorkerControlsDisclosure from '../worker-control/WorkerControlsDisclosure
 import { ReviewEvidence } from './ReviewEvidence';
 import { reasonText } from '../control-plane/reasonText';
 import { adminErrorText } from '../admin/adminErrorText';
+import { useDisclosureOpen } from './useDisclosureOpen';
 
 type FocusRef = { current: HTMLElement | null };
 type DraftTask = { key: string; title: string; instructions: string; standing_agent_id: string; route_model: HeartbeatChoice | null; depends_on: string[]; reviews: string };
@@ -68,10 +69,10 @@ const revealInNearestScrollOwner = (target: HTMLElement): void => {
   }
 };
 
-export interface DAGRunsProps { readonly client: HostClient; readonly ready?: HostReady | null; readonly bindings: HostReady['bindings']; readonly onResumeConversation?: (conversationId: string) => Promise<void>; readonly selectedRunId?: string; readonly onSelectRun?: (runId: string) => void; readonly runListObservation?: ReactNode }
+export interface DAGRunsProps { readonly client: HostClient; readonly ready?: HostReady | null; readonly bindings: HostReady['bindings']; readonly onResumeConversation?: (conversationId: string) => Promise<void>; readonly selectedRunId?: string; readonly onSelectRun?: (runId: string) => void; readonly runListObservation?: ReactNode; /** Held by the caller, the disclosure is shown as it was left when Admin is opened again. */ readonly open?: boolean; readonly onOpenChange?: (open: boolean) => void }
 
-export function DAGRuns({ client, ready = null, onResumeConversation, selectedRunId: sharedRunId, onSelectRun, runListObservation }: DAGRunsProps) {
-  const [expanded, setExpanded] = useState(false); const [snapshot, setSnapshot] = useState<DAGSnapshot | null>(null); const [config, setConfig] = useState<ConfigView | null>(null);
+export function DAGRuns({ client, ready = null, onResumeConversation, selectedRunId: sharedRunId, onSelectRun, runListObservation, open, onOpenChange }: DAGRunsProps) {
+  const [expanded, setExpanded] = useDisclosureOpen(client, 'job_runs', 'admin', false, open, onOpenChange); const [snapshot, setSnapshot] = useState<DAGSnapshot | null>(null); const [config, setConfig] = useState<ConfigView | null>(null);
   const [localRunId, setLocalRunId] = useState(''); const selectedRunId = sharedRunId ?? localRunId; const setSelectedRunId = onSelectRun ?? setLocalRunId; const [beforeSequence, setBeforeSequence] = useState<number | undefined>(undefined); const [draft, setDraft] = useState<Draft>(() => emptyDraft());
   const [busy, setBusy] = useState<Busy>(null); const [queryBusy, setQueryBusy] = useState(false); const [configBusy, setConfigBusy] = useState(false);
   const [choiceOptions, setChoiceOptions] = useState<readonly ChoiceOption[]>([]); const [choiceBusy, setChoiceBusy] = useState(false); const [choiceError, setChoiceError] = useState<string | null>(null);
@@ -192,7 +193,7 @@ export function DAGRuns({ client, ready = null, onResumeConversation, selectedRu
   const older = useCallback(() => { if (snapshot?.has_more && snapshot.next_before_sequence !== undefined) { setFocusRunId(null); setSelectedRunId(''); setBeforeSequence(snapshot.next_before_sequence); setSnapshot(null); } }, [snapshot]);
   const newest = useCallback(() => { if (beforeSequence !== undefined) { setFocusRunId(null); setSelectedRunId(''); setBeforeSequence(undefined); setSnapshot(null); } }, [beforeSequence]);
   const error = mutationError ?? queryError; const state = currentRun?.state ? indicatorFor(currentRun.state) : error ? stateFor('failed') : queryBusy ? stateFor('loading') : peekRun ? indicatorFor(peekRun.state) : peek ? stateFor('empty') : stateFor('no-data');
-  return <details className="dagRuns" open={expanded} onToggle={(event) => { const open = event.currentTarget.open; setExpanded(open); if (!open) setFocusRunId(null); }}>
+  return <details className="dagRuns" open={expanded} onToggle={(event) => { const next = event.currentTarget.open; setExpanded(next); if (!next) setFocusRunId(null); }}>
     <summary className="dagRuns__summary"><span>Job runs</span>{!currentRun && peek && <span className="dagRuns__peek">{peekRun ? `${peek.runs.length}${peek.has_more ? '+' : ''} on this page · newest` : 'none yet'}</span>}<StatusIndicator state={state} /></summary>
     <div className="dagRuns__body">
       <p className="dagRuns__intro">Read-only run state comes from the durable job files. Create, cancel, and retry are explicit actions; a cancel request does not mean the attempt is cancelled.</p>

@@ -1,8 +1,12 @@
 //go:build windows || darwin || linux
 
 #include "shim_views_private.h"
+#include "shim_window_return.h"
 #if defined(__linux__)
 #include "shim_linux_private.h"
+#endif
+#if defined(_WIN32)
+#include "shim_content_close_windows.h"
 #endif
 #if defined(__APPLE__)
 #include "shim_presentation_mac.h"
@@ -13,8 +17,13 @@ void shim_mac_views_reset_close(void) { mac_shell_close_authorized = 0; }
 #endif
 
 int shim_views_can_close(void) {
+  /* Windows and Linux ask every page tab before the shell may close; a page
+   * may ask the person (Leave this page?) and Stay cancels the quit. */
 #if defined(__linux__)
   if (!shim_linux_shell_can_close()) return 0;
+#endif
+#if defined(_WIN32)
+  if (!shim_quit_can_close()) return 0;
 #endif
 #if defined(__APPLE__)
   if (!mac_shell_close_authorized && g_shell_handle != 0) {
@@ -136,10 +145,18 @@ int shim_views_window_bounds(int* x, int* y, int* width, int* height) {
   return 1;
 }
 
-/* Reassert shell focus after returning from another app. */
+/* Coming back from another app gives the keyboard back to the page that had
+ * it (Windows and Linux, shim_window_return.c); otherwise shell focus is
+ * reasserted. */
 void CEF_CALLBACK shim_views_window_activation_changed(
     cef_window_delegate_t* self, cef_window_t* window, int active) {
   (void)self; (void)window;
+#if !defined(__APPLE__)
+  if (!active) {
+    shim_window_return_deactivated();
+    return;
+  }
+#endif
   if (!active || g_shell_handle <= 0 ||
       !shim_views_is_handle(g_shell_handle)) return;
 #if defined(__APPLE__)
@@ -151,6 +168,9 @@ void CEF_CALLBACK shim_views_window_activation_changed(
     cef_overlay_controller_t* overlay = slot ? slot->overlay : NULL;
     if (handle != g_shell_handle && overlay && overlay->is_visible(overlay)) return;
   }
+#if !defined(__APPLE__)
+  if (shim_window_return_activated()) return;
+#endif
   shim_focus(g_shell_handle);
   shim_emit_event(g_shell_handle, SHIM_EV_SHELL_FOCUS_REQUESTED, NULL, 0);
 }

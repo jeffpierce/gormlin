@@ -19,6 +19,8 @@ func (b *browserWiring) routeChromeEvent(ev cef.Event) bool {
 		b.observeFindResult(ev)
 	case cef.EventPageActivated:
 		b.observePageActivation(ev)
+	case cef.EventKeyboardReturn:
+		b.observeKeyboardReturn(ev)
 	default:
 		return b.routePageAccessEvent(ev)
 	}

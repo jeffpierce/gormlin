@@ -85,7 +85,7 @@ func latestReportedWindowEvidence(target Target, latest *seam.UsageAttemptView, 
 			continue
 		}
 		selected := view.Attribution.SelectedRouteModel
-		if selected == nil || !seam.SameRouteModelSelection(selected.RouteModelIntent, *target.RouteModel) {
+		if selected == nil || !sameRequestModel(selected.RouteModelIntent, *target.RouteModel) {
 			continue
 		}
 		if evidence := requestWindowFacts(view.LastObservation); evidence.window > 0 {

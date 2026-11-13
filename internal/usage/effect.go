@@ -50,6 +50,7 @@ func (s *Store) MarkEffect(ctx context.Context, id seam.OpaqueID, e seam.UsageEf
 	}
 	v.EffectAt = &e.ObservedAt
 	v.Outcome = "effect_attempted"
+	v.ObservedDestination = e.ObservedDestination
 	if e.ProviderSession != nil {
 		v.ProviderSession = e.ProviderSession
 	}
@@ -65,7 +66,7 @@ func (s *Store) MarkEffect(ctx context.Context, id seam.OpaqueID, e seam.UsageEf
 	}
 	st.view = v
 	s.attempts.put(st)
-	s.log.Info("usage: provider effect reserved", "module", "usage", "receipt", true, "operation_id", v.Attribution.OperationID, "trace_id", v.Attribution.TraceID, "attempt_id", id, "native_baseline_known", st.baseline != nil, "provider_completion_proven", false)
+	s.log.Info("usage: provider effect reserved", "module", "usage", "receipt", true, "operation_id", v.Attribution.OperationID, "trace_id", v.Attribution.TraceID, "attempt_id", id, "native_baseline_known", st.baseline != nil, "provider_completion_proven", false, "observed_destination", v.ObservedDestination)
 	return nil
 }
 
@@ -145,6 +146,7 @@ func (s *Store) finish(ctx context.Context, id seam.OpaqueID, result seam.UsageA
 	}
 	v.FinishedAt = &result.FinishedAt
 	v.Outcome = result.Outcome
+	v.StopReason = result.StopReason
 	if result.Reason != "" {
 		v.Reason = result.Reason
 	}
@@ -185,7 +187,7 @@ func (s *Store) finish(ctx context.Context, id seam.OpaqueID, result seam.UsageA
 		s.budgetFinished(ctx, v)
 	}
 	s.attempts.put(st)
-	s.log.Info("usage: attempt finalized", "module", "usage", "receipt", true, "operation_id", v.Attribution.OperationID, "trace_id", v.Attribution.TraceID, "attempt_id", id, "outcome", v.Outcome, "coverage", v.Coverage, "reason", v.Reason, "provider_final_counts", providerFinal, "evidence_count", v.EvidenceCount)
+	s.log.Info("usage: attempt finalized", "module", "usage", "receipt", true, "operation_id", v.Attribution.OperationID, "trace_id", v.Attribution.TraceID, "attempt_id", id, "outcome", v.Outcome, "stop_reason", v.StopReason, "coverage", v.Coverage, "reason", v.Reason, "provider_final_counts", providerFinal, "evidence_count", v.EvidenceCount)
 	return nil
 }
 

@@ -35,6 +35,7 @@ typedef struct {
   unsigned long long id;
   int browser_id;
   int handle;
+  int close_prompt; /* a tab page's beforeunload for leaving, not a reload or a popup */
   cef_jsdialog_callback_t* callback; /* owned */
 } dialog_t;
 
@@ -92,12 +93,14 @@ static int raise(cef_browser_t* browser, int kind, int reload, const cef_string_
   d->id = g_next_id++;
   d->browser_id = browser->get_identifier(browser);
   d->handle = owner;
+  d->close_prompt = kind == 4 && !reload && !popup;
   d->callback = callback;
   goCefJSDialogRaised(owner, d->id, kind, popup, reload,
       origin != NULL ? (const unsigned short*)origin->str : NULL, clip(origin, JSD_ORIGIN_CAP),
       message != NULL ? (const unsigned short*)message->str : NULL, clip(message, JSD_TEXT_CAP),
       message != NULL ? (int)message->length : 0,
       default_text != NULL ? (const unsigned short*)default_text->str : NULL, clip(default_text, JSD_TEXT_CAP));
+  if (kind == 4 && !reload && !popup) shim_page_close_prompt_raised(owner);
   return 1;
 }
 
@@ -159,11 +162,13 @@ int shim_jsdialog_respond(unsigned long long dialog_id, int accept, const unsign
   dialog_t* d = dialog_by_id(dialog_id);
   if (d == NULL) return 0;
   cef_jsdialog_callback_t* callback = d->callback;
+  int stay = d->close_prompt && accept == 0, handle = d->handle;
   memset(d, 0, sizeof(*d)); /* before cont(): it re-enters on_dialog_closed */
   cef_string_t input;
   shim_set_str(&input, text, text_len);
   callback->cont(callback, accept != 0, &input);
   callback->base.release(&callback->base);
+  if (stay) shim_page_close_declined(handle); /* Stay: the page is kept, a quit waiting on it ends */
   return 1;
 }
 

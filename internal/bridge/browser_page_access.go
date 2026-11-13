@@ -11,6 +11,9 @@ const (
 	BrowserActionPagePermissionBlock     = "page_permission_block"
 	BrowserActionPagePermissionDismiss   = "page_permission_dismiss"
 	BrowserActionPagePermissionForget    = "page_permission_forget"
+	// BrowserActionOpenLocationSettings opens the operating system's location
+	// settings from the note under a location prompt; it carries nothing.
+	BrowserActionOpenLocationSettings = "open_location_settings"
 )
 
 func pagePermissionAction(action seam.BrowserControlAction) bool {

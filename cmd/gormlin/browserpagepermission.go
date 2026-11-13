@@ -58,6 +58,7 @@ func (b *browserWiring) observePagePermission(ev cef.Event) {
 	case "allow":
 		// An Always-allow rule stays mirrored in Chromium: pages check it at use.
 		b.answerPagePermission(req, ev.Handle, cef.PagePermissionAccept, "stored_allow", "stored_rule", origin)
+		b.checkSystemLocation(req.RequestID, origin, req.Names)
 	case "block":
 		b.answerPagePermission(req, ev.Handle, cef.PagePermissionDeny, "stored_block", "stored_rule:"+detail, origin)
 	case "invalid":
@@ -76,6 +77,7 @@ func (b *browserWiring) observePagePermission(ev cef.Event) {
 		b.log.Info("browser page permission awaiting operator", "module", string(seam.ModuleBrowser), "receipt", true,
 			"request_id", req.RequestID, "tab_id", tabID, "origin", origin, "permissions", req.Names, "media", req.Media, "popup", req.Popup)
 		b.postState()
+		b.checkSystemLocation(req.RequestID, origin, req.Names)
 	}
 }
 

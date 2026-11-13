@@ -108,6 +108,14 @@ func (s *Shell) windowAction(action string, wanted WindowState) error {
 	return nil
 }
 
+func (s *Shell) raiseHost() (*cef.Host, error) {
+	host, _, ok := s.cefShell()
+	if !ok {
+		return nil, errors.New("CEF shell window is not attached")
+	}
+	return host, nil
+}
+
 func (s *Shell) Minimize() error { return s.windowAction("minimize", WindowStateMinimized) }
 func (s *Shell) Maximize() error { return s.windowAction("maximize", WindowStateMaximized) }
 func (s *Shell) Restore() error  { return s.windowAction("restore", WindowStateNormal) }

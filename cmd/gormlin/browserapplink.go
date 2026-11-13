@@ -14,7 +14,9 @@ import (
 )
 
 // A page's link to another application (linear://, mailto:, zoommtg://) is a
-// page permission: the site asks to open an application. When the operating
+// page permission: the site asks to open an application. A link the page opens
+// in a new tab or window is asked on the opener's tab, and no tab or window is
+// created for it (EventAppLink with NewWindow). When the operating
 // system has an application registered for the scheme, the tab shows the same
 // prompt as any other permission (open once, always, never, not now) and the
 // decision is stored per site and scheme by the same rules. When none is
@@ -47,23 +49,25 @@ func appLinkPermission(scheme string) (string, bool) {
 func (b *browserWiring) logAppLink(decision string, handle cef.Handle, scheme string, link cef.AppLinkRequest, args ...any) {
 	b.log.Info("browser app link observed", append([]any{"module", string(seam.ModuleBrowser), "receipt", true,
 		"handle", handle, "scheme", scheme, "user_gesture", link.UserGesture, "main_frame", link.MainFrame,
+		"new_window", link.NewWindow, "browser_id", link.BrowserID, "popup_history", link.PopupHistory,
 		"decision", decision}, args...)...)
 }
 
 func (b *browserWiring) observeAppLink(ev cef.Event) {
+	handle := b.appLinkAnchor(ev) // a blank popup's link is its opener's (browserapplink_popup.go)
 	scheme, ok := applink.Scheme(ev.AppLink.URL)
 	if !ok {
-		b.logAppLink("not_offered", ev.Handle, "", ev.AppLink, "cause", "scheme_not_a_link_scheme")
+		b.logAppLink("not_offered", handle, "", ev.AppLink, "cause", "scheme_not_a_link_scheme")
 		return
 	}
 	select {
 	case appLinkLookups <- struct{}{}:
 		go func() {
 			defer func() { <-appLinkLookups }()
-			b.offerAppLink(ev.Handle, ev.AppLink, scheme)
+			b.offerAppLink(handle, ev.AppLink, scheme)
 		}()
 	default:
-		b.logAppLink("not_offered", ev.Handle, scheme, ev.AppLink, "cause", "lookups_in_flight", "limit", cap(appLinkLookups))
+		b.logAppLink("not_offered", handle, scheme, ev.AppLink, "cause", "lookups_in_flight", "limit", cap(appLinkLookups))
 	}
 }
 

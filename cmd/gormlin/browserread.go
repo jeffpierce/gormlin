@@ -86,7 +86,8 @@ func snapshotElements(page dom.PageRead) []browsertools.SnapshotElement {
 		out[i] = browsertools.SnapshotElement{
 			Tag: el.Tag, Role: el.Role, Text: el.Text, Href: el.Href, Selector: el.Selector,
 			X: float64(el.X), Y: float64(el.Y), Width: float64(el.Width), Height: float64(el.Height),
-			Visible: el.Visible,
+			Visible: el.Visible, Value: el.Value, ValueTruncated: el.ValueTruncated,
+			ValueWithheld: el.ValueWithheld, Checked: el.Checked,
 		}
 	}
 	return out

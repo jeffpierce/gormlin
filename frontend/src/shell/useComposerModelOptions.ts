@@ -12,7 +12,7 @@ import { inventoryScope, inventoryMatches, newerInventory, routeCause, causeText
 import type { AgentModelPreference } from './agentModelPreference';
 import { useComposerAgentPreference } from './useComposerAgentPreference';
 import { activateComposerModelOption, composerModelOption, composerModelOptionKey as optionKey, MODEL_PROVIDER_DISABLED_NOTICE, MODEL_PROVIDER_REMOVED_NOTICE, MODEL_ROUTE_REMOVED_NOTICE } from './composerModelOption';
-import { isChatCapableModel } from './composerModelReason';
+import { composerModelNote, isChatCapableModel } from './composerModelReason';
 import { composerPickerEvents, pickerDebugSelected, pickerRefusalEvent } from './composerModelDiagnostics';
 import type { SelectRouteModel } from './composerModelOptionTypes';
 export type { ComposerManualRoute, ComposerModelOption, SelectRouteModel } from './composerModelOptionTypes';
@@ -146,7 +146,7 @@ export function useComposerModelOptions(client: HostClient, topology: ProviderTo
                 : !account.enabled || !route.enabled ? MODEL_PROVIDER_DISABLED_NOTICE : undefined;
             const notChat = routeReason ? undefined
                 : selectedInventory?.reply?.models.find((model) => model.id === selectedChoice.vendor_model_id && !isChatCapableModel(model));
-            const reason = unavailableReason ?? routeReason ?? (notChat ? `The route lists this model as unable to chat (${notChat.unavailable_reason}).`
+            const reason = unavailableReason ?? routeReason ?? (notChat ? `The route lists this model as unable to chat (${composerModelNote(notChat.unavailable_reason)}).`
                 : selectedInventory ? 'The selected model is absent from the current route inventory or its route changed.'
                 : 'Reading the selected route’s current models.');
             result.push({

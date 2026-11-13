@@ -11,6 +11,7 @@
 #include "shim_internal.h"
 #include "shim_display_loader.h"
 #include "shim_content_close_windows.h"
+#include "shim_child_process_windows.h"
 #include <stdio.h>
 
 fp_execute_process_t p_cef_execute_process = NULL;
@@ -160,6 +161,7 @@ int shim_bootstrap(const unsigned short* cef_release_dir, int dir_len) {
    * heap address during launch. The spike never hit this because its
    * refcounts were no-ops. */
   g_app->base.add_ref(&g_app->base);
+  shim_child_crash_recorder_install(); /* children only; see its file */
   /* >=0: this process was a CEF subprocess and has finished its work.
    * -1: this is the browser process; continue to shim_start. */
   return p_cef_execute_process(&args, g_app, NULL);
@@ -197,6 +199,7 @@ int shim_start(const unsigned short* content_dir, int content_len,
   /* Reference transfer again (see shim_bootstrap): cef_initialize consumes
    * one g_app reference for the browser-process lifetime. */
   g_app->base.add_ref(&g_app->base);
+  shim_child_launch_install(shim_browser_process_handler());
   if (!p_cef_initialize(&args, &st, g_app, NULL)) return -2;
   if (!shim_contexts_start(content_dir, content_len, shell_dir, shell_len)) {
     p_cef_shutdown();

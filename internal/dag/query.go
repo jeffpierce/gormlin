@@ -148,7 +148,7 @@ func summarize(r *runDoc) seam.DAGRunSummary {
 // snapshotRun projects one run Body onto the wire snapshot.
 func (s *Store) snapshotRun(ctx context.Context, r *runDoc) (seam.DAGRunSnapshot, error) {
 	out := seam.DAGRunSnapshot{DAGRunSummary: summarize(r), DefinitionDigest: r.DefinitionDigest, Workspace: r.Workspace,
-		ParentBinding: r.ParentBinding.Binding, ParentRouteModel: r.ParentBinding.RouteModel}
+		ParentBinding: r.ParentBinding.Binding, ParentRouteModel: r.ParentBinding.RouteModel, LogExport: latestLogExport(r)}
 	out.Tasks = []seam.DAGTaskSnapshot{}
 	for _, t := range r.Tasks {
 		snap := seam.DAGTaskSnapshot{TaskID: t.ID, Spec: t.Spec, State: seam.DAGTaskState(t.State), Reason: t.Reason, CurrentAttemptID: t.Current, Attempts: []seam.DAGAttemptSnapshot{}}

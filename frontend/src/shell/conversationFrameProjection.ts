@@ -184,11 +184,13 @@ function operationRows(frames: readonly ConversationFrame[], activeHostOperation
           : `The next request was not sent.${errorDetail}`;
     rows.push(...stableRows([outcomeRow('held', detail, false, error ?? undefined)], `frame-${id}-hold`, chronology));
   } else {
-    if (state === 'cancelled' && result !== null) {
+    // A stopped or interrupted turn ends in an outcome, not a failure row; an
+    // interruption keeps its typed error as the cause shown beside the outcome.
+    if ((state === 'cancelled' || state === 'interrupted') && result !== null) {
       const detail = error === null
         ? `Terminal outcome: ${state}.`
         : `${error.code}${error.message === '' ? '' : `: ${error.message}`}`;
-      rows.push(...stableRows([outcomeRow(state, detail)], `frame-${id}-outcome`, chronology));
+      rows.push(...stableRows([outcomeRow(state, detail, false, state === 'interrupted' ? error ?? undefined : undefined)], `frame-${id}-outcome`, chronology));
     } else if (error !== null) rows.push(...stableRows([typedErrorRow(error.code, error.message, error.causeType, error.cause, error.references)], `frame-${id}-error`, chronology));
     else if (result !== null) rows.push(...stableRows([outcomeRow(state, `Terminal outcome: ${state}.`)], `frame-${id}-outcome`, chronology));
   }

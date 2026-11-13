@@ -80,9 +80,13 @@ void shim_table_free(int handle) {
   else shim_mac_content_forget(handle);
 #endif
 #if defined(_WIN32)
-  /* A page browser's teardown may still post WM_CLOSE to the shell. */
-  if (shim_kind_is_page(slot->context_kind) && slot->view == NULL && slot->browser != NULL)
+  /* A page browser's teardown may still post WM_CLOSE to the shell. An asked
+   * page's window leaves the shell first, and the last page tab to go lets a
+   * quit that waited on the pages close the shell. */
+  if (shim_kind_is_page(slot->context_kind) && slot->view == NULL && slot->browser != NULL) {
+    shim_page_close_retiring(handle);
     shim_content_close_teardown(handle);
+  }
 #endif
   shim_views_before_close(handle);
   shim_owner_forget(handle);

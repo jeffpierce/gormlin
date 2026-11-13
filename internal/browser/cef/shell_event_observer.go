@@ -87,7 +87,8 @@ func (h *Host) offerShellEvent(ev Event) {
 	switch {
 	case contextMenu:
 	case ev.Kind == EventAddress, ev.Kind == EventLoadStart, ev.Kind == EventLoadEnd,
-		ev.Kind == EventLoadError, ev.Kind == EventRenderGone, ev.Kind == EventBeforeClose:
+		ev.Kind == EventLoadError, ev.Kind == EventRenderGone, ev.Kind == EventBeforeClose,
+		ev.Kind == EventShellFocusRequested, ev.Kind == EventKeyboardReturn:
 	default:
 		return
 	}

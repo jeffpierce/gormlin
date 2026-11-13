@@ -63,7 +63,10 @@ type cliFlags struct {
 }
 
 func main() {
-	if earlyVersion(os.Args[1:], os.Stdout) {
+	// On Windows these find the launching terminal on first use (console_windows.go);
+	// creating them touches nothing, so CEF children still meet the gate first.
+	stdout, stderr := launchConsoleWriters()
+	if earlyVersion(os.Args[1:], stdout) {
 		os.Exit(exitOK)
 	}
 	// Subprocess gate: MUST be the first statement of main. CEF
@@ -72,7 +75,7 @@ func main() {
 	// config, homes, or shell touch anything. gateErr is non-fatal
 	// (missing engine degrades; boot logs the receipt after diag-sinks).
 	gate, gateErr := RunCEFGateOrExit()
-	os.Exit(runOnPlatform(os.Args[1:], os.Stdout, os.Stderr, gate, gateErr))
+	os.Exit(runOnPlatform(os.Args[1:], stdout, stderr, gate, gateErr))
 }
 
 // run parses the operational-mode flags and dispatches. The CLI contract is
@@ -123,6 +126,11 @@ func run(args []string, stdout, stderr io.Writer, gate Gate, gateErr error) int 
 			flags.debugSet = true
 		}
 	})
+	// A link, an HTML file or a notification click the OS hands over never
+	// takes the console of the program that asked the OS to open it.
+	_, notificationLaunch := activationArgument(fs.Args())
+	_, linkLaunch, linkTooLong := openTargetArgument(fs.Args())
+	settleLaunchConsole(notificationLaunch || linkLaunch || linkTooLong)
 
 	if flags.showVersion {
 		fmt.Fprintf(stdout, "gormlin version %s\n", version)

@@ -32,7 +32,9 @@ func estimateAcrossModels(ctx context.Context, reader seam.UsageContextReader, i
 		return unmeasured
 	}
 	recent, ok := reader.(seam.UsageRecentContextReader)
-	if !ok || target.RouteModel == nil || !target.RouteModel.Complete() || target.RouteModel.ExplicitUnverified {
+	// An unverified or incomplete target is estimated like any other: its window
+	// comes from the shared order under selectedModelWindow's named reason.
+	if !ok || target.RouteModel == nil {
 		return unmeasured
 	}
 	views, err := recent.RecentConversationAttempts(ctx, target.ConversationID, estimateLookback)
@@ -51,7 +53,7 @@ func estimateAcrossModels(ctx context.Context, reader seam.UsageContextReader, i
 		choice := *target.RouteModel
 		var inventoryLimit int64
 		var observationID seam.OpaqueID
-		evidence, missing := lastSuccessfulModelWindow(ctx, inventory, choice)
+		evidence, missing := selectedModelWindow(ctx, inventory, choice)
 		if missing == "" {
 			inventoryLimit, observationID = evidence.InputTokenLimit, evidence.ObservationID
 		}

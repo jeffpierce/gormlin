@@ -32,6 +32,11 @@ func (b *browserWiring) focusNativeTab(ctx context.Context, host *cef.Host, hand
 		return nil
 	}
 	args[5] = true
+	// A shell click reported before this moment must not take the keyboard
+	// back from the page this gives it to (browser_keyboard_return.go).
+	b.mu.Lock()
+	b.pageKeyboardAt = time.Now()
+	b.mu.Unlock()
 	guarded := cef.WithInputGuard(ctx, b.ownership.HumanGuard(owner.Revision))
 	focusCtx, cancel := context.WithTimeout(guarded, 10*time.Second)
 	defer cancel()

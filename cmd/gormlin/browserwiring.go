@@ -21,6 +21,7 @@ import (
 	"log/slog"
 
 	"sync"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/bridge"
 	"github.com/jeffpierce/gormlin/internal/browser/answersave"
@@ -101,6 +102,7 @@ type browserWiring struct {
 	sourceProgress     *seam.BrowserSourceProgress
 	configRevision     func() seam.ConfigRevision
 	homepage           func() (string, seam.ConfigRevision)
+	searchPrefix       func() string // the configured search engine URL prefix (browser_context_tab.go)
 	toolbarOrigin      tools.Origin
 	favicons           faviconCache                                     // fetched tab icons for the session (browserfaviconfetch.go)
 	egress             *egress.Guard                                    // agent destination policy (browseregress.go)
@@ -109,6 +111,7 @@ type browserWiring struct {
 	tabOrder           []cef.Handle
 	activeHandle       cef.Handle
 	activeTabID        string
+	tabCloses          map[cef.Handle]*tabCloseRequest // tabs whose page was asked to close (browsertab_close.go)
 	closedTabs         []browserTabState
 	historyStatus      seam.BrowserHistoryStatus
 	history            []seam.BrowserHistoryEntry
@@ -124,6 +127,7 @@ type browserWiring struct {
 	stageShownOnce     bool
 	stageOcclusions    []cef.OcclusionRect
 	nativeVisible      map[cef.Handle]bool // last native readback per handle (browservisibility.go)
+	pageKeyboardAt     time.Time           // last host request to give a page the keyboard (browser_keyboard_return.go)
 }
 
 func newBrowserWiring(gate Gate, sh *shell.Shell, log *slog.Logger) *browserWiring {

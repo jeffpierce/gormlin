@@ -15,11 +15,13 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"sync"
 
 	"github.com/jeffpierce/gormlin/internal/alerts"
 	"github.com/jeffpierce/gormlin/internal/defaultbrowser"
+	"github.com/jeffpierce/gormlin/internal/shell"
 	"github.com/jeffpierce/gormlin/internal/singleinstance"
 )
 
@@ -144,6 +146,14 @@ func (r *activationRelay) resolve(authority *alerts.Authority, uri string) {
 		return
 	}
 	if _, err := authority.Activate(r.ctx, uri); err != nil {
+		// Activate returns the window's raise failure after a resolved click; that
+		// click did open its target (shell.window.raise names why the window did not).
+		var raise *shell.WindowStateError
+		if errors.As(err, &raise) {
+			r.log.Warn("activation window not raised", "effect", "the_window_may_not_have_come_forward", "module", "alerts",
+				"uri_bytes", len(uri), "error_type", "window_raise", "error", err.Error())
+			return
+		}
 		r.log.Warn("activation not resolved", "effect", "notification_click_does_nothing", "module", "alerts",
 			"uri_bytes", len(uri), "error_type", "activation", "error", err.Error())
 	}

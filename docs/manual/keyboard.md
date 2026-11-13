@@ -8,6 +8,16 @@ Use **Ctrl** on Windows and Linux and **Cmd** on macOS. Where this page says "Ct
 
 The Quick Actions list prints its hints with "Ctrl" (for example "Ctrl+7") on every system. On a Mac, read that as Cmd.
 
+## Typing through an input method
+
+When you type Japanese, Chinese, Korean or another language through an input method, the text it is still composing (usually shown underlined) is its own, and so are the keys it uses on that text. In every text box of the app, on every system:
+
+- The Enter that accepts the candidate does only that. It does not send the chat message, run a slash command or a Quick Action, answer a page's dialog, step through Find, open an address-bar suggestion, run a Memory Bank search or release a hold.
+- The Escape that cancels the composition does only that. It does not close the dialog, menu, panel or picker the box is in, cancel a rename, take back a held message or stop an agent.
+- Tab and the arrow keys used to choose a candidate do not move a list's highlight or the focus.
+
+Once the text is accepted, the keys do what the rest of this page says.
+
 ## Moving around the app
 
 These work anywhere in the main window, except while a dialog is open (a dialog keeps its own keys, see [Dialogs and menus](#dialogs-and-menus)) and while first-run setup is showing. While keyboard focus is in the Browser (its toolbar, a panel or the page), or on no control at all while the Browser is showing, Ctrl/Cmd+1 to 9 pick a browser tab instead (see [The Browser](#the-browser)), so Ctrl/Cmd+1, 2, 6, 7 and 8 do not do what this table says there. Press F6 from the Browser toolbar, or click the chat, to leave the Browser first.
@@ -131,18 +141,24 @@ When focus is in the page, tab and navigation keys only work while you, not an a
 | Alt+Left / Alt+Right | Back / forward. |
 | Esc | Stop loading, while a page is loading. On a page that has finished loading, Esc goes to the page. In the address bar, Esc closes the suggestion list, and a second Esc restores the page's address and leaves the field. |
 | Ctrl/Cmd+F | Open find in page. Enter finds the next match, Shift+Enter the previous, Esc closes the find bar. |
-| Ctrl/Cmd+D | Bookmark (or un-bookmark) the current page. Does nothing on a blank tab. |
+| Ctrl/Cmd+D | Bookmark the current page. On a page that is already bookmarked the bookmark stays; remove it with the filled star or from Bookmarks. Does nothing on a blank tab. |
 | Ctrl/Cmd+Shift+O | Open Bookmarks. |
 | Ctrl/Cmd+H | Show History. |
 | Ctrl/Cmd+J | Open Downloads. |
+| Ctrl+U (Cmd+Option+U on a Mac) | View page source: open the page's source in a new tab. With focus in the page, a page that uses the key itself (an editor's underline, say) keeps it. A secure tab's source opens in a secure tab. |
 | Ctrl/Cmd+`+`, `-`, `0` | Zoom the page in, out, reset. |
 
 In the address bar, Tab cycles the bar's intent (the small button at its left names the current one) and Shift+Tab cycles backward. Up and Down move through suggestions and Enter picks the highlighted one.
 
+### Where typing goes
+
+- Clicking into the app's own controls (the chat box, the address bar, a panel) takes the keyboard from the web page on every system: what you type goes to what you clicked. On Linux this holds while the pointer rests over the page too.
+- Coming back to the window (Alt+Tab, or closing a popup window or a file chooser) puts the keyboard back where it was: in the web page if you were typing there, otherwise in the app. If that tab was closed or hidden in the meantime, or an agent is driving the Browser, the keyboard goes to the app. If you come back by clicking, it goes where you clicked. On a Mac, Cmd+Tab back does the same.
+
 ### Per-system differences in the Browser
 
 - Windows and Linux: Alt+Left, Alt+Right, F5 and Esc-to-stop work while the page has focus.
-- macOS: Alt+Left, Alt+Right, F5 and Esc-to-stop are not handled while the page has focus; they work with focus in the Browser toolbar. Cmd takes the place of Ctrl for every other chord. Cmd+Tab is taken by macOS to switch applications, so use Cmd+PageDown or PageUp to change tabs.
+- macOS: Alt+Left, Alt+Right, F5 and Esc-to-stop are not handled while the page has focus; they work with focus in the Browser toolbar. Cmd takes the place of Ctrl for every other chord, and View page source is Cmd+Option+U. Cmd+Tab is taken by macOS to switch applications, so use Cmd+PageDown or PageUp to change tabs.
 - Every system: with the page focused, F6 and Shift+F6 hand focus back to the Gormlin window and move to the next or previous zone.
 - macOS: with the page focused, Esc moves focus to the Browser's address bar. On Windows and Linux, Esc on a loaded page belongs to the page.
 

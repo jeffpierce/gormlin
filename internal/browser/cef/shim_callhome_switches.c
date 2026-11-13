@@ -121,22 +121,34 @@ static void apply_net_log(struct _cef_command_line_t* command_line) {
   command_line->append_switch_with_value(command_line, &sw, &value);
 }
 
+/* Appends list to a comma-separated switch (enable-features, disable-features)
+ * after the value Chromium or CEF already put there, which is kept. */
+void shim_append_switch_list(struct _cef_command_line_t* command_line,
+                             const char* name, const char* list) {
+  unsigned short wn[64], wv[1024];
+  cef_string_t sw, value;
+  int m;
+  if (command_line == NULL || command_line->append_switch_with_value == NULL) return;
+  shim_set_str(&sw, wn, widen(name, wn, 64));
+  m = widen_existing(command_line, &sw, wv, 512);
+  m += widen(list, wv + m, 1024 - m);
+  shim_set_str(&value, wv, m);
+  command_line->append_switch_with_value(command_line, &sw, &value);
+}
+
 void shim_apply_callhome_switches(struct _cef_command_line_t* command_line) {
   int i;
   if (command_line == NULL) return;
   apply_net_log(command_line);
   for (i = 0; i < k_callhome_switch_count; i++) {
-    unsigned short wn[64], wv[1024];
-    cef_string_t sw, value;
-    int n = widen(k_callhome_switches[i].name, wn, 64);
-    shim_set_str(&sw, wn, n);
-    if (k_callhome_switches[i].value == NULL) {
-      command_line->append_switch(command_line, &sw);
-    } else {
-      int m = widen_existing(command_line, &sw, wv, 512);
-      m += widen(k_callhome_switches[i].value, wv + m, 1024 - m);
-      shim_set_str(&value, wv, m);
-      command_line->append_switch_with_value(command_line, &sw, &value);
+    unsigned short wn[64];
+    cef_string_t sw;
+    if (k_callhome_switches[i].value != NULL) {
+      shim_append_switch_list(command_line, k_callhome_switches[i].name,
+                              k_callhome_switches[i].value);
+      continue;
     }
+    shim_set_str(&sw, wn, widen(k_callhome_switches[i].name, wn, 64));
+    command_line->append_switch(command_line, &sw);
   }
 }

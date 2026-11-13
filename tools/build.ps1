@@ -21,12 +21,19 @@ function Invoke-NativeStep {
     )
 
     Write-Host "==> $Step"
+    # Tool output and errors pass through PowerShell as text, so the build log
+    # and a redirected run hold every line; a captured step's value is its
+    # stdout alone. Failure is the exit code below; Continue keeps Windows
+    # PowerShell from stopping on the first line a tool writes to stderr.
+    $ErrorActionPreference = 'Continue'
     try {
         if ($CaptureOutput) {
-            $output = & $FilePath @Arguments
+            $output = & $FilePath @Arguments 2>&1 | ForEach-Object {
+                if ($_ -is [System.Management.Automation.ErrorRecord]) { Write-Host "$_" } else { $_ }
+            }
         }
         else {
-            & $FilePath @Arguments
+            & $FilePath @Arguments 2>&1 | ForEach-Object { "$_" }
         }
     }
     catch {
@@ -62,9 +69,41 @@ function Invoke-InDirectory {
     }
 }
 
+$exitCode = 0
+$buildLog = $null
+$consoleEncoding = $null
 try {
     $repoRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
+    $exePath = if ([System.IO.Path]::IsPathRooted($OutputPath)) {
+        [System.IO.Path]::GetFullPath($OutputPath)
+    } else {
+        [System.IO.Path]::GetFullPath((Join-Path $repoRoot $OutputPath))
+    }
+    $outputDirectory = Split-Path -Parent $exePath
+    if ([string]::IsNullOrWhiteSpace($outputDirectory)) {
+        throw "STEP output: executable output has no parent directory: $exePath"
+    }
+    if (-not (Test-Path -LiteralPath $outputDirectory -PathType Container)) {
+        New-Item -ItemType Directory -Path $outputDirectory -Force | Out-Null
+    }
+    # Every build keeps its complete log beside the executable it makes: the
+    # step lines, each tool's output and errors, and the result. The next
+    # build to the same place replaces it.
+    $transcriptPath = Join-Path $outputDirectory 'build.log'
+    Start-Transcript -LiteralPath $transcriptPath -Force | Out-Null
+    $buildLog = $transcriptPath
     Write-Host "REPO ROOT: $repoRoot"
+    Write-Host "BUILD LOG: $buildLog"
+    # Tools write UTF-8 into the pipe that carries their output here, so the
+    # build reads and writes UTF-8 until it ends.
+    try {
+        $previousEncoding = [Console]::OutputEncoding
+        [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+        $consoleEncoding = $previousEncoding
+    }
+    catch {
+        Write-Host "note: tool output is read in the console's own code page: $($_.Exception.Message)"
+    }
 
     Push-Location -LiteralPath $repoRoot
     try {
@@ -72,11 +111,6 @@ try {
         $frontendDist = Join-Path $frontendDir 'dist'
         $packageLock = Join-Path $frontendDir 'package-lock.json'
         $assetDist = Join-Path $repoRoot 'internal/assets/dist'
-        $exePath = if ([System.IO.Path]::IsPathRooted($OutputPath)) {
-            [System.IO.Path]::GetFullPath($OutputPath)
-        } else {
-            [System.IO.Path]::GetFullPath((Join-Path $repoRoot $OutputPath))
-        }
 
         if (-not (Test-Path -LiteralPath $frontendDir -PathType Container)) {
             throw "STEP frontend: directory is missing: $frontendDir"
@@ -134,19 +168,16 @@ try {
             "yyyy-MM-dd'T'HH:mm:ss'Z'",
             [Globalization.CultureInfo]::InvariantCulture
         )
-        $ldflags = "-s -w -X github.com/jeffpierce/gormlin/internal/assets.BuildVersion=$gitDescribe -X github.com/jeffpierce/gormlin/internal/assets.BuildTime=$buildTime -X github.com/jeffpierce/gormlin/internal/assets.BuildCommit=$gitCommit -X github.com/jeffpierce/gormlin/internal/assets.CEFBuild=$cefBuild"
+        # -H windowsgui makes gormlin.exe a windowed program: Explorer, Start,
+        # the taskbar, a notification or a link opens the window alone, with no
+        # console. Started from a terminal it still prints there
+        # (cmd/gormlin/console_windows.go).
+        $ldflags = "-s -w -H windowsgui -X github.com/jeffpierce/gormlin/internal/assets.BuildVersion=$gitDescribe -X github.com/jeffpierce/gormlin/internal/assets.BuildTime=$buildTime -X github.com/jeffpierce/gormlin/internal/assets.BuildCommit=$gitCommit -X github.com/jeffpierce/gormlin/internal/assets.CEFBuild=$cefBuild"
 
         # CGO_ENABLED must be 1: the browser host embeds CEF (cef_binary, C
         # API) via cgo bindings, so a pure-Go toolchain cannot link it. See
         # tools/build-cgo.ps1 for CC/CEF resolution.
         . (Join-Path $PSScriptRoot 'build-cgo.ps1')
-        $outputDirectory = Split-Path -Parent $exePath
-        if ([string]::IsNullOrWhiteSpace($outputDirectory)) {
-            throw "STEP cgo runtime staging: executable output has no parent directory: $exePath"
-        }
-        if (-not (Test-Path -LiteralPath $outputDirectory -PathType Container)) {
-            New-Item -ItemType Directory -Path $outputDirectory -Force | Out-Null
-        }
         $cgo = Resolve-CgoBuildInputs -RepoRoot $repoRoot -ToolsDir $PSScriptRoot -OutputPath $exePath
 
         $oldCgoEnabled = $env:CGO_ENABLED
@@ -156,7 +187,6 @@ try {
             $env:CGO_ENABLED = '1'
             $env:CC = $cgo.CcPath
             $env:CGO_CFLAGS = (($cgo.CefCflags + ' ' + $oldCgoCflags).Trim())
-            # Keep the console subsystem: stdout/stderr receipts stay visible for witnesses.
             Invoke-NativeStep -Step 'go build' -FilePath 'go' -Arguments @(
                 'build',
                 '-trimpath',
@@ -182,6 +212,19 @@ try {
     }
 }
 catch {
+    # Continue writes the failure now, so the build log records it before the
+    # log is closed; the exit code below still reports the failure.
+    $ErrorActionPreference = 'Continue'
     Write-Error "BUILD FAILED: $($_.Exception.Message)"
-    exit 1
+    $exitCode = 1
 }
+finally {
+    if ($consoleEncoding) {
+        [Console]::OutputEncoding = $consoleEncoding
+    }
+    if ($buildLog) {
+        Stop-Transcript | Out-Null
+        Write-Host "Build log: $buildLog"
+    }
+}
+exit $exitCode

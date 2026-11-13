@@ -151,6 +151,8 @@ export interface ContinuationDecision {
   readonly recovery_event_id?: string;
 }
 
+export type ObservedDestination = 'local' | 'remote';
+
 export interface PolicyAdmissionAuthorization {
   readonly source_park_id?: string;
   readonly ruling_command_id?: string;
@@ -177,6 +179,8 @@ export interface PolicyRuleOverride {
   readonly time_rule?: TimeLimitRule;
   readonly money_rule?: MoneyLimitRule;
 }
+
+export type StopReason = 'end_turn' | 'tool_use' | 'max_tokens' | 'cancelled' | 'error';
 
 export interface SubscriptionAPICurrencyValue {
   readonly currency: string;
@@ -273,6 +277,8 @@ export interface UsageAttemptView {
   readonly outcome: string;
   readonly coverage: string;
   readonly reason: string;
+  readonly stop_reason?: StopReason;
+  readonly observed_destination?: ObservedDestination;
   readonly counters: UsageCounters;
   readonly evidence_count: number;
   readonly first_evidence_id: string;

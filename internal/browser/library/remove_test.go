@@ -51,7 +51,7 @@ func TestOperatorRemovesBookmarkAndHistory(t *testing.T) {
 	if hist, _, _ = cold.LoadHistory(ctx); len(hist) != 0 {
 		t.Fatal(hist)
 	}
-	if _, _, err = s.ToggleBookmark(ctx, "https://a.example/x", "A"); err != nil {
+	if _, _, err = s.AddBookmark(ctx, "https://a.example/x", "A"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = s.RemoveBookmark(ctx, "https://a.example/nope"); err == nil {

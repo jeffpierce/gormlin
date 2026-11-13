@@ -17,6 +17,7 @@ var uiEventName = regexp.MustCompile(`^[a-z0-9._-]{1,64}$`)
 var uiSensitiveField = regexp.MustCompile(`(?i)(token|secret|password|credential|authorization|api[_-]?key|cookie)`)
 
 func (r *Router) routeUIEvent(env Envelope, deps Deps, log *slog.Logger) {
+	received := time.Now()
 	var event seam.UIEvent
 	if err := json.Unmarshal(env.Payload, &event); err != nil {
 		r.replyError(env, seam.CodeProtocolUnqualified, "invalid UI event payload", log)
@@ -33,6 +34,10 @@ func (r *Router) routeUIEvent(env Envelope, deps Deps, log *slog.Logger) {
 		log.Warn("UI event refused", "module", string(seam.ModuleUIEvents), "event", scrubUIValue(event.Event),
 			"cause", "trusted_surface_identity_unavailable", "endpoint_present", deps.Endpoint != nil)
 		r.replyError(env, seam.CodeRouteUnavailable, "trusted surface identity is unavailable", log)
+		return
+	}
+	if event.Event == shellPointerDownEvent {
+		r.routeShellPointerDown(env, event, deps, received, log)
 		return
 	}
 	var focusObservation *ShellFocusDOMObservation

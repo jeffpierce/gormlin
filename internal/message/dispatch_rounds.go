@@ -52,6 +52,7 @@ func (a *Authority) dispatchProviderRounds(dispatchCtx context.Context, job *dis
 				}
 				newBlocks = append(newBlocks, parts[boundarySeen:]...)
 				boundarySeen = len(parts)
+				a.noteSummaryRoundWork(op, newBlocks)
 				if a.contextBoundaryRequested(op) {
 					if ordinaryWorking {
 						if err := a.ordinaryRecordRound(boundaryCtx, job, working, ordinaryRoundBlocks(round, newBlocks)); err != nil {

@@ -59,6 +59,20 @@ func (h *Host) nativeClosePending() bool {
 	return pending
 }
 
-// WindowClosePending reports the reversible native content-drain phase before
-// the shell accepts Close. The logical session must survive these child closes.
-func (h *Host) WindowClosePending() bool { return h.nativeClosePending() }
+// setQuitAsking records that the shell's close waits on pages that may ask
+// the person (true from the deferred close until it is accepted or cancelled).
+func (h *Host) setQuitAsking(asking bool) {
+	h.dispatchMu.Lock()
+	h.nativeQuitAsking = asking
+	h.dispatchMu.Unlock()
+}
+
+// WindowClosePending reports the reversible phase before the shell accepts
+// Close: content drains and pages may ask the person. The logical session must
+// survive these child closes.
+func (h *Host) WindowClosePending() bool {
+	h.dispatchMu.Lock()
+	pending := h.nativeCloseGate || h.nativeQuitAsking
+	h.dispatchMu.Unlock()
+	return pending
+}

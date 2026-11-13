@@ -11,7 +11,7 @@
  * the same keyboard event on_pre_key_event emits, so the one Go shortcut table
  * (cmd/gormlin/browserkeyboard.go) decides what it means, and returns handled.
  * CEF command ids are pinned by the CEF API hash check at startup. */
-enum { MOD_SHIFT = 1 << 1, MOD_COMMAND = 1 << 7 };
+enum { MOD_SHIFT = 1 << 1, MOD_OPTION = 1 << 3, MOD_COMMAND = 1 << 7 };
 
 static cef_command_handler_t* g_command = NULL;
 
@@ -31,6 +31,8 @@ static int chrome_command_key(int command, int* mods) {
     case IDC_ZOOM_NORMAL: return 0x30;
     case IDC_SELECT_NEXT_TAB: return 0x22;
     case IDC_SELECT_PREVIOUS_TAB: return 0x21;
+    /* View page source opens in a Gormlin tab, not Chrome's hidden window. */
+    case IDC_VIEW_SOURCE: *mods |= MOD_OPTION; return 0x55;
     default: return 0;
   }
 }

@@ -9,8 +9,10 @@
  * Browser::ContentsZoomChange) and would zoom without Gormlin, leaving the
  * address-bar badge stale. Each becomes the Ctrl+= / Ctrl+- / Ctrl+0 event
  * on_pre_key_event emits, tagged source=chrome_command, so the Go shortcut
- * table applies it and the badge shows it. Every other command keeps Chrome's
- * default. macOS routes these in shim_mac_command_darwin.m. */
+ * table applies it and the badge shows it. Chrome's View page source
+ * (IDC_VIEW_SOURCE) becomes Ctrl+U the same way, so the source opens in a
+ * Gormlin tab and never in the page's hidden Chrome window. Every other command
+ * keeps Chrome's default. macOS routes these in shim_mac_command_darwin.m. */
 
 static cef_command_handler_t* g_zoom_command = NULL;
 
@@ -19,6 +21,7 @@ static int zoom_command_key(int command_id) {
     case IDC_ZOOM_PLUS: return 0xbb;
     case IDC_ZOOM_MINUS: return 0xbd;
     case IDC_ZOOM_NORMAL: return 0x30;
+    case IDC_VIEW_SOURCE: return 0x55;
     default: return 0;
   }
 }

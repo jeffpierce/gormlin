@@ -271,7 +271,7 @@ func (a *Authority) dispatchWithUsage(ctx context.Context, job *dispatchJob, ada
 	}
 	capture, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	if finishErr := a.usageStore.FinishAttempt(capture, id, seam.UsageAttemptResult{TerminalEvent: result.TerminalEventType, Outcome: string(state), Reason: reason, FinishedAt: time.Now().UTC(), NoEffectQualified: !observer.effectAttempted,
+	if finishErr := a.usageStore.FinishAttempt(capture, id, seam.UsageAttemptResult{TerminalEvent: result.TerminalEventType, StopReason: result.StopReason, Outcome: string(state), Reason: reason, FinishedAt: time.Now().UTC(), NoEffectQualified: !observer.effectAttempted,
 		HostEstimate: hostUsageEstimate(job, req, result, err, streamedOut, preparingContext, observer.effectAttempted)}); finishErr != nil {
 		a.log.Error("message: usage finalization failed", "module", "usage", "operation_id", job.op.operationID, "attempt_id", id, "cause", finishErr)
 		err = errors.Join(err, fmt.Errorf("usage finalization: %w", finishErr))

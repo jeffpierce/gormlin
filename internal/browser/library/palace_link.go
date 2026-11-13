@@ -2,6 +2,7 @@ package library
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"sync"
@@ -103,6 +104,17 @@ func recentPage(ctx context.Context, p Palace, db string) ([]seam.PalaceMemory, 
 			"page_size", pageSize, "total", count.Total)
 	}
 	return rows, truncated, nil
+}
+
+// addressNeedle is the Palace search text that finds a stored record whose
+// address is url. Records are JSON from encoding/json, which writes &, < and >
+// as &, < and >, so the raw address is not in the stored text
+// when it has any of them; the quoted JSON form is, exactly. A needle longer
+// than the Palace search bound is cut to a prefix, which still occurs in the
+// record; callers compare the decoded address exactly either way.
+func addressNeedle(url string) string {
+	quoted, _ := json.Marshal(url) // a Go string always encodes
+	return clipBytes(string(quoted), maxLookupURLBytes)
 }
 
 // clipBytes cuts s to at most n bytes on a rune boundary.

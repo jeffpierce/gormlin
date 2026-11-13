@@ -9,17 +9,28 @@ export function composerModelReason(reason: string | undefined): string | undefi
   return reason === undefined ? undefined : modelNoteText(reason) ?? reason;
 }
 
+/** What a picker row says for a note code that has no plain words in
+ * modelNoteText. Admin › Providers shows the code beside the model, and the
+ * ui.events picker record (composer.model_picker_route) names it. */
+export const UNMAPPED_MODEL_NOTE = 'Model note · see Admin › Providers';
+
+/** The note itself when it is a bare diagnostic code ("vendor: snake_code", a
+ * snake_code or an ERR- code) with no plain words, else undefined. */
+export function unmappedModelNoteCode(note: string | undefined): string | undefined {
+  const trimmed = note?.trim();
+  if (!trimmed || modelNoteText(trimmed) !== undefined) return undefined;
+  return /^ERR-[A-Z0-9-]+$/.test(trimmed) || /^(?:[a-z][a-z0-9.-]*:\s*)?[a-z0-9]+(?:_[a-z0-9]+)+$/i.test(trimmed)
+    ? trimmed : undefined;
+}
+
+/** A picker row never shows a raw diagnostic code. A known code reads as its
+ * plain words, an unknown one as a pointer to Admin, and a note written as a
+ * sentence is shown as written. A note is advice: the row stays choosable. */
 export function composerModelNote(note: string | undefined): string | undefined {
   if (!note) return undefined;
   const known = modelNoteText(note);
   if (known) return known;
-  // An unmapped diagnostic code is shown with the code itself rather than
-  // hidden. Its source may be the provider or one of Gormlin's own route checks
-  // (an ERR- code, a relay probe), so the wording names no source.
-  const code = /\bERR-[A-Z0-9-]+\b/.exec(note)?.[0]
-    ?? (/^(?:[a-z][a-z0-9.-]*:\s*)?[a-z0-9]+(?:_[a-z0-9]+)+$/i.test(note.trim()) ? note.trim() : undefined);
-  if (code) return `Marked unavailable on this route (${code})`;
-  return note;
+  return unmappedModelNoteCode(note) ? UNMAPPED_MODEL_NOTE : note;
 }
 
 /** Models whose provider listing says they cannot chat (Ollama embedders; Gemini

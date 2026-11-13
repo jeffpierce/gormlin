@@ -202,6 +202,7 @@ Treat every cost figure as an estimate:
 - For a subscription it is shown separately as "API-equivalent": what the same tokens would have cost on the API. That is not what you spent.
 - Local Ollama use is local inference and has no cost.
 - An Ollama Cloud figure says "estimated from Ollama's published rates, not an actual charge".
+- Through the Ollama on this computer, Gormlin reads where Ollama says the model runs just before each request: a model Ollama lists as running on Ollama's cloud is priced at Ollama's published rates, and a model Ollama holds on this computer has no cost, whatever its name. Only when Ollama's model list could not be read does the name decide: a name ending in `:cloud` or `-cloud` counts as a cloud model.
 
 A request Gormlin cannot price is counted, not hidden. The totals say "N unpriced" for requests with no usable price and "N partially priced" where some parts (for example OpenAI image-model prompt tokens) could not be priced, and a dollar figure with unpriced requests is a lower bound ("valued subtotal"). When a provider reports no usage for a request, Gormlin prices it from its own token count and says "N estimated from the host's token measurement (provider reported no usage)".
 

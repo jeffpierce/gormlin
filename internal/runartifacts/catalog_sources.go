@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"time"
 
@@ -97,7 +98,10 @@ func (s *Store) readLogExports(ctx context.Context, run seam.OpaqueID, principal
 		command, receipt, path, created, revision := row.CommandID, row.ReceiptID, row.Path, row.CreatedAt.UTC().Format(time.RFC3339Nano), row.RunRevision
 		location := digestString("dag-log" + path)
 		ref := sourceRef(seam.OpaqueID(receipt), "dag_log_export", seam.OpaqueID(command), "", "", revision, created)
-		file := seam.RunArtifactFile{ArtifactID: logicalArtifactID(location, path), Group: seam.RunArtifactEvidence, Kind: "log", LocationID: location, Path: path, DisplayPath: filepath.Base(path), State: "retained", VersionID: seam.OpaqueID(receipt), Sources: []seam.RunArtifactSourceRef{ref}, Action: &seam.RunArtifactAction{Kind: "open", SourceID: ref.SourceID, VersionID: ref.SourceID}}
+		// The stored object is named by its digest; the row and the file the
+		// editor opens carry a readable name with the run revision it captured.
+		name := fmt.Sprintf("transition-log-r%d-%s.json", revision, shortIdentity(seam.OpaqueID(receipt)))
+		file := seam.RunArtifactFile{ArtifactID: logicalArtifactID(location, path), Group: seam.RunArtifactEvidence, Kind: "log", LocationID: location, Path: path, DisplayPath: name, State: "retained", VersionID: seam.OpaqueID(receipt), Sources: []seam.RunArtifactSourceRef{ref}, Action: &seam.RunArtifactAction{Kind: "open", SourceID: ref.SourceID, VersionID: ref.SourceID, Path: name}}
 		out.Files = mergeFile(out.Files, file)
 	}
 	return nil

@@ -34,6 +34,12 @@ func (b *browserWiring) controlLibraryEdit(ctx context.Context, cmd bridge.Brows
 	case bridge.BrowserActionBookmarkRemove:
 		mark, err := b.libraryStore.RemoveBookmark(ctx, cmd.URL)
 		if err != nil {
+			// The star or list that offered the removal was out of date: read
+			// the store again for the pages showing that address.
+			b.mu.Lock()
+			b.forgetTabsBookmarkedLocked(cmd.URL)
+			b.mu.Unlock()
+			b.postState()
 			return reject("bookmark_remove_failed", err)
 		}
 		b.mu.Lock()
@@ -44,7 +50,9 @@ func (b *browserWiring) controlLibraryEdit(ctx context.Context, cmd bridge.Brows
 			}
 		}
 		b.bookmarks = kept
+		unstarred := b.setTabsBookmarkedLocked(mark.URL, false)
 		b.mu.Unlock()
+		b.log.Info("browser bookmark star cleared", "module", "browser", "receipt", true, "bookmark_id", mark.ID, "tabs_unstarred", unstarred)
 		removed = 1
 	case bridge.BrowserActionHistoryRemove, bridge.BrowserActionHistoryClear:
 		var err error

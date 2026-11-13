@@ -18,6 +18,7 @@
 #include "shim_focus_owner_private.h"
 #if defined(__linux__)
 #include "shim_linux_private.h"
+#include "shim_window_return.h"
 #endif
 #if defined(__APPLE__)
 #include "shim_presentation_mac.h"
@@ -253,6 +254,8 @@ void shim_client_init(void) {
   shim_keyboard_install(g_client);
 #if defined(_WIN32)
   shim_focus_owner_install_client(g_client);
+#elif defined(__linux__)
+  shim_linux_focus_install_client(g_client);
 #endif
   shim_views_install_drag_handler(g_client);
   shim_context_menu_install(g_client);

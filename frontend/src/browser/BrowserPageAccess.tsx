@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ReactElement } from 'react';
 import type { BrowserControlAction, BrowserControlOptions } from './browserSchemas';
-import { permissionLabel } from './browserPageAccessState';
+import { permissionLabel, systemLocationNote } from './browserPageAccessState';
 import type { PagePermissionRule, BrowserPagePermission, BrowserPopup } from './browserClient';
 import { BrowserSiteRules, hostOf } from './BrowserSiteRules';
 import './BrowserPageAccess.css';
@@ -40,6 +40,8 @@ export function BrowserPageAccess({ prompts, popups, rules, rulesOpen, onRulesCl
         <button type="button" disabled={disabled} onClick={() => decide('page_permission_block', p.id)}>{p.app ? 'Never' : 'Block'}</button>
         <button type="button" disabled={disabled} aria-label={`Dismiss ${hostOf(p.origin)} request without saving`} title="Ask again next time" onClick={() => decide('page_permission_dismiss', p.id)}>Not now</button>
       </div>
+      {p.system_location && <p className="browser-page-access__system" role="status">{systemLocationNote(p.system_location)}
+        {p.system_location_settings && <button type="button" disabled={disabled} onClick={() => onAction('open_location_settings')}>Open location settings</button>}</p>}
     </section>)}
     {elsewhere > 0 && <p className="browser-page-access__note" role="status">{elsewhere} permission {elsewhere === 1 ? 'request is' : 'requests are'} waiting in other tabs.</p>}
     {myPopups.length > 0 && <p className="browser-page-access__note" role="status">

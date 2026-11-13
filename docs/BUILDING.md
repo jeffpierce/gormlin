@@ -15,7 +15,11 @@ powershell -NoProfile -File .\tools\build.ps1
 ```
 
 The default output is `dist\gormlin.exe`; the matching CEF runtime is staged
-beside it under `dist\cef`. To select another executable path:
+beside it under `dist\cef`, and the complete build output (every step and each
+tool's output and errors) is kept in `build.log` beside the executable. The
+executable is a windowed program: started from Explorer, Start or the taskbar it
+opens only its window, and started from a terminal it prints there. To select
+another executable path:
 
 ```powershell
 powershell -NoProfile -File .\tools\build.ps1 -OutputPath C:\build\gormlin.exe
@@ -121,10 +125,11 @@ the same in a disposable source snapshot. Network access is needed when the
 pinned CEF files or npm dependencies are not already available.
 
 The default data root is `%LOCALAPPDATA%\Gormlin` on Windows and `~/.gormlin`
-on macOS/Linux. `run-gormlin.cmd` copies its legacy run-script profile to the
-Windows default root if it exists. The original profile is preserved, and an
-initialized destination is not overwritten. For an explicit source and
-destination, launch the executable with both `--adopt-profile-from SOURCE` and
+on macOS/Linux; a bare launch uses the folder named in
+`~/.gormlin-default-profile` instead when that file exists. `run-gormlin.cmd`
+starts `dist\gormlin.exe` from a terminal with that same data root and passes
+its arguments along; it copies no profile by itself. To copy a profile, with an
+explicit source and destination, launch the executable with both `--adopt-profile-from SOURCE` and
 `--data-root DESTINATION`. Keep the source application closed while adopting a
 profile. See [provider setup](howto/provider-setup.md) for first-run behavior.
 

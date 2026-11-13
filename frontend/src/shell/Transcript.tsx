@@ -13,8 +13,7 @@ import { TranscriptMarkdown } from './TranscriptMarkdown';
 import { TranscriptOperatorText, isOperatorTyped } from './TranscriptPlainText';
 import { ThinkingDisclosure } from './ThinkingDisclosure';
 import { compactStoppedMessages } from './transcriptPresentation';
-import { StatusIndicator } from '../primitives/status-indicator';
-import { stateFor } from '../state-vocab';
+import { TranscriptOutcomeLabel } from './TranscriptOutcomeLabel';
 import { PendingInboxStatuses, type InboxComposerControl } from './PendingInbox';
 import type { TurnRoute } from '../bridge/generated/turnRoute.gen';
 import { TurnRouteLabel, firstAssistantPerOperation } from './TurnRouteLabel';
@@ -274,7 +273,7 @@ export function Transcript<TToolCall = unknown>({ messages, renderToolCall, pare
               </> : <span className="gormlinTranscript__humanHeading">
                 <span className="gormlinTranscript__roleLabel">{inputLabel(message.chronology?.provenance, message.accumulatedInput)}</span>{message.chronology?.provenance?.transport === 'discord' && <DiscordMark />}<MessageTime createdAt={message.chronology?.createdAt} />
               </span>}
-              {presentation.stoppedMessageIDs.has(message.id) && <span className="gormlinTranscript__outcome"><StatusIndicator state={stateFor('cancelled')} showWord={false} />Stopped</span>}
+              <TranscriptOutcomeLabel label={presentation.outcomeLabels.get(message.id)} />
               {pendingInbox && <PendingInboxStatuses chips={pendingInbox.chips.filter((chip) => message.inboxItemIDs?.includes(chip.item.item_id))} control={pendingInbox} />}
               <TranscriptMessageActions message={message} onBranch={onBranch} />
             </div>

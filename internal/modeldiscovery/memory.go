@@ -16,6 +16,9 @@ type memory struct {
 	seq     int64
 	binding map[string]*bindingScope
 	route   map[string]*routeScope
+	// routeFinish is each route instance's last finished listing, kept only to
+	// tell a new listing failure from a repeat of one already warned about.
+	routeFinish map[seam.OpaqueID]routeFinishMark
 }
 
 type bindingScope struct {

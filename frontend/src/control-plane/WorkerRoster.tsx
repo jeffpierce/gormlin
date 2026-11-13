@@ -4,6 +4,7 @@ import { useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardE
 import { createPortal } from 'react-dom';
 import type { WorkerRosterRow } from '../bridge/workerRosterClient';
 import { recordDiagnosticMetadata } from '../diagnostic/metadataRing';
+import { inputMethodOwnsKey } from '../primitives/keyboard/inputMethodKey';
 import { useWorkerRoster } from './useWorkerRoster';
 import type { HostClient } from '../bridge/client';
 import { workerRosterWaitText, type RosterRouteName } from './workerRosterWait';
@@ -89,7 +90,8 @@ export function WorkerRoster({ client, enabled, onOpenConversation, parentConver
     if (summaryRef.current) observer?.observe(summaryRef.current);
     if (contentRef.current) observer?.observe(contentRef.current);
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
+      // Esc that cancels an input method's composition in the title box keeps the panel and the rename.
+      if (inputMethodOwnsKey(event, 'worker_roster', 'board') || event.key !== 'Escape') return;
       event.preventDefault();
       event.stopPropagation();
       if (detailsRef.current) detailsRef.current.open = false;

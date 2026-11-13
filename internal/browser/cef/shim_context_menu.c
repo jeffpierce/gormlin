@@ -5,6 +5,7 @@
 #include "shim_shell_menu.h"
 #include "include/capi/cef_context_menu_handler_capi.h"
 #include "include/capi/cef_menu_model_capi.h"
+#include "include/cef_command_ids.h"
 
 extern void goCefContextMenu(int handle, int context_kind, int decision,
     int has_image, int has_link, int has_selection, int editable,
@@ -22,11 +23,37 @@ extern void goCefShellContextMenuCommand(int handle, int token, int index,
 #define GORM_MENU_SAVE_IMAGE (MENU_ID_USER_FIRST + 7)
 #define GORM_MENU_COPY_IMAGE_ADDRESS (MENU_ID_USER_FIRST + 8)
 #define GORM_MENU_COPY_LINK_ADDRESS (MENU_ID_USER_FIRST + 9)
+#define GORM_MENU_SEARCH_SELECTION (MENU_ID_USER_FIRST + 10)
 
 static cef_context_menu_handler_t* g_menu_handler = NULL;
 
 static void menu_label(cef_string_t* label, const unsigned short* text) {
   shim_set_str(label, text, shim_utf16_length(text));
+}
+
+/* View page source (Chrome's own item) and Search the web open a Gormlin tab:
+ * the host gets the page address or the selected text and opens the tab
+ * (cmd/gormlin/browser_context_tab.go), so Chrome never opens one in the
+ * page's hidden Chrome window. Returns 1 when the event was queued, 0 when
+ * the page address or selection was unavailable. */
+static int emit_page_tab_event(int handle, int context_kind, int command_id,
+                               cef_context_menu_params_t* params) {
+  int view_source = command_id == IDC_VIEW_SOURCE;
+  cef_string_userfree_t text = NULL;
+  int queued = 0;
+  if (params != NULL && view_source && params->get_page_url != NULL)
+    text = params->get_page_url(params);
+  if (params != NULL && !view_source && params->get_selection_text != NULL)
+    text = params->get_selection_text(params);
+  if (text != NULL && text->str != NULL && text->length > 0) {
+    goCefContextMenuEvent(handle, view_source ? SHIM_EV_CONTEXT_VIEW_SOURCE
+                                              : SHIM_EV_CONTEXT_SEARCH_SELECTION,
+        context_kind, 0, (const unsigned short*)text->str, (int)text->length);
+    queued = 1;
+  }
+  if (text != NULL && p_cef_string_userfree_utf16_free != NULL)
+    p_cef_string_userfree_utf16_free((void*)text);
+  return queued;
 }
 
 static int menu_handle(cef_browser_t* browser) {
@@ -148,6 +175,15 @@ static int CEF_CALLBACK context_menu_command(
           }
           if (link != NULL && p_cef_string_userfree_utf16_free != NULL)
             p_cef_string_userfree_utf16_free((void*)link);
+        }
+        break;
+      case IDC_VIEW_SOURCE:
+      case GORM_MENU_SEARCH_SELECTION:
+        handled = 1;
+        cause = 5;
+        if (emit_page_tab_event(handle, context_kind, command_id, params)) {
+          performed = 1; /* queued; tab creation has a separate receipt */
+          cause = 4;
         }
         break;
     }

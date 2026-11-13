@@ -75,6 +75,11 @@ export interface AdminViewProps {
   readonly teamsChannels?: ReactNode;
   readonly selectedRunId?: string;
   readonly onSelectRun?: (runId: string) => void;
+  /** Open state of the Runs section's Holds and Job runs disclosures, held by the caller so they survive leaving Admin. */
+  readonly holdsOpen?: boolean;
+  readonly onHoldsOpenChange?: (open: boolean) => void;
+  readonly jobRunsOpen?: boolean;
+  readonly onJobRunsOpenChange?: (open: boolean) => void;
   readonly onProbeBoard?: () => void;
   readonly onOpenUsage?: () => void;
   readonly onOpenSetup?: () => void;
@@ -85,7 +90,7 @@ export interface AdminViewProps {
   readonly onSectionChange?: (section: AdminSection) => void;
 }
 
-export function AdminView({ displayControls, client, memoryBank, memorySemantic, memoryIndex, memoryGraph, alerts, alertActivation, onOpenAlertEvent, conversationId, ready, bindings = [], onNewAgentConversation, onResumeConversation, commandJobs, runListObservation, teamsChannels, selectedRunId, onSelectRun, onOpenUsage, onOpenSetup, onOpenBrowser, topology, section, onSectionChange }: AdminViewProps) {
+export function AdminView({ displayControls, client, memoryBank, memorySemantic, memoryIndex, memoryGraph, alerts, alertActivation, onOpenAlertEvent, conversationId, ready, bindings = [], onNewAgentConversation, onResumeConversation, commandJobs, runListObservation, teamsChannels, selectedRunId, onSelectRun, holdsOpen, onHoldsOpenChange, jobRunsOpen, onJobRunsOpenChange, onOpenUsage, onOpenSetup, onOpenBrowser, topology, section, onSectionChange }: AdminViewProps) {
   const [localSection, setLocalSection] = useState<AdminSection>('general');
   const [query, setQuery] = useState('');
   const requestedSection = section ?? localSection;
@@ -132,7 +137,7 @@ export function AdminView({ displayControls, client, memoryBank, memorySemantic,
         {activeSection === 'usage' && <section className="adminView__section" aria-labelledby="admin-usage-heading"><header className="adminView__pageHeader"><h1 id="admin-usage-heading">Usage &amp; limits</h1><p title="Review configured request ceilings and observed account attribution.">Review request limits and observed account usage.</p></header>{onOpenUsage && <div className="adminView__sectionAction"><button type="button" onClick={onOpenUsage}>Open usage details</button></div>}<RequestPolicyPanel client={client} /><PricingPanel client={client} /></section>}
         {activeSection === 'alerts' && <AlertsCeilingsSurface client={client} notifications={alerts} activation={alertActivation} onOpenEvent={onOpenAlertEvent} active={activeSection === 'alerts'} onOpenUsage={onOpenUsage} />}
         {activeSection === 'diagnostics' && <DiagnosticsSection client={client} active reply={diagnosticsState.reply} error={diagnosticsState.error} unseen={diagnosticsCount} />}
-        {activeSection === 'runs' && <section className="adminView__section" aria-labelledby="admin-runs-heading"><header className="adminView__pageHeader"><h1 id="admin-runs-heading" tabIndex={-1}>Runs &amp; worker controls</h1><p title="Inspect holds and durable run state from the live job bridge.">Inspect holds and run state from the job bridge.</p></header><DAGHolds client={client} hostWaitingCount={alerts === undefined || alerts.stale || alerts.view?.badge.observed !== true ? undefined : alerts.view.badge.waiting_count} /><DAGRuns client={client} ready={ready} bindings={bindings} onResumeConversation={onResumeConversation} selectedRunId={selectedRunId} onSelectRun={onSelectRun} runListObservation={runListObservation} /><DAGStopDiagnostics client={client} />{commandJobs}</section>}
+        {activeSection === 'runs' && <section className="adminView__section" aria-labelledby="admin-runs-heading"><header className="adminView__pageHeader"><h1 id="admin-runs-heading" tabIndex={-1}>Runs &amp; worker controls</h1><p title="Inspect holds and durable run state from the live job bridge.">Inspect holds and run state from the job bridge.</p></header><DAGHolds client={client} hostWaitingCount={alerts === undefined || alerts.stale || alerts.view?.badge.observed !== true ? undefined : alerts.view.badge.waiting_count} open={holdsOpen} onOpenChange={onHoldsOpenChange} /><DAGRuns client={client} ready={ready} bindings={bindings} onResumeConversation={onResumeConversation} selectedRunId={selectedRunId} onSelectRun={onSelectRun} runListObservation={runListObservation} open={jobRunsOpen} onOpenChange={onJobRunsOpenChange} /><DAGStopDiagnostics client={client} />{commandJobs}</section>}
         {activeSection === 'memory' && <MemoryBankAdminPanel client={client} controller={memoryBank} semantic={memorySemantic} index={memoryIndex} graph={memoryGraph} />}
         {activeSection === 'sessions' && <SessionsAdminPanel client={client} ready={ready} topology={topology} conversationId={conversationId} onResumeConversation={onResumeConversation} />}
         {activeSection === 'tools' && <ToolsAdminPanel client={client} ready={ready} topology={topology} />}

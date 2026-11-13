@@ -44,7 +44,7 @@ func TestControlledSubmitsHostQualifiedRequestAndReturnsCompactPendingReceipt(t 
 			CommandID: in.CommandID, Phase: "started", PreparedSession: "DO NOT RETURN SESSION BODY", PreparedHandoff: "DO NOT RETURN HANDOFF BODY",
 			Predecessor: seam.ConversationCoordinate{ConversationID: "conversation", HeadID: "head-7", Generation: 7}}, nil
 	},
-		RequestSummarize: func(context.Context, seam.OpaqueID) error { return nil }}
+		RequestSummarize: func(context.Context, seam.OpaqueID, string) (*seam.ContextCheckpointFact, error) { return nil, nil }}
 	args := json.RawMessage(`{"action":"controlled","session_summary":"session body","handoff":"handoff body","profile":"base","scope":{"handoff":"handoff-override"}}`)
 	call := tools.ToolCall{ID: "call-1", Name: ToolName, Arguments: args}
 	result, err := Handler(config)(acceptedContext(call.ID), call)
@@ -112,7 +112,7 @@ func TestControlledRolloverPinsTheWorkspaceProfileRoute(t *testing.T) {
 			got = in
 			return seam.ContextRollover{CommandID: in.CommandID,
 				Predecessor: seam.ConversationCoordinate{ConversationID: "conversation", HeadID: "head-7", Generation: 7}}, nil
-		}, RequestSummarize: func(context.Context, seam.OpaqueID) error { return nil }}
+		}, RequestSummarize: func(context.Context, seam.OpaqueID, string) (*seam.ContextCheckpointFact, error) { return nil, nil }}
 	result, err := Handler(configService)(callCtx, call)
 	if err != nil || result.IsError {
 		t.Fatalf("workspace rollover failed: result=%+v err=%v", result, err)
@@ -130,7 +130,10 @@ func TestSummarizeRequestsCurrentOperationOnly(t *testing.T) {
 		t.Fatal("controlled callback called")
 		return seam.ContextRollover{}, nil
 	},
-		RequestSummarize: func(_ context.Context, id seam.OpaqueID) error { operation = id; return nil }}
+		RequestSummarize: func(_ context.Context, id seam.OpaqueID, _ string) (*seam.ContextCheckpointFact, error) {
+			operation = id
+			return nil, nil
+		}}
 	call := tools.ToolCall{ID: "call-s", Name: ToolName, Arguments: json.RawMessage(`{"action":"summarize"}`)}
 	result, err := Handler(config)(acceptedContext(call.ID), call)
 	if err != nil || result.IsError || operation != "operation" || !strings.Contains(result.Content, `"phase":"requested"`) {
@@ -143,7 +146,10 @@ func TestRejectsUnacceptedOrOversizedRequestsBeforeCallbacks(t *testing.T) {
 	config := Config{Store: transcriptStore{}, RequestControlled: func(context.Context, seam.ContextRolloverStart) (seam.ContextRollover, error) {
 		called = true
 		return seam.ContextRollover{}, nil
-	}, RequestSummarize: func(context.Context, seam.OpaqueID) error { called = true; return nil }}
+	}, RequestSummarize: func(context.Context, seam.OpaqueID, string) (*seam.ContextCheckpointFact, error) {
+		called = true
+		return nil, nil
+	}}
 	call := tools.ToolCall{ID: "call", Name: ToolName, Arguments: json.RawMessage(`{"action":"summarize"}`)}
 	result, err := Handler(config)(context.Background(), call)
 	if err != nil || !result.IsError || called {
@@ -160,7 +166,7 @@ func TestControlledErrorPreservesTypedCauseWithoutRawErrorText(t *testing.T) {
 	store := transcriptStore{transcript: seam.Transcript{Conversation: seam.Conversation{ConversationID: "conversation", HeadID: "head-7", Generation: 7}}}
 	config := Config{Store: store, RequestControlled: func(context.Context, seam.ContextRolloverStart) (seam.ContextRollover, error) {
 		return seam.ContextRollover{}, seam.TypedError{Code: seam.CodeCommitConflict, UnderlyingCause: seam.UnderlyingCause{Type: "head_changed", Message: "conversation head changed"}}
-	}, RequestSummarize: func(context.Context, seam.OpaqueID) error { return nil }}
+	}, RequestSummarize: func(context.Context, seam.OpaqueID, string) (*seam.ContextCheckpointFact, error) { return nil, nil }}
 	call := tools.ToolCall{ID: "call-e", Name: ToolName, Arguments: json.RawMessage(`{"action":"controlled","session_summary":"s","handoff":"h","scope":{"sessions":"sessions-db","handoff":"handoff-db"}}`)}
 	result, err := Handler(config)(acceptedContext(call.ID), call)
 	if err != nil || !result.IsError || !strings.Contains(result.Content, "ERR-COMMIT-CONFLICT") || !strings.Contains(result.Content, "head_changed") ||
@@ -173,7 +179,7 @@ func TestControlledErrorPreservesBoundedTypedValidationMessage(t *testing.T) {
 	store := transcriptStore{transcript: seam.Transcript{Conversation: seam.Conversation{ConversationID: "conversation", HeadID: "head-7", Generation: 7}}}
 	config := Config{Store: store, RequestControlled: func(context.Context, seam.ContextRolloverStart) (seam.ContextRollover, error) {
 		return seam.ContextRollover{}, seam.TypedError{Code: seam.CodeProtocolUnqualified, Message: "Context rollover needs bounded session and handoff content.", UnderlyingCause: seam.UnderlyingCause{Source: "internal/conversation", Type: "context_rollover_request"}}
-	}, RequestSummarize: func(context.Context, seam.OpaqueID) error { return nil }}
+	}, RequestSummarize: func(context.Context, seam.OpaqueID, string) (*seam.ContextCheckpointFact, error) { return nil, nil }}
 	call := tools.ToolCall{ID: "call-v-error", Name: ToolName, Arguments: json.RawMessage(`{"action":"controlled","session_summary":"s","handoff":"h","profile":"prime"}`)}
 	result, err := Handler(config)(acceptedContext(call.ID), call)
 	if err != nil || !result.IsError || !strings.Contains(result.Content, "Context rollover needs bounded session and handoff content.") || !strings.Contains(result.Content, "context_rollover_request") {
@@ -195,7 +201,9 @@ func TestControlledValidationNamesProfileAndScopeRepair(t *testing.T) {
 		result, err := Handler(Config{Store: transcriptStore{}, RequestControlled: func(context.Context, seam.ContextRolloverStart) (seam.ContextRollover, error) {
 			t.Fatal("invalid payload reached controlled callback")
 			return seam.ContextRollover{}, nil
-		}, RequestSummarize: func(context.Context, seam.OpaqueID) error { return errors.New("unused") }})(acceptedContext(call.ID), call)
+		}, RequestSummarize: func(context.Context, seam.OpaqueID, string) (*seam.ContextCheckpointFact, error) {
+			return nil, errors.New("unused")
+		}})(acceptedContext(call.ID), call)
 		if err != nil || !result.IsError || !strings.Contains(result.Content, tc.want) {
 			t.Fatalf("repair guidance missing: want %q result=%+v err=%v", tc.want, result, err)
 		}

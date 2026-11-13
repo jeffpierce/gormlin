@@ -4,7 +4,9 @@
 #include "shim_content_close_windows.h"
 
 /* A closing page posts WM_CLOSE to its root: the sink for Gormlin's own (detached)
- * closes, else the shell, where one fenced expectation per teardown absorbs it. */
+ * closes, else the shell. There it is either CEF's notice that a page tab the
+ * person closed is ready to go (shim_page_close_windows.c finishes that page),
+ * or a teardown's, which one fenced expectation per teardown absorbs. */
 
 extern void goCefContentCloseDetached(int handle, int outcome, unsigned int win32_error);
 extern void goCefContentCloseExpectation(int event, int target, int handle, unsigned int seq,
@@ -86,6 +88,7 @@ int shim_content_close_fence(UINT message, WPARAM wparam) {
 
 /* Only detached pages are ever rooted here, so every WM_CLOSE is theirs. */
 static LRESULT CALLBACK sink_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
+  if (shim_page_close_message(hwnd, message, wparam, lparam)) return 0; /* shim_page_close_windows.c */
   if (message == WM_CLOSE) {
     report(EV_DETACHED_CLOSE, TARGET_SINK, NULL, 0);
     return 0; /* the sink lives until CEF shuts down */
@@ -148,6 +151,13 @@ static int detach(int handle, HWND hwnd, unsigned int* win32_error) {
   return 1;
 }
 
+HWND shim_content_close_sink(void) { return close_sink(); }
+int shim_content_close_detach(int handle, HWND hwnd, unsigned int* win32_error) {
+  return detach(handle, hwnd, win32_error);
+}
+
+/* The forced close (no beforeunload): teardown, shutdown and creation cleanup.
+ * A tab the person closes is asked first instead (shim_close_ask). */
 int shim_close_checked(int handle, unsigned int* win32_error) {
   shim_slot_t* slot;
   cef_browser_t* br;
@@ -239,6 +249,9 @@ int shim_content_close_absorb_shell(HWND shell) {
   expect_t* e;
   int handle;
   if (g_operator_close > 0) return 0;
+  /* CEF's close notice for a page tab that is ready to be closed (it agreed,
+   * after its beforeunload if any): that page is closed, never the shell. */
+  if (shim_page_close_ready() != 0) return 1;
   e = expect_oldest();
   if (e == NULL && (handle = content_tearing_down(shell)) != 0)
     e = expect_add(handle, TARGET_SHELL, ORIGIN_LIVE_TEARDOWN);

@@ -18,10 +18,19 @@ type activeGenerationInventory interface {
 // ObserveModelWindow retains the successful receipt actually read at admission.
 // A picker observation may have refreshed without changing the accepted model.
 func ObserveModelWindow(ctx context.Context, inventory Inventory, choice seam.RouteModelCoordinate) (*seam.UsageModelWindow, string) {
+	return selectedModelWindow(ctx, inventory, choice.RouteModelIntent)
+}
+
+// selectedModelWindow is the one rule for reading a selection's listed limit,
+// shared by admission, the meter and the cross-model estimate. A model ID the
+// list never confirmed (explicit unverified), or a choice without the
+// generations the host captures at send, has no listing to read: the shared
+// order then supplies the window and names selected_route_model_unverified.
+func selectedModelWindow(ctx context.Context, inventory Inventory, choice seam.RouteModelIntent) (*seam.UsageModelWindow, string) {
 	if !choice.Complete() || choice.ExplicitUnverified {
 		return nil, "selected_route_model_unverified"
 	}
-	return lastSuccessfulModelWindow(ctx, inventory, choice.RouteModelIntent)
+	return lastSuccessfulModelWindow(ctx, inventory, choice)
 }
 
 func lastSuccessfulModelWindow(ctx context.Context, inventory Inventory, choice seam.RouteModelIntent) (*seam.UsageModelWindow, string) {

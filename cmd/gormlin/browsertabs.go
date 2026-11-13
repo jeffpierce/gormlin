@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/bridge"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -48,8 +47,15 @@ func (b *browserWiring) switchTab(ctx context.Context, tabID string) error {
 	rect, visible, occlusions := b.stageRect, b.stageVisible, cloneStageOcclusions(b.stageOcclusions)
 	b.mu.Unlock()
 	if err := host.Show(old, false); err != nil {
-		b.presentationMu.Unlock()
-		return err
+		// A tab whose page is closing or already closed (during a quit) cannot be
+		// hidden and need not be: the switch, often to a page that asks before
+		// it closes, goes on.
+		if !b.tabClosingOrClosed(host, old) {
+			b.presentationMu.Unlock()
+			return err
+		}
+		b.log.Info("browser tab switch leaves a closing tab unhidden", "module", string(seam.ModuleBrowser), "receipt", true,
+			"tab_id", oldID, "native_handle", old, "to_tab_id", tabID, "cause", err.Error())
 	}
 	cause := operationCause(ctx, causeOperatorTabSwitch)
 	b.logNativeVisibility(old, oldID, "switch.hide", cause, false)
@@ -123,71 +129,13 @@ func (b *browserWiring) closeTab(ctx context.Context, tabID string) (*seam.Brows
 		return nil, fmt.Errorf("pinned browser tab must be unpinned before close")
 	}
 	wasActive := target.Handle == b.activeHandle
+	handle, id := target.Handle, target.ID
 	host := b.adapter.host
 	b.mu.Unlock()
-	b.log.Info("browser tab close requested", "module", string(seam.ModuleBrowser), "receipt", true,
-		"tab_id", target.ID, "native_handle", target.Handle, "was_active", wasActive)
-	if err := host.Close(ctx, target.Handle); err != nil {
-		b.presentationMu.Unlock()
-		b.log.Warn("browser tab close failed", "module", string(seam.ModuleBrowser), "receipt", true,
-			"tab_id", target.ID, "native_handle", target.Handle, "effect", "close_not_observed", "error", err)
-		return nil, err
-	}
-	// Host.Close has observed BeforeClose, but fan-out may not have reached it.
-	// The callback and this path share one idempotent state transition.
-	reconciled, presentationErr := b.reconcileClosedTabLocked(target.Handle, "close_ack")
 	b.presentationMu.Unlock()
-	if reconciled {
-		b.postState()
-		b.saveLibrary()
-		b.restoreFinalTabIfNone(target.Handle, "close_ack")
-	}
-	if presentationErr != nil {
-		return nil, presentationErr
-	}
-	b.log.Info("browser tab close observed", "module", string(seam.ModuleBrowser), "receipt", true,
-		"tab_id", target.ID, "native_handle", target.Handle, "was_active", wasActive, "reconciled", reconciled)
-	return nil, nil
-}
-func (b *browserWiring) toggleBookmark() error {
-	if b.libraryStore == nil {
-		return fmt.Errorf("browser library store unavailable")
-	}
-	b.mu.Lock()
-	tab := b.activeTabLocked()
-	if tab == nil || tab.URL == "" || tab.URL == "about:blank" {
-		b.mu.Unlock()
-		return fmt.Errorf("no bookmarkable observed page")
-	}
-	if b.refuseSecureStore(context.Background(), "bookmark", tab) {
-		b.mu.Unlock()
-		return fmt.Errorf("%s: a secure tab can't be bookmarked", causeSecureStoreRefused)
-	}
-	url, title := tab.URL, tab.Title
-	b.mu.Unlock()
-	// The Palace write is the toggle; b.bookmarks only mirrors its result.
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	mark, added, err := b.libraryStore.ToggleBookmark(ctx, url, title)
-	if err != nil {
-		b.log.Warn("browser bookmark toggle failed", "module", string(seam.ModuleBrowser), "receipt", true, "error", err.Error())
-		return err
-	}
-	b.mu.Lock()
-	kept := b.bookmarks[:0]
-	for _, m := range b.bookmarks {
-		if m.URL != mark.URL {
-			kept = append(kept, m)
-		}
-	}
-	b.bookmarks = kept
-	if added {
-		b.bookmarks = append(b.bookmarks, mark)
-	}
-	b.mu.Unlock()
-	b.log.Info("browser bookmark toggled", "module", string(seam.ModuleBrowser), "receipt", true, "bookmark_id", mark.ID, "added", added)
-	b.postState()
-	return nil
+	// The page is asked and may ask the person (Leave this page?); nothing here
+	// waits for that. Its BeforeClose removes the tab (browsertab_close.go).
+	return nil, b.requestTabClose(ctx, host, handle, id, wasActive)
 }
 func (b *browserWiring) setTabPinned(tabID string, pinned bool) error {
 	b.mu.Lock()

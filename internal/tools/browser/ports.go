@@ -137,6 +137,12 @@ type SnapshotElement struct {
 	Width    float64 `json:"width"`
 	Height   float64 `json:"height"`
 	Visible  bool    `json:"visible"`
+	// Value, ValueTruncated, ValueWithheld and Checked are a form control's
+	// state as dom.SnapshotElement reads it; a secret field has no Value.
+	Value          *string `json:"value,omitempty"`
+	ValueTruncated bool    `json:"value_truncated,omitempty"`
+	ValueWithheld  string  `json:"value_withheld,omitempty"`
+	Checked        *bool   `json:"checked,omitempty"`
 }
 
 // Rect is a measured element rectangle in DIP (device-independent pixels),

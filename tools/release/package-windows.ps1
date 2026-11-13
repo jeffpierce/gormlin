@@ -26,7 +26,9 @@ if (-not (Test-Path -LiteralPath $ExePath -PathType Leaf)) { throw "Built execut
 if (-not (Test-Path -LiteralPath $CefPath -PathType Container)) { throw "Resolved CEF runtime directory not found: $CefPath" }
 if (-not (Test-Path -LiteralPath $AppLicensePath -PathType Leaf)) { throw "Application license file not found: $AppLicensePath" }
 foreach ($notice in $CefNoticePaths) { if (-not (Test-Path -LiteralPath $notice -PathType Leaf)) { throw "CEF notice file not found: $notice" } }
-$reported = ((& $ExePath '--version') -join ' ').Trim()
+# gormlin.exe is a windowed program: PowerShell waits for it and captures its
+# output only when the output feeds a pipeline, so it is piped here.
+$reported = ((& $ExePath '--version' | Write-Output) -join ' ').Trim()
 if ($LASTEXITCODE -ne 0 -or $reported -notmatch ('\b' + [Regex]::Escape($BuildVersion) + '\s*$')) { throw "Executable version mismatch: expected=$BuildVersion actual=$reported" }
 foreach ($required in @('libcef.dll','chrome_elf.dll','icudtl.dat','resources.pak','locales')) {
     if (-not (Test-Path -LiteralPath (Join-Path $CefPath $required))) { throw "CEF runtime is incomplete: missing $required" }

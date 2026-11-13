@@ -38,6 +38,9 @@ func (b *browserWiring) switchToolTab(ctx context.Context, tabID string) browser
 	return b.settleToolTab(r)
 }
 
+// closeToolTab asks the page like the operator's close does, then reports what
+// the page did within a bounded wait (awaitToolTabClose): done when it closed,
+// pending when it asks first (its dialog is in list_tabs for handle_dialog).
 func (b *browserWiring) closeToolTab(ctx context.Context, tabID string) browsertools.TabChangeReceipt {
 	r := b.toolTabReceipt(ctx, "close_tab", tabID)
 	navigation, err := b.closeTab(ctx, tabID)
@@ -45,6 +48,9 @@ func (b *browserWiring) closeToolTab(ctx context.Context, tabID string) browsert
 		r.Outcome, r.ErrorCode, r.Error = "rejected", "tab_close_failed", err.Error()
 	}
 	r.Navigation = navigation
+	if err == nil && navigation == nil {
+		b.awaitToolTabClose(ctx, tabID, &r)
+	}
 	return b.settleToolTab(r)
 }
 

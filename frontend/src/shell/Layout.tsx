@@ -47,6 +47,7 @@ import { useComposerModelPicker } from './useComposerModelPicker';
 import { AUTO_LABEL } from './useAutoRouteOptions';
 import { AUTO_POOL_ID } from '../bridge/routeModelChoiceClient';
 import { useShellZoom } from './useShellZoom';
+import { useShellPointerClaim } from './useShellPointerClaim';
 import { useTextSizing } from './textPreferences';
 import './textSizing.css';
 import { useContextStatusPanel } from './ContextStatusPanel';
@@ -67,6 +68,7 @@ export function Layout() {
   const browser = useBrowserControl();
   const host = useConversationControllers({ announce, browser: browser.state });
   useShellZoom(host.client, host.ready, announce);
+  useShellPointerClaim(host.client, host.ready);
   const webmcp = useWebMCPState(host.client, Boolean(host.ready));
   const modelPicker = useComposerModelPicker(host.client, host.providerTopology, host.providerTopology.refresh, host.selectedRouteModel, host.selectRouteModel, host.activeId, host.active?.coordinate.standing_agent_id ?? null, false);
   const effectiveRouteChoice = host.selectedRouteModel;

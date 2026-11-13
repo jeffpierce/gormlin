@@ -6,6 +6,7 @@
 #endif
 
 #if defined(__linux__)
+#include "shim_window_return.h"
 enum { NATIVE_INPUT_BROWSER_KEY_PRE = 2, NATIVE_INPUT_BROWSER_KEY_POST = 3 };
 extern void shim_native_input_observe(int handle, int phase);
 #endif
@@ -36,6 +37,9 @@ static int CEF_CALLBACK on_pre_key_event(cef_keyboard_handler_t* self,
 #if defined(__linux__)
   if (trace_handle != 0)
     shim_native_input_observe(trace_handle, NATIVE_INPUT_BROWSER_KEY_PRE);
+  /* A key that reached a page only because the pointer rests over it belongs
+   * to the application's controls (shim_linux_key_route.c). */
+  if (trace_handle != 0 && shim_linux_page_key_to_shell(trace_handle, event)) return 1;
 #endif
   if (event->type != KEYEVENT_RAWKEYDOWN) return 0;
 #if !defined(__APPLE__)
@@ -117,6 +121,23 @@ static int CEF_CALLBACK on_pre_key_event(cef_keyboard_handler_t* self,
   return 1;
 }
 
+/* View page source: Ctrl+U on Windows and Linux, Command+Option+U on macOS.
+ * It is taken in on_key_event, after the page left the key unhandled, as
+ * Chrome does, so a web editor keeps Ctrl+U for underline. Go's shortcut table
+ * (cmd/gormlin/browser_context_tab.go) opens the source in a Gormlin tab. */
+static int view_source_chord(const cef_key_event_t* event) {
+  int mods = event->modifiers & (EVENTFLAG_SHIFT_DOWN | EVENTFLAG_CONTROL_DOWN |
+                                 EVENTFLAG_ALT_DOWN | EVENTFLAG_COMMAND_DOWN |
+                                 EVENTFLAG_ALTGR_DOWN);
+#if defined(__APPLE__)
+  int chord = EVENTFLAG_COMMAND_DOWN | EVENTFLAG_ALT_DOWN;
+#else
+  int chord = EVENTFLAG_CONTROL_DOWN;
+#endif
+  return event->type == KEYEVENT_RAWKEYDOWN &&
+         (event->windows_key_code & 0xffff) == 0x55 && mods == chord;
+}
+
 static int CEF_CALLBACK on_key_event(cef_keyboard_handler_t* self,
     cef_browser_t* browser, const cef_key_event_t* event, cef_event_handle_t os_event) {
   (void)self; (void)os_event;
@@ -126,6 +147,12 @@ static int CEF_CALLBACK on_key_event(cef_keyboard_handler_t* self,
 #if defined(__linux__)
   if (h != 0) shim_native_input_observe(h, NATIVE_INPUT_BROWSER_KEY_POST);
 #endif
+  if (h != 0 && view_source_chord(event) && shim_slot_get(h) != NULL &&
+      shim_kind_is_page(shim_slot_get(h)->context_kind)) {
+    goCefEvent(h, SHIM_EV_KEYBOARD, NULL, 0,
+               0x55 | ((event->modifiers & 0xffff) << 16));
+    return 1;
+  }
 #if defined(__APPLE__)
   if (event->type != KEYEVENT_RAWKEYDOWN ||
       event->windows_key_code != 0x1b ||

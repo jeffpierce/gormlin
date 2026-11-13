@@ -40,6 +40,9 @@ type Store struct {
 	hist  historyCache
 	pal   *palaceLink
 	tabs  *tabPersister // window-layout.json copy of the tab list; nil without a data root
+	// marks holds a bookmark lookup and the write that depends on it together,
+	// so a repeated bookmark key cannot save the same address twice.
+	marks sync.Mutex
 	// tabsLoaded is set once the saved tabs have seeded memory.
 	tabsLoaded bool
 }

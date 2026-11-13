@@ -54,6 +54,8 @@ Beneath the cards, **Show settled history** reveals holds that are already answe
 
 ### Active agents
 
+If one of the sources behind these lists (command jobs, goals, child agents, heartbeats) cannot be read, a line above **Active agents** names the source and the cause, for example `Child agents: Spawned worker roster could not be read: conversation "…" not found`. The other sources still show, and the line goes away at the next read that succeeds.
+
 The heading is **Active agents** with a count, and the empty text is "Nothing is working right now." Each row is one live piece of work, with these columns: agent, state, current task, progress, elapsed, and buttons. A small label under the name says what the row is:
 
 | Label | What it is |
@@ -114,7 +116,7 @@ The left column is **Job run list** with the filters **All**, **Running**, **Hol
 - the run header: title, state, a short id, "started 12m", **Stop job**, and a task tally (`running`, `completed`, `holding`, `failed`, `pending`, plus `cancelled` and `interrupted` when not zero);
 - **Graph** and **Table** buttons. The graph shows the dependency arrows between tasks; on a narrower window the Table is the default and **Open graph full screen** opens the graph in a window of its own. The table has the columns Task, Agent, State, Result and Elapsed;
 - the selected task's details;
-- **ARTIFACTS**, the files the run produced, grouped under UNCOMMITTED IN YOUR WORKING TREE ("needs a decision before this job lands"), COMMITTED THIS RUN, OUTSIDE THE REPO, and LOGS & TRANSCRIPTS. **Diff** and **Open** work per file, and **Review as one change** reviews all the run's uncommitted changes together.
+- **ARTIFACTS**, the files the run produced, grouped under UNCOMMITTED IN YOUR WORKING TREE ("needs a decision before this job lands"), COMMITTED THIS RUN (NOT COMMITTED YET while nothing has landed), OUTSIDE THE REPO, and LOGS & TRANSCRIPTS. LOGS & TRANSCRIPTS also lists each transition log published with **Export transition log**, as `transition-log-r<revision>-<id>.json`, and the TRANSITION LOG EXPORT panel shows the latest one, also after a restart. **Diff** and **Open** work per file, and **Review as one change** reviews all the run's uncommitted changes together. When part of the list could not be read, the header says "list incomplete" in place of the file count, one short line under it names each part (for example "Review changes for this run could not be read."), and an empty group it affects says "could not be read completely" instead of saying the run produced nothing there.
 
 Opening a task in the table expands it with **Rule on it** (when it has an open hold), **Open tab** (its helper's conversation) and **Copy log path**.
 

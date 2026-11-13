@@ -16,6 +16,7 @@ import {
   restoreFocus,
 } from './focus';
 import { makeBackgroundInert } from './inert';
+import { inputMethodOwnsKey } from '../keyboard/inputMethodKey';
 import './Modal.css';
 
 export interface ModalProps
@@ -146,6 +147,8 @@ export function Modal({
       ? 'gormlin-modal-panel'
       : `gormlin-modal-panel ${className}`;
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    // Esc or Tab that an input method in one of the dialog's fields is using neither closes nor moves focus.
+    if (inputMethodOwnsKey(event, 'modal', 'shell')) return;
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();

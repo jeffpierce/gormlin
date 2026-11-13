@@ -59,6 +59,7 @@ type Host struct {
 	shutdownAdmission bool
 	shutdownActive    bool
 	nativeCloseGate   bool
+	nativeQuitAsking  bool // the shell's close waits on pages that may ask the person
 	dispatchSequence  atomic.Uint64
 	shutdownMu        sync.Mutex
 
@@ -149,7 +150,8 @@ func Start(ctx context.Context, opts Options) (*Host, error) {
 			"shell_cache_path", opts.ShellCachePath,
 			"remote_debugging_port", 0, "window_owner", "cef_views",
 			"profile_store", profileStore.Store, "profile_store_cause", profileStore.Cause,
-			"process_switches", callhomeSwitches(), "net_log", os.Getenv(EnvNetLog))
+			"process_switches", callhomeSwitches(), "net_log", os.Getenv(EnvNetLog),
+			"location_provider", "enable-features="+linuxLocationFeatures())
 		ready <- nil
 	})
 	if err != nil {

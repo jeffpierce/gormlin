@@ -1,3 +1,12 @@
+import type { BrowserPagePermission } from './browserClient';
+
+/** Why a site asking for location will get no position even after Allow: the operating system refuses it, not Gormlin. */
+export function systemLocationNote(state: NonNullable<BrowserPagePermission['system_location']>): string {
+  return state === 'no_service'
+    ? 'This computer has no location service running for apps, so the site will get no location even if you allow it.'
+    : 'Location is turned off for apps in your system settings, so the site will get no location even if you allow it.';
+}
+
 /** Plain words for a permission name; unknown names show as written. */
 export function permissionLabel(name: string): string {
   const known: Record<string, string> = {

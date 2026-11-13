@@ -25,6 +25,7 @@ import { buildTabItems } from './browserTabItems';
 import { BrowserNewTabButtons } from './BrowserNewTabButtons';
 import { BrowserSecureBadge, BrowserSecureNotice, BrowserSecureStatusLine } from './BrowserSecureStatusLine';
 import { reportFocusAfterSubmit } from './browserFocusReceipt';
+import { inputMethodOwnsKey } from '../primitives/keyboard/inputMethodKey';
 import type { BrowserChromeProps } from './BrowserChromeProps';
 import './BrowserChrome.css';
 export type { BrowserChromeProps };
@@ -54,7 +55,8 @@ export function BrowserChrome({
   const popupRef = useRef<HTMLDivElement>(null);
   const toolbarRef = useRef<HTMLFormElement>(null);
   const inputDisabled = !state.attached || state.target_id === null || state.generation === null;
-  const bookmarked = state.bookmarks.some((bookmark) => bookmark.url === state.url);
+  // The host reads the star from the whole bookmarks store; state.bookmarks holds only the newest ones.
+  const bookmarked = state.tabs.find((tab) => tab.id === state.active_tab_id)?.bookmarked === true;
   const answerSelected = answer !== null && answer !== undefined && answer.activeAnswerId !== null;
   const nativeLoading = !answerSelected && state.loading;
   const lifecycle: BrowserControlAction = nativeLoading ? 'stop' : 'reload';
@@ -191,6 +193,7 @@ export function BrowserChrome({
     setModeOverride(nextIntent(mode, reverse)); setHighlightedSuggestionId(null); markEditing(true);
   };
   const onChatbarKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>): void => {
+    if (inputMethodOwnsKey(event, 'address_bar', 'browser')) return; // an input method's Enter picks no suggestion; its Esc keeps the draft
     if (event.key === 'Escape') {
       event.preventDefault();
       if (suggestionOpen) { markEditing(false); return; }
@@ -262,7 +265,7 @@ export function BrowserChrome({
           aria-label={bookmarked ? 'Remove bookmark' : 'Bookmark current page'}
           aria-pressed={bookmarked}
           disabled={navigationDisabled || state.url === undefined || state.url === 'about:blank'}
-          onClick={() => onAction('toggle_bookmark')}>
+          onClick={() => (bookmarked ? onAction('bookmark_remove', state.url) : onAction('bookmark_add'))}>
         <BookmarkIcon filled={bookmarked} />
         </button>
         <BrowserDownloads downloads={state.downloads ?? []} open={downloadsOpen} disabled={navigationDisabled} onOpenChange={(next) => (next ? panels.show('downloads') : panels.hide('downloads'))} onAction={onAction} />

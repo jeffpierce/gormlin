@@ -30,6 +30,10 @@ export interface DAGJobsArtifactsModel {
   readonly observedAt: string;
   readonly fileCount?: number;
   readonly uncommittedCount?: number;
+  /** One short line per catalog source the host could not read, or reason it left files out. */
+  readonly issues: readonly string[];
+  /** Groups whose rows may be short because of those issues. */
+  readonly incompleteGroups: readonly DAGJobsArtifactGroupKind[];
   readonly groups: readonly DAGJobsArtifactGroup[];
 }
 
@@ -52,12 +56,18 @@ const groups: Record<DAGJobsArtifactGroupKind, { readonly label: string; readonl
   evidence: { label: 'LOGS & TRANSCRIPTS', note: 'evidence only \u2014 nothing to decide' },
 };
 
-/** The committed group's wording follows what the run actually landed: no rows means no commit yet.
- * The uncommitted group asks for a decision only when the host counted something uncommitted. */
-function groupHeading(group: DAGJobsArtifactGroup, uncommittedCount: number | undefined): { readonly label: string; readonly note: string } {
-  if (group.kind === 'uncommitted' && group.rows.length === 0 && uncommittedCount === 0) return { label: groups.uncommitted.label, note: 'nothing from this run — nothing to decide' };
+const unread = 'could not be read completely';
+
+/** The committed group's wording follows what the run actually landed: no rows means no commit yet, but only
+ * when every source that fills the group was read. The uncommitted group asks for a decision only when it has
+ * rows or the host counted something uncommitted; an empty group the host could not count says so. */
+function groupHeading(group: DAGJobsArtifactGroup, model: DAGJobsArtifactsModel): { readonly label: string; readonly note: string } {
+  const empty = group.rows.length === 0;
+  if (group.kind === 'uncommitted' && empty && model.uncommittedCount === 0) return { label: groups.uncommitted.label, note: 'nothing from this run — nothing to decide' };
+  if (group.kind === 'uncommitted' && empty && model.uncommittedCount === undefined) return { label: groups.uncommitted.label, note: unread };
+  if (empty && model.incompleteGroups.includes(group.kind)) return { label: groups[group.kind].label, note: unread };
   if (group.kind !== 'committed') return groups[group.kind];
-  if (group.rows.length === 0) return { label: 'NOT COMMITTED YET', note: 'nothing from this run has been committed' };
+  if (empty) return { label: 'NOT COMMITTED YET', note: 'nothing from this run has been committed' };
   if (group.rows.some((row) => row.state?.kind !== 'committed')) return { label: 'COMMITTED THIS RUN', note: 'commit not confirmed for every file' };
   return groups.committed;
 }
@@ -67,15 +77,17 @@ export function DAGJobsArtifacts({ model, canReviewAll, reviewAllUnavailable, re
   return <section className="dagArtifacts" aria-label="Run artifacts">
     <header className="dagArtifacts__header">
       <h3>ARTIFACTS</h3>
-      {model.fileCount !== undefined && <span className="dagArtifacts__count">{model.fileCount} {model.fileCount === 1 ? 'file' : 'files'}</span>}
+      {model.fileCount !== undefined ? <span className="dagArtifacts__count">{model.fileCount} {model.fileCount === 1 ? 'file' : 'files'}</span>
+        : <span className="dagArtifacts__count" data-incomplete="true">list incomplete</span>}
       {model.uncommittedCount !== undefined && model.uncommittedCount > 0 && <span className="dagArtifacts__uncommitted"><i aria-hidden="true" /><span>{model.uncommittedCount} uncommitted in your tree</span></span>}
       <div className="dagArtifacts__spacer" />
       {reviewAllPending && <span className="dagArtifacts__reviewStatus" role="status">Capturing the run review set…</span>}
       {!reviewAllPending && reviewAllError && <span className="dagArtifacts__reviewStatus" data-failed="true" role="alert"><CodedMessage text={reviewAllError} /></span>}
       <button {...getFocusRingProps('dagArtifacts__review target-size')} type="button" disabled={reviewDisabled} title={reviewDisabled && !reviewAllPending ? reviewAllUnavailable || undefined : undefined} onClick={onReviewAll}>Review as one change</button>
     </header>
+    {model.issues.length > 0 && <ul className="dagArtifacts__issues" aria-label="Parts of this list that could not be read">{model.issues.map((line) => <li key={line}>{line}</li>)}</ul>}
     <div className="dagArtifacts__list">{model.groups.map((group, index) => {
-      const heading = groupHeading(group, model.uncommittedCount);
+      const heading = groupHeading(group, model);
       return <section className="dagArtifacts__group" data-group={group.kind} aria-label={heading.label} key={`${group.kind}:${index}`}>
         <header className="dagArtifacts__groupHeader"><i aria-hidden="true" /><span className="dagArtifacts__groupLabel">{heading.label}</span><span className="dagArtifacts__groupNote">{heading.note}</span></header>
         <div role="list">{group.rows.map((row) => <ArtifactRow key={row.id} row={row} onDiff={onDiff} onOpen={onOpen} />)}</div>

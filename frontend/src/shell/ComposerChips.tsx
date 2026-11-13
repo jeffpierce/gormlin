@@ -18,6 +18,7 @@ const NO_PICKER_PREFS: ModelPickerPrefsController = { pins: new Set(), recents: 
 import { ComposerModelMenuFocus } from './composerModelMenuFocus';
 import { NO_EFFORT_VALUE } from './composerChipState';
 import { menuAboveField } from './menuAboveField';
+import { inputMethodOwnsKey } from '../primitives/keyboard/inputMethodKey';
 
 /** Composer.tsx's chip row: Model, Effort and Access. Split out to keep Composer.tsx under the file-size line. */
 
@@ -213,6 +214,7 @@ export function BindingChipSelect({ bindings, options = [], selectedRouteModel, 
         <ModelPickerControls query={query} onQuery={(value) => { setQuery(value); setVisibleCount(MODEL_PAGE); }} filters={filters}
           onFilters={(next) => { setFilters(next); setVisibleCount(MODEL_PAGE); }} hidden={arranged.hiddenByFilters} searchRef={searchRef}
           onSearchKeyDown={(event) => {
+            if (inputMethodOwnsKey(event, 'model_search', 'chat')) return; // composing: Down and Esc are the input method's
             if (event.key === 'ArrowDown') { event.preventDefault(); requestOptionFocus(navigableChoices[0]?.key); }
             else if (event.key === 'Escape') { event.preventDefault(); close(true); }
           }} />

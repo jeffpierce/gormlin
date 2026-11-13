@@ -19,12 +19,27 @@ static int content_count(void) {
   return count;
 }
 
+/* Each page tab is asked, as Chrome does on quit: a page may ask the person
+ * (Leave this page?), and Stay cancels the quit (shim_page_close_declined). */
 static void close_contents(void) {
   for (int handle = shim_table_next(0); handle; handle = shim_table_next(handle)) {
     shim_slot_t* slot = shim_slot_get(handle);
     if (slot && shim_kind_is_page(slot->context_kind) && slot->browser &&
-        shim_linux_native(handle)) shim_close(handle);
+        shim_linux_native(handle)) (void)shim_close_ask(handle);
   }
+}
+
+/* While the shell waits on the pages, a page that asks must be shown and
+ * answerable: content work resumes until the quit ends one way or the other. */
+void shim_page_close_prompt_raised(int handle) {
+  if (g_shell_close_pending) goCefLinuxCloseObservation(9, handle, 0);
+}
+
+/* Stay on a page's prompt keeps that page and cancels a quit waiting on it. */
+void shim_page_close_declined(int handle) {
+  if (!g_shell_close_pending) return;
+  g_shell_close_pending = 0;
+  goCefLinuxCloseObservation(8, handle, content_count());
 }
 
 int shim_linux_close_rank(int handle) {

@@ -145,6 +145,8 @@ func (b *browserWiring) Start(ctx context.Context, reg *tools.Registry, dataRoot
 	fanoutCtx, cancel := context.WithCancel(ctx)
 	b.stopFanout = cancel
 	go b.fanout(fanoutCtx, host)
+	// A quit that asked the pages and was cancelled reconciles the tabs it closed.
+	go b.watchQuitCancelled(fanoutCtx, host)
 	b.startSecureBrowsing(host, dataRoot) // reach gate; sessions load the sealed jar (browsersecure_session.go)
 	var remainingTabs []seam.BrowserTab
 	if len(saved.Tabs) > 0 {

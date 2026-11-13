@@ -67,7 +67,22 @@ type BrowserPagePermission struct {
 	// the operating system reports it. Permissions then holds one open_app_
 	// name for the link's scheme.
 	App string `json:"app,omitempty"`
+	// SystemLocation is set on a location request when the operating system
+	// will give the site no position even after Allow. SystemLocationSettings
+	// is true when the host can open the system page that changes it.
+	SystemLocation         BrowserSystemLocation `json:"system_location,omitempty"`
+	SystemLocationSettings bool                  `json:"system_location_settings,omitempty"`
 }
+
+// BrowserSystemLocation is why the operating system refuses page locations.
+type BrowserSystemLocation string
+
+const (
+	// BrowserSystemLocationOff: switched off for apps in the system's settings.
+	BrowserSystemLocationOff BrowserSystemLocation = "off"
+	// BrowserSystemLocationNoService: no location service for apps is running.
+	BrowserSystemLocationNoService BrowserSystemLocation = "no_service"
+)
 
 // BrowserJSDialogKind is the closed set of page JavaScript dialogs.
 type BrowserJSDialogKind string

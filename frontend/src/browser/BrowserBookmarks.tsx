@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactElement } from 'react';
 import type { BrowserBookmark } from './browserClient';
 import type { BrowserControlAction, BrowserControlOptions } from './browserSchemas';
 import { chordText } from './browserChord';
+import { inputMethodOwnsKey } from '../primitives/keyboard/inputMethodKey';
 import './BrowserPanels.css';
 
 export interface BrowserBookmarksProps {
@@ -30,7 +31,7 @@ export function BrowserBookmarks({ bookmarks, disabled, onClose, onAction }: Bro
   const needle = filter.trim().toLowerCase();
   const shown = bookmarks.filter((b) => needle === '' || `${b.title} ${b.url}`.toLowerCase().includes(needle)).slice().reverse();
   return <section ref={panelRef} className="browser-bookmarks" aria-label="Bookmarks" data-browser-panel="bookmarks" data-browser-overlay="bookmarks" data-browser-overlay-rect="bookmarks"
-    onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose(); } }}>
+    onKeyDown={(event) => { if (!inputMethodOwnsKey(event, 'bookmarks_panel', 'browser') && event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose(); } }}>
     <header><strong>BOOKMARKS</strong>
       <input ref={filterRef} type="search" value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="Filter bookmarks" aria-label="Filter bookmarks" />
       <button type="button" aria-label="Close bookmarks" onClick={onClose}>Close</button></header>

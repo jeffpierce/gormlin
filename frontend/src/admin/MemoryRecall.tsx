@@ -5,6 +5,7 @@ import { PALACE_RECALL_MAX_QUERY_BYTES } from '../bridge/palaceConstants';
 import type { PalaceRecallGate as PalaceRecallGateReason, PalaceRecallPage } from '../bridge/generated/palace.gen';
 import { displayMemoryDate, displayMemoryWriter, type MemoryBankController } from './useMemoryBankController';
 import { StatusIndicator } from '../primitives/status-indicator/StatusIndicator';
+import { inputMethodOwnsKey } from '../primitives/keyboard/inputMethodKey';
 import { stateFor } from '../state-vocab';
 import type { StateKind } from '../state-vocab';
 
@@ -103,7 +104,7 @@ export function MemoryRecall({ client, memory, busy }: Props) {
       <p className="memoryBank__semanticHelp" title="Fuse the lexical, exact-anchor and dense arms for one query against the selected database. Ranks are comparable only inside one recall.">Searches the selected database for one query.</p>
     </div></div>
     <div className="memoryBank__semanticControls">
-      <label>Query<input value={text} onChange={(event) => setText(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') recall(); }} disabled={busy} maxLength={PALACE_RECALL_MAX_QUERY_BYTES} placeholder="Describe what you are trying to recall" /></label>
+      <label>Query<input value={text} onChange={(event) => setText(event.target.value)} onKeyDown={(event) => { if (!inputMethodOwnsKey(event, 'memory_recall', 'admin') && event.key === 'Enter') recall(); }} disabled={busy} maxLength={PALACE_RECALL_MAX_QUERY_BYTES} placeholder="Describe what you are trying to recall" /></label>
       <button type="button" onClick={recall} disabled={!memory.database || !text.trim() || overLimit || busy}>{recalling ? 'Recalling…' : 'Recall'}</button>
     </div>
     {overLimit && <p className="memoryBank__notice memoryBank__notice--error" role="alert">Query text is longer than the {PALACE_RECALL_MAX_QUERY_BYTES.toLocaleString()}-byte maximum.</p>}

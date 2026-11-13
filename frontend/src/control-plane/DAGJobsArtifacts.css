@@ -26,6 +26,18 @@
   font-size: var(--font-size-12);
   white-space: nowrap;
 }
+.dagArtifacts__count[data-incomplete='true'] {
+  color: oklch(0.88 0.10 80);
+  font-family: var(--font-sans);
+}
+.dagArtifacts__issues {
+  margin: 0 18px 10px;
+  padding: 0;
+  list-style: none;
+  color: oklch(0.88 0.10 80);
+  font-size: var(--font-size-12);
+  line-height: 1.5;
+}
 .dagArtifacts__uncommitted {
   display: inline-flex;
   align-items: center;

@@ -36,6 +36,7 @@ type browserTabState struct {
 	// untouchedHome: this tab is the Home that replaced a closed last tab and has
 	// shown nothing else since; reopen reuses it instead of adding a second tab.
 	untouchedHome bool
+	bookmark      tabBookmark // the address-bar star, read from the bookmarks store (browserbookmark.go)
 }
 
 func (b *browserWiring) activeTabLocked() *browserTabState { return b.tabs[b.activeHandle] }
@@ -46,7 +47,7 @@ func (b *browserWiring) tabSnapshotsLocked() []seam.BrowserTab {
 		if tab == nil {
 			continue
 		}
-		result = append(result, seam.BrowserTab{ID: tab.ID, URL: tab.URL, Title: tab.Title, Loading: tab.Loading, Pinned: tab.Pinned, Secure: tab.Secure, FaviconURL: tab.FaviconURL, ZoomPercent: tab.ZoomPercent})
+		result = append(result, seam.BrowserTab{ID: tab.ID, URL: tab.URL, Title: tab.Title, Loading: tab.Loading, Pinned: tab.Pinned, Secure: tab.Secure, FaviconURL: tab.FaviconURL, ZoomPercent: tab.ZoomPercent, Bookmarked: tab.bookmark.onFor(tab.URL)})
 	}
 	return result
 }

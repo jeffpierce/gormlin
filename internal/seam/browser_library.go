@@ -23,6 +23,11 @@ type BrowserTab struct {
 	// a data: URL; empty until fetched or when the page has none. The
 	// page-reported address never reaches the shell. Not saved with the layout.
 	FaviconURL string `json:"favicon_url,omitempty"`
+	// Bookmarked says the tab's address has a bookmark anywhere in the
+	// bookmarks database, not only in the loaded list. The host reads it from
+	// the store after the address changes; a secure tab is never bookmarked.
+	// Not saved with the layout.
+	Bookmarked bool `json:"bookmarked,omitempty"`
 }
 
 // BrowserHistoryEntry is an observed navigation address/title pair. The host

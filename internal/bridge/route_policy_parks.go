@@ -72,10 +72,28 @@ func (r *Router) routePolicyParkRule(env Envelope, deps Deps, log *slog.Logger) 
 	decoder := json.NewDecoder(bytes.NewReader(env.Payload))
 	decoder.DisallowUnknownFields()
 	if len(env.Payload) > 16*1024 || decoder.Decode(&request) != nil || decoder.Decode(&struct{}{}) != io.EOF ||
-		request.SchemaVersion != SchemaPolicyParkRule || request.CommandID == "" || request.ParkID == "" || !validPolicyParkRuleShape(request) {
+		request.SchemaVersion != SchemaPolicyParkRule || request.CommandID == "" || request.ParkID == "" {
 		r.replyError(env, seam.CodeProtocolUnqualified, "Policy park ruling requires an exact action and command identity.", log)
 		return
 	}
+	raiseRules := policyParkRaiseRules(request.Raise)
+	if refusal := policyParkRuleShapeRefusal(request); refusal != "" {
+		action := string(request.Action)
+		if refusal == "action_unknown" {
+			action = "" // an unrecognised action is page input; the reason names it instead
+		}
+		log.Warn("bridge: policy park ruling refused", "park_id", request.ParkID, "command_id", request.CommandID,
+			"action", action, "raise_rules", raiseRules, "reason", refusal,
+			"effect", "nothing is submitted; the park keeps waiting for a ruling")
+		message := "Policy park ruling requires an exact action and command identity."
+		if refusal == "raise_rule_count" {
+			message = "A raise must change exactly one ceiling: request count, elapsed time or estimated cost."
+		}
+		r.replyError(env, seam.CodeProtocolUnqualified, message, log)
+		return
+	}
+	log.Info("bridge: policy park ruling admitted", "park_id", request.ParkID, "command_id", request.CommandID,
+		"action", string(request.Action), "raise_rules", raiseRules)
 	command := seam.PolicyParkRulingCommand{CatalogActionOwner: seam.CatalogActionOwner{
 		CommandID: request.CommandID, Endpoint: *deps.Endpoint}, ParkID: request.ParkID, Action: request.Action,
 		Raise: raisePatch(request.Raise), ObservedConfigRevision: request.ObservedConfigRevision}
@@ -109,17 +127,42 @@ func raisePatch(raise *seam.PolicyParkRaiseLimits) *seam.ConfigPatch {
 	return &seam.ConfigPatch{RequestLimit: raise.RequestLimit, TimeLimit: raise.TimeLimit, MoneyLimit: raise.MoneyLimit}
 }
 
-func validPolicyParkRuleShape(request seam.PolicyParkRuleRequest) bool {
+// policyParkRaiseRules names the ceiling rules a raise carries, in a fixed
+// order, so the log says which ceiling the operator asked to change.
+func policyParkRaiseRules(raise *seam.PolicyParkRaiseLimits) []string {
+	if raise == nil {
+		return nil
+	}
+	var rules []string
+	if raise.RequestLimit != nil {
+		rules = append(rules, "request_count")
+	}
+	if raise.TimeLimit != nil {
+		rules = append(rules, "elapsed_time")
+	}
+	if raise.MoneyLimit != nil {
+		rules = append(rules, "estimated_money")
+	}
+	return rules
+}
+
+// policyParkRuleShapeRefusal returns why a ruling's shape is refused, or ""
+// when it is valid: send-once and cancel carry no raise, and a raise carries
+// exactly one ceiling rule, whether request count, elapsed time or estimated
+// money. Every ceiling a park can be held on can be raised from its card.
+func policyParkRuleShapeRefusal(request seam.PolicyParkRuleRequest) string {
 	switch request.Action {
 	case seam.PolicyParkSendOnce, seam.PolicyParkCancel:
-		return request.Raise == nil
-	case seam.PolicyParkRaise:
-		if request.Raise == nil {
-			return false
+		if request.Raise != nil {
+			return "raise_on_non_raise_action"
 		}
-		raise := request.Raise
-		return (raise.RequestLimit != nil || raise.TimeLimit != nil) && !(raise.RequestLimit != nil && raise.TimeLimit != nil)
+		return ""
+	case seam.PolicyParkRaise:
+		if len(policyParkRaiseRules(request.Raise)) != 1 {
+			return "raise_rule_count"
+		}
+		return ""
 	default:
-		return false
+		return "action_unknown"
 	}
 }

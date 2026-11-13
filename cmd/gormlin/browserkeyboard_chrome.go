@@ -107,8 +107,10 @@ func (b *browserWiring) runChromeShortcut(ctx context.Context, action, tabID str
 			return err
 		}
 		return b.switchTabAt(guarded, n-1)
-	case action == "bookmark_page":
-		return b.toggleBookmark()
+	case action == "bookmark_page": // as in Chrome, Ctrl/Cmd+D never removes a bookmark
+		return b.addBookmark("page_key")
+	case action == "view_source":
+		return b.viewTabSource(guarded, binding.handle)
 	}
 	navAction := map[string]string{
 		"reload": bridge.BrowserActionReload, "reload_hard": bridge.BrowserActionReloadHard,

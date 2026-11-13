@@ -1,13 +1,42 @@
 import type { TranscriptMessage, TranscriptSegment } from './Transcript';
 
 const STOPPED_NOTE = '\n\nThis turn was stopped before it finished. The completed work above is kept.';
+// The notes seam.RetainedInterruptedContent appends to an interrupted turn:
+// the provider's result was lost, or Gormlin stopped while named tools ran.
+const PROVIDER_LOST_NOTE = '\n\nThe provider stopped before its final result was received. The work above is kept and the request will not be replayed.';
+const STOPPED_TOOL_NOTE = /\n\nGormlin stopped while [^\n]+ (?:was running; (?:the command's result|its result) is unknown and it was|were running; their results are unknown and they were) not run again\.$/;
+
+/** A turn whose terminal state is shown as one word in its message heading. */
+export interface TurnOutcomeLabel {
+  readonly outcome: 'cancelled' | 'interrupted';
+  readonly operationId: string;
+  /** Plain words on what happened, shown on hover; never a second row. */
+  readonly cause?: string;
+  readonly hostNoteOmitted: boolean;
+  readonly outcomeRowsOmitted: number;
+}
 
 function outcomeValue(segment: TranscriptSegment): string | undefined {
   if (segment.kind !== 'tool-call' || !segment.toolCall || typeof segment.toolCall !== 'object') return undefined;
   const call = segment.toolCall as { kind?: string; outcome?: string };
   return call.kind === 'outcome' ? call.outcome : undefined;
 }
-const stoppedOutcome = (segment: TranscriptSegment): boolean => ['cancelled'].includes(outcomeValue(segment) ?? '');
+
+/** The outcome row's own operator text. The generic labels the projection
+ * writes when it has no cause only repeat the outcome word, so they are not a cause. */
+function outcomeCause(segment: TranscriptSegment, outcome: string): string | undefined {
+  const call = (segment.kind === 'tool-call' ? segment.toolCall ?? {} : {}) as { detail?: string; error?: { message?: string } };
+  if (call.error?.message) return call.error.message;
+  const detail = call.detail?.trim();
+  return !detail || detail === `durable outcome: ${outcome}` || detail === `Terminal outcome: ${outcome}.` ? undefined : detail;
+}
+
+/** The exact host note this outcome's partial content ends with, if any. */
+function hostNote(text: string, outcome: string): string | undefined {
+  if (outcome === 'cancelled') return text.endsWith(STOPPED_NOTE) ? STOPPED_NOTE : undefined;
+  if (text.endsWith(PROVIDER_LOST_NOTE)) return PROVIDER_LOST_NOTE;
+  return STOPPED_TOOL_NOTE.exec(text)?.[0];
+}
 
 /** Omit only the exact host suffix corroborated by the same operation's typed
  * failed outcome. Assistant prose, user quotes and canonical records stay intact. */
@@ -41,39 +70,55 @@ function compactFailedMessages<T>(messages: readonly TranscriptMessage<T>[]): re
   });
 }
 
-/** Join the saved terminal outcome to the existing message heading. The saved
- * transcript remains unchanged; only the exact old host-authored cancellation
- * suffix is omitted, and only for an operation with a recorded stop outcome. */
+/** Join a stopped or interrupted turn's terminal outcome to its message heading
+ * as one word. The saved transcript remains unchanged: only that outcome's row
+ * and the exact host note for it are omitted, and only for an operation whose
+ * latest recorded outcome is that stop or interruption. */
 export function compactStoppedMessages<T>(messages: readonly TranscriptMessage<T>[]): {
   messages: readonly TranscriptMessage<T>[]; stoppedMessageIDs: ReadonlySet<string>;
+  interruptedMessageIDs: ReadonlySet<string>; outcomeLabels: ReadonlyMap<string, TurnOutcomeLabel>;
 } {
   const visibleMessages = compactFailedMessages(messages);
-  const latestOutcomes = new Map<string, string>();
+  const latestOutcomes = new Map<string, { outcome: string; cause?: string }>();
   for (const message of visibleMessages) for (const segment of message.segments) {
     const outcome = outcomeValue(segment);
-    if (outcome !== undefined && message.chronology?.operationId) latestOutcomes.set(message.chronology.operationId, outcome);
+    if (outcome !== undefined && message.chronology?.operationId) latestOutcomes.set(message.chronology.operationId, { outcome, cause: outcomeCause(segment, outcome) });
   }
-  const stoppedOperations = new Set([...latestOutcomes].filter(([, outcome]) => ['cancelled'].includes(outcome)).map(([id]) => id));
-  const stoppedMessageIDs = new Set<string>();
+  const turns = new Map<string, { -readonly [K in keyof TurnOutcomeLabel]: TurnOutcomeLabel[K] }>();
+  for (const [operationId, { outcome, cause }] of latestOutcomes) {
+    if (outcome === 'cancelled' || outcome === 'interrupted') turns.set(operationId, { outcome, operationId, cause: outcome === 'interrupted' ? cause : undefined, hostNoteOmitted: false, outcomeRowsOmitted: 0 });
+  }
   const output: TranscriptMessage<T>[] = [];
   for (const message of visibleMessages) {
-    const operation = message.chronology?.operationId;
-    const stopped = operation !== undefined && stoppedOperations.has(operation);
-    if (!stopped) { output.push(message); continue; }
-    const segments = message.segments.filter((segment) => !stoppedOutcome(segment)).flatMap((segment): TranscriptSegment<T>[] => {
-      if (message.role !== 'assistant' || segment.kind !== 'text' || !segment.text.endsWith(STOPPED_NOTE)) return [segment];
-      const text = segment.text.slice(0, -STOPPED_NOTE.length);
+    const turn = turns.get(message.chronology?.operationId ?? '');
+    if (!turn) { output.push(message); continue; }
+    const segments = message.segments.filter((segment) => {
+      const omit = outcomeValue(segment) === turn.outcome;
+      if (omit) turn.outcomeRowsOmitted += 1;
+      return !omit;
+    }).flatMap((segment): TranscriptSegment<T>[] => {
+      const note = message.role === 'assistant' && segment.kind === 'text' ? hostNote(segment.text, turn.outcome) : undefined;
+      if (segment.kind !== 'text' || note === undefined) return [segment];
+      turn.hostNoteOmitted = true;
+      // The host's own sentence about this interruption is the most specific cause.
+      if (turn.outcome === 'interrupted') turn.cause = note.trim();
+      const text = segment.text.slice(0, -note.length);
       return text ? [{ ...segment, text }] : [];
     });
     if (segments.length > 0 || message.role === 'assistant') output.push({ ...message, segments });
   }
-  for (const operation of stoppedOperations) {
+  const stoppedMessageIDs = new Set<string>(); const interruptedMessageIDs = new Set<string>();
+  const outcomeLabels = new Map<string, TurnOutcomeLabel>();
+  for (const [operation, turn] of turns) {
     const candidates = output.filter((message) => message.role === 'assistant' && message.chronology?.operationId === operation);
     const content = candidates.filter((message) => message.segments.length > 0);
     const last = content[content.length - 1] ?? candidates[0];
-    if (last) stoppedMessageIDs.add(last.id);
+    if (!last) continue;
+    (turn.outcome === 'cancelled' ? stoppedMessageIDs : interruptedMessageIDs).add(last.id);
+    outcomeLabels.set(last.id, turn);
   }
-  return { messages: output.filter((message) => message.segments.length > 0 || stoppedMessageIDs.has(message.id)), stoppedMessageIDs };
+  return { messages: output.filter((message) => message.segments.length > 0 || outcomeLabels.has(message.id)),
+    stoppedMessageIDs, interruptedMessageIDs, outcomeLabels };
 }
 
 /** Inbox identity survives acceptance even when a single human input paints as

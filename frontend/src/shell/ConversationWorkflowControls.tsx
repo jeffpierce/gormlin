@@ -4,6 +4,7 @@ import type { RetainedDispatch } from '../recovery/OrphanRecoveryPanel';
 import './ConversationWorkflowControls.css';
 import { useRovingTabIndex } from '../primitives/focus';
 import { recordDiagnosticMetadata } from '../diagnostic/metadataRing';
+import { inputMethodOwnsKey } from '../primitives/keyboard/inputMethodKey';
 import { typedErrorOf } from './transcriptModel';
 import { failureCode, failureSentence } from './failureSentence';
 import type { ConversationArchiveActions } from './useConversationArchive';
@@ -68,7 +69,8 @@ export const ConversationWorkflowControls = forwardRef<ConversationWorkflowContr
       if (event.target instanceof Node && !detailsRef.current?.contains(event.target)) { setOpen(false); setEdit(null); setRenameError(null); }
     };
     const dismissOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
+      // Esc that cancels an input method's composition in the search or rename box keeps the picker and the rename.
+      if (inputMethodOwnsKey(event, 'conversation_picker', 'shell') || event.key !== 'Escape') return;
       event.preventDefault();
       event.stopPropagation();
       if (renameBusy) return;
@@ -116,7 +118,7 @@ export const ConversationWorkflowControls = forwardRef<ConversationWorkflowContr
   }, []);
   const togglePicker = () => { const next = !open; setOpen(next); recordDiagnosticMetadata('conversation-picker.summary-click', { open_before: open, open_after: next }); };
   return <div ref={detailsRef} data-browser-overlay="conversation-picker" className={`conversationWorkflowControls gormlinTopBar__conversationPicker${open ? ' conversationWorkflowControls--open' : ''}`}
-    onKeyDown={(event) => { if (event.key === 'Escape' && open) { event.preventDefault(); event.stopPropagation(); close(); } }}>
+    onKeyDown={(event) => { if (!inputMethodOwnsKey(event, 'conversation_picker', 'shell') && event.key === 'Escape' && open) { event.preventDefault(); event.stopPropagation(); close(); } }}>
     <button ref={summaryRef} type="button" className="conversationWorkflowControls__summary target-size" data-session-picker="" aria-label={`${activeTitle}, ${savedConversations.length} saved conversations`} aria-expanded={open} aria-controls="conversation-workflow-menu" onClick={togglePicker}>
       <svg width="14" height="14" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M2.6 4.6h12.8M2.6 9h12.8M2.6 13.4h7" /></svg>
       <span className="conversationWorkflowControls__summaryTitle">{activeTitle}</span>
@@ -126,7 +128,7 @@ export const ConversationWorkflowControls = forwardRef<ConversationWorkflowContr
     {open && <div id="conversation-workflow-menu" className="conversationWorkflowControls__menu" data-browser-overlay-rect="conversation-picker" aria-label="Saved conversations">
       <div className="conversationWorkflowControls__menuHeading"><span>Saved conversations</span><span>{savedConversations.length}</span></div>
       <input ref={searchRef} className="conversationWorkflowControls__search gormlin-focus-ring" type="search" value={query} onChange={(event) => { setQuery(event.target.value); setEdit(null); setRenameError(null); }} placeholder="Search conversation titles" aria-label="Search conversation titles"
-        onKeyDown={(event) => { if (event.key === 'ArrowDown' && visible.length) { event.preventDefault(); roving.focusItem(0); } }} />
+        onKeyDown={(event) => { if (!inputMethodOwnsKey(event, 'conversation_picker', 'shell') && event.key === 'ArrowDown' && visible.length) { event.preventDefault(); roving.focusItem(0); } }} />
       <div className="conversationWorkflowControls__actions">
         <button type="button" onClick={() => { onNew(); close(); }} aria-label="New prime conversation" title="Create a new conversation on the prime standing route">New</button>
         <button type="button" onClick={onPromote} disabled={activeId === null || activeIsMain} aria-label="Make selected conversation its agent’s Main" title={activeIsMain ? "This conversation already is its agent’s Main." : undefined}>Make Main</button>

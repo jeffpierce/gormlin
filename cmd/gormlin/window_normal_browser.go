@@ -33,6 +33,7 @@ func (w *windowStartup) startNormalBrowser(d windowDeps, browser *browserWiring,
 		snapshot := d.configAuthority.Current()
 		return snapshot.Config.BrowserHomepage, seam.ConfigRevisionInt(int64(snapshot.Revision))
 	}
+	browser.searchPrefix = func() string { return d.configAuthority.Current().Config.BrowserSearchURLPrefix }
 	browser.egress = newEgressGuard(d.configAuthority, w.log)
 	browser.agentTools = agentRoleTools(d.configAuthority)
 	browser.pageAccess.config = d.configAuthority

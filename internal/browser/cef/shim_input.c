@@ -20,6 +20,8 @@
 #include "shim_views_private.h"
 #elif defined(__linux__)
 #include "shim_linux_private.h"
+#include "shim_views_private.h"
+#include "shim_window_return.h"
 #endif
 
 /* get_host returns an add-ref'd host (CEF convention for this getter, unlike
@@ -45,6 +47,8 @@ void shim_focus(int handle) {
   else if (handle == g_shell_handle) shim_mac_shell_reclaim_key();
 #elif defined(__linux__)
   if (shim_linux_owner_active(handle)) { release_ref(&h->base); return; }
+  /* Like the Mac key window: the shell needs X focus back from a page. */
+  if (handle == g_shell_handle) shim_linux_shell_takes_keyboard();
 #endif
   shim_views_request_focus(handle);
   h->set_focus(h, 1);

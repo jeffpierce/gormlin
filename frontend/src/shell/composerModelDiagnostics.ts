@@ -3,7 +3,7 @@ import type { ProviderTopologyObservation } from '../admin/providerTopologyObser
 import type { RouteModelChoice } from './routeModelChoice';
 import { sameRouteModelSelection } from './routeModelChoice';
 import type { Inventory } from './composerModelInventory';
-import { isChatCapableModel } from './composerModelReason';
+import { isChatCapableModel, unmappedModelNoteCode } from './composerModelReason';
 import { currentModelLineKeys, orderModelLines, sortBasis, splitModelChoices } from './modelLineGroups';
 import type { ComposerModelOption } from './useComposerModelOptions';
 import { imageInputSupport, type ImageInputSupport } from '../bridge/modelCapabilities';
@@ -51,6 +51,16 @@ export function composerPickerEvents(options: readonly ComposerModelOption[], vi
       options_in_more: rows.length - top.length, sort_basis: sortBasis(rows),
       image_input_accepted: images('accepted'), image_input_not_accepted: images('not_accepted'),
       image_input_not_reported: images('not_reported') } });
+    // The route record is at the 16-field limit (uiEventClient.ts, route_ui_event.go), so a note code with no
+    // plain words, which the row shows as "Model note · see Admin › Providers", is named in its own record.
+    const unmapped = reply.models.flatMap((model) => unmappedModelNoteCode(model.unavailable_reason) ?? []);
+    if (unmapped.length > 0) {
+      const codes = idList(Array.from(new Set(unmapped)));
+      events.push({ level: 'debug', event: 'composer.model_picker_notes', surface: 'chat', fields: {
+        route: route.route_instance_id, account: route.account_id, config_revision: view.config_revision,
+        route_generation: route.generation, decision: 'row_shows_admin_pointer', unmapped_note_models: unmapped.length,
+        unmapped_note_codes: codes.text, unmapped_note_codes_omitted: codes.omitted } });
+    }
   }
   const real = options.find((option) => selected && option.routeModel && !option.key.startsWith('saved:')
     && sameRouteModelSelection(option.routeModel, selected));

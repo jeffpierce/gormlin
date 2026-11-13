@@ -47,10 +47,11 @@ const policyReadCause = (error: unknown): string => {
   if (typeof row.message === 'string' && row.message.startsWith('Malformed')) return 'malformed_reply';
   return 'unavailable';
 };
-const reportPolicyReadFailure = (client: HostClient, event: string, stage: string, revision: number, cause: string, failureMessage: string, count?: number) => {
+const reportPolicyReadFailure = (client: HostClient, event: string, stage: string, revision: number, cause: string, failureMessage: string, count?: number, routeCauses?: readonly string[]) => {
   void client.uiEvent({ level: 'warn', event, surface: 'admin', cause, fields: {
     stage, configuration_revision: revision, failure_message: failureMessage,
     ...(count === undefined ? {} : { failure_count: count }),
+    ...(routeCauses && routeCauses.length > 0 ? { route_causes: routeCauses.slice(0, 8).join(' ') } : {}),
   } }).catch(() => undefined);
 };
 
@@ -68,6 +69,12 @@ export function RequestPolicyPanel({ client }: RequestPolicyPanelProps) {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // What the reads found stays until a fresh read replaces it: the last model
+  // refresh's per-route issues, and the last configuration/target read's gaps.
+  // Choosing a target or editing the draft clears only the per-target error.
+  const [inventoryIssues, setInventoryIssues] = useState<readonly string[]>([]);
+  const [readNotes, setReadNotes] = useState<readonly string[]>([]);
+  const loadNotes = [...inventoryIssues, ...readNotes];
 
   const target = useMemo(() => targets.find((item) => requestLimitScopeKey(item.scope) === selectedId), [targets, selectedId]);
   const binding = target;
@@ -85,16 +92,18 @@ export function RequestPolicyPanel({ client }: RequestPolicyPanelProps) {
       let notes: readonly string[] = [];
       let inventoryNotes: readonly string[] = [];
       let inventoryNotices: readonly string[] = [];
+      let inventoryCauses: readonly string[] = [];
       if (refreshInventories) {
         try {
           const refreshed = await refreshRequestPolicyInventories(client, next, forceInventories);
           inventoryNotes = refreshed.issues;
           inventoryNotices = refreshed.notices;
-          notes = inventoryNotes;
+          inventoryCauses = refreshed.causes;
         } catch (reason) {
           inventoryNotes = [`Current model inventory could not be refreshed: ${errorText(reason)}`];
-          notes = inventoryNotes;
+          inventoryCauses = [`refresh:${policyReadCause(reason)}:`];
         }
+        setInventoryIssues(inventoryNotes);
       }
       let rows: readonly RequestTarget[] = [];
       try {
@@ -109,7 +118,7 @@ export function RequestPolicyPanel({ client }: RequestPolicyPanelProps) {
           policyReadCause(reason), 'Current route/model targets could not be read or parsed.');
       }
       if (inventoryNotes.length > 0) reportPolicyReadFailure(client, 'request_policy.inventory.refresh_partial', 'route_inventory', current.revision,
-        'inventory_unavailable', 'One or more current route inventories were unavailable or incomplete.', inventoryNotes.length);
+        'inventory_unavailable', 'One or more current route inventories were unavailable or incomplete.', inventoryNotes.length, inventoryCauses);
       setConfig(current);
       setTargets(rows);
       const priorIdentity = selectedIdentity ?? targets.find((item) => requestLimitScopeKey(item.scope) === selectedId) ?? null;
@@ -120,9 +129,9 @@ export function RequestPolicyPanel({ client }: RequestPolicyPanelProps) {
       if (retainedIdentity) setSelectedIdentity(retainedIdentity);
       const nextRule = retainedIdentity ? ruleFor(current, retainedIdentity) : undefined;
       if (!preserveDraft && retainedIdentity) { const nextDraft = draftFor(nextRule); setDraft(nextDraft); setSavedDraft(nextDraft); }
-      setError(notes.length > 0 ? notes.join(' ') : null);
+      setReadNotes(notes);
       setStatus(inventoryNotices.length > 0 ? inventoryNotices.join(' ') : null);
-    } catch (reason) { setError(errorText(reason)); }
+    } catch (reason) { setReadNotes([errorText(reason)]); }
     finally { setBusy(false); }
   }, [client, selectedId, selectedIdentity, targets]);
 
@@ -166,6 +175,7 @@ export function RequestPolicyPanel({ client }: RequestPolicyPanelProps) {
 
   return <section className="requestPolicy" aria-label="Policy limits administration">
     <header className="requestPolicy__header"><div><h2>Policy limits</h2><p>Set a limit for this route and model.</p></div><div className="requestPolicy__revision">{config ? `Saved revision ${config.revision}` : 'Configuration not loaded'}</div></header>
+    {loadNotes.length > 0 && <div className="requestPolicy__error" role="alert">{loadNotes.map((note, index) => <div key={index}><CodedMessage text={note} /></div>)}</div>}
     {error && <div className="requestPolicy__error" role="alert"><CodedMessage text={error} /></div>}
     {status && <div className="requestPolicy__status" role="status">{status}</div>}
     {!config ? <p className="requestPolicy__muted">{busy ? 'Reading saved configuration…' : 'No configuration readback yet.'}</p> : <>

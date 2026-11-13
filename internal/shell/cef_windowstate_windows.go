@@ -19,6 +19,8 @@ func (s *Shell) cefViewsHost() (*cef.Host, error) {
 	return a.host, nil
 }
 
+func (s *Shell) raiseHost() (*cef.Host, error) { return s.cefViewsHost() }
+
 func cefViewsState(value cef.WindowState) WindowState {
 	switch {
 	case !value.Present || value.Closed:

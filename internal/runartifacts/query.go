@@ -73,24 +73,14 @@ func (s *Store) createSnapshot(ctx context.Context, endpoint seam.SurfaceEndpoin
 	}
 	principal, revision := run.Principal, run.Revision
 	out = catalogSnapshot{RunID: runID, SnapshotID: seam.NewOpaqueID(), Revision: revision, ObservedAt: time.Now().UTC(), Files: []seam.RunArtifactFile{}, Resources: []seam.RunArtifactResource{}, OpenReceipts: []seam.RunArtifactsOpenReceipt{}, Issues: []seam.RunArtifactIssue{}}
-	if err = s.readPublishedFiles(ctx, runID, principal, observations, &out); err != nil {
-		out.Issues = append(out.Issues, seam.RunArtifactIssue{Source: "publications", Code: "source_read_failed"})
-	}
-	if err = s.readReviewProposals(ctx, runID, principal, observations, agentNames, &out); err != nil {
-		out.Issues = append(out.Issues, seam.RunArtifactIssue{Source: "review", Code: "source_read_failed"})
-	}
-	if err = s.readLogExports(ctx, runID, principal, &out); err != nil {
-		out.Issues = append(out.Issues, seam.RunArtifactIssue{Source: "dag_logs", Code: "source_read_failed"})
-	}
-	if err = s.readJobOutputs(ctx, runID, principal, &out); err != nil {
-		out.Issues = append(out.Issues, seam.RunArtifactIssue{Source: "job_output", Code: "source_read_failed"})
-	}
-	if err = s.readTranscriptExports(ctx, runID, principal, &out); err != nil {
-		out.Issues = append(out.Issues, seam.RunArtifactIssue{Source: "transcripts", Code: "source_read_failed"})
-	}
-	if err = s.readOpenReceipts(ctx, runID, principal, &out); err != nil {
-		out.Issues = append(out.Issues, seam.RunArtifactIssue{Source: "open_actions", Code: "source_read_failed"})
-	}
+	s.readSource(runID, "publications", &out, func() error { return s.readPublishedFiles(ctx, runID, principal, observations, &out) })
+	s.readSource(runID, "review", &out, func() error {
+		return s.readReviewProposals(ctx, runID, principal, observations, agentNames, &out)
+	})
+	s.readSource(runID, "dag_logs", &out, func() error { return s.readLogExports(ctx, runID, principal, &out) })
+	s.readSource(runID, "job_output", &out, func() error { return s.readJobOutputs(ctx, runID, principal, &out) })
+	s.readSource(runID, "transcripts", &out, func() error { return s.readTranscriptExports(ctx, runID, principal, &out) })
+	s.readSource(runID, "open_actions", &out, func() error { return s.readOpenReceipts(ctx, runID, principal, &out) })
 	sort.Slice(out.Files, func(i, j int) bool {
 		if out.Files[i].Group != out.Files[j].Group {
 			return out.Files[i].Group < out.Files[j].Group
@@ -118,7 +108,8 @@ func (s *Store) createSnapshot(ctx context.Context, endpoint seam.SurfaceEndpoin
 	}
 	s.mem.putSnapshot(seam.OpaqueID(principal), out)
 	s.log.InfoContext(ctx, "run artifact catalog snapshot built", "run_id", runID, "snapshot_id", out.SnapshotID,
-		"catalog_revision", revision, "files", len(out.Files), "resources", len(out.Resources), "issues", len(out.Issues))
+		"catalog_revision", revision, "files", len(out.Files), "resources", len(out.Resources), "issues", len(out.Issues), "issue_kinds", issueSummary(out.Issues),
+		"file_count_shown", out.FileCount != nil, "uncommitted_count_shown", out.UncommittedCount != nil)
 	return out, nil
 }
 

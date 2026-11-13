@@ -24,7 +24,7 @@ const (
 	BrowserActionReopenClosedTab    = "reopen_closed_tab"
 	BrowserActionSetTabPinned       = "set_tab_pinned"
 	BrowserActionMoveTab            = "move_tab"
-	BrowserActionToggleBookmark     = "toggle_bookmark"
+	BrowserActionBookmarkAdd        = "bookmark_add" // bookmark the active page, or keep its bookmark; never removes
 	BrowserActionRecordAnswer       = "record_answer_ref"
 	BrowserActionCloseAnswer        = "close_answer_ref"
 	BrowserActionRetryHistory       = "retry_history"
@@ -38,7 +38,7 @@ var browserControlActions = map[seam.BrowserControlAction]struct{}{
 	BrowserActionNavigate: {}, BrowserActionHome: {}, BrowserActionBack: {}, BrowserActionForward: {},
 	BrowserActionReload: {}, BrowserActionStop: {}, BrowserActionState: {},
 	BrowserActionNewTab: {}, BrowserActionNewSecureTab: {}, BrowserActionCloseTab: {}, BrowserActionSwitchTab: {},
-	BrowserActionReopenClosedTab: {}, BrowserActionSetTabPinned: {}, BrowserActionMoveTab: {}, BrowserActionToggleBookmark: {},
+	BrowserActionReopenClosedTab: {}, BrowserActionSetTabPinned: {}, BrowserActionMoveTab: {}, BrowserActionBookmarkAdd: {},
 	BrowserActionRecordAnswer: {}, BrowserActionCloseAnswer: {}, BrowserActionRetryHistory: {},
 	BrowserActionSaveAnswerPalace: {}, BrowserActionAnswerPalaceState: {},
 	BrowserActionPrepareAnswerPrime: {}, BrowserActionAnswerPrimeState: {},
@@ -49,7 +49,7 @@ var browserControlActions = map[seam.BrowserControlAction]struct{}{
 	BrowserActionPageZoomIn: {}, BrowserActionPageZoomOut: {}, BrowserActionPageZoomReset: {},
 	BrowserActionBookmarkRemove: {}, BrowserActionHistoryRemove: {}, BrowserActionHistoryClear: {},
 	BrowserActionPagePermissionAllowOnce: {}, BrowserActionPagePermissionAlways: {}, BrowserActionPagePermissionBlock: {},
-	BrowserActionPagePermissionDismiss: {}, BrowserActionPagePermissionForget: {},
+	BrowserActionPagePermissionDismiss: {}, BrowserActionPagePermissionForget: {}, BrowserActionOpenLocationSettings: {},
 	BrowserActionJSDialogAccept: {}, BrowserActionJSDialogDismiss: {},
 }
 
@@ -137,7 +137,9 @@ func (r *Router) routeBrowserControl(env Envelope, deps Deps, log *slog.Logger) 
 	if cmd.Action == BrowserActionState || cmd.Action == BrowserActionRetryHistory || cmd.Action == BrowserActionAnswerPalaceState || cmd.Action == BrowserActionPrepareAnswerPrime || cmd.Action == BrowserActionAnswerPrimeState {
 		lane = seam.LaneDiagnostic
 	}
-	if cmd.Action == BrowserActionStop || cmd.Action == "take_wheel" || cmd.Action == "stop_agent" {
+	// An answer to a page dialog (Leave this page? among them) releases work that
+	// waits on it, so it never queues behind a command on the command lane.
+	if cmd.Action == BrowserActionStop || cmd.Action == "take_wheel" || cmd.Action == "stop_agent" || jsDialogAction(cmd.Action) {
 		lane = seam.LaneCancel
 	}
 	ok, rej := deps.Lanes.Submit(lane, env.CorrelationID, func(ctx context.Context) {

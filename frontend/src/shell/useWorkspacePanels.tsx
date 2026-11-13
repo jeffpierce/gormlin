@@ -36,6 +36,9 @@ interface WorkspacePanelsOptions {
 export function useWorkspacePanels({ host, usage, enabled, activeSurface, onSelectSurface,
   onOpenConversation, onOpenChat, onProbeBoard, announce, displayControls }: WorkspacePanelsOptions) {
   const [adminSection, setAdminSection] = useState<AdminSection>('general');
+  // Admin unmounts when another stage or section opens; its Runs disclosures keep their open state here so a return shows them as left.
+  const [adminHoldsOpen, setAdminHoldsOpen] = useState(false);
+  const [adminJobRunsOpen, setAdminJobRunsOpen] = useState(false);
   const [policyParkFocusId, setPolicyParkFocusId] = useState<string | undefined>();
   const memoryBank = useMemoryBankController(host.client, activeSurface === 'admin' && adminSection === 'memory' && Boolean(host.ready));
   const memorySemantic = useMemorySemanticController(host.client, memoryBank, activeSurface === 'admin' && adminSection === 'memory' && Boolean(host.ready));
@@ -81,6 +84,7 @@ export function useWorkspacePanels({ host, usage, enabled, activeSurface, onSele
   const alertActivation = useAlertActivationRoute(alerts.view, onOpenAlertEvent, announce);
   const admin = <><AdminView displayControls={displayControls} client={host.client} memoryBank={memoryBank} memorySemantic={memorySemantic} memoryIndex={memoryIndex} memoryGraph={memoryGraph} alerts={alerts} alertActivation={alertActivation} onOpenAlertEvent={onOpenAlertEvent} topology={host.providerTopology} ready={host.activeReady}
     commandJobs={panels.commandJobs} runListObservation={panels.runListObservation} teamsChannels={panels.teamsChannels} selectedRunId={panels.selectedRunId} onSelectRun={panels.onSelectRun}
+    holdsOpen={adminHoldsOpen} onHoldsOpenChange={setAdminHoldsOpen} jobRunsOpen={adminJobRunsOpen} onJobRunsOpenChange={setAdminJobRunsOpen}
     section={adminSection} onSectionChange={setAdminSection} operations={host.operations}
     selectedRouteModel={host.selectedRouteModel} conversationId={host.activeId ?? undefined} bindings={host.bindings}
     onOpenUsage={usage.open} onOpenSetup={setup.open} onOpenBrowser={() => onSelectSurface('browser')} onProbeBoard={onProbeBoard} onResumeConversation={onOpenConversation}

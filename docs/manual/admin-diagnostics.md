@@ -42,6 +42,8 @@ This is the live version of the `--debug` launch flag (see [Install](install.md#
 - **Advanced job Stop inspection** (**Show advanced Stop inspection** / **Hide advanced Stop inspection**): for diagnosing a Stop that did not seem to take effect. Choose a **Selected run**, **Capture observed Stop request** (this freezes the run's revision), then **Request Stop at captured revision**, or **Check original Stop command** to replay the exact earlier command. It reports the request state, the disposition and the receipt. It never retries a refusal at a newer revision. For an ordinary stop, use the Stop control in [Work](work.md#stopping-and-cancelling).
 - **Command jobs**: background commands agents started, the same list as in [Work](work.md#command-jobs).
 
+The holds panel (its heading reads **NEEDS YOUR RULING**) and **Job runs** start closed. Once you open or close one, it stays that way when you switch to another Admin section or another tab and come back, until Gormlin restarts. The run search and the selected run are kept the same way.
+
 ## Memory Bank
 
 **Admin > Memory Bank** browses and edits the Palace. It is documented on the [Memory](memory.md#admin--memory-bank) page.

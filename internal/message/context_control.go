@@ -37,20 +37,6 @@ func (a *Authority) RequestControlledCompaction(ctx context.Context, start seam.
 	return result, nil
 }
 
-func (a *Authority) RequestSummarizeCompaction(ctx context.Context, operationID seam.OpaqueID) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	op := a.inFlight[operationID]
-	if op == nil || op.terminal {
-		return errors.New("summary compaction must name the caller's active operation")
-	}
-	op.forceContextSummary = true
-	return nil
-}
-
 func (a *Authority) contextBoundaryRequested(op *opState) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()

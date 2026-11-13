@@ -23,6 +23,8 @@ The message box says "Message…" until you type. It grows as you type, up to a 
 | Ctrl+Enter or Cmd+Enter | While a reply is running, sends now and interrupts it. |
 | Escape | Takes back a message that is still in its short hold (see below). If the box is empty and a reply is running, it stops the reply. |
 
+While an input method (Japanese, Chinese, Korean and so on) is still composing text, the Enter that accepts its candidate sends nothing, and the Escape that cancels the composition takes back or stops nothing. See [Keyboard shortcuts](keyboard.md#typing-through-an-input-method).
+
 The send button changes with the state of the conversation. It reads "Send message", then "Send message to the running agent" while a reply is running. When the box and attachments are empty during a running reply it becomes "Stop current chat". If Send is greyed out, hover it: the tooltip names the reason, for example "Send unavailable: choose a provider model." or "Send unavailable: enter a message or attach a file."
 
 ### Queued messages
@@ -52,7 +54,7 @@ Click the model chip to open the menu.
 - A search box, "Search models", filters by name or id. Under it are toggles **Tool calling**, **Reasoning** and **Vision**, and a "Min context" drop-down (Any, 32K, 128K, 200K, 1M). The toggles hide models known not to have that ability; a model whose ability is unknown is never hidden. A line under the controls says how many are "hidden by filters", or otherwise states the order.
 - The order is: Auto first, then pinned, then recently used, then A to Z by vendor with the newest releases first. Group headings read "Automatic routing", "Pinned", "Recently used", and then the vendor name.
 - **Auto** is always at the top, one row per account route. It lets Gormlin choose the model for each message. How it chooses is on the [Auto routing](auto-routing.md) page.
-- Each model row shows the account, the model name and a caption: context length and list price, release date, "Native agent" or "Ordinary" mode, an image line ("Accepts images", "Text only, no images" or "Image input not reported"), and any reason the row cannot be picked. Models known not to support tool calling are shown disabled with "No tool calling - agents need tools".
+- Each model row shows the account, the model name and a caption: context length and list price, release date, "Native agent" or "Ordinary" mode, an image line ("Accepts images", "Text only, no images" or "Image input not reported"), and any reason the row cannot be picked. A route's note about a model that can still be picked is shown in plain words, such as "Cloud model · choose cloud connection" or "Ollama app signed into another account · see Admin › Providers"; a note Gormlin has no words for reads "Model note · see Admin › Providers", and the model list in Admin › Providers shows that note's code beside the model. Models known not to support tool calling are shown disabled with "No tool calling - agents need tools".
 - The star next to a row pins it ("Pin to the top") or unpins it. Pins and recents are saved by the host. Route pools have no star.
 - **Show more models (N)** loads the next page. **Use as default for new chats** saves the selected model as the default for new conversations.
 - With no providers set up the menu says "No models observed" and offers **Set up a provider in Admin**. Typed model ids are not offered; you can only pick from the list.
@@ -123,6 +125,7 @@ This keeps the same conversation and replaces older history with a summary for f
 - Everything up to the point it covers is replaced, in what the model sees, by that summary. Messages sent after that point are kept as they are. A manual `/compact summarize` summarizes the whole history so far; the automatic kind keeps a recent tail where there is room.
 - The summary tells the summarizer to keep the objective, requirements and corrections, decisions and reasons, unfinished work, working directories and branches, changed files, active children and their ids, and what was done versus what is still uncertain. It also says to keep key exact values in the summary text. That is the summarizer's job; Gormlin adds nothing around it.
 - If nothing is eligible to summarize, the request has no effect and the log records it.
+- When the agent asks for a summary itself (introspect `compact_summarize`) after a full summary (a `/compact summarize`, or one the agent asked for) was saved in the same turn, and no tool result or new message has reached the turn since, Gormlin does not summarize again, because a second summary would only shorten the first. The agent is told which checkpoint covers the turn, and its tool row reads "Already summarized with nothing new since; no second summary made". Once more work arrives, the agent's next request summarizes again. A `/compact summarize` you send is always carried out, and on native-agent models every request still goes to the provider's own compaction.
 
 ### Automatic compaction
 
@@ -139,6 +142,7 @@ Usage detail, then its **Context** section, shows the saved context status and t
 The usage strip under the composer has a bar labeled "Context usage". It reads like `ctx 12,345 · 23%` and fills as the conversation grows. The percentage is of usable context, not of the full window.
 
 - It uses the provider's own count from the latest completed request when it has one. If it has to guess it adds "estimated" and shows `~`. "previous" means a newer request is still running. "stale" means the last refresh failed.
+- Only a request on another account, route, payer, model or mode counts as a different selection; then the meter estimates from that request and says it used a different model or account. A model picked from a row marked "Unverified model ID" is still the same model: after you send, the meter shows that request's count. Its window is then not the listed one, and the hover text says to refresh models and choose it again to read the real limit.
 - With no reading it says why instead of showing a dash: "ctx no request yet", "ctx reading", "ctx no chat" or "ctx host not ready".
 - Hover or focus the bar for the full explanation: tokens used of usable tokens, the window and reserve arithmetic, and the current warn and automatic thresholds.
 - Next to it, "Today" shows input and output tokens for the day and an estimated spend, the lane chip names the payer lane, and **Usage detail** opens the full usage view.
@@ -181,6 +185,8 @@ When the agent needs a decision it can ask you with a dialog. The title is the q
 ## Stopping a reply
 
 Press the send button when it reads "Stop current chat", or press Escape in an empty composer. Gormlin asks the running reply to stop, and also asks the child agents that reply started to stop. A stop is a request: Gormlin does not claim the work has stopped until it observes that. If a turn has not yet reached the provider, it is simply cancelled before it starts. A stopped compaction leaves the conversation unchanged.
+
+A stopped reply keeps the work it had done, and its heading shows **Stopped** beside the time. A reply whose final result never arrived (the provider's stream was lost, or Gormlin closed while it ran) keeps what it had shown so far and its heading shows **Interrupted** instead; hover the word to read what happened. Neither adds a sentence or a row to the reply. A tool that was cut off says on its own row that no result was observed or kept, and it is not run again.
 
 To interrupt and send something new in one step, press Ctrl or Cmd+Enter.
 

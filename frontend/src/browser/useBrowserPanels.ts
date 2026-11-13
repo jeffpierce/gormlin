@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createTransport, type FlatEnvelope } from '../bridge/transport';
 import { SchemaBrowserPageActivated } from '../bridge/generated/browser.gen';
+import { inputMethodOwnsKey } from '../primitives/keyboard/inputMethodKey';
 
 export type BrowserPanelName = 'downloads' | 'bookmarks' | 'site_rules' | 'site_tools';
 
@@ -28,7 +29,8 @@ export function useBrowserPanels(): {
       if (event.target instanceof Element && event.target.closest('[data-browser-panel]')) return;
       setOpen(null);
     };
-    const onKeyDown = (event: KeyboardEvent): void => { if (event.key === 'Escape') setOpen(null); };
+    // Esc that cancels an input method's composition (in the Bookmarks filter or any field) closes no panel.
+    const onKeyDown = (event: KeyboardEvent): void => { if (!inputMethodOwnsKey(event, 'browser_panels', 'browser') && event.key === 'Escape') setOpen(null); };
     const onHost = (env: FlatEnvelope): void => {
       if (env.kind === 'event' && env.schema_version === SchemaBrowserPageActivated) setOpen(null);
     };

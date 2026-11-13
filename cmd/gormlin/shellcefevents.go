@@ -37,6 +37,10 @@ func observeCEFShell(host *cef.Host, handle cef.Handle, sh *shell.Shell, log *sl
 		case cef.EventShellFocusRequested:
 			log.Info("shell.cef.focus.requested", "module", string(seam.ModuleShell),
 				"handle", handle, "reason", "window_activated_shell_visible")
+		case cef.EventKeyboardReturn:
+			// Window left or back with no page holding the keyboard (shim_window_return.c).
+			log.Info("shell.keyboard.return", "module", string(seam.ModuleShell), "receipt", true,
+				"handle", handle, "decision", ev.KeyboardReturn)
 		case cef.EventLoadEnd:
 			parsed, err := url.Parse(address)
 			valid := err == nil && parsed.Scheme == "gormlin" && parsed.Host == "shell" &&

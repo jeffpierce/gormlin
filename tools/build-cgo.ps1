@@ -69,7 +69,14 @@ function Resolve-CgoBuildInputs {
     # The fetcher checks/installs the exact SDK pin and validates the target
     # runtime. A valid SDK is reused; a stale/incomplete runtime target fails
     # before any copy, and an absent target is staged beside the executable.
-    & powershell -NoProfile -File (Join-Path $ToolsDir 'fetch-cef.ps1') -DistPath $cefDistDir
+    # Its output and errors go to the host, so the build log records them and
+    # they never become part of this function's return value. Failure is the
+    # exit code; Continue keeps Windows PowerShell from stopping on the first
+    # stderr line.
+    & {
+        $ErrorActionPreference = 'Continue'
+        & powershell -NoProfile -File (Join-Path $ToolsDir 'fetch-cef.ps1') -DistPath $cefDistDir 2>&1
+    } | ForEach-Object { Write-Host "$_" }
     if ($LASTEXITCODE -ne 0) { throw "fetch-cef failed with exit code $LASTEXITCODE" }
     if (-not (Test-Path -LiteralPath (Join-Path $cefSdkRoot 'include\cef_api_hash.h') -PathType Leaf) -or
         -not (Test-Path -LiteralPath (Join-Path $cefSdkRoot '.pin') -PathType Leaf) -or

@@ -62,7 +62,7 @@ const windowCauses: Readonly<Record<string, string>> = {
   route_inventory_stale: 'the model list is stale — Refresh models to read the real limit',
   binding_inventory_stale: 'the model list is stale — Refresh models to read the real limit',
   selected_binding_not_current: 'the selected model record isn’t current — Refresh models to read the real limit',
-  selected_route_model_unverified: 'the selected model isn’t confirmed by a current model list — Refresh models to read the real limit',
+  selected_route_model_unverified: 'the model was chosen without a current model list confirming it — Refresh models and choose it again to read its real limit',
   route_inventory_unavailable: 'this route has no model list to read the limit from',
   model_inventory_unavailable: 'the model list is unavailable',
   request_window_read_failed: 'the saved model limit for this operation couldn’t be read',

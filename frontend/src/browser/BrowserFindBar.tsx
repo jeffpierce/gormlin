@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import type { BrowserControlAction, BrowserControlOptions } from './browserSchemas';
 import type { BrowserFind } from './browserClient';
+import { inputMethodOwnsKey } from '../primitives/keyboard/inputMethodKey';
 import './BrowserPanels.css';
 
 export interface BrowserFindBarProps {
@@ -27,6 +28,7 @@ export function BrowserFindBar({ find, focusRequest, disabled, onAction, onClose
     <input ref={inputRef} value={query} placeholder="Find in page" spellCheck={false} disabled={disabled} aria-label="Find in page"
       onChange={(event) => { setQuery(event.target.value); search(event.target.value); }}
       onKeyDown={(event) => {
+        if (inputMethodOwnsKey(event, 'find_bar', 'browser')) return; // the input method's Enter or Esc neither steps nor closes
         if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose(); return; }
         if (event.key === 'Enter') { event.preventDefault(); step(!event.shiftKey); }
       }} />

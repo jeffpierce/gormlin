@@ -17,6 +17,7 @@ func decodeNativePage(raw string) (PageRead, error) {
 		Truncated          bool              `json:"truncated"`
 		TruncationReasons  []string          `json:"truncation_reasons"`
 		Limits             ReadLimits        `json:"limits"`
+		FormValues         FieldValues       `json:"form_values"`
 		Error              string            `json:"error"`
 	}
 	if strings.TrimSpace(raw) == "" {
@@ -42,5 +43,5 @@ func decodeNativePage(raw string) (PageRead, error) {
 	}
 	return PageRead{URL: envelope.URL, Title: envelope.Title, DocumentReadyState: ready,
 		Text: envelope.Text, Viewport: envelope.Viewport, Elements: envelope.Elements, Truncated: envelope.Truncated,
-		TruncationReasons: envelope.TruncationReasons, Limits: envelope.Limits}, nil
+		TruncationReasons: envelope.TruncationReasons, Limits: envelope.Limits, FormValues: envelope.FormValues}, nil
 }

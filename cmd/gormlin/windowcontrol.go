@@ -13,15 +13,17 @@ import (
 	"github.com/jeffpierce/gormlin/internal/shell"
 )
 
-// shellActivationFocus adapts the same window-state API for the toast activation
-// route (activation.go). Restore activates the CEF-owned window. Its state is
-// read back after the action, including when the action itself failed.
+// shellActivationFocus is the one path that brings the running window forward:
+// a second launch, a notification click and a link opened from another app
+// (activation.go, activation_open_url.go). Raise keeps the window's size state;
+// a maximized or full-screen window stays so. Its state is read back after the
+// action, including when the action itself failed.
 func shellActivationFocus(sh *shell.Shell) alerts.WindowFocus {
 	return func() (string, error) {
-		restoreErr := sh.Restore()
+		raiseErr := sh.Raise()
 		observed, readErr := sh.ReadState()
-		if restoreErr != nil {
-			return string(observed), restoreErr
+		if raiseErr != nil {
+			return string(observed), raiseErr
 		}
 		if readErr != nil {
 			return string(observed), fmt.Errorf("windowcontrol: activation focus readback failed: %w", readErr)

@@ -228,6 +228,7 @@ func (h *Host) run(ready chan<- error) {
 		"remote_debugging_port", 0,
 		"profile_store", profileStore.Store,
 		"process_switches", processSwitches(), "net_log", os.Getenv(EnvNetLog))
+	logEngineWindowsVersion(h.log)
 
 	ready <- nil
 

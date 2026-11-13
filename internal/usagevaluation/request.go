@@ -1,6 +1,10 @@
 package usagevaluation
 
-import "github.com/jeffpierce/gormlin/internal/seam"
+import (
+	"log/slog"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
 
 func (e *Evaluator) requestFor(view seam.UsageAttemptView) (seam.PricingEstimateRequest, string, string) {
 	if view.NoEffectQualified {
@@ -103,9 +107,14 @@ func (e *Evaluator) requestFor(view seam.UsageAttemptView) (seam.PricingEstimate
 	if request.AttemptID == "" || request.AccountID == "" || request.RouteInstanceID == "" || request.VendorModelID == "" {
 		return seam.PricingEstimateRequest{}, "unavailable", "accepted_model_route_attribution_incomplete"
 	}
-	if ollama && class != "local" && !ollamaCloudExecution(string(request.RouteTypeID), request.VendorModelID) {
-		// A local model run through the signed-in relay bills nothing, even on a subscription lane.
-		request.IntendedClass, request.ServiceTierBasis = "local", "local_inference"
+	if ollama && class != "local" {
+		cloud, basis := ollamaCloudExecution(string(request.RouteTypeID), request.VendorModelID, view.ObservedDestination)
+		slog.Debug("usage valuation: ollama run place decided", "module", "usage", "attempt_id", request.AttemptID,
+			"route_type", request.RouteTypeID, "observed_destination", view.ObservedDestination, "cloud", cloud, "basis", basis)
+		if !cloud {
+			// A local model run through the signed-in relay bills nothing, even on a subscription lane.
+			request.IntendedClass, request.ServiceTierBasis = "local", "local_inference"
+		}
 	}
 	request.GeneratedImages = generatedImages(view.LastObservation)
 	return request, "estimable", ""

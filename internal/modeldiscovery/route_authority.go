@@ -92,12 +92,7 @@ func (a *Authority) completeRoute(ctx context.Context, sequence int64, o RouteOb
 		return o, &Error{Cause: "persistence_failed"}
 	}
 	notChat := countNotChat(o.Models)
-	a.log.Info("route model discovery finished", "module", string(seam.ModuleModelDiscovery),
-		"observation_id", o.ID, "account_id", o.Route.AccountID, "route_instance_id", o.Route.RouteInstanceID,
-		"route_generation", o.Route.RouteGeneration, "configuration_revision", o.ConfigurationRevision,
-		"credential_generation", o.CredentialGeneration, "outcome", outcome, "cause", cause,
-		"model_count", o.ModelCount, "not_chat_count", notChat, "provider_request_id", o.ProviderRequestID,
-		"elapsed_ms", finished.Sub(o.StartedAt).Milliseconds())
+	a.logRouteFinished(o, notChat, finished)
 	if outcome != Success {
 		return o, &Error{Cause: cause}
 	}

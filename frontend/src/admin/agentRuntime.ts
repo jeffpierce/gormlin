@@ -41,19 +41,32 @@ export function readAgentRuntime(content: string): AgentRuntimeDraft {
   return { ...BLANK_RUNTIME, ...found };
 }
 
-/** One cause string when the host would refuse a draft value, else null: the agent_def decode
+export type RuntimeField = keyof AgentRuntimeDraft;
+/** A value the host would refuse: its field, a cause word for the log, and the message shown at that field. */
+export interface RuntimeProblem { readonly field: RuntimeField; readonly cause: string; readonly message: string }
+
+// A count is any plain decimal number whose value is whole. The host reads JSON-style numbers,
+// so 131072.0 and 1.31072e5 are both 131072; Save writes Number(value), the plain integer.
+const DECIMAL_NUMBER = /^[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$/;
+
+/** The first draft value the host would refuse, else null: the agent_def decode
  * (standingagent DecodeAgentDef: integers up to 2^53-1, a database of at most 256 UTF-8 bytes) or
  * the turn's request settings (seam CaptureAcceptedModelRequestSettingsPool: positive token counts,
  * temperature from 0 to 2). */
-export function runtimeProblem(draft: AgentRuntimeDraft): string | null {
-  const whole = (label: string, value: string): string | null =>
-    value.trim() === '' || (/^[0-9]+$/.test(value.trim()) && Number.isSafeInteger(Number(value)) && Number(value) >= 1) ? null : `${label} must be empty (inherit) or a whole number of 1 or more.`;
-  const text = (label: string, value: string): string | null => /[\u0000-\u001f]/.test(value.replace(/\n/g, '')) ? `${label} must not contain control characters.` : null;
+export function runtimeProblem(draft: AgentRuntimeDraft): RuntimeProblem | null {
+  const whole = (field: RuntimeField, label: string): RuntimeProblem | null => {
+    const value = draft[field].trim();
+    return value === '' || (DECIMAL_NUMBER.test(value) && Number.isSafeInteger(Number(value)) && Number(value) >= 1) ? null
+      : { field, cause: 'not_whole_number', message: `${label} must be empty (inherit) or a whole number of 1 or more.` };
+  };
+  const text = (field: RuntimeField, label: string): RuntimeProblem | null => /[\u0000-\u001f]/.test(draft[field].replace(/\n/g, ''))
+    ? { field, cause: 'control_character', message: `${label} must not contain control characters.` } : null;
   const temperature = draft.temperature.trim();
-  return whole('Max tokens', draft.maxTokens) ?? whole('Context window', draft.contextWindow)
-    ?? (temperature !== '' && (!Number.isFinite(Number(temperature)) || Number(temperature) < 0 || Number(temperature) > 2) ? 'Temperature must be empty (inherit) or a number from 0 to 2.' : null)
-    ?? text('Model', draft.model) ?? text('Effort', draft.effort) ?? text('Database', draft.database)
-    ?? (new TextEncoder().encode(draft.database.trim()).length > 256 ? 'Database must be at most 256 bytes (UTF-8).' : null);
+  return whole('maxTokens', 'Max tokens') ?? whole('contextWindow', 'Context window')
+    ?? (temperature !== '' && (!Number.isFinite(Number(temperature)) || Number(temperature) < 0 || Number(temperature) > 2)
+      ? { field: 'temperature', cause: 'out_of_range', message: 'Temperature must be empty (inherit) or a number from 0 to 2.' } : null)
+    ?? text('model', 'Model') ?? text('effort', 'Effort') ?? text('database', 'Database')
+    ?? (new TextEncoder().encode(draft.database.trim()).length > 256 ? { field: 'database', cause: 'too_long', message: 'Database must be at most 256 bytes (UTF-8).' } : null);
 }
 
 /** The agent_def lines for the non-empty runtime values, in decode order. */

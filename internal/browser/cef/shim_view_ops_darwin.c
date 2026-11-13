@@ -49,6 +49,16 @@ void shim_close(int handle) {
   else
     shim_views_request_close(handle);
 }
+/* A Mac page close already asks (can_close -> try_close_browser). */
+int shim_close_ask(int handle) {
+  if (!shim_mac_content_is_handle(handle) && shim_table_get(handle) == NULL) return 0;
+  shim_close(handle);
+  return 1;
+}
+/* A Mac quit asks the pages through AppKit's terminate path, which shows and
+ * cancels on the page prompt itself (shim_mac_app_darwin.m cancelTerminate:). */
+void shim_page_close_prompt_raised(int handle) { (void)handle; }
+void shim_page_close_declined(int handle) { (void)handle; }
 
 static const char* owner_stage = "none";
 /* The refusal names the content record's own failure stage when it recorded one; the boundary word is only the fallback. */

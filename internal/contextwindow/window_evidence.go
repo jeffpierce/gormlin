@@ -37,7 +37,7 @@ func resolveModelWindow(ctx context.Context, reader seam.UsageContextReader, inv
 			}
 		}
 	}
-	window, reason := lastSuccessfulModelWindow(ctx, inventory, choice)
+	window, reason := selectedModelWindow(ctx, inventory, choice)
 	if reason != "" {
 		return nil, reason
 	}

@@ -24,7 +24,7 @@ func lineFor(st attemptState, cost *usagelog.Cost) usagelog.Line {
 		Route: b.RouteInstanceID, RouteGeneration: b.RouteGeneration, RouteType: b.RouteTypeID,
 		Binding: b.ModelBindingID, Model: b.VendorModelID, Mode: b.ExecutionMode,
 		Lane: a.Metadata.BillingLaneID, Class: a.Metadata.IntendedClass,
-		Outcome: v.Outcome, Coverage: v.Coverage, Reason: v.Reason,
+		Outcome: v.Outcome, Coverage: v.Coverage, Reason: v.Reason, StopReason: v.StopReason, Destination: v.ObservedDestination,
 		Admitted: a.AdmittedAt, Effect: v.EffectAt, Dispatched: v.DispatchedAt, Finished: v.FinishedAt,
 		UsageCounters: v.Counters, Cost: cost, HostEstimate: v.HostEstimate,
 		CredentialRef: a.CredentialReferenceID, CredentialGeneration: a.CredentialGeneration,
@@ -67,6 +67,7 @@ func stateFromLine(line usagelog.Line) attemptState {
 	}
 	v := seam.UsageAttemptView{Attribution: a, EffectAt: r.Effect, DispatchedAt: r.Dispatched, FinishedAt: r.Finished,
 		NoEffectQualified: false, Outcome: r.Outcome, Coverage: r.Coverage, Reason: r.Reason,
+		StopReason: r.StopReason, ObservedDestination: r.Destination,
 		Counters: r.UsageCounters, HostEstimate: r.HostEstimate, LastObservation: r.Observation, UsageEvidenceClass: lineEvidenceClass(r.Observation)}
 	if r.SessionID != "" {
 		v.ProviderSession = &seam.ProviderSession{ProviderSessionID: r.SessionID, ProviderTurnID: r.TurnID}

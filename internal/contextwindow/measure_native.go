@@ -12,7 +12,9 @@ import (
 func measureNativeTurn(view *seam.UsageAttemptView, target Target) seam.ContextWindowMeasurement {
 	unavailable := func(reason string) seam.ContextWindowMeasurement { return Unavailable(target.ConversationID, reason) }
 	a, o := view.Attribution, view.LastObservation
-	if target.RouteModel == nil || !target.RouteModel.Complete() || a.SelectedRouteModel == nil ||
+	// The native turn reports its own window, so a choice without the host's
+	// send-time generations still measures when it names this turn's model.
+	if target.RouteModel == nil || a.SelectedRouteModel == nil ||
 		a.SelectedBinding.ModelBindingID != "" ||
 		!sameNativeSemanticTarget(a.SelectedRouteModel.RouteModelIntent, *target.RouteModel) {
 		return unavailable("selected_route_model_mismatch")

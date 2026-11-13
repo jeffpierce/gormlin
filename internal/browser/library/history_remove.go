@@ -29,7 +29,7 @@ func (s *Store) RemoveHistoryURL(ctx context.Context, url string) (int, error) {
 	defer s.hist.mu.Unlock()
 	removed := 0
 	for {
-		page, err := p.QueryMemories(ctx, seam.PalaceMemoryQuery{Database: historyDB, Text: url, Archive: "all", Limit: pageSize})
+		page, err := p.QueryMemories(ctx, seam.PalaceMemoryQuery{Database: historyDB, Text: addressNeedle(url), Archive: "all", Limit: pageSize})
 		if err != nil {
 			return removed, historyError("read.query", err)
 		}

@@ -82,6 +82,10 @@ const modelNotes: Readonly<Record<string, string>> = {
   'ollama: model_retired': 'Retired by Ollama',
   'ollama: relay_cloud_disabled': 'Ollama cloud features are off on the local server · enable them in Ollama',
   'ollama: relay_cloud_status_unavailable': 'Local Ollama cloud status unreadable · check Ollama is running',
+  // The relay's account check (internal/provider/ollama/relay_status.go) failed
+  // while the listing read the cloud switch; a send is refused with the full sentence.
+  'ollama: relay_account_mismatch': 'Ollama app signed into another account · see Admin › Providers',
+  'ollama: relay_account_unavailable': 'Ollama sign-in not confirmed · sign in to the Ollama app',
   'ollama: model_destination_mismatch': 'Served by a host other than Ollama cloud · not sent through this relay',
   // Gemini inventory (internal/provider/gemini/discovery_capabilities.go): listed
   // for generateContent, but not a model a Gormlin chat can drive.

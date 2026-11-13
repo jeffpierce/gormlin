@@ -7,10 +7,12 @@ import type { DAGHoldAction, DAGHoldMutation, DAGHoldRulingCommand, DAGHoldSnaps
 import type { HoldTarget } from '../control-plane/useControlPlane';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 import { Badge } from '../primitives/badge';
+import { inputMethodOwnsKey } from '../primitives/keyboard/inputMethodKey';
 import { stateFor } from '../state-vocab';
 import { isCompleteGlobalRulingEmpty, type GlobalRulingObservation } from './rulingInboxObservation';
 import './dag.css';
 import { adminErrorText } from '../admin/adminErrorText';
+import { useDisclosureOpen } from './useDisclosureOpen';
 
 type Retained = { readonly command: DAGHoldRulingCommand; readonly hold: DAGHoldSnapshot };
 const definitiveCodes = new Set(['ERR-DAG-CONFLICT', 'ERR-DAG-INVALID', 'ERR-DAG-HELD', 'ERR-GENERATION-STALE', 'ERR-CATALOG-STALE', 'ERR-CONFIG-STALE', 'ERR-CONFIG-INVALID']);
@@ -69,11 +71,15 @@ export interface DAGHoldsProps {
   readonly stuckRunCount?: number;
   /** The host's waiting count (the alerts badge the Board's card reads): held runs and parked ceilings together. Lets a section that reads only worker holds agree with the Board. */
   readonly hostWaitingCount?: number;
+  /** Held by the caller, the disclosure is shown as it was left when its surface is opened again. */
+  readonly open?: boolean;
+  readonly onOpenChange?: (open: boolean) => void;
 }
 
-export function DAGHolds({ client, runId, projection, onRefreshProjection, projectionLoading = false, projectionError = null, initiallyExpanded = false, holdView, active = true, focusTaskId, focusAttemptId, focusHold, rulingInbox, globalRulings, policyParkCount, policyParkComplete = false, policyParkLoading = false, policyParkError, policyParkAttention = false, policyParkFocusId, stuckRunCount = 0, hostWaitingCount }: DAGHoldsProps) {
+export function DAGHolds({ client, runId, projection, onRefreshProjection, projectionLoading = false, projectionError = null, initiallyExpanded = false, holdView, active = true, focusTaskId, focusAttemptId, focusHold, rulingInbox, globalRulings, policyParkCount, policyParkComplete = false, policyParkLoading = false, policyParkError, policyParkAttention = false, policyParkFocusId, stuckRunCount = 0, hostWaitingCount, open, onOpenChange }: DAGHoldsProps) {
   const external = projection !== undefined;
-  const [expanded, setExpanded] = useState(initiallyExpanded); const [localSnapshot, setSnapshot] = useState<DAGSnapshot | null>(null);
+  const inbox = rulingInbox !== undefined && rulingInbox !== null; // only the Board's ruling inbox passes one
+  const [expanded, setExpanded] = useDisclosureOpen(client, inbox ? 'ruling_inbox' : 'holds', inbox ? 'board' : 'admin', initiallyExpanded, open, onOpenChange); const [localSnapshot, setSnapshot] = useState<DAGSnapshot | null>(null);
   const snapshot = external ? projection : localSnapshot;
   // A section that owns its read (Admin's) watches the host while collapsed too, so its chip says what the Board says.
   const watching = expanded || !external;
@@ -97,20 +103,20 @@ export function DAGHolds({ client, runId, projection, onRefreshProjection, proje
   const focusReplyTarget = useRef<HTMLTextAreaElement | null>(null);
   const requestedFocus = useRef('');
   const consumedFocus = useRef('');
-  useEffect(() => { if (active && policyParkFocusId && !expanded) setExpanded(true); }, [active, expanded, policyParkFocusId]);
+  useEffect(() => { if (active && policyParkFocusId && !expanded) setExpanded(true, 'navigation'); }, [active, expanded, policyParkFocusId, setExpanded]);
   useEffect(() => {
     if (!active || (!focusTaskId && !focusHold)) { requestedFocus.current = ''; consumedFocus.current = ''; return; }
     const key = focusHold ? `${focusHold.runId}:${focusHold.taskId}:${focusHold.attemptId}:${focusHold.holdId}:${focusHold.generation}:${focusHold.nonce}` : `${runId ?? ''}:${focusTaskId}:${focusAttemptId ?? ''}`;
     if (requestedFocus.current !== key) { requestedFocus.current = key; consumedFocus.current = ''; }
     // Consume navigation once; refreshed snapshots never reclaim manual focus.
     if (consumedFocus.current === key || !focusedHold) return;
-    if (!expanded) { setExpanded(true); return; }
+    if (!expanded) { setExpanded(true, 'navigation'); return; }
     const destination = focusedHold.can_reply ? focusReplyTarget.current : focusTarget.current;
     if (destination ?? focusTarget.current) {
       consumedFocus.current = key;
       (destination ?? focusTarget.current)?.focus();
     }
-  }, [active, expanded, focusAttemptId, focusHold, focusTaskId, focusedHold?.can_reply, focusedHold?.hold_id, runId]);
+  }, [active, expanded, focusAttemptId, focusHold, focusTaskId, focusedHold?.can_reply, focusedHold?.hold_id, runId, setExpanded]);
   const [after, setAfter] = useState<number | undefined>(); const [showSettled, setShowSettled] = useState(false); const [drafts, setDrafts] = useState<Record<string, string>>({}); const [retained, setRetained] = useState<Retained | null>(null);
   const [queryBusy, setQueryBusy] = useState(false); const [busy, setBusy] = useState(false); const [queryError, setQueryError] = useState<string | null>(null); const [mutationError, setMutationError] = useState<string | null>(null); const [status, setStatus] = useState<string | null>(null);
   const mounted = useRef(true); const queryToken = useRef(0); const mutationToken = useRef(0); const queryInFlight = useRef(false); const mutationInFlight = useRef(false); const inspectRef = useRef<() => void>(() => undefined); const queryKeyRef = useRef('');
@@ -233,7 +239,7 @@ function HoldCard({ hold, reply, locked, onReply, onAction, targetRef, replyRef,
     <p>{holdStateText(hold)}</p>{hold.evidence && <p>{hold.evidence}</p>}<details><summary>Show the order</summary><p className="dagHolds__order">{hold.order}</p></details>
     {!hold.worker_available && isActiveHold(hold) && <p className="dagRuns__warning">Worker unavailable{hold.unavailable_reason ? `: ${hold.unavailable_reason}` : '.'}</p>}
     {hasProposal ? <details><summary>Proposed resolution</summary><p>{hold.proposal?.summary}</p><p>{hold.proposal?.resolution}</p>{!hold.can_approve && <p className="dagRuns__warning">Approval unavailable{hold.approval_unavailable_reason ? `: ${hold.approval_unavailable_reason}` : '.'}</p>}</details> : <p className="dagRuns__warning">No proposed resolution is stored; approval unavailable.</p>}
-    {hold.can_reply && <label className="dagHolds__reply">Reply to worker<textarea ref={replyRef} value={reply} maxLength={8192} rows={4} placeholder="Answer the worker — pick a ref, correct the order, or call it a failure. Ctrl+Enter releases the hold." onChange={(event) => onReply(event.target.value)} onKeyDown={(event) => { if (event.ctrlKey && event.key === 'Enter' && !locked && reply.trim()) { event.preventDefault(); onAction(hold, 'reply'); } }} disabled={locked} /><span>Choose an option, correct the order, or explain the failure. Ctrl+Enter releases this hold.</span></label>}
+    {hold.can_reply && <label className="dagHolds__reply">Reply to worker<textarea ref={replyRef} value={reply} maxLength={8192} rows={4} placeholder="Answer the worker — pick a ref, correct the order, or call it a failure. Ctrl+Enter releases the hold." onChange={(event) => onReply(event.target.value)} onKeyDown={(event) => { if (!inputMethodOwnsKey(event, 'hold_reply', 'board') && event.ctrlKey && event.key === 'Enter' && !locked && reply.trim()) { event.preventDefault(); onAction(hold, 'reply'); } }} disabled={locked} /><span>Choose an option, correct the order, or explain the failure. Ctrl+Enter releases this hold.</span></label>}
     <div className="dagRuns__actions">{hold.can_reply && <button type="button" onClick={() => onAction(hold, 'reply')} disabled={locked || !reply.trim()}>Reply &amp; release</button>}{hasProposal && <button type="button" onClick={() => onAction(hold, 'approve_proposal')} disabled={locked || !hold.can_approve}>Approve as proposed</button>}{hold.can_cancel && <button type="button" onClick={() => onAction(hold, 'cancel')} disabled={locked}>Cancel task</button>}</div>
     <details><summary>Durable hold and ruling details</summary><p className="dagRuns__ids">Hold {hold.hold_id} · run {hold.run_id} · task {hold.task_id} · attempt {hold.attempt_id} · generation {hold.generation}</p><p className="dagRuns__ids">Operation {hold.operation_id} · work origin {hold.work_origin_id} · tool call {hold.tool_call_id} · child {hold.child.conversation_id}</p>{hold.ruling && <p className="dagRuns__ids">Ruling {hold.ruling.ruling_id} · command {hold.ruling.command_id} · receipt {hold.ruling.receipt_id} · action {hold.ruling.action}</p>}</details>
   </article>;

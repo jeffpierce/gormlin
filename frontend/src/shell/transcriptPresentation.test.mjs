@@ -39,11 +39,43 @@ test('a stop before output stays in its original chronology', () => {
 
 test('a later unresolved outcome is not relabeled as stopped', () => {
   const later = outcome('later-outcome', 'same-op');
-  later.segments[0].toolCall.outcome = 'interrupted';
+  later.segments[0].toolCall.outcome = 'failed';
   const saved = [message('partial', 'same-op', `Saved work.${note}`), outcome('cancelled', 'same-op'), later];
   const shown = compactStoppedMessages(saved);
   assert.deepEqual(shown.messages, saved);
   assert.equal(shown.stoppedMessageIDs.size, 0);
+});
+
+// The exact notes seam.RetainedInterruptedContent writes (internal/seam/partial_content.go).
+const lost = '\n\nThe provider stopped before its final result was received. The work above is kept and the request will not be replayed.';
+const execStopped = '\n\nGormlin stopped while exec was running; the command\'s result is unknown and it was not run again.';
+const interrupted = (id, operationId, toolCall = {}) => ({ ...outcome(id, operationId),
+  segments: [{ kind: 'tool-call', id: `${id}-outcome`, toolCall: { kind: 'outcome', outcome: 'interrupted', detail: 'durable outcome: interrupted', ...toolCall } }] });
+
+test('an interrupted turn shows one heading word; its host note and outcome row are omitted from view only', () => {
+  const saved = [message('partial', 'lost-op', `Saved work.${lost}`), interrupted('terminal', 'lost-op'), message('later', 'later-op', 'Later reply.')];
+  const shown = compactStoppedMessages(saved);
+  assert.deepEqual(shown.messages.map((row) => row.id), ['partial', 'later']);
+  assert.equal(shown.messages[0].segments[0].text, 'Saved work.');
+  assert.deepEqual([...shown.interruptedMessageIDs], ['partial']);
+  assert.equal(shown.stoppedMessageIDs.size, 0);
+  assert.equal(shown.outcomeLabels.get('partial').cause, lost.trim());
+  assert.equal(saved[0].segments[0].text, `Saved work.${lost}`);
+  const tool = { id: 'exec-run', role: 'assistant', chronology: { operationId: 'exec-op', source: 'baseline' }, segments: [
+    { kind: 'tool-call', id: 'exec-call', toolCall: { kind: 'live-tool-call', name: 'exec', status: 'error' } }, { kind: 'text', id: 'exec-note', text: execStopped }] };
+  const stopped = compactStoppedMessages([tool, interrupted('exec-terminal', 'exec-op')]);
+  assert.deepEqual(stopped.messages.map((row) => row.segments.map((segment) => segment.id)), [['exec-call']]);
+  assert.equal(stopped.outcomeLabels.get('exec-run').cause, execStopped.trim());
+});
+
+test('an interruption without a host note keeps the outcome cause for hover and leaves other turns verbatim', () => {
+  const quoted = message('quote', 'unrelated-op', `Quoted:${lost}`);
+  const release = interrupted('release', 'release-op', { detail: 'Hold released; remote outcome remains unobserved. Original request was not sent again.' });
+  const shown = compactStoppedMessages([quoted, release, interrupted('generic', 'generic-op')]);
+  assert.deepEqual(shown.messages[0], quoted);
+  assert.deepEqual(shown.messages.slice(1).map((row) => [row.id, row.segments.length]), [['release', 0], ['generic', 0]]);
+  assert.equal(shown.outcomeLabels.get('release').cause, release.segments[0].toolCall.detail);
+  assert.equal(shown.outcomeLabels.get('generic').cause, undefined);
 });
 
 test('single accepted human message keeps inbox identity without another text copy', () => {

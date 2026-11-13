@@ -11,6 +11,8 @@ One form edits all three kinds of ceiling, one route and model at a time.
 1. **Route and model**: choose a route and model from the list. Each entry reads `model - account - mode`. An entry marked `saved, inventory not observed` has a saved limit but its model list was not seen just now. A line under the list says the account, its billing class and the execution mode.
 2. **Ceiling unit**: `Requests`, `Elapsed time` or `Estimated API cost`. The fields below change with it.
 
+When a route's model list could not be read, or the list of routes and models is incomplete, a message at the top of the form names the route and the reason, one line each. Choosing another route and model does not clear it; it changes only when the lists are read again (**Refresh models**). A message about the route and model you are editing, such as a refused save, sits below it and clears when you choose another one.
+
 Every kind has an **Enabled** checkbox, a **UTC start** and a **UTC end**. Times are always UTC, to the second. The limit applies only inside that window; outside it, no limit applies. A route and model with no saved limit shows `This route and model has no saved limit yet. Set the limit and period, then save it.`
 
 Pressing the Save button stores the rule as a new configuration revision and says which. If it is refused, your draft stays. The save buttons are disabled until you change something.
@@ -57,7 +59,7 @@ It is an estimate from published prices, not a bill. For some billing classes it
 
 When a turn would pass a request, time or estimated-cost ceiling, it is parked rather than sent. A card titled `A policy ceiling is waiting for your decision` appears on the Board (see [Work](work.md#needs-your-ruling)) with three choices:
 
-- **Raise the ceiling**: enter a new, higher value for the rule that was hit (the form refuses a value that is not above the current one) and the turn goes ahead.
+- **Raise the ceiling**: enter a new, higher value for the rule that was hit (the form refuses a value that is not above the current one) and the turn goes ahead. For an estimated-cost ceiling the value is a decimal amount in the rule's currency (for example **New estimated API cost in USD**). When more than one ceiling held the turn, **Rule** picks the one to raise.
 - **Send once**: let this one turn through and leave the ceiling as it is.
 - **Cancel**.
 

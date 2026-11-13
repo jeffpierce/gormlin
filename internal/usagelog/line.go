@@ -65,6 +65,11 @@ type Request struct {
 	Outcome  string `json:"outcome"`
 	Coverage string `json:"coverage"`
 	Reason   string `json:"reason,omitempty"`
+	// StopReason is why the provider ended the turn, when it said.
+	StopReason seam.StopReason `json:"stop_reason,omitempty"`
+	// Destination is where the serving endpoint reported the model runs,
+	// read before sending; valuation prices a local run at no cost.
+	Destination seam.ObservedDestination `json:"destination,omitempty"`
 
 	Admitted   time.Time  `json:"admitted"`
 	Effect     *time.Time `json:"effect,omitempty"`

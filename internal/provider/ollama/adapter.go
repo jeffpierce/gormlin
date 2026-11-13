@@ -117,7 +117,7 @@ func (a *Adapter) Dispatch(ctx context.Context, req seam.DispatchRequest, sink s
 		return a.preflightFailure(ctx, log, err)
 	}
 	if req.UsageObserver != nil {
-		if err = req.UsageObserver.BeforeEffect(ctx, seam.UsageEffect{ObservedAt: time.Now().UTC()}); err != nil {
+		if err = req.UsageObserver.BeforeEffect(ctx, seam.UsageEffect{ObservedAt: time.Now().UTC(), ObservedDestination: facts.destination}); err != nil {
 			return out, err
 		}
 		if marker, ok := req.UsageObserver.(seam.UsageDispatchObserver); ok {

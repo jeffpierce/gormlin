@@ -44,6 +44,7 @@ type runDoc struct {
 	NextLog            int64                       `json:"next_log"`
 	Proposals          []json.RawMessage           `json:"change_proposals,omitempty"`
 	Publications       []json.RawMessage           `json:"run_publications,omitempty"`
+	LogExports         []seam.DAGLogExportReceipt  `json:"log_exports,omitempty"` // published transition logs, oldest first, bounded
 }
 
 type edgeDoc struct {

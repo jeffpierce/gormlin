@@ -116,6 +116,10 @@ func goCefContextMenuCommand(handle C.int, command C.int, contextKind C.int,
 		name = "copy_image_address"
 	case 26509:
 		name = "copy_link_address"
+	case 26510:
+		name = "search_selection"
+	case 35002: // Chrome's IDC_VIEW_SOURCE, opened in a Gormlin tab
+		name = "view_page_source"
 	}
 	decision := "not_performed"
 	if performed != 0 {
@@ -131,6 +135,8 @@ func goCefContextMenuCommand(handle C.int, command C.int, contextKind C.int,
 		cause = "home_navigation_dispatched"
 	case 4:
 		cause = "host_event_queued"
+	case 5:
+		cause = "page_address_or_selection_unavailable"
 	}
 	h.log.Info("cef.context_menu.command", "module", moduleBrowser, "receipt", true,
 		"operation_id", nextContextMenuOperationID("command"),

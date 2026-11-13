@@ -161,8 +161,13 @@ func (b *browserWiring) BrowserControl(ctx context.Context, cmd bridge.BrowserCo
 			return reject("page_permission_store_failed", err)
 		}
 		result.Outcome = "accepted"
-	case bridge.BrowserActionToggleBookmark:
-		if err := b.toggleBookmark(); err != nil {
+	case bridge.BrowserActionOpenLocationSettings:
+		if err := b.openLocationSettings(); err != nil {
+			return reject("location_settings_unavailable", err)
+		}
+		result.Outcome = "accepted"
+	case bridge.BrowserActionBookmarkAdd:
+		if err := b.addBookmark("browser_chrome"); err != nil {
 			return reject("bookmark_failed", err)
 		}
 		result.Outcome = "accepted"

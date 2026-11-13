@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEven
 import { HELP_HOME, HELP_PAGES, helpPage } from './helpPages';
 import { HelpMarkdown } from './HelpMarkdown';
 import { searchHelp } from './helpSearch';
+import { inputMethodOwnsKey } from '../primitives/keyboard/inputMethodKey';
 import '../primitives/target-size/target-size.css';
 import './help.css';
 
@@ -72,6 +73,7 @@ export function HelpView({ onOpenLink }: HelpViewProps) {
   if (page === undefined) return <p className="stage__empty-copy">The manual is not bundled in this build.</p>;
 
   const onSearchKey = (event: KeyboardEvent<HTMLInputElement>): void => {
+    if (inputMethodOwnsKey(event, 'help_search', 'shell')) return; // Esc that cancels a composition keeps the query
     if (event.key === 'Escape' && query !== '') { event.preventDefault(); event.stopPropagation(); setQuery(''); }
   };
   const submit = (event: FormEvent): void => {

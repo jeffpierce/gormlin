@@ -23,7 +23,7 @@ The tab strip sits at the top of the Browser, labelled "Browser tabs". Each tab 
 - **Open new tab** (the plus button at the end of the strip, or Ctrl+T) opens a blank tab on Gormlin Home.
 - **New secure tab** (the lock-with-plus button beside it, or Ctrl+Shift+N) opens a [secure tab](#secure-tabs).
 - Click a tab to switch to it. Ctrl+Tab and Ctrl+PageDown go to the next tab, Ctrl+Shift+Tab and Ctrl+PageUp to the previous one, Ctrl+1 to Ctrl+8 jump to that tab, and Ctrl+9 jumps to the last.
-- Click the close mark on a tab, or press Ctrl+W, to close it.
+- Click the close mark on a tab, or press Ctrl+W, to close it. A page with unsaved work asks first ("Leave this page?", see [JavaScript and page dialogs](#javascript-and-page-dialogs)).
 - You cannot close the last tab: if the final tab goes away, Gormlin opens a fresh Home tab so the Browser is never empty.
 
 On a Mac the same chords use Command instead of Ctrl. The [keyboard page](keyboard.md) has the full list.
@@ -66,6 +66,19 @@ Press Ctrl+F. A **Find in page** bar opens with the match count ("3 of 12", or "
 
 With focus in the Browser, Ctrl+Plus, Ctrl+Minus and Ctrl+0 zoom the page, not Gormlin itself. While a tab is zoomed, a percentage badge sits in the address field; click it to reset (**Reset zoom**, Ctrl+0). When you are outside the Browser, the same keys change the size of Gormlin's own interface.
 
+## Right-clicking a page
+
+Right-click a web page for Chrome's menu, with the items that fit where you clicked:
+
+- **An empty part of the page**: **Back**, **Forward**, **Reload**, and **View page source**, which opens the page's source in a new tab. Ctrl+U (Cmd+Option+U on a Mac) does the same with focus in the page or the Browser toolbar, unless the page uses that key itself.
+- **Selected text**, on the page or in a field: **Copy**, and **Search the web for "..."**, which opens a new tab searching your search engine (the **Search engine URL prefix** in Admin, General, Browser) for the selection.
+- **A text field**: Chrome's edit commands (**Undo**, **Redo**, **Cut**, **Copy**, **Paste**, **Paste as plain text**, **Select all**) and, on a misspelled word, its spelling suggestions and **Add to dictionary**. The Spell check and Writing direction submenus are not shown.
+- **A link**: **Open link in new tab** and **Copy link address**.
+- **An image**: **Copy image**, **Save image as...** (not in a secure tab) and **Copy image address**.
+- Every page's menu ends with **Gormlin Home**, which loads Gormlin Home in that tab.
+
+A tab opened from a secure tab's menu is a secure tab. Chrome's other page items, such as Save as, Print, Cast, Translate and Inspect, are not offered.
+
 ## History and the library
 
 ### Trail (history)
@@ -79,7 +92,7 @@ The sidebar on the left of the Browser is the **TRAIL**. It lists pages you have
 
 ### Bookmarks
 
-- The bookmark button in the toolbar (**Bookmark current page**, or **Remove bookmark** when the page is already saved) and Ctrl+D save the page. A blank page cannot be bookmarked.
+- The star in the toolbar is filled when the page is bookmarked, however long ago you saved it. Click the empty star (**Bookmark current page**) or press Ctrl+D (Cmd+D on a Mac) to save the page. Ctrl/Cmd+D on a page that is already bookmarked keeps the bookmark; only a click on the filled star (**Remove bookmark**) removes it. A blank page cannot be bookmarked.
 - Ctrl+Shift+O, or **Bookmarks** in the Browser menu, opens the **BOOKMARKS** list, newest first, with a **Filter bookmarks** box. Click one to open it in the current tab; **Remove** deletes it.
 
 History and bookmarks are kept between runs in Gormlin's memory store (the palace). See [Memory](memory.md).
@@ -112,6 +125,16 @@ When a site asks for something such as your camera, microphone, location or noti
 
 If other tabs are waiting on a prompt you see a note counting them. The prompt for a hidden tab waits until you switch to it.
 
+A site you allow to know your location gets it from your computer's own location service, the one other apps use:
+
+- **Windows**: Windows location, under Settings > Privacy & security > Location. Location services and "Let desktop apps access your location" must both be on. If Windows asks whether Gormlin may use your location, answer that too.
+- **macOS**: Location Services. The first time a site asks, macOS asks whether Gormlin may use your location.
+- **Linux**: the desktop's location service, through xdg-desktop-portal and GeoClue (on GNOME, **Location Services** under Settings > Privacy). Chromium's Google location service is not used.
+
+On Windows and Linux, when the system will not give a position, the location prompt says so under its buttons: "Location is turned off for apps in your system settings, so the site will get no location even if you allow it." On Windows an **Open location settings** button opens that settings page; turn location on there, then answer the prompt. On Linux, when xdg-desktop-portal or GeoClue is missing, the note reads "This computer has no location service running for apps ...". A site you have already allowed does not ask again, so while location is off it gets no position and no note appears.
+
+A link to another application, such as an email address or a meeting link, asks the same way: "**example.com** wants to open Mail." with **Open Mail**, **Always open**, **Never** and **Not now**. The page stays where it was. A link the page opens in a new tab or window asks on the page's own tab and opens no tab or window, so no empty tab is left behind. The same goes for a blank tab or window the page opened and then sent to such a link: the page's own tab asks, and the blank tab or window closes. A tab or window that had already shown a page of its own stays open. When no application on your computer handles the link, nothing is shown.
+
 Saved answers are listed under **Site permissions** in the Browser menu ("Saved site permissions"), each with **Forget**, which makes the site ask again. The same list is in [Admin](admin.md) under Tools & Sandbox, in the Security section, headed "Site permissions".
 
 Pop-up windows a page opens are attached to its tab. A note says how many are open and from where, and they close with the tab.
@@ -119,12 +142,13 @@ Pop-up windows a page opens are attached to its tab. A note says how many are op
 ## JavaScript and page dialogs
 
 <!-- recheck: js-dialogs -->
-Gormlin has no dialog handling of its own today for `alert`, `confirm`, `prompt` or `beforeunload`. Page tabs run in Chromium's Chrome-style window, so those prompts are whatever Chromium itself shows for the page.
+When a page shows an `alert`, `confirm` or `prompt`, Gormlin shows it over the page: "**example.com** says" with the page's text, **OK**, and **Cancel** for a confirm or a prompt. Enter answers OK and Escape answers Cancel. A dialog on a tab you are not looking at waits for that tab.
 
-What Gormlin does do around them:
+A page with unsaved work, such as a half-filled form or an unsaved editor, can ask before you leave it. Gormlin then shows "**Leave this page?**" with the page's message (or "Changes you made may not be saved."), **Leave** and **Stay**. Reloading such a page asks "**Reload this page?**" with **Reload** and **Stay**.
 
-- Closing a tab asks the page to close normally, which lets its `beforeunload` ("Leave site?") run.
-- On a Mac, if such a prompt cancels a quit, Gormlin stays open and usable; a later quit starts fresh.
+- **Closing a tab asks first**: the close mark, Ctrl+W (Cmd+W on a Mac), **Close tab** and **Close other tabs**. **Leave** closes the tab. **Stay** keeps the tab with everything typed in it. A tab that asks while you are looking at another comes to the front so you can answer it; with **Close other tabs**, each tab that asks comes up in turn. Tabs with nothing to lose close without asking.
+- **Quitting asks every tab the same way.** On Windows and Linux, closing the Gormlin window asks each open tab; the window closes once every tab has agreed. **Stay** on any tab cancels the quit: Gormlin stays open and usable, the tab you stayed on keeps its work, and tabs that had already closed are in **Reopen closed tab**. On a Mac, if such a prompt cancels a quit, Gormlin stays open and usable; a later quit starts fresh.
+- When an agent closes a tab that asks, the question is the agent's to answer while it has the wheel. Take the wheel to answer it yourself.
 - File-chooser dialogs the page opens are Chromium's own.
 
 ## Secure tabs
@@ -184,6 +208,8 @@ If your company's sign-on passes through another provider (ADFS, Okta, Ping), th
 ## Agent control and "Take the wheel"
 
 An agent can browse with these actions: navigate, new tab, back, forward, reload, stop, home, list, switch and close tabs, read the page (text or elements), read the accessibility tree, audit accessibility, measure contrast, click, type into a field, select an option, scroll, screenshot, and run a script. Page text an agent reads is treated as untrusted.
+
+When an agent reads the page it sees form fields as they are now, the way you see them: what is typed in a text box or text area (not what the page first put there), the option chosen in a list and whether a checkbox or radio button is ticked. Some fields are never read, so what is in them is never sent to the agent's provider: passwords, hidden fields, file pickers, fields the page marks as card details, one-time codes or passwords, and fields the page shows as dots. The agent is told such a field exists and why it was not read.
 
 Only one party types and clicks at a time. While the human owns input, the address field and buttons work normally and agents wait. When an agent starts a browser action it takes ownership and you see a banner under the toolbar, "Browser input ownership":
 

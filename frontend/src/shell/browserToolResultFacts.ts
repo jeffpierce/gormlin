@@ -86,6 +86,9 @@ export function describeBrowserResult(action: string, result: Row | null): strin
     const tail = action === 'close_tab' && result.navigation !== undefined ? ' · last tab went to Home instead' : '';
     return `${verb} tab ${short(text(result, 'tab_id'), 24)}${tail}`;
   }
+  if (action === 'close_tab' && outcome === 'pending') {
+    return text(result, 'error_code') === 'close_waits_on_dialog' ? 'The page asks before it closes · Leave this page? is open' : 'Close requested · the tab has not closed yet';
+  }
   // A scroll result leads with its plain observed outcome (moved, no effect, unconfirmed).
   if (action === 'scroll' && text(result, 'message')) return text(result, 'message');
   if (outcome === 'issued') {

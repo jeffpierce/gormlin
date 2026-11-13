@@ -36,7 +36,7 @@ type TabChangeReceipt struct {
 	ConfigRevision    seam.ConfigRevision `json:"config_revision"`
 	Action            string              `json:"action"`
 	TabID             string              `json:"tab_id"`
-	Outcome           string              `json:"outcome"` // "done" or "rejected"
+	Outcome           string              `json:"outcome"` // "done", "rejected", or "pending" (close_tab: see ErrorCode)
 	ErrorCode         string              `json:"error_code,omitempty"`
 	Error             string              `json:"error,omitempty"`
 	ActiveTabID       string              `json:"active_tab_id"`

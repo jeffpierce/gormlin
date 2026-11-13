@@ -122,7 +122,11 @@ func (e *Estimator) candidate(ctx context.Context, base seam.UsageAttemptView, p
 		}
 		addWrite(&counters, in.PrefixTokens, ttl)
 	}
-	quote, why := e.quote.Quote(ctx, hypothetical(base, m.Route, counters, now))
+	quoted := hypothetical(base, m.Route, counters, now)
+	if last != nil {
+		quoted.ObservedDestination = destinationOn(*last, m.Route)
+	}
+	quote, why := e.quote.Quote(ctx, quoted)
 	if why != "" {
 		c.Unpriced = why
 		return c
@@ -167,6 +171,18 @@ func hypothetical(base seam.UsageAttemptView, route seam.RouteModelIntent, count
 	at := now.UTC()
 	v.EffectAt, v.DispatchedAt, v.FinishedAt = &at, &at, &at
 	return v
+}
+
+// destinationOn is where the serving endpoint reported this model ran the last
+// time it served the conversation on the same account and route; valuation
+// prefers it to the model's name (usagevaluation/ollama_execution.go). A run on
+// another route says nothing about this one.
+func destinationOn(last seam.UsageAttemptView, route seam.RouteModelIntent) seam.ObservedDestination {
+	b := last.Attribution.SelectedBinding
+	if b.AccountID != route.AccountID || b.RouteInstanceID != route.RouteInstanceID || b.VendorModelID != route.VendorModelID {
+		return ""
+	}
+	return last.ObservedDestination
 }
 
 func i64(n int64) *int64 { return &n }

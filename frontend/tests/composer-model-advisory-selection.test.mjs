@@ -20,7 +20,9 @@ test('provider model notes stay advisory in the actual mouse/keyboard row; missi
     ['ollama: remote_model_prohibited_on_local_route', 'Cloud model · choose cloud connection'],
     ['ollama: local_model_unavailable_on_cloud_relay', 'Local model · choose local connection'],
     ['ollama: chat_completion_unsupported', 'Chat not advertised'],
-    ['ollama: unknown_model_diagnostic', 'Marked unavailable on this route (ollama: unknown_model_diagnostic)'],
+    ['ollama: relay_account_mismatch', 'Ollama app signed into another account · see Admin › Providers'],
+    ['ollama: relay_account_unavailable', 'Ollama sign-in not confirmed · sign in to the Ollama app'],
+    ['ollama: unknown_model_diagnostic', 'Model note · see Admin › Providers'],
     ['Provider observed a preview model', 'Provider observed a preview model'],
   ];
   for (const [note, caption] of notes) {
@@ -46,9 +48,10 @@ test('provider model notes stay advisory in the actual mouse/keyboard row; missi
     row.props.onKeyDown({ key: 'ArrowDown' }); assert.deepEqual(navigated, ['ArrowDown']);
     const html = renderChoice(option);
     assert.match(html, /Ollama · local 2 ·<\/span> <wbr\/><span[^>]*>DeepSeek V4 Flash/);
-    assert.match(html, /Ordinary · .*deepseek-v4-flash:preview-cloud/);
+    // The caption names the model ID; the ordinary mode is not named (ComposerModelChoiceRow.tsx).
+    assert.match(html, /gormlinComposer__modelOptionMeta">[^<]*deepseek-v4-flash:preview-cloud/);
     if (caption) assert.ok(html.includes(caption));
-    assert.ok(!html.includes(note) || caption.includes(note), 'mapped diagnostics are retained in the option/Admin, not the picker; an unmapped code is shown with its code');
+    assert.ok(!html.includes(note) || caption.includes(note), 'a diagnostic code stays in the option and Admin, never on the picker row');
     const chip = renderSelectedChoice(option);
     assert.match(chip, /bindingChipText[^>]*><span[^>]*>Ollama · local 2 ·[ \u00a0]<\/span><wbr\/><span[^>]*>DeepSeek V4 Flash/);
     assert.ok(chip.includes(`model ID ${model.id}`));

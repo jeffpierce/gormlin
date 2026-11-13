@@ -40,12 +40,14 @@ Leave a field empty to inherit the [General](admin-general.md) defaults. These a
 | Model | A provider model id for this agent. A route pool can be named here as `pool:NAME` (see [Route pools](admin-integrations.md#route-pools)). |
 | Fallback models (one per line, tried in order) | Models to try if the first cannot run. |
 | Effort | The agent's own effort, or empty to inherit. |
-| Max tokens | A whole number from 1 to 1000000, or empty. |
-| Context window | A whole number from 1 to 1000000000, or empty. |
+| Max tokens | A whole number of 1 or more, or empty. |
+| Context window | A whole number of 1 or more, or empty. |
 | Temperature (0 to 2) | A number or empty. |
 | Personal Palace database | The agent's own Palace database name (at most 256 bytes), or empty for the default. |
 
-An invalid value is refused with a message naming the field.
+Max tokens and Context window take any plain number whose value is whole, so `131072`, `131072.0` and `1.31072e5` are all 131072; **Save** writes it as `131072`.
+
+**Save** refuses an invalid value and saves nothing. The message appears directly under that field, the field is marked invalid, and Gormlin opens **Runtime overrides** if it was closed, moves the cursor into the field and scrolls it into view. The message goes away when you change any runtime override, choose another agent, start a new one or press **Reload agents**. Emptying a field never closes the section.
 
 ## Heartbeats
 

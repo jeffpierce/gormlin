@@ -35,6 +35,24 @@ unsigned long long shim_get_hwnd(int handle) {
   return state ? (unsigned long long)state->browser : 0;
 }
 void shim_close(int handle) { shim_views_request_close(handle); }
+/* A page tab is asked: close_browser(0) runs its beforeunload, which may ask
+ * the person (Leave this page?); Stay keeps it. Once it agrees CEF closes its
+ * X child as it does for the forced close, and BeforeClose follows. The shell
+ * and other browsers keep the forced close. */
+int shim_close_ask(int handle) {
+  cef_browser_t* browser = shim_table_get(handle);
+  cef_browser_host_t* host;
+  if (browser == NULL) return 0;
+  if (!shim_linux_native(handle)) {
+    shim_views_request_close(handle);
+    return 1;
+  }
+  host = browser->get_host(browser);
+  if (host == NULL) return 0;
+  host->close_browser(host, 0);
+  host->base.release(&host->base);
+  return 1;
+}
 
 int shim_views_input_enabled(int handle) {
   if (!shim_views_is_handle(handle)) return -1;

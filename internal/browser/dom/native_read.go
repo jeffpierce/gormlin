@@ -35,6 +35,7 @@ type PageRead struct {
 	TruncationReasons  []string                `json:"truncation_reasons,omitempty"`
 	ObservedAt         string                  `json:"observed_at"`
 	Limits             ReadLimits              `json:"limits"`
+	FormValues         FieldValues             `json:"form_values"`
 }
 
 // QualifiedTarget keeps target geometry, page metadata, and native context outside page JSON.
@@ -93,6 +94,7 @@ func NativeReadPage(ctx context.Context, eval NativeEvaluator, format string, ex
 	page.Context = nativeContext
 	page.ObservedAt = time.Now().UTC().Format(time.RFC3339Nano)
 	page.Limits = normalizeLimits(page.Limits)
+	page.FormValues = normalizeFieldValues(page.FormValues)
 	page.TruncationReasons = normalizeTruncationReasons(page.TruncationReasons)
 	page.Truncated = page.Truncated || len(page.TruncationReasons) > 0
 	var clipped bool
@@ -133,6 +135,10 @@ func NativeReadPage(ctx context.Context, eval NativeEvaluator, format string, ex
 		page.Truncated = page.Truncated || clipped
 		if clipped {
 			page.TruncationReasons = appendReason(page.TruncationReasons, "selector_char_limit")
+		}
+		if clipFieldValue(&page.Elements[i]) {
+			page.Truncated = true
+			page.TruncationReasons = appendReason(page.TruncationReasons, "field_char_limit")
 		}
 	}
 	if page.Truncated && len(page.TruncationReasons) == 0 {

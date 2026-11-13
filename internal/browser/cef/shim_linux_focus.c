@@ -2,6 +2,7 @@
 
 #include "shim_linux_private.h"
 #include "shim_views_private.h"
+#include "shim_window_return.h"
 
 /* Which window holds X keyboard focus for a page tab. A click in the page view
  * gives X focus to Chromium's own X window, so set_focus on the shell browser
@@ -25,6 +26,8 @@ int shim_linux_page_focus(int handle, int release) {
       host->set_focus(host, 0);
       host->base.release(&host->base);
     }
+    /* The window then returns the keyboard to the shell, not this page. */
+    shim_window_return_note_shell();
   }
   if (result && release) {
     XSetInputFocus(dpy, (Window)(uintptr_t)shim_views_window_handle(), RevertToParent, CurrentTime);

@@ -105,6 +105,7 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 		"pid", os.Getpid(), "window_owner", instance.Primary())
 	reportProfileAdoption(log, profile)
 	reportStaleInstanceSocket(log, instance)
+	reportLaunchConsole(log)
 	armGoroutineDump(log, logsDir, flags.dumpGoroutinesAfterSeconds)
 	crashReported := armCrashOutput(log, logsDir, sessionID, instance.Primary())
 

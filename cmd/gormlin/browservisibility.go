@@ -28,6 +28,8 @@ const (
 	causeFinalTabRestore    = "final_tab_restore" // the last tab closed natively; Home replaces it
 	causePagePopupTab       = "page_popup_tab"    // a page's tab-disposition popup, adopted as a tab
 	causeContextMenuLink    = "context_menu_link" // the page menu's "Open link in new tab"
+	causeViewSource         = "view_source"       // View page source, from the page menu or the keyboard
+	causeSearchSelection    = "search_selection"  // the page menu's "Search the web for" the selected text
 	causeOSURLOpen          = "os_url_open"       // a link or HTML file the OS handed Gormlin as the default browser
 )
 
@@ -50,12 +52,26 @@ func stageVisibilityCause(ev bridge.StageRectEvent, previousVisible bool) string
 	}
 }
 
-// operationCause separates a model tool call from an operator control.
+// operationCause separates a model tool call from an operator control. A
+// change the host makes for its own reason carries that reason instead
+// (withVisibilityCause).
 func operationCause(ctx context.Context, operator string) string {
 	if ctx != nil && tools.ExecutionContextFrom(ctx).ToolCallID != "" {
 		return causeAgentRequest
 	}
+	if ctx != nil {
+		if cause, _ := ctx.Value(visibilityCauseKey{}).(string); cause != "" {
+			return cause
+		}
+	}
 	return operator
+}
+
+// visibilityCauseKey names why the host itself switched or closed a tab.
+type visibilityCauseKey struct{}
+
+func withVisibilityCause(ctx context.Context, cause string) context.Context {
+	return context.WithValue(ctx, visibilityCauseKey{}, cause)
 }
 
 // logStageTransition is the receipt for a change in the shell's requested

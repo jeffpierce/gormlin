@@ -35,14 +35,23 @@ func goCefLinuxCloseObservation(phase, handle, detail C.int) {
 	p, hd, d := int(phase), int(handle), int(detail)
 	if p == 1 || p == 4 {
 		h.beginNativeCloseAdmission()
+		// 1: pages are asked first; 4: the shell's close is accepted. The gate is
+		// set first, so WindowClosePending never reads false in between.
+		h.setQuitAsking(p == 1)
 		h.closeAttemptSeq.Add(1)
 		select {
 		case h.closeAttemptWake <- struct{}{}:
 		default:
 		}
 	}
-	if p == 2 || p == 3 {
+	// 8: Stay cancelled the quit; 9: a page asks the person during the quit and
+	// must be shown and answered, so content work runs again while they decide.
+	if p == 2 || p == 3 || p == 8 || p == 9 {
 		h.reopenNativeCloseAdmission()
+	}
+	if p == 3 || p == 8 { // the window stays open: pages closed meanwhile are reconciled
+		h.setQuitAsking(false)
+		signalWindowCloseCancelled()
 	}
 	closeObservationStart.Do(func() {
 		go func() {
@@ -86,7 +95,8 @@ func logCloseObservation(observation closeObservation) {
 			reason = "cef_ui_task_allocation_failed"
 		}
 		h.Error("cef.views.close_resume_failed", "module", moduleBrowser,
-			"receipt", false, "cause", reason, "observed_at", observation.when.Format(time.RFC3339Nano))
+			"receipt", false, "cause", reason, "effect", "quit_ended_window_stays_open",
+			"observed_at", observation.when.Format(time.RFC3339Nano))
 	case 4:
 		h.Info("cef.views.close_accepted", "module", moduleBrowser,
 			"receipt", true, "observed_at", observation.when.Format(time.RFC3339Nano))
@@ -108,5 +118,12 @@ func logCloseObservation(observation closeObservation) {
 	case 7:
 		h.Info("cef.views.close_resume_requested", "module", moduleBrowser,
 			"receipt", true, "observed_at", observation.when.Format(time.RFC3339Nano))
+	case 8:
+		h.Info("cef.views.close_cancelled", "module", moduleBrowser, "receipt", true, "handle", handle,
+			"page_tabs_left", detail, "cause", "person_chose_stay", "effect", "window_stays_open",
+			"observed_at", observation.when.Format(time.RFC3339Nano))
+	case 9:
+		h.Info("cef.views.close_waits_on_page_prompt", "module", moduleBrowser, "receipt", true, "handle", handle,
+			"content_admission", "reopened_while_the_person_decides", "observed_at", observation.when.Format(time.RFC3339Nano))
 	}
 }

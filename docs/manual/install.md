@@ -32,15 +32,19 @@ From the repository root, in PowerShell:
 powershell -NoProfile -File .\tools\build.ps1
 ```
 
-The script runs `npm ci`, builds the frontend, fetches CEF and builds the host. The result is `dist\gormlin.exe`, with the browser runtime beside it in `dist\cef`. Keep the two together.
+The script runs `npm ci`, builds the frontend, fetches CEF and builds the host. The result is `dist\gormlin.exe`, with the browser runtime beside it in `dist\cef`. Keep the two together. Everything the build printed, each tool's own output and errors included, is kept in `build.log` beside the executable (`dist\build.log`); the script's last line names it, and the next build to the same place replaces it.
 
-To build somewhere else, pass `-OutputPath`; its parent folder must already exist:
+To build somewhere else, pass `-OutputPath`; its folder is created if it is missing, and `build.log` goes there too:
 
 ```powershell
 powershell -NoProfile -File .\tools\build.ps1 -OutputPath C:\build\gormlin.exe
 ```
 
-To start Gormlin, run `dist\gormlin.exe`, or run `run-gormlin.cmd` from the repository root. The script starts `dist\gormlin.exe` against the standard data root (`%LOCALAPPDATA%\Gormlin`) and passes along anything you add on its command line. If the folder `.tmp\cef-shell-ui-r99` exists in the repository, `run-gormlin.cmd` also copies that older run-script profile into the standard data root on first launch (see [Moving an existing profile](#moving-an-existing-profile)). If `dist\gormlin.exe` is missing it prints `Gormlin build is missing` and stops.
+To start Gormlin, double-click `dist\gormlin.exe`, or pin it to Start or the taskbar and start it there. Only the Gormlin window opens: no console window and no second taskbar button. Clicking a Gormlin notification, or a link while Gormlin is your default browser, opens it the same way. Without `--data-root`, it opens the profile named by the [profile selector](#the-profile-selector), or else the standard data root.
+
+From a terminal, `dist\gormlin.exe` prints its output and log lines in that terminal. It is a windowed program, so at an interactive Command Prompt or PowerShell prompt the prompt comes back at once and its lines appear after it. A batch file, `cmd /c` and Git Bash wait for it and get its exit code. In PowerShell, `> file`, `*> file` and `$x = & dist\gormlin.exe ...` capture nothing; send its output into a pipeline instead, for example `dist\gormlin.exe --version | Write-Output`, `... 2>&1 | Tee-Object run.log`, or use `Start-Process -Wait -NoNewWindow` with `-RedirectStandardOutput`. Those wait for it and set `$LASTEXITCODE` (or the process's exit code).
+
+`run-gormlin.cmd` in the repository root starts `dist\gormlin.exe` from a terminal with the same data root a double-click opens (`--data-root` if you add it, then the profile selector, then the standard data root) and passes along anything you add on its command line. It waits for Gormlin to quit and returns its exit code. If `dist\gormlin.exe` is missing it prints `Gormlin build is missing` and stops.
 
 ## macOS
 
@@ -113,7 +117,7 @@ Gormlin creates it on first run. It is plain files you can read, copy and back u
 | `settings.json` | Your settings, written by Gormlin |
 | `gormlin.json` | Your own overrides, written by you and never by Gormlin. A key inside a section of `gormlin.json` replaces the same key of `settings.json`. |
 | `jobs/<id>.json` and `jobs/<id>.log` | One record and one output log per [job](work.md) |
-| `usage/<YYYY-MM>.jsonl` | The usage log, one file per month |
+| `usage/<YYYY-MM>.jsonl` | The usage log, one file per month: one line per provider request with its account, model, tokens, estimated cost and outcome, why the provider ended the turn when it said (`stop_reason`), and for Ollama on this computer where Ollama said the model ran (`destination`: `local` or `remote`) |
 | `transcripts/` | Conversation history, appended as JSON Lines, one file per conversation |
 | `logs/` | `gormlin.log.jsonl` (the diagnostic log), `cef.log` (the browser), `jobguard.log.jsonl` (job processes), and goroutine dumps when you ask for them. See [Troubleshooting](troubleshooting.md). |
 
@@ -157,7 +161,7 @@ On a fresh data root Gormlin opens a setup conversation. The left side explains 
 
 ## Command-line flags
 
-Flags go after the program name, for example `gormlin --data-root D:\trial`. `--version`, `--debug-list` and `--help` print and exit. Exit codes are 0 for success, 1 for a boot or shutdown failure (the cause is printed on stderr), and 2 for a command-line mistake.
+Flags go after the program name, for example `gormlin --data-root D:\trial`. `--version`, `--debug-list` and `--help` print and exit. Exit codes are 0 for success, 1 for a boot or shutdown failure (the cause is printed on stderr), and 2 for a command-line mistake. On Windows, see [Windows](#windows) for how a terminal shows this output and how PowerShell captures it.
 
 ### General
 
@@ -203,7 +207,7 @@ A face started this way reads every database and is described by the flags alone
 
 ### Notification links
 
-A command-line argument beginning `gormlin:` is a notification activation, passed by the operating system when you click a Gormlin notification. If Gormlin is already running on that data root, the link is handed to it and the second process exits; otherwise this process opens it. You do not type these yourself.
+A command-line argument beginning `gormlin:` is a notification activation, passed by the operating system when you click a Gormlin notification. If Gormlin is already running on that data root, the link is handed to it, its window comes to the front without changing size, and the second process exits; otherwise this process opens it. You do not type these yourself.
 
 ### Flag syntax
 

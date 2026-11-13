@@ -10,13 +10,14 @@ func (b *browserWiring) routeBeforeClose(ev cef.Event) {
 	b.logPopupsClosingWithOpener(ev.Handle)
 	b.withdrawAppLinkPrompts(ev.Handle, "tab_closed")
 	b.presentationMu.Lock()
-	reconciled, _ := b.reconcileClosedTabLocked(ev.Handle, "before_close_event")
+	reconciled, presentationErr := b.reconcileClosedTabLocked(ev.Handle, "before_close_event")
 	b.presentationMu.Unlock()
 	if reconciled && !b.browserWindowTearingDown() {
 		b.postState()
 		b.saveLibrary()
 		b.restoreFinalTabIfNone(ev.Handle, "before_close_event")
 	}
+	b.settleTabClose(ev.Handle, "before_close_event", reconciled, presentationErr) // a close the page was asked for
 	select {
 	case b.adapter.events <- browsertools.HostEvent{Kind: browsertools.HostEventBeforeClose}:
 	default:

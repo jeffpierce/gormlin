@@ -24,4 +24,19 @@ void shim_content_close_teardown(int handle);
 /* Destroys the hidden detach window after CEF has shut down. */
 void shim_content_close_sink_release(void);
 
+/* The hidden window a closing page is moved under (NULL when it cannot be
+ * made), and that move for one page window: 1 moved or gone, 0 refused. */
+HWND shim_content_close_sink(void);
+int shim_content_close_detach(int handle, HWND hwnd, unsigned int* win32_error);
+
+/* shim_page_close_windows.c: a page tab the person closes is asked first.
+ * ready finishes the close of a page tab CEF says is ready to be closed when
+ * the shell gets WM_CLOSE (its handle; 0: none is); message runs the work it
+ * posts to the sink; quit_can_close holds the shell's close while page tabs
+ * live; retiring is a page tab's slot retiring (before its teardown). */
+int shim_page_close_ready(void);
+int shim_page_close_message(HWND sink, UINT message, WPARAM wparam, LPARAM lparam);
+int shim_quit_can_close(void);
+void shim_page_close_retiring(int handle);
+
 #endif

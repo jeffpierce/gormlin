@@ -38,8 +38,10 @@ func contextWindow(ctx context.Context, deps Deps, req seam.UsageSummaryRequest,
 		}
 		target.RouteModel, poolWindow = member, &window
 	}
+	// Only a pool member the host could not qualify is skipped; the operator's own
+	// choice is always measured, and Measure names any real model difference.
 	measurement := contextwindow.Unavailable(target.ConversationID, "pool_member_not_listed")
-	if target.RouteModel == nil || target.RouteModel.Complete() {
+	if poolWindow == nil || target.RouteModel.Complete() {
 		measurement = contextwindow.Measure(ctx, reader, deps.ModelDiscovery, target)
 	}
 	if !measurement.HasUsage() {

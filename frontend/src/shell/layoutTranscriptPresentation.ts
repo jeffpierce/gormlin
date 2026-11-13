@@ -19,7 +19,7 @@ export function toolCallStatus(toolCall: ShellToolCall, observedStatus?: 'runnin
     case 'failed': return stateFor('failed');
     case 'held': return stateFor('holding');
     case 'cancelled': return stateFor('cancelled');
-    case 'interrupted': return stateFor('failed');
+    case 'interrupted': return stateFor('interrupted');
     default: return stateFor('no-data');
   }
 }

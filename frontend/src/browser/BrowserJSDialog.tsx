@@ -3,6 +3,7 @@ import type { BrowserControlAction, BrowserControlOptions } from './browserSchem
 import type { BrowserJSDialog as JSDialog, BrowserTab } from './browserClient';
 import { watchDialogKeys } from './browserJSDialogReceipt';
 import { useLastInputZone, type InputZone } from './browserInputZone';
+import { inputMethodOwnsKey } from '../primitives/keyboard/inputMethodKey';
 import './BrowserJSDialog.css';
 
 export interface BrowserJSDialogProps {
@@ -82,6 +83,8 @@ function DialogBox({ dialog, lockedReason, zone, onUnfocused, onAction }: {
     else onAction('js_dialog_dismiss', undefined, { request_id: dialog.id });
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+    // Typing a prompt answer through an input method: its Enter or Esc accepts or cancels the text, not the dialog.
+    if (inputMethodOwnsKey(event, 'js_dialog', 'browser')) return;
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); answer(false); return; }
     if (event.key === 'Enter' && !(event.target instanceof HTMLButtonElement)) { event.preventDefault(); answer(true); return; }
     if (event.key !== 'Tab' || ref.current === null) return;

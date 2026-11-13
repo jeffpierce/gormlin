@@ -122,7 +122,7 @@ Gormlin never writes credentials, secret material or page and transcript bodies 
 
 ## Reading a log line
 
-Each line in the JSON log has `time`, `level`, `msg`, plus the fields below. The same records go to the terminal as `key=value` text when you start Gormlin from a shell.
+Each line in the JSON log has `time`, `level`, `msg`, plus the fields below. The same records go to the terminal as `key=value` text when you start Gormlin from a shell. On Windows a launch from Explorer, Start, the taskbar, a notification or a link has no terminal, so only the log file has them; the `launch-console` boot receipt says where this launch's output went (`decision` is `attached_parent_console` for a terminal, `no_parent_console` for Explorer and the like, `os_activation_no_console` for a notification or link, or `kept_handed_over_streams` when the starting program captured the output itself).
 
 | Field | Meaning |
 | --- | --- |
@@ -143,7 +143,7 @@ A WARN or ERROR line almost always has an `effect` field. Read `msg`, then `effe
 
 ### Receipts you can always find
 
-Startup writes one `boot receipt` per stage, each with `receipt=true`, in this order: `diag-sinks`, the browser-engine check (`cef-gate`), `config-seed`, `homes-open`, `jobs-interrupted`, `goals-interrupted`, `standing-main`, then the window. A headless launch (`--no-window`, `--dump-transcript`) does not own the profile, so it writes `jobs-interrupted` with `skipped=true` and leaves jobs and goals as a running window has them. A clean shutdown writes `shutdown receipt` at stage `shutdown-diag` (with `dropped` and `stderr_dropped` counts) and then stage `exit` with `code=0`. If you see the boot receipts but no shutdown receipt for an earlier session, that session ended abruptly. Gormlin says so itself at the next start (see Crashes).
+Startup writes one `boot receipt` per stage, each with `receipt=true`, in this order: `diag-sinks`, on Windows `launch-console` (see Reading a log line), the browser-engine check (`cef-gate`), `config-seed`, `homes-open`, `jobs-interrupted`, `goals-interrupted`, `standing-main`, then the window. A headless launch (`--no-window`, `--dump-transcript`) does not own the profile, so it writes `jobs-interrupted` with `skipped=true` and leaves jobs and goals as a running window has them. A clean shutdown writes `shutdown receipt` at stage `shutdown-diag` (with `dropped` and `stderr_dropped` counts) and then stage `exit` with `code=0`. If you see the boot receipts but no shutdown receipt for an earlier session, that session ended abruptly. Gormlin says so itself at the next start (see Crashes).
 
 ## Symptom, what the log says, what to do
 
@@ -213,6 +213,19 @@ The browser engine writes its own `cef.log` in the logs folder. If a page will n
 
 To capture what the engine did on the network, start Gormlin with `--net-log=<absolute file>`, for example `--net-log=C:/logs/net.json`. The path must be absolute, ASCII, at most 1023 bytes, and inside an existing folder. The capture records Chromium's NetLog without the bytes of the traffic. The `cef.host.start` receipt names the file. `--net-log` is refused with `--no-window` and `--dump-transcript`, since they do not start the browser.
 
+### 3D sites, WebGL and video are slow or do not work on Windows
+
+On Windows the browser currently draws pages without the graphics card: the engine starts with hardware acceleration off. Sites that need WebGL (3D maps, Figma, three.js scenes, browser games) get no WebGL context, and scrolling, canvas and video run on the processor. On macOS and Linux the engine starts with hardware acceleration on.
+
+Why: with hardware acceleration on, the engine's GPU helper process on Windows ends itself on a failed internal check (exit code -2147483645) as soon as the first page asks for the graphics card. Chromium restarts it, and after the third end it turns acceleration off for the rest of the session anyway. Until the check that fails is known and fixed, Gormlin starts with acceleration off rather than have the engine's drawing restart three times at every start.
+
+What the logs show:
+
+- `cef.host.start` lists `disable-gpu,disable-gpu-compositing` in `process_switches`.
+- `cef.gpu_process.launch` (a receipt) records the GPU process's start and the switches that set its mode: `disable_gpu`, `disable_gpu_compositing`, `use_gl`, `use_angle`. A WARN `cef.gpu_process.relaunch` with `launch` 2 or more means the previous GPU process ended; `cef.log` has its exit code on a `GPU process exited unexpectedly` line.
+- `cef.host.windows_version` puts the Windows version the engine is told (`windows_version_seen_by_engine`) next to the system's (`windows_version`). It is a WARN when the engine is told an older version.
+- In `cef.log`, every engine helper process writes a `gormlin_child_crash` line when it starts (`recorder=installed`). If Chromium ends that process on purpose, it writes a second one with `exception`, `kind`, `module`, `offset`, `module_timestamp`, `module_size` and `thread`. Looked up in the published symbols of the CEF build shown in Admin, Diagnostics (`cef_build`), that offset names the check that failed. Include both lines when you report this problem.
+
 ### Auto or a pool will not send: Ollama is too old, off, or missing the model
 
 Auto asks a small decision model (Tev1, in a 4B build for a GPU or a 0.8B build for a CPU-only Ollama) on your own machine's Ollama before it picks a model. When it cannot, the send is refused, the chat says why, and the log has a WARN `routing: decision failed` with `effect` "the send is refused and the chat says why". The status is also logged once per change as `routing: decision model status` with a `cause`.
@@ -231,6 +244,17 @@ Auto asks a small decision model (Tev1, in a 4B build for a GPU or a 0.8B build 
 A failed download logs WARN `routing: decision model download failed`; a started or finished one logs `routing: decision model download started` and `routing: decision model download finished`. Run with `--debug=routing` to see each decision request.
 
 The embedding side of Memory also uses Ollama. A WARN such as `ollama model facts unavailable` or `ollama request send failed` (with `effect` "turn failed") means the Ollama server answered badly or did not answer; an `owned Ollama serve process ended with an error` WARN means Gormlin started the Ollama server and it stopped, so pulls and local chat fail until it is started again.
+
+Ollama cloud models through the Ollama on this computer: before each turn Gormlin reads the Ollama app's cloud status. It refuses the turn, before anything is sent, only when the app says cloud is off, the app is signed into a different account (or the account cannot be confirmed), or the app cannot be reached; the chat names which. If the status itself cannot be read, the log has a WARN `ollama relay cloud status unavailable` (module `provider.ollama`, with `cause` and `effect` "the turn is sent; if cloud is off in the Ollama app, the app's own error is shown") and the turn is sent anyway. When the status is read, the turn logs INFO `ollama relay cloud status observed` with the `observation` and `decision`. A turn that is sent logs INFO `ollama model destination observed` with `destination` (`remote` for Ollama's cloud, `local` for a model on this computer, empty when unknown) and the `basis`; Usage prices the request from that destination.
+
+### A route's model list is missing or stale
+
+When a route's model list cannot be read (Ollama is off, a key is refused, the provider answers with an error), Admin names the route and the reason, and the log keeps the cause without any debug module turned on:
+
+- WARN `route model discovery failed` (module `modeldiscovery`), `effect` "this route's model list was not refreshed; its choices stay stale or absent until a listing succeeds". `cause` is the fixed reason (for example `provider_unreachable`, `provider_http_502`, `credential_rejected`); `route_instance_id`, `observation_id`, `route_generation` and `credential_generation` name the exact route. It is written when a route starts failing or fails for a new reason. While the same failure repeats it is logged again as a WARN every 15 minutes with `failures_since_warning`; the repeats in between are INFO `route model discovery failed again` (`--debug=modeldiscovery`).
+- INFO `route model discovery recovered`, `receipt=true`, with `prior_outcome` and `prior_cause`: the first successful listing after a failure.
+- WARN `source models route discovery unavailable` (module `providerhost`) is the reply to the screen that asked, with the same `observation_id`.
+- WARN `request_policy.inventory.refresh_partial` comes from Admin's Policy limits form; `ui.route_causes` lists each failed route as `route_instance_id:cause_type:cause_detail`.
 
 ### A Claude or Codex account stops working: sign-in expired
 
@@ -297,7 +321,7 @@ Open Diagnostics, Storage and settings file. It shows the result of the last rea
 
 ### Starting a second copy
 
-One Gormlin owns each data root. A second launch for the same root hands over to the running one and prints `gormlin: launch acknowledged by the running host (root ...)`, then exits with code 0. To run two at once, give each its own `--data-root`. `--debug=singleinstance` shows the claim being made.
+One Gormlin owns each data root. A second launch for the same root hands over to the running one and prints `gormlin: launch acknowledged by the running host (root ...)`, then exits with code 0. The running window comes to the front as it was: a maximized or full-screen window stays that way, and a minimized one comes back at the size it had. Clicking a Gormlin notification or opening a link from another app brings it forward the same way. To run two at once, give each its own `--data-root`. `--debug=singleinstance` shows the claim being made.
 
 ## When you report a problem
 

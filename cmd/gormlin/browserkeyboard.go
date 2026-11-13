@@ -40,6 +40,9 @@ func keyboardAction(key, modifiers int64) (string, string, bool) {
 	if name, action, ok := bareKeyAction(key, modifiers); ok {
 		return name, action, true
 	}
+	if name, action, ok := viewSourceKeyAction(key, modifiers); ok { // Command+Option+U on macOS
+		return name, action, true
+	}
 	// Lock-state, repeat and left/right flags are metadata, not extra chords.
 	if runtime.GOOS == "darwin" {
 		if modifiers&cefCommandDown == 0 ||

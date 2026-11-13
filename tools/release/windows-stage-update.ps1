@@ -86,7 +86,9 @@ try {
     foreach ($required in @('cef/libcef.dll','cef/chrome_elf.dll','cef/icudtl.dat')) {
         if (-not (Test-Path -LiteralPath (Join-Path $payload ($required -replace '/', '\')) -PathType Leaf)) { throw "Artifact is missing required CEF runtime file: $required" }
     }
-    $reported = ((& $exe '--version') -join ' ').Trim()
+    # gormlin.exe is a windowed program: PowerShell waits for it and captures
+    # its output only when the output feeds a pipeline, so it is piped here.
+    $reported = ((& $exe '--version' | Write-Output) -join ' ').Trim()
     if ($LASTEXITCODE -ne 0 -or $reported -notmatch ('\b' + [Regex]::Escape($BuildVersion) + '\s*$')) { throw "Executable version mismatch: expected=$BuildVersion actual=$reported" }
     $final = Resolve-VersionPath $Version
     if (Test-Path -LiteralPath $final) { throw "Version directory already exists: $final" }

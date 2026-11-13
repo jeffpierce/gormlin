@@ -97,9 +97,11 @@ func measureAttempt(ctx context.Context, reader seam.UsageContextReader, invento
 	historical := false
 	if target.RouteModel != nil {
 		choice := target.RouteModel
-		if !choice.Complete() || choice.ExplicitUnverified || a.SelectedRouteModel == nil ||
-			a.SelectedBinding.ModelBindingID != "" ||
-			!seam.SameRouteModelSelection(a.SelectedRouteModel.RouteModelIntent, *choice) {
+		// Mismatch means the request ran on another account, route, payer, model
+		// or mode. An unverified or incomplete choice that names this request's
+		// model is measured; only its window source differs (selectedModelWindow).
+		if a.SelectedRouteModel == nil || a.SelectedBinding.ModelBindingID != "" ||
+			!sameRequestModel(a.SelectedRouteModel.RouteModelIntent, *choice) {
 			return unavailable("selected_route_model_mismatch")
 		}
 		modelID, routeType = choice.VendorModelID, choice.RouteTypeID
@@ -162,6 +164,15 @@ func measureAttempt(ctx context.Context, reader seam.UsageContextReader, invento
 		ModelID: modelID, ObservedAt: &observed}
 	window.Apply(&m)
 	return m
+}
+
+// sameRequestModel is the meter's selection identity: the account, route,
+// payer, model and mode a request ran on. Whether a listing confirmed the model
+// ID (ExplicitUnverified) decides where the window comes from, never whose
+// context was measured.
+func sameRequestModel(request, selected seam.RouteModelIntent) bool {
+	request.ExplicitUnverified, selected.ExplicitUnverified = false, false
+	return seam.SameRouteModelSelection(request, selected)
 }
 
 func requestObservationID(a seam.UsageAttribution) seam.OpaqueID {

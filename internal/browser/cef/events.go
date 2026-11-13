@@ -7,10 +7,7 @@ package cef
 */
 import "C"
 
-import (
-	"log/slog"
-	"sync"
-)
+import "log/slog"
 
 // moduleBrowser is the --debug=browser module name this package logs under
 // (`gormlin --debug=browser,bridge`). The join registers
@@ -125,11 +122,13 @@ func (k EventKind) String() string {
 		return "js_dialog_reset"
 	case EventPageActivated:
 		return "page_activated"
+	case EventKeyboardReturn:
+		return "keyboard_return"
 	case EventSecureRefusal:
 		return "secure_refusal"
 	default:
-		if isPopupKind(k) {
-			return popupKindName(k)
+		if name, ok := kindNamedElsewhere(k); ok {
+			return name
 		}
 		return rawCode("event_kind", int(k))
 	}
@@ -168,6 +167,7 @@ type Event struct {
 	PagePermission    PagePermissionRequest
 	JSDialog          JSDialogRequest
 	PageActivation    string // EventPageActivated: pointer_down or focus
+	KeyboardReturn    string // EventKeyboardReturn: the Keyboard* decision
 	SecureRefusal     SecureRefusal
 	AppLink           AppLinkRequest
 }
@@ -228,6 +228,8 @@ func decodeEvent(handle Handle, kind int, str string, aux int64) Event {
 		ev.LinkURL = str
 	case EventPageActivated:
 		ev.PageActivation = pageActivationCause(aux)
+	case EventKeyboardReturn:
+		ev.KeyboardReturn = keyboardReturnDecision(aux)
 	case EventContextCopyImage:
 		ev.ContextKind, ev.ContextTarget = int(aux), str
 	case EventContextSaveImage:
@@ -240,40 +242,7 @@ func decodeEvent(handle Handle, kind int, str string, aux int64) Event {
 	return ev
 }
 
-// activeHost is the process-wide Host instance goCefEvent and
-// goCefSchedulePump dispatch into. The shim's C ABI carries no per-call
-// context pointer, only a browser `handle`, so there is no way for a C
-// callback to name which Host instance it belongs to. This is fine for
-// Gormlin's actual shape: exactly one CEF host runs per process (CEF
-// subprocesses re-exec and exit before this package's Start is ever
-// reached). Start stores itself here; Shutdown clears it. Guarded by
-// activeHostMu because Start/Shutdown (Go-goroutine callers) race against
-// arbitrary CEF-internal threads calling into goCefEvent/goCefSchedulePump
-// at any time up to shim_shutdown's return.
-var (
-	activeHostMu sync.RWMutex
-	activeHost   *Host
-)
-
-func setActiveHost(h *Host) {
-	activeHostMu.Lock()
-	activeHost = h
-	activeHostMu.Unlock()
-}
-
-func clearActiveHost(h *Host) {
-	activeHostMu.Lock()
-	if activeHost == h {
-		activeHost = nil
-	}
-	activeHostMu.Unlock()
-}
-
-func getActiveHost() *Host {
-	activeHostMu.RLock()
-	defer activeHostMu.RUnlock()
-	return activeHost
-}
+// The process-wide Host that goCefEvent dispatches into lives in active_host.go.
 
 // goCefEvent matches shim_internal.h's extern declaration EXACTLY:
 // (int handle, int kind, const unsigned short* str, int len, int aux).

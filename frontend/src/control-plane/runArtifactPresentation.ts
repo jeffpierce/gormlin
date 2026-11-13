@@ -2,6 +2,7 @@ import type { RunArtifactFile } from '../bridge/generated/review.gen';
 import type { RunReviewSetRef } from '../bridge/generated/review.gen';
 import type { DAGJobsArtifactGroupKind, DAGJobsArtifactRow, DAGJobsArtifactsModel, DAGJobsArtifactState } from './DAGJobsArtifacts';
 import type { RunArtifactsSnapshot } from './readRunArtifactsSnapshot';
+import { runArtifactIncompleteGroups, runArtifactIssueLines } from './runArtifactIssues';
 
 const groupOrder = ['uncommitted', 'committed', 'outside', 'evidence'] as const;
 const groupKind = (kind: RunArtifactFile['group']): DAGJobsArtifactGroupKind => kind === 'outside' ? 'outside_repo' : kind;
@@ -26,6 +27,7 @@ export function projectRunArtifacts(snapshot: RunArtifactsSnapshot): { readonly 
   const model: DAGJobsArtifactsModel = { runId: snapshot.run_id, observedAt: snapshot.observed_at,
     ...(snapshot.file_count === undefined ? {} : { fileCount: snapshot.file_count }),
     ...(snapshot.uncommitted_count === undefined ? {} : { uncommittedCount: snapshot.uncommitted_count }),
+    issues: runArtifactIssueLines(snapshot.issues), incompleteGroups: runArtifactIncompleteGroups(snapshot.issues),
     groups: groupOrder.map((kind) => ({ kind: groupKind(kind), rows: snapshot.files.filter((file) => file.group === kind).map((file): DAGJobsArtifactRow => {
       // Keep the logical DOM row stable across refreshes. Its handler closes over
       // this exact snapshot and explicit host action, never a later source list.

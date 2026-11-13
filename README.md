@@ -37,9 +37,11 @@ The macOS build is ad-hoc signed; it is not Developer ID signed or notarized.
 ## Data and diagnostics
 
 The default profile lives at `%LOCALAPPDATA%\Gormlin` on Windows and
-`~/.gormlin` on macOS and Linux. The Windows `run-gormlin.cmd` launcher copies
-its legacy profile into the default location when present and preserves the
-source. To choose paths explicitly, use `--data-root DIR` and, when adopting an
+`~/.gormlin` on macOS and Linux, unless the profile selector file
+`~/.gormlin-default-profile` names another. On Windows, double-click
+`dist\gormlin.exe` (or pin it to Start or the taskbar); only its window opens.
+The Windows `run-gormlin.cmd` launcher starts the same build from a terminal
+with the same profile. To choose paths explicitly, use `--data-root DIR` and, when adopting an
 existing profile, `--adopt-profile-from DIR`; an initialized destination is
 preserved. Keep Gormlin closed while arranging profile copies.
 

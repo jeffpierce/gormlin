@@ -99,9 +99,12 @@ func (r *Router) routeWorkerRoster(env Envelope, deps Deps, log *slog.Logger) {
 		started := time.Now()
 		page, err := deps.WorkerRoster.ReadWorkerRoster(ctx, principal, req.ParentConversationID, req.Cursor, req.Limit)
 		if err != nil {
-			log.Warn("worker roster read failed", workerRosterReadFailureAttrs(env, principal,
-				req.ParentConversationID, req.Cursor, req.Limit, err, time.Since(started))...)
-			r.replyError(env, seam.CodeRouteUnavailable, "Spawned worker roster could not be read.", log)
+			attrs, cause := workerRosterReadFailureAttrs(env, principal,
+				req.ParentConversationID, req.Cursor, req.Limit, err, time.Since(started))
+			log.Warn("worker roster read failed", attrs...)
+			// The reply carries the same cause the log names, so the Board's
+			// "Child agents" line says why, not only that, the read failed.
+			r.replyError(env, seam.CodeRouteUnavailable, "Spawned worker roster could not be read: "+cause, log)
 			return
 		}
 		log.Debug("worker roster read completed", "module", string(seam.ModuleBridge),
@@ -117,38 +120,71 @@ func (r *Router) routeWorkerRoster(env Envelope, deps Deps, log *slog.Logger) {
 	}
 }
 
-func workerRosterReadFailureAttrs(env Envelope, principal, parentConversationID seam.OpaqueID, cursor string, limit int, err error, elapsed time.Duration) []any {
+// workerRosterReadFailureAttrs returns the warning's attributes and the cause
+// text the reply carries. Every failure, whatever its type, leaves with a cause.
+func workerRosterReadFailureAttrs(env Envelope, principal, parentConversationID seam.OpaqueID, cursor string, limit int, err error, elapsed time.Duration) ([]any, string) {
 	attrs := []any{"module", string(seam.ModuleBridge), "schema", env.SchemaVersion,
 		"correlation_id", env.CorrelationID, "principal_id", principal,
 		"parent_conversation_id", parentConversationID, "cursor_present", cursor != "",
 		"cursor_bytes", len(cursor), "limit", limit, "duration_ms", elapsed.Milliseconds(),
-		"error_type", fmt.Sprintf("%T", err)}
-	var value seam.TypedError
-	var pointer *seam.TypedError
-	if errors.As(err, &value) {
-		return append(attrs, "code", value.Code, "cause_source", value.UnderlyingCause.Source,
-			"cause_type", value.UnderlyingCause.Type, "cause", boundedRosterCause(value.UnderlyingCause.Message))
+		"error_type", fmt.Sprintf("%T", err),
+		"effect", "no roster page is returned; the caller shows this cause instead of fresh child agent rows"}
+	classified, cause := workerRosterFailureCause(err)
+	if cause == "" {
+		cause = fmt.Sprintf("%T with no message", err)
 	}
-	if errors.As(err, &pointer) && pointer != nil {
-		return append(attrs, "code", pointer.Code, "cause_source", pointer.UnderlyingCause.Source,
-			"cause_type", pointer.UnderlyingCause.Type, "cause", boundedRosterCause(pointer.UnderlyingCause.Message))
+	return append(append(attrs, classified...), "cause", cause), cause
+}
+
+// workerRosterFailureCause names why a roster read failed. A typed error gives
+// its operator-safe message. A JSON decode failure gives where it happened and
+// a structural description, because the decoder's own text can quote retained
+// bytes. Every other error gives its own text. All of it is redacted and bounded.
+func workerRosterFailureCause(err error) ([]any, string) {
+	var typed seam.TypedError
+	var pointer *seam.TypedError
+	found := errors.As(err, &typed)
+	if !found && errors.As(err, &pointer) && pointer != nil {
+		typed, found = *pointer, true
+	}
+	if found {
+		text := typed.Message
+		if text == "" {
+			text = string(typed.Code)
+		}
+		if typed.UnderlyingCause.Message != "" {
+			text += " (" + typed.UnderlyingCause.Message + ")"
+		}
+		return []any{"code", typed.Code, "cause_source", typed.UnderlyingCause.Source,
+			"cause_type", typed.UnderlyingCause.Type}, rosterCauseInContext(err, typed, text)
 	}
 	var syntax *json.SyntaxError
 	if errors.As(err, &syntax) {
-		return append(attrs, "cause_type", "json_syntax_error", "json_offset", syntax.Offset)
+		return []any{"cause_type", "json_syntax_error", "json_offset", syntax.Offset},
+			rosterCauseInContext(err, syntax, fmt.Sprintf("the retained record is not valid JSON at byte %d", syntax.Offset))
 	}
 	var mismatch *json.UnmarshalTypeError
 	if errors.As(err, &mismatch) {
-		return append(attrs, "cause_type", "json_type_mismatch", "json_field", mismatch.Field,
-			"json_offset", mismatch.Offset, "expected_type", mismatch.Type.String())
+		expected := "another type"
+		if mismatch.Type != nil {
+			expected = mismatch.Type.String()
+		}
+		return []any{"cause_type", "json_type_mismatch", "json_field", mismatch.Field,
+				"json_offset", mismatch.Offset, "expected_type", expected},
+			rosterCauseInContext(err, mismatch, fmt.Sprintf("the retained record field %q is not %s", mismatch.Field, expected))
 	}
-	// ReadWorkerRoster's remaining *errors.errorString paths are reviewed
-	// static/storage failures. JSON decode failures above stay structural so
-	// malformed retained bodies never enter logs.
-	if fmt.Sprintf("%T", err) == "*errors.errorString" {
-		return append(attrs, "cause_type", "error_string", "cause", safeRosterErrorText(err.Error()))
+	return []any{"cause_type", "untyped"}, safeRosterErrorText(err.Error())
+}
+
+// rosterCauseInContext keeps the text wrapped around inner (which call, which
+// file) and puts description in place of inner's own text. Wrapping that does
+// not end with inner's text is dropped rather than risk repeating it.
+func rosterCauseInContext(err, inner error, description string) string {
+	prefix := ""
+	if full, own := err.Error(), inner.Error(); full != own && strings.HasSuffix(full, own) {
+		prefix = strings.TrimSuffix(full, own)
 	}
-	return append(attrs, "cause_type", "unclassified")
+	return safeRosterErrorText(prefix + description)
 }
 
 var (

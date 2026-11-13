@@ -52,6 +52,7 @@ type opState struct {
 	// stopped; the live card is not kept, so the stopped turn commits this text.
 	compactionStoppedNote  string
 	forceContextSummary    bool
+	summary                *opSummary // this operation's manual summary, answering repeated requests
 	goalExecution          *seam.GoalExecutionSnapshot
 	goalControlEvents      []seam.GoalControlEvent
 	relatedGoalContext     []seam.GoalReferenceContext

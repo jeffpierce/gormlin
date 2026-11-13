@@ -1,0 +1,38 @@
+//go:build linux
+
+#include "shim_internal.h"
+#include "shim_window_return.h"
+#include "include/capi/cef_focus_handler_capi.h"
+
+/* Linux learns which page last gained keyboard focus from CEF, because X focus
+ * has already moved to the other window by the time the application window is
+ * told it was deactivated (shim_window_return.c). Nothing here changes where
+ * focus goes; every other focus callback keeps CEF's default. */
+static cef_focus_handler_t* focus_handler;
+
+static void CEF_CALLBACK focus_got(cef_focus_handler_t* self,
+                                   cef_browser_t* browser) {
+  int handle;
+  shim_slot_t* slot;
+  (void)self;
+  if (browser == NULL) return;
+  handle = shim_table_find_by_browser_id(browser->get_identifier(browser));
+  slot = handle > 0 ? shim_slot_get(handle) : NULL;
+  if (slot != NULL && !slot->retiring && shim_kind_is_page(slot->context_kind))
+    shim_window_return_note_page(handle);
+}
+
+static cef_focus_handler_t* CEF_CALLBACK get_focus(cef_client_t* client) {
+  (void)client;
+  focus_handler->base.add_ref(&focus_handler->base);
+  return focus_handler;
+}
+
+void shim_linux_focus_install_client(cef_client_t* client) {
+  if (focus_handler == NULL) {
+    focus_handler = shim_rc_new(sizeof(*focus_handler));
+    if (focus_handler == NULL) return;
+    focus_handler->on_got_focus = focus_got;
+  }
+  client->get_focus_handler = get_focus;
+}

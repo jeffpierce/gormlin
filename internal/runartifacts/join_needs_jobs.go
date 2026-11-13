@@ -94,11 +94,21 @@ func (o OwnedRunSources) LatestReviewAction(ctx context.Context, proposal seam.O
 	return ReviewActionRow{TaskID: r.TaskID, Action: r.Action, State: r.State, ReceiptJSON: r.ReceiptJSON, CreatedAt: r.CreatedAt}, true, nil
 }
 
-// LogExports has nothing to list: a DAG log export publishes its object and
-// returns its receipt to the caller, and no export record is kept.
-func (o OwnedRunSources) LogExports(_ context.Context, principal string, run seam.OpaqueID) ([]LogExportRow, error) {
-	if o.Log != nil {
-		o.Log.Debug("run artifacts: log export records are not retained", "module", "runartifacts", "run_id", run)
+// LogExports lists the transition-log exports the DAG store kept in the run's
+// job body, oldest first. A failed read is returned, never an empty list, so
+// the catalog reports the source as unread instead of as having no logs.
+func (o OwnedRunSources) LogExports(ctx context.Context, _ string, run seam.OpaqueID) ([]LogExportRow, error) {
+	receipts, err := o.Runs.RunLogExports(ctx, run)
+	if err != nil {
+		return nil, err
 	}
-	return nil, nil
+	out := make([]LogExportRow, 0, len(receipts))
+	for _, r := range receipts {
+		out = append(out, LogExportRow{CommandID: string(r.CommandID), ReceiptID: string(r.ReceiptID), Path: r.Path, Digest: r.Digest,
+			MediaType: r.MediaType, Size: r.Size, CreatedAt: r.CreatedAt, RunRevision: r.RunRevision})
+	}
+	if o.Log != nil {
+		o.Log.Debug("run artifacts: log export records read", "module", "runartifacts", "run_id", run, "records", len(out))
+	}
+	return out, nil
 }

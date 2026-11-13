@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/ollamatags"
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // showWire is the part of /api/show dispatch reads for the exact model.
@@ -33,6 +34,9 @@ type dispatchFacts struct {
 	modelSizeSource string
 	kvProfile       kvCacheProfile
 	parameters      ollamatags.Parameters
+	// destination is where the daemon reported the model runs; it rides on
+	// the usage effect so valuation prices a local run at no cost.
+	destination seam.ObservedDestination
 }
 
 func (s showWire) facts() dispatchFacts {

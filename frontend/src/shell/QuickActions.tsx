@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
 import { Modal } from '../primitives/modal/Modal';
+import { inputMethodOwnsKey } from '../primitives/keyboard/inputMethodKey';
 import './QuickActions.css';
 
 export interface QuickAction {
@@ -35,6 +36,7 @@ export function QuickActions({ open, onClose, actions }: QuickActionsProps): Rea
     action.run();
   };
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
+    if (inputMethodOwnsKey(event, 'quick_actions', 'shell')) return; // accepting a candidate runs no action
     if (event.key === 'ArrowDown') { event.preventDefault(); setIndex(shown.length === 0 ? 0 : (current + 1) % shown.length); }
     else if (event.key === 'ArrowUp') { event.preventDefault(); setIndex(shown.length === 0 ? 0 : (current - 1 + shown.length) % shown.length); }
     else if (event.key === 'Enter') { event.preventDefault(); run(shown[current]); }

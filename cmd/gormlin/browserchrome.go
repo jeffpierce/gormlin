@@ -214,8 +214,10 @@ func (b *browserWiring) clearFinishedDownloads() {
 	b.postState()
 }
 
-// closeOtherTabs activates keepID, then closes every other tab that is not
-// pinned. Pinned tabs stay. The open tab count bounds the loop.
+// closeOtherTabs activates keepID, then asks every other tab that is not pinned
+// to close, without waiting for any: a page may ask the person first (Leave this
+// page?), and its tab is shown for that (browsertab_close_prompt.go). Pinned
+// tabs stay. The open tab count bounds the loop.
 func (b *browserWiring) closeOtherTabs(ctx context.Context, keepID string) error {
 	if err := b.switchTab(ctx, keepID); err != nil {
 		return err
@@ -228,16 +230,17 @@ func (b *browserWiring) closeOtherTabs(ctx context.Context, keepID string) error
 		}
 	}
 	b.mu.Unlock()
-	closed := 0
+	requested := 0
 	for _, id := range victims {
 		if _, err := b.closeTab(ctx, id); err != nil {
 			b.log.Warn("browser close-others stopped", "effect", "remaining_tabs_left_open", "module", string(seam.ModuleBrowser), "keep_tab_id", keepID,
-				"closed", closed, "of", len(victims), "failed_tab_id", id, "error", err)
+				"requested", requested, "of", len(victims), "failed_tab_id", id, "error", err)
 			return err
 		}
-		closed++
+		requested++
 	}
-	b.log.Info("browser close-others done", "module", string(seam.ModuleBrowser), "keep_tab_id", keepID, "closed", closed)
+	b.log.Info("browser close-others requested", "module", string(seam.ModuleBrowser), "receipt", true, "keep_tab_id", keepID,
+		"requested", requested, "next", "each_tab_closes_when_its_page_agrees")
 	return nil
 }
 

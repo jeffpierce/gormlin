@@ -126,3 +126,14 @@ func (h *Host) ClosePagePopups(handle Handle) (int, error) {
 	})
 	return n, err
 }
+
+// ClosePagePopup closes one popup window by its native browser id; false when
+// it is not tracked or already closing. The close arrives as EventPopupClosed.
+func (h *Host) ClosePagePopup(browserID int) (bool, error) {
+	var issued bool
+	err := h.Do(func() error {
+		issued = C.shim_popup_close_one(C.int(browserID)) != 0
+		return nil
+	})
+	return issued, err
+}

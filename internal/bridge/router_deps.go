@@ -145,6 +145,10 @@ type Deps struct {
 	ShellFocusObservation ShellFocusObservationHandler
 	// ShellFocusDebugEnabled avoids native readback when shell debug is not selected.
 	ShellFocusDebugEnabled func() bool
+	// ShellPointerDown takes the keyboard from a page when the operator presses
+	// a pointer button in the application's controls (ui_event_pointer.go).
+	// Nil before the browser is composed: the report is acknowledged and dropped.
+	ShellPointerDown ShellPointerDownHandler
 	// BrowserExtensions consumes gormlin.browser.extensions.v1
 	// (route_browser_extensions.go) and is subscribed once at Attach so every
 	// change Chrome reports reaches the page. Nil refuses capability-not-wired.

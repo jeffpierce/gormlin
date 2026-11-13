@@ -15,7 +15,11 @@ enum {
   SHIM_EV_CONTEXT_SAVE_IMAGE = 17,
   SHIM_EV_CONTEXT_COPY_IMAGE_ADDRESS = 18,
   SHIM_EV_CONTEXT_COPY_LINK_ADDRESS = 19,
-  SHIM_EV_CONTEXT_CLIPBOARD_RESULT = 20
+  SHIM_EV_CONTEXT_CLIPBOARD_RESULT = 20,
+  /* Page menu items Gormlin opens in a new tab: target is the page address
+   * (View page source) or the whole selected text (Search the web). */
+  SHIM_EV_CONTEXT_VIEW_SOURCE = 26,
+  SHIM_EV_CONTEXT_SEARCH_SELECTION = 27
 };
 
 #endif

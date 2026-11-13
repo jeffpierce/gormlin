@@ -8,7 +8,7 @@ import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 import { stateFor } from '../state-vocab';
 import { HeartbeatPanel } from './HeartbeatPanel';
 import { AGENT_LAYERS, AGENTS_DATABASE, PRIME_ID, commandId, writeAgentDefFields, type AgentLayer } from './agentEntries';
-import { BLANK_RUNTIME, readAgentRuntime, runtimeProblem, type AgentRuntimeDraft } from './agentRuntime';
+import { BLANK_RUNTIME, readAgentRuntime, runtimeProblem, type AgentRuntimeDraft, type RuntimeProblem } from './agentRuntime';
 import type { RetiredAgent } from '../bridge/agentLifecycleClient';
 import { listAgentEntries } from './agentEntryList';
 import { StandingAgentRuntime } from './StandingAgentRuntime';
@@ -41,6 +41,9 @@ export function StandingAgentsPanel({ client, topology, onNewAgentConversation, 
   const [name, setName] = useState(''); const [enabled, setEnabled] = useState(true); const [standing, setStanding] = useState(true);
   const [entries, setEntries] = useState<Entries>(blankEntries);
   const [runtime, setRuntime] = useState<AgentRuntimeDraft>(BLANK_RUNTIME);
+  // A refused runtime value is shown at its own field, not in the section-wide error; it lasts
+  // until the runtime draft is edited or replaced by another agent, a new agent or a reload.
+  const [fieldProblem, setFieldProblem] = useState<RuntimeProblem | null>(null);
   const [choices, setChoices] = useState<Record<AgentLayer, readonly PalaceMemorySummary[]>>({ soul: [], role: [], agent_instructions: [] });
   const [retired, setRetired] = useState<readonly RetiredAgent[]>([]);
   const [busy, setBusy] = useState(false);
@@ -55,7 +58,7 @@ export function StandingAgentsPanel({ client, topology, onNewAgentConversation, 
     return { memory, number: String(entry), text: memory.content };
   }, [client]);
   const choose = useCallback(async (agent: StandingAgentDefinition | undefined) => {
-    setIsNew(false); setSelectedId(agent?.standing_agent_id ?? ''); setError(null); setTouched(false);
+    setIsNew(false); setSelectedId(agent?.standing_agent_id ?? ''); setError(null); setFieldProblem(null); setTouched(false);
     if (!agent) { setAgentDef(null); setEntries(blankEntries()); setRuntime(BLANK_RUNTIME); return; }
     setName(agent.display_name); setEnabled(agent.enabled); setStanding(agent.standing ?? false);
     setBusy(true);
@@ -81,6 +84,10 @@ export function StandingAgentsPanel({ client, topology, onNewAgentConversation, 
   }, [client, choose, selectedId]);
   useEffect(() => { void load(); }, [client]);
 
+  const editRuntime = (next: AgentRuntimeDraft) => {
+    setRuntime(next); setTouched(true); setStatus(null);
+    if (fieldProblem) { console.info('admin.agents.runtime.problem_cleared', { field: fieldProblem.field, cause: 'edited' }); setFieldProblem(null); }
+  };
   const setEntry = (layer: AgentLayer, patch: Partial<EntryDraft>) => { setTouched(true); setEntries((current) => ({ ...current, [layer]: { ...current[layer], ...patch } })); setStatus(null); };
   const pointAt = async (layer: AgentLayer, raw: string) => {
     setEntry(layer, { number: raw });
@@ -88,7 +95,7 @@ export function StandingAgentsPanel({ client, topology, onNewAgentConversation, 
     if (!raw.trim() || !Number.isSafeInteger(entry) || entry < 1) { setEntry(layer, { number: raw, memory: null, text: '' }); return; }
     try { setEntry(layer, await readEntry(entry)); } catch (reason) { setError(`Could not read that saved text: ${message(reason)}`); }
   };
-  const newAgent = () => { setIsNew(true); setSelectedId(''); setIdDraft(''); setAgentDef(null); setName(''); setEnabled(true); setStanding(false); setEntries(blankEntries()); setRuntime(BLANK_RUNTIME); setTouched(false); setError(null); setStatus('New agent: give it an id, a name and its soul, role and instructions.'); };
+  const newAgent = () => { setIsNew(true); setSelectedId(''); setIdDraft(''); setAgentDef(null); setName(''); setEnabled(true); setStanding(false); setEntries(blankEntries()); setRuntime(BLANK_RUNTIME); setFieldProblem(null); setTouched(false); setError(null); setStatus('New agent: give it an id, a name and its soul, role and instructions.'); };
 
   const save = async () => {
     const agentId = isNew ? idDraft.trim() : selectedId;
@@ -103,7 +110,10 @@ export function StandingAgentsPanel({ client, topology, onNewAgentConversation, 
       setError(`${agentId} is a retired agent. Restore it from the Retired list, or use another id.`); return;
     }
     const problem = runtimeProblem(runtime);
-    if (problem) { setError(problem); return; }
+    if (problem) {
+      console.info('admin.agents.runtime.refused', { standing_agent_id: agentId, field: problem.field, cause: problem.cause, effect: 'nothing saved; message shown at the field' });
+      setError(null); setFieldProblem(problem); return;
+    }
     setBusy(true); setError(null); setStatus(`Saving ${name.trim()}…`);
     try {
       const numbers: Record<AgentLayer, number | null> = { soul: null, role: null, agent_instructions: null };
@@ -201,7 +211,8 @@ export function StandingAgentsPanel({ client, topology, onNewAgentConversation, 
           <small id={`agent-entry-${layer.key}-help`}>{entries[layer.key].memory ? 'Saving changes this saved text for every agent that uses it.' : 'Saving stores this as new text.'}</small>
           <textarea aria-label={layer.label} value={entries[layer.key].text} onChange={(event) => setEntry(layer.key, { text: event.target.value })} disabled={busy} rows={6} />
         </fieldset>)}
-        <StandingAgentRuntime draft={runtime} disabled={busy} onChange={(next) => { setRuntime(next); setTouched(true); setStatus(null); }} />
+        {/* Another agent's definition remounts the overrides, so they start open only when that agent has some. */}
+        <StandingAgentRuntime key={agentDef ? `def-${agentDef.id}` : 'new'} draft={runtime} disabled={busy} problem={fieldProblem} onChange={editRuntime} />
         <div className="standingAgents__actions">
           <button type="submit" disabled={busy}>Save</button>
           <button type="button" onClick={() => void load(selectedId)} disabled={busy}>Reload agents</button>

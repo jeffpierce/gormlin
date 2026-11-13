@@ -24,7 +24,9 @@ type Config struct {
 	Store             seam.MessageStore
 	Bootstrap         seam.PalaceBootstrapService
 	RequestControlled func(context.Context, seam.ContextRolloverStart) (seam.ContextRollover, error)
-	RequestSummarize  func(context.Context, seam.OpaqueID) error
+	// RequestSummarize returns the operation's saved summary checkpoint when it
+	// answers the request instead of a new summary; nil means one was requested.
+	RequestSummarize func(context.Context, seam.OpaqueID, string) (*seam.ContextCheckpointFact, error)
 }
 
 type params struct {
@@ -45,6 +47,8 @@ type response struct {
 	Phase       string        `json:"phase"`
 	RequestID   seam.OpaqueID `json:"request_id"`
 	Predecessor *predecessor  `json:"predecessor,omitempty"`
+	Checkpoint  *savedSummary `json:"checkpoint,omitempty"`
+	Note        string        `json:"note,omitempty"`
 	Error       *compactError `json:"error,omitempty"`
 }
 type compactError struct {
@@ -80,8 +84,12 @@ func Handler(cfg Config) tools.RichHandler {
 			if p.SessionSummary != "" || p.Handoff != "" || p.Profile != "" || p.Scope != nil {
 				return invalid("summarize accepts only action")
 			}
-			if err := cfg.RequestSummarize(ctx, execution.OperationID); err != nil {
+			saved, err := cfg.RequestSummarize(ctx, execution.OperationID, call.ID)
+			if err != nil {
 				return failure("summary request failed; retry only after checking whether compaction was requested", err)
+			}
+			if saved != nil {
+				return encode(alreadySummarized(p.Action, requestID, *saved))
 			}
 			return encode(response{Action: p.Action, Phase: "requested", RequestID: requestID})
 		case "controlled":

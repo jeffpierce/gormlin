@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { FocusZone } from './useFocusZones';
+import { inputMethodOwnsKey } from '../primitives/keyboard/inputMethodKey';
 
 export interface KeyboardMapCallbacks {
   enabled?: boolean;
@@ -74,6 +75,8 @@ export function useKeyboardMap(callbacks: KeyboardMapCallbacks = {}): void {
       }
 
       if (event.key !== 'Escape') return;
+      // Esc that cancels an input method's composition in any field closes nothing and stops no agent.
+      if (inputMethodOwnsKey(event, 'app_escape', 'shell')) return;
 
       /*
        * Escape precedence is intentional:

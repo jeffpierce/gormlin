@@ -259,6 +259,7 @@ func (a *Authority) prepareBudgetedContext(ctx context.Context, job *dispatchJob
 	a.mu.Lock()
 	job.op.forceContextSummary = false
 	a.mu.Unlock()
+	a.recordSummaryCheckpoint(job.op, created, manual)
 	if job.keyframe == nil || !job.keyframe.sent {
 		prepared.Keyframe = strings.ReplaceAll(prepared.Keyframe, "context trimmed: unknown", "context compacted: yes; checkpoint "+string(created.ID))
 		job.replaceUnsentHarnessKeyframe(&prepared, prepared.Keyframe)

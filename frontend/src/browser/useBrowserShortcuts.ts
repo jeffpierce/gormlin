@@ -71,7 +71,8 @@ export function useBrowserShortcuts({ state, navigationDisabled, onAction, openF
       if (key === 'r') { take(); if (!disabled) act(event.shiftKey ? 'reload_hard' : 'reload'); return; }
       if (event.shiftKey) { if (key === 'o') { take(); latest.current.openBookmarks(); } return; }
       if (key === 'f') { take(); if (!disabled) latest.current.openFind(); return; }
-      if (key === 'd') { take(); if (!disabled && s.url !== undefined && s.url !== 'about:blank') act('toggle_bookmark'); return; }
+      // As in Chrome, the bookmark key on a bookmarked page keeps the bookmark; only the lit star removes it.
+      if (key === 'd') { take(); if (!disabled && s.url !== undefined && s.url !== 'about:blank') act('bookmark_add'); return; }
       if (key === 'h') { take(); latest.current.showHistory(); return; }
       if (key === 'j') { take(); latest.current.openDownloads(); }
     };

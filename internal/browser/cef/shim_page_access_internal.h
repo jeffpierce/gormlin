@@ -15,6 +15,12 @@ int shim_popup_opener_handle(int browser_id);
 /* The page kind a tab popup of this opener tab runs in: its opener's profile. */
 int shim_popup_opener_kind(int opener_handle);
 void shim_popup_close_all(void);
+/* shim_app_link.c: 1 when a popup's target is another application's link; it
+ * is offered on the opener's tab and the popup is not created. */
+int shim_app_link_popup_kept(cef_browser_t* opener, int opener_handle,
+                             const cef_string_t* target_url, int user_gesture);
+/* shim_popup_history.c: SHIM_POPUP_HISTORY_* (shim_page_access.h). */
+int shim_popup_history(cef_browser_t* browser);
 
 /* shim_popup_request.c: an allowed popup's target origin and path until it opens. */
 #define SHIM_POPUP_URL_CAP 2048
@@ -90,6 +96,12 @@ void shim_page_permission_withdraw_prompt(cef_browser_t* browser,
 void shim_page_permission_browser_closed(int browser_id);
 /* shim_jsdialog.c: page JavaScript dialogs held for the shell. */
 void shim_jsdialog_browser_closed(int browser_id);
+/* A tab page's beforeunload prompt (Leave this page?) was raised, or the person
+ * declined it (Stay). A quit waiting on the pages lets that page be shown while
+ * it asks, and a Stay cancels the quit. Per system: shim_page_close_windows.c,
+ * shim_linux_lifecycle.c, shim_view_ops_darwin.c. */
+void shim_page_close_prompt_raised(int handle);
+void shim_page_close_declined(int handle);
 /* A main-frame navigation ends the browser's Allow-once grants. */
 void shim_page_permission_navigation(int browser_id);
 
