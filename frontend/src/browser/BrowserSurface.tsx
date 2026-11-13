@@ -62,7 +62,9 @@ export function BrowserSurface({ hostRef, attachedNote, browser, onAsk, answer, 
     : state.navigation.outcome === 'effect_interrupted'
       ? `${state.navigation.action === 'stop' ? 'Stop' : 'Navigation'} effect was interrupted before its result was observed.`
       : `${state.navigation.action === 'stop' ? 'Stop' : 'Navigation'} request rejected.`;
-  const statusText = error || (answerSelected ? '' : state.error || requestNotice || (state.loading ? 'Loading…' : (unavailable ? (state.reason ?? 'Browser host unavailable') : '')));
+  const statusText = error || (answerSelected ? '' : state.error || requestNotice || (unavailable ? (state.reason ?? 'Browser host unavailable') : ''));
+  // Loading is announced, never laid out: a row that comes and goes with the page's loading state resizes the page each time.
+  const loadingAnnouncement = !answerSelected && state.loading ? 'Loading…' : '';
   const ownerLabel = owner.state === 'human' ? 'Human controls input'
     : owner.state === 'agent' ? 'Agent controls input'
       : owner.state === 'transition' ? 'Input ownership changing'
@@ -131,6 +133,7 @@ export function BrowserSurface({ hostRef, attachedNote, browser, onAsk, answer, 
           {owner.state === 'human' && !owner.auto_acquire && <button type="button" className="browser-surface__owner-button" disabled={ownerBusy('allow_agent')} onClick={() => invoke('allow_agent')}>Allow agent</button>}
         </span>
       </section>}
+      <span className="browser-surface__loading-announcement" role="status" aria-live="polite">{loadingAnnouncement}</span>
       {statusText !== '' && (
         <div className="browser-surface__status" role={error !== '' || state.error !== undefined ? 'alert' : 'status'} aria-live="polite">
           {statusText}

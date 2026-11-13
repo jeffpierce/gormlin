@@ -12,9 +12,8 @@ import (
 // stands for. CEF calls OnLoadError without OnLoadStart for a failed
 // navigation whose error page commits, and again with ERR_ABORTED for a
 // provisional load that never commits (Stop, a replacing navigation, Chrome's
-// suppressed auto-reload of an error page). That abort leaves the error page
-// showing, so it does not replace the real failure; a new commit
-// (EventLoadStart) or address clears both.
+// suppressed auto-reload of an error page). That abort changes nothing the
+// strip reports; a new commit (EventLoadStart) or address clears a failure.
 
 // loadErrorReport is one main-frame load error and what the tab now reports.
 type loadErrorReport struct {
@@ -41,8 +40,11 @@ func (b *browserWiring) applyLoadErrorLocked(tab *browserTabState, ev cef.Event)
 			b.url = failedURL
 		}
 	}
-	if code == netErrAborted && tab.LoadError != "" && tab.loadErrorCode != netErrAborted {
-		r.decision, r.reported = "kept_committed_failure", tab.loadErrorCode
+	// A cancelled load (Stop, a replacing navigation) leaves the committed
+	// page or the committed failure as it was: it is not shown, because a
+	// line that comes and goes under the address bar resizes the page.
+	if code == netErrAborted {
+		r.decision, r.reported = "aborted_load_not_shown", tab.loadErrorCode
 		return r
 	}
 	tab.LoadError, tab.loadErrorCode = boundedBrowserCause(failedURL, code), code
@@ -59,9 +61,6 @@ func (b *browserWiring) logLoadError(ev cef.Event, r loadErrorReport) {
 
 func boundedBrowserCause(failedURL string, code int64) string {
 	value := "load failed: " + neterr.Text(int(code))
-	if code == netErrAborted {
-		value = "load cancelled: " + neterr.Text(int(code))
-	}
 	if failedURL != "" {
 		value += " for " + failedURL
 	}
