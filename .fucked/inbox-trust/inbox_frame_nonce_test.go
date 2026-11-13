@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// Jeff, 2026-10-27: web content needs a jittered frame so its end cannot be
+// The project lead, 2026-10-27: web content needs a jittered frame so its end cannot be
 // mimicked. Each source region's begin and end carry one fresh value, and
 // two regions never share it.
 func TestInboxSourceFramesCarryAFreshNonce(t *testing.T) {

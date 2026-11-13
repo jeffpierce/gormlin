@@ -3,7 +3,7 @@
 A pool is a named, ordered list of exact members. Each member is one account,
 route and model (the same fields a model chip choice carries), an effort, and a
 **level** the operator sets explicitly: 0 implement, 1 reconcile, 2 join, 3 plan
-(the roles of Jeff's swarm tiers: Haiku/Luna implement, Sonnet/Terra reconcile,
+(the roles of the project lead's swarm tiers: Haiku/Luna implement, Sonnet/Terra reconcile,
 Opus/Sol join, Fable/Astra plan or orchestrate deep research).
 A pool is a choice value: it can be selected anywhere a model is selected (composer
 model chip, a standing agent's `model: pool:<name>`, the global default). The
@@ -58,7 +58,7 @@ the machine for this decision.
   sha256 of the manifest the registry serves (what a pulled copy reports), not
   of a locally built copy. Fine-tune
   evidence: `.local-history/spikes/2026-11-08-tev1-finetune.md` (level exact on
-  Jeff's traffic 88.8% and 88.9%, against 64.6% and 63.1% for stock
+  the project lead's traffic 88.8% and 88.9%, against 64.6% and 63.1% for stock
   `tev1:4b-q4_K_M` and `tev1:0.8b`). Which one is
   active comes from what Ollama itself declares: once a decision model is loaded,
   `/api/ps` gives its `size` and `size_vram`; fully in GPU memory is the 4B,
@@ -83,7 +83,7 @@ the machine for this decision.
   by role and 8 remarks (greetings, reactions, small talk): 12/16 exact, 16/16
   within one level, 8/8 remarks at level 0. The earlier capability legend
   (trivial, routine, hard, frontier) with the same gate read 11/16, 15/16, 8/8
-  on those labels; without the gate, 1 of 8 remarks reached level 0: Jeff's
+  on those labels; without the gate, 1 of 8 remarks reached level 0: the project lead's
   remark "This will either blow up spectacularly, or be AMAZING." scored level
   2 (p2 0.644) and went to Opus; its work probability is 0.15.
 - **Length:** pasted content raises the work probability (a pasted config before
@@ -136,10 +136,10 @@ witnesses only.
 ## Auto (no pool needed)
 
 The Chat model menu always offers **Auto**: a pool of up to four members the
-host builds per message from Jeff's declared tiers, fed to the same decision,
+host builds per message from the project lead's declared tiers, fed to the same decision,
 admission and receipts.
 
-- **Per account.** Jeff, 2026-11-05: with one configured provider account,
+- **Per account.** The project lead, 2026-11-05: with one configured provider account,
   Auto uses it; with more than one, the menu offers one Auto row per account
   route ("Claude subscription · Auto", "Codex · Auto") and the operator picks
   the vendor and payer. The choice is `pool_id: "auto"` plus that account,
@@ -147,11 +147,11 @@ admission and receipts.
   that route and sets only the model, so Auto never switches account, payer or
   mode, and never mixes accounts. An account route whose model list is not read
   yet shows its Auto row disabled with the reason.
-- **The tier map.** `contracts/catalog/model-tiers.v2.json` is Jeff's spec
+- **The tier map.** `contracts/catalog/model-tiers.v2.json` is the project lead's spec
   (19:27-19:39): level 0 flash (Haiku, Luna, third-party flash models), 1
   Sonnet/Terra, 2 Opus/Sol and open-weight models of that class, 3
   Fable/Astra; the researched rows (tier-research, 2026-11-05) keep each
-  vendor's claimed tier (Jeff: believe the vendor's claim), and a flash-named
+  vendor's claimed tier (the project lead: believe the vendor's claim), and a flash-named
   model is level 0 unless its vendor claims big-class parity. A model is read
   to its canonical name: host prefix or suffix stripped (OpenRouter
   `vendor/`, kept as the maker; Fireworks `accounts/<x>/models/`; an Ollama
@@ -164,7 +164,7 @@ admission and receipts.
   flash-named model a flash row first, then the longest family. A model no row
   matches is left out of Auto, never guessed: one INFO receipt per model and
   route, and it is listed in the Auto reply's `excluded` (`not_in_tier_map`).
-- **Current models only** (Jeff, 18:03). A family is the name with its
+- **Current models only** (project lead, 18:03). A family is the name with its
   versions replaced by `*` (`claude-opus`, `gpt-*-sol`, `deepseek-v*-flash`,
   `kimi-k*`); within a family on a route only the newest version is a
   candidate (`claude-opus-5-5` over `claude-opus-5` over `claude-opus-4-8`;
@@ -195,7 +195,7 @@ admission and receipts.
   yet, no current model of a mapped family (`auto_no_tiered_models`), or the
   decision model not ready: the menu row is shown disabled with the exact
   reason, and a send is refused with the same cause.
-- **The cheapest model at or above the level** (Jeff, 2026-11-05 21:19). For
+- **The cheapest model at or above the level** (project lead, 2026-11-05 21:19). For
   Auto the decided level is the minimum: the candidates are Auto's members at
   that level or above (one per level, vendor preference already applied; the
   image-capable ones when the message has images), and the one with the lowest
@@ -262,7 +262,7 @@ or out of range after the legacy read is refused at send
 
 A member's effort is empty (the usual sources: chat, agent, Admin), a fixed
 level, or `auto`. Fixed levels use source `pool`. `auto` is the effort the
-decision model judged for the message with source `auto` (Jeff 2026-11-05
+decision model judged for the message with source `auto` (project lead, 2026-11-05
 22:08): a third question on the same state, `effort` (score), "How much care
 does this request need?", over low ("answer directly: greetings, facts,
 rewording, nothing to work out"), medium ("some care: a routine change or
@@ -274,11 +274,11 @@ can run a coding task at high. Either effort sits below an explicit chat
 effort and above the agent and Admin efforts, and is clamped to the levels the
 chosen model advertises (`ResolveConcreteEffort`; receipts
 `effort_rule=tev1_argmax_clamped`). Measured 2026-11-05 (GPU, 34 messages
-labelled by Jeff's rule that coding with minor judgment calls is high even on
+labelled by the project lead's rule that coding with minor judgment calls is high even on
 a cheap model): 18-19/34 exact and 30-31/34 within one step, against 17/34
 and 24/34 for the fixed table it replaced (levels 0-1 low, 2 medium, 3 high).
 
-**Chat floor** (Jeff, 2026-11-09 20:23): a chat message decided at level 0
+**Chat floor** (project lead, 2026-11-09 20:23): a chat message decided at level 0
 never runs below medium (`ChatEffort`, rule `chat_level0_min_medium`): Haiku
 at low never used the persona, and at medium or higher it did. A judged low
 becomes medium, with a `routing: chat effort floor applied` receipt beside

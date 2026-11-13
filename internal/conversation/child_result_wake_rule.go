@@ -5,7 +5,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Jeff's fan-in ruling (2026-11-05): a child agent that ends a turn with no
+// The project lead's fan-in ruling (2026-11-05): a child agent that ends a turn with no
 // text while its own work is still running is recorded, not woken for. Its
 // parent wakes for final text, for a failure or cancel, and once when the child
 // goes idle with all of its work done, even when that last turn had no text.

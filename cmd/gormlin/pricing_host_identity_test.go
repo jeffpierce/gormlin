@@ -57,7 +57,7 @@ func (b *syncBuffer) Write(p []byte) (int, error) {
 }
 func (b *syncBuffer) String() string { b.mu.Lock(); defer b.mu.Unlock(); return b.buf.String() }
 
-// The boot race on Jeff's profile (2026-11-05): the pricing page was fetched
+// The boot race on the project lead's profile (2026-11-05): the pricing page was fetched
 // before the account's model list was read, so no Anthropic row named a model
 // and every price was missing until the hourly check. The host now re-maps as
 // soon as the model list can name the rows, with a receipt.

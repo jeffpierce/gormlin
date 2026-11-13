@@ -174,7 +174,7 @@ int shim_start(const unsigned short* content_dir, int content_len,
   st.size = sizeof(st);
   /* no_sandbox: Chromium's Windows sandbox needs the exe built with specific
    * linker settings plus a sandbox_info struct passed to cef_initialize —
-   * that is hardening-phase work (Jeff's ruling, DAG f01-w5b-browser R4).
+   * that is hardening-phase work (the project lead's ruling, DAG f01-w5b-browser R4).
    * Shipping without it this wave is a documented, tracked gap, not an
    * oversight. */
   st.no_sandbox = 1;

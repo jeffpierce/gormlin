@@ -1,7 +1,7 @@
 #ifndef GORMLIN_SHIM_MAC_MIRROR_H
 #define GORMLIN_SHIM_MAC_MIRROR_H
 
-/* One shareable Gormlin window on macOS (Jeff, 2026-11-04 14:40; shape B,
+/* One shareable Gormlin window on macOS (project lead, 2026-11-04 14:40; shape B,
  * 2026-11-06 12:39). Each Chrome-style page keeps its own child NSWindow,
  * which is NSWindowSharingNone while the shell window shows a live mirror of
  * it, so a screen-share picker lists one Gormlin window and a share of it

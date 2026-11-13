@@ -10,7 +10,7 @@ be able to tell where the bytes came from without running anything.
 - **Status: SYNTHETIC.** Not copied from the quarry.
 - **Why synthetic.** The quarry at
   `db473fe6225d9a91db429be4e9971df576db17d7`
-  (`C:/Users/jeffr/projects/gormlin-app`) ships no `.gob` fixture of any kind —
+  (`../gormlin-app`) ships no `.gob` fixture of any kind —
   `find … -iname '*.gob'` returns nothing — and no quarry file mentions
   `_gormlin-meta` at all. That name is W's: the quarry's catalog file is
   `_meta.gob`, written by quarry `internal/palace/metadb.go`. So there was
@@ -43,5 +43,5 @@ be able to tell where the bytes came from without running anything.
   adoption report is the observable (`Store.LegacyCrosslinkImport`, and the
   `palace.crosslink` import diagnostic).
 - **No live data.** Every row is invented, every timestamp is the fixed instant
-  `2026-02-23T01:02:03Z`, and nothing here was read from Jeff's profile or from
+  `2026-02-23T01:02:03Z`, and nothing here was read from the project lead's profile or from
   any running store.

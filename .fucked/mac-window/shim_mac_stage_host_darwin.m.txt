@@ -4,7 +4,7 @@
 #include <stdio.h>
 #include "shim_mac_stage_private.h"
 
-/* One shareable Gormlin window on macOS (Jeff, 2026-11-04 14:40). A page
+/* One shareable Gormlin window on macOS (project lead, 2026-11-04 14:40). A page
  * window is its own NSWindow, so a screen-share picker listed it as a second
  * "Gormlin" window, and a share of it froze when a tab switch ordered it out.
  * A CEF overlay is no answer: on macOS it is a TYPE_CONTROL child Widget, its

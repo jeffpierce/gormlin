@@ -45,7 +45,7 @@ type Account struct {
 	Purpose  string `json:"purpose"`
 	Enabled  bool   `json:"enabled"`
 	// Shortname is the operator's own short prefix for this account, used where a
-	// model choice must say WHICH account it belongs to — Jeff's 2026-09-21 15:38
+	// model choice must say WHICH account it belongs to — the project lead's 2026-09-21 15:38
 	// ruling: "the user should be able to give their accounts a shortname that
 	// prefixes a model choice in the chat panel." It is presentation identity, not
 	// payer meaning: it mints no billing lane, selects no credential, and naming
@@ -56,13 +56,13 @@ type Account struct {
 	// AccountShortnames, so nobody has to type one and no account is nameless.
 	Shortname string `json:"shortname,omitempty"`
 	// FullInputWindow opts this account into a model's full documented input
-	// window past its long-context price tier — Jeff's 2026-10-21 14:25 ruling:
+	// window past its long-context price tier — the project lead's 2026-10-21 14:25 ruling:
 	// by default Gormlin compacts UNDER that tier so a conversation is never
 	// billed at the long-context rate unasked. Only an OpenAI account may set
 	// it (account_full_input_window.go); it selects no route or credential.
 	FullInputWindow bool `json:"full_input_window,omitempty"`
 	// ImageGeneration opts this account into OpenAI's hosted image generation
-	// tool — Jeff's 2026-10-21 ruling "B": off by default, because generated
+	// tool — the project lead's 2026-10-21 ruling "B": off by default, because generated
 	// images bill separately. Only an OpenAI account may set it
 	// (account_image_generation.go); it selects no route or credential.
 	ImageGeneration bool `json:"image_generation,omitempty"`

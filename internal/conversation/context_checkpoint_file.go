@@ -18,7 +18,7 @@ const maxLoadedCheckpoints = 4096
 // loadContextCheckpoints reads the saved checkpoints back into the hub at
 // start. Without it a compaction lasted only as long as the process: after any
 // restart the whole transcript went to the provider again and compaction
-// started over (Jeff, 2026-11-10; 340,767 input tokens on the first request of
+// started over (project lead, 2026-11-10; 340,767 input tokens on the first request of
 // a turn after a restart, twice in twenty minutes).
 func loadContextCheckpoints(l *homes.Homes, log *slog.Logger) {
 	if l == nil || l.Files == nil {

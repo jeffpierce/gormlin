@@ -133,7 +133,7 @@ test('a listing the host could not make is one state row with its cause word', (
  * renders as picks, and the one failure a person can act on carries the fix.
  */
 test('question 2 renders the Codex catalog this machine returned, default first', async () => {
-  // MEASURED 2026-09-22 against codex-cli 0.155.0-alpha.16 on Jeff's machine:
+  // MEASURED 2026-09-22 against codex-cli 0.155.0-alpha.16 on the project lead's machine:
   // codex app-server model/list, one page, seven visible rows, gpt-6-astra default.
   const models = [
     { id: 'gpt-6-astra', display_name: 'GPT-6-Astra' }, { id: 'gpt-6-sol', display_name: 'GPT-6-Sol' },

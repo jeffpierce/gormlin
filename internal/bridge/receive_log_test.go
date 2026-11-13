@@ -1,10 +1,10 @@
 package bridge
 
-// receive_log_test.go -- the one regression check behind Jeff's 12:41 rejection of
+// receive_log_test.go -- the one regression check behind the project lead's 12:41 rejection of
 // r82 and the 12:45 reading of its logs.
 //
-// WHAT ACTUALLY HAPPENED, so nobody hunts a defect that is not there. Jeff's r82
-// run (.tmp/jeff-r82/logs) held 332 lines: the page posted 141 messages and not one
+// WHAT ACTUALLY HAPPENED, so nobody hunts a defect that is not there. The project lead's r82
+// run (.tmp/user-r82/logs) held 332 lines: the page posted 141 messages and not one
 // `bridge: receive` line appeared. That is NOT a router defect. His pasted command
 // split across two lines, so the --debug flag never reached the process and no
 // module was selected — and internal/diag/handler.go drops an ordinary record from a
@@ -129,7 +129,7 @@ func TestBridgeReceiveLineIsADebugRecordCarryingKindSchemaAndCorrelation(t *test
 		Log:                 logger,
 	})
 
-	// Leg 1: the flag's module IS selected, which is the case Jeff's run did not have.
+	// Leg 1: the flag's module IS selected, which is the case the project lead's run did not have.
 	sendDiscoveryQuery(t, page, "corr-selected")
 	receives := sink.find("bridge: receive")
 	if len(receives) != 1 {

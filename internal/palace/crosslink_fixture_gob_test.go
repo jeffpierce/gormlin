@@ -5,7 +5,7 @@ package palace
 //
 // W-native; no quarry provenance, and this is a deliberate finding rather than a
 // preference: the quarry at db473fe6225d9a91db429be4e9971df576db17d7 ships NO
-// `.gob` fixture at all. `find C:/Users/jeffr/projects/gormlin-app -iname '*.gob'`
+// `.gob` fixture at all. `find ../gormlin-app -iname '*.gob'`
 // returns nothing, and no quarry path contains the string `_gormlin-meta` (that
 // name is W's; the quarry's catalog file is `_meta.gob`, written by its
 // metadb.go). So there was nothing to copy, and the fixture below is SYNTHETIC:
@@ -100,7 +100,7 @@ func legacyCatalogFixture() catalogSnapshot {
 			row(11, "totally_made_up", "someone", EdgeClassUnclassified, 1),
 			row(12, RelationSupersedes, legacyCreatorAutoLink, EdgeClassUnclassified, 1),
 			row(13, RelationSupersedes, "palace.graph.mutate", EdgeClass(42), 1),
-			row(14, RelationSupersedes, "jeff", EdgeClassSemantic, 1),
+			row(14, RelationSupersedes, "user", EdgeClassSemantic, 1),
 		},
 		NextCrossID: 13,
 	}

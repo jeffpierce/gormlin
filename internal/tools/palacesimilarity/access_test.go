@@ -33,8 +33,8 @@ func TestEveryActionAsksTheGateBeforeTheServiceRuns(t *testing.T) {
 	}{
 		{"neighbors", `{"action":"neighbors","database":"prime","memory_id":1}`,
 			seam.PalaceAccessRequest{Family: FamilyName, Action: "neighbors", Class: seam.PalaceAccessClassRead, Databases: []string{"prime"}}},
-		{"stats with case-variant key", `{"action":"stats","DATABASE":"jeff"}`,
-			seam.PalaceAccessRequest{Family: FamilyName, Action: "stats", Class: seam.PalaceAccessClassRead, Databases: []string{"jeff"}}},
+		{"stats with case-variant key", `{"action":"stats","DATABASE":"user"}`,
+			seam.PalaceAccessRequest{Family: FamilyName, Action: "stats", Class: seam.PalaceAccessClassRead, Databases: []string{"user"}}},
 	}
 	for _, c := range cases {
 		gate := &accGate{err: errors.New("ERR-PALACE-ACCESS: refused")}

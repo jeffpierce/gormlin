@@ -9,7 +9,7 @@ const (
 
 // StandingAgentDefinition is a standing agent as Palace defines it: its
 // agent_def entry plus the soul, role and agent_instructions entries that
-// agent_def names in the agents database (Jeff, 2026-10-27: "It takes a soul
+// agent_def names in the agents database (project lead, 2026-10-27: "It takes a soul
 // entry, a role entry, and agent_instructions entry, no hashes, no nothing").
 // Instructions is those three entries' text, read at turn time and joined.
 type StandingAgentDefinition struct {

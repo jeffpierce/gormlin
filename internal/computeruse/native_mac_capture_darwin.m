@@ -36,7 +36,7 @@ NSDictionary *cu_mac_screenshot(NSDictionary *request) {
     dispatch_semaphore_t listed=dispatch_semaphore_create(0);__block SCShareableContent *content=nil;__block NSError *listError=nil;
     // This package is compiled without ARC, so a handler must retain what it hands out: macOS frees
     // the content when the handler returns. Reading it unretained crashed the helper (exit code 2)
-    // 4 ms after the window list arrived, on every screenshot (Jeff, 2026-11-10).
+    // 4 ms after the window list arrived, on every screenshot (project lead, 2026-11-10).
     [SCShareableContent getShareableContentExcludingDesktopWindows:NO onScreenWindowsOnly:YES completionHandler:^(SCShareableContent *value,NSError *error){content=[value retain];listError=[error retain];dispatch_semaphore_signal(listed);}];
     if(dispatch_semaphore_wait(listed,dispatch_time(DISPATCH_TIME_NOW,5*NSEC_PER_SEC))!=0)return captureFailure(@"screen_content_timeout");
     [content autorelease];[listError autorelease];

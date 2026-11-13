@@ -13,7 +13,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
-// Full access means the command runs as the operator would run it (Jeff,
+// Full access means the command runs as the operator would run it (project lead,
 // 2026-11-10: an assistant that cannot use `gh` after the operator signed in
 // is useless as a development assistant): the operator's own shell, the whole
 // environment, the operator's credential stores, no OS sandbox, and output

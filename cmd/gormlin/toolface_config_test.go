@@ -7,7 +7,7 @@ package main
 // the same boundary its production file has.
 //
 // Every row here binds real listeners and closes them, exactly as
-// toolface_headless_test.go's rows do. Nothing reads Jeff's profile, nothing
+// toolface_headless_test.go's rows do. Nothing reads the project lead's profile, nothing
 // opens a window, and no fixed port is used.
 
 import (

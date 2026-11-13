@@ -2,7 +2,7 @@
 // documentation page (https://developers.openai.com/api/docs/models/<id>.md).
 // OpenAI's /v1/models reports no capabilities, and the page is OpenAI's
 // statement of them; Gormlin reads it instead of trusting a copied table
-// (Jeff, 2026-11-10: Gormlin said it did not know whether gpt-6.1-sol accepts
+// (project lead, 2026-11-10: Gormlin said it did not know whether gpt-6.1-sol accepts
 // images, while the page says "Input modalities: text, image").
 package modelpage
 

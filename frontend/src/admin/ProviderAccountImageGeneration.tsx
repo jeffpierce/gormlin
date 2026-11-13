@@ -4,7 +4,7 @@ import { adminErrorText } from './adminErrorText';
 import './providerAccounts.css';
 
 /*
- * Jeff's 2026-10-21 ruling "B": OpenAI's hosted image generation is an opt-in
+ * The project lead's 2026-10-21 ruling "B": OpenAI's hosted image generation is an opt-in
  * per account, off by default, because OpenAI bills generated images
  * separately from the chat model's tokens. One checkbox, saved through the
  * ordinary configuration command (account_image_generation); when it is off,

@@ -7,7 +7,7 @@
 
 /* CEF Views keeps its own bounds for the page window and lays the browser view out from them, while the
  * window's frame is set through AppKit (shim_mac_page_window_sync). When CEF's bounds lag that frame, the page
- * stays laid out at its old size inside a resized stage: Jeff's Mac, divider drag, 0.9.1227+4c7e96d0,
+ * stays laid out at its old size inside a resized stage: the project lead's Mac, divider drag, 0.9.1227+4c7e96d0,
  * 2026-11-07, the page kept 956 of 1286 points with a blank strip beside it. This brings CEF's window to the
  * frame (CEF screen coordinates: DIP, top-left origin of the primary screen), then the browser view to the
  * window, and records a receipt whenever either lagged, with the sizes before and after. */

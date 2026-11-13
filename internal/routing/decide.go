@@ -171,7 +171,7 @@ func EffortOf(p [len(EffortLevels)]float64) string {
 const ChatEffortFloorRule = "chat_level0_min_medium"
 
 // ChatEffort is the judged effort a chat message runs with: a message decided
-// at level 0 never runs below medium (Jeff, 2026-11-09 20:23: Haiku at low
+// at level 0 never runs below medium (project lead, 2026-11-09 20:23: Haiku at low
 // never used the persona; at medium or higher it did). Cost: level-0 remarks
 // run at medium. DAG tasks keep the judged effort.
 func ChatEffort(level int, judged string) string {

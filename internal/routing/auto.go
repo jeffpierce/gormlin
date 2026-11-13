@@ -14,7 +14,7 @@ const (
 	AutoPoolName = "Auto"
 
 	// Where a member's level came from, for receipts: set by the operator on a
-	// saved pool, or Jeff's declared tier map for Auto.
+	// saved pool, or the project lead's declared tier map for Auto.
 	LevelSourcePool      = "pool"
 	LevelSourceAutoTiers = "auto:" + catalog.ModelTierSource
 
@@ -35,7 +35,7 @@ const (
 )
 
 // AutoView is Auto for one account route: at most one current model per
-// level from Jeff's tier map, all on that exact account, route, credential
+// level from the project lead's tier map, all on that exact account, route, credential
 // reference, payer and mode. When Auto cannot route, Cause and Unavailable
 // say exactly why.
 type AutoView struct {

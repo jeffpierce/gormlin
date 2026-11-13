@@ -1,6 +1,6 @@
 package seam
 
-// Jeff's ruling (2026-10-21, "B"): OpenAI hosted image generation is an
+// The project lead's ruling (2026-10-21, "B"): OpenAI hosted image generation is an
 // explicit per-account opt-in, default off, because OpenAI bills generated
 // images separately from the chat model's tokens. Like the full-input-window
 // opt-in (account_window_policy.go), it lives on the account in the provider

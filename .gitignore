@@ -1,5 +1,5 @@
 # Development plans, decisions and history are local-only, preserved on disk.
-# Contract prose, design catalogs, design tooling and agent notes are local-only (Jeff, 2026-10-22).
+# Contract prose, design catalogs, design tooling and agent notes are local-only (project lead, 2026-10-22).
 # The contracts/catalog Go package and the five catalogs it embeds stay tracked: the product consumes them.
 docs/planning/
 internal/assets/dist/
@@ -28,7 +28,7 @@ packages/
 .gocache*/
 .codex-*/
 
-# Local authority and historical evidence (Jeff's 2026-09-24/25 rulings).
+# Local authority and historical evidence (the project lead's 2026-09-24/25 rulings).
 # Keep these files; copy them into continuation workspaces when needed.
 /docs/*
 !/docs/README.md
@@ -47,7 +47,7 @@ packages/
 /contracts/catalog/*.md
 !/contracts/catalog/README.md
 /.local-history/
-# Jeff's manual bug collection is a working log, kept on disk (RQ-63).
+# the project lead's manual bug collection is a working log, kept on disk (RQ-63).
 /BUGS.md
 # Isolated worker worktrees created by Claude Code agents.
 /.claude/worktrees/
@@ -58,7 +58,7 @@ packages/
 /-
 /frontend/*.tsbuildinfo
 
-# Local-only design documents and working notes (Jeff, 2026-10-22: "make sure
+# Local-only design documents and working notes (project lead, 2026-10-22: "make sure
 # the design documents and notes are not checked in"). Kept on disk, never committed.
 /contracts/*
 !/contracts/catalog/

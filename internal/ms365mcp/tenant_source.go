@@ -13,7 +13,7 @@ var codexTenantPattern = regexp.MustCompile(`(?m)^\s*MS365_MCP_TENANT_ID\s*=\s*"
 const codexConfigLimit = 1 << 20
 
 // tenantFromCodex is the tenant ID this user's Codex already signs in to
-// Microsoft 365 with (~/.codex/config.toml), or "" when there is none. Jeff,
+// Microsoft 365 with (~/.codex/config.toml), or "" when there is none. The project lead,
 // 2026-11-10: Gormlin signs in the way Codex does, tenant included, and asks
 // the user for nothing. At the general "organizations" address his tenant
 // sent the same application and permissions to admin approval. The ID is an

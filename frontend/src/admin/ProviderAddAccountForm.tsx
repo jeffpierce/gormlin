@@ -10,7 +10,7 @@ import { KeySourceChoice } from '../onboarding/KeySourceChoice';
 import type { AddAccountController } from './useAddAccount';
 
 /*
- * Add account, as Jeff's question 1: one dropdown of routes, one state row for
+ * Add account, as the project lead's question 1: one dropdown of routes, one state row for
  * what the machine actually has, and the one control that route's next step
  * needs. The provider segmented control and the "Found on this machine" source
  * list it replaces are in .fucked/2026-09-22/stepC/.

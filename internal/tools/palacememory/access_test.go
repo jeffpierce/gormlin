@@ -35,7 +35,7 @@ func TestEveryActionAsksTheGateBeforeTheServiceRuns(t *testing.T) {
 		{"query", `{"action":"query","database":"prime"}`, seam.PalaceAccessRequest{Family: FamilyName, Action: "query", Class: read, Databases: []string{"prime"}}},
 		{"get", `{"action":"get","database":"prime","memory_id":1}`, seam.PalaceAccessRequest{Family: FamilyName, Action: "get", Class: read, Databases: []string{"prime"}}},
 		{"databases", `{"action":"databases"}`, seam.PalaceAccessRequest{Family: FamilyName, Action: "databases", Class: read}},
-		{"save with case-variant key", `{"action":"save","DATABASE":"jeff","command_id":"c","memory":{"content":"x"}}`, seam.PalaceAccessRequest{Family: FamilyName, Action: "save", Class: write, Databases: []string{"jeff"}}},
+		{"save with case-variant key", `{"action":"save","DATABASE":"user","command_id":"c","memory":{"content":"x"}}`, seam.PalaceAccessRequest{Family: FamilyName, Action: "save", Class: write, Databases: []string{"user"}}},
 		{"delete", `{"action":"delete","database":"prime","command_id":"c","memory":{"id":3},"expected_updated_at":"t"}`, seam.PalaceAccessRequest{Family: FamilyName, Action: "delete", Class: write, Databases: []string{"prime"}}},
 	}
 	for _, c := range cases {
@@ -54,11 +54,11 @@ func TestEveryActionAsksTheGateBeforeTheServiceRuns(t *testing.T) {
 type accCatalog struct{ accNoService }
 
 func (accCatalog) Databases(context.Context) ([]seam.PalaceDatabase, string, error) {
-	return []seam.PalaceDatabase{{Name: "prime"}, {Name: "gormlin"}, {Name: "jeff"}}, "prime", nil
+	return []seam.PalaceDatabase{{Name: "prime"}, {Name: "gormlin"}, {Name: "user"}}, "prime", nil
 }
 
 func TestDatabasesActionDropsInvisibleEntriesAndHiddenDefault(t *testing.T) {
-	gate := &accGate{visible: func(name string) bool { return name != "prime" && name != "jeff" }}
+	gate := &accGate{visible: func(name string) bool { return name != "prime" && name != "user" }}
 	ctx := seam.WithPalaceGate(context.Background(), gate)
 	result, err := Handler(accCatalog{})(ctx, tools.ToolCall{Name: FamilyName, Arguments: json.RawMessage(`{"action":"databases"}`)})
 	if err != nil {

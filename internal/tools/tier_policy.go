@@ -57,7 +57,7 @@ func (p TierPolicy) Decide(ctx context.Context, origin Origin, family, action st
 		}
 	}
 	decision, holderOK := Decision{}, true
-	// Full access blocks nothing (Jeff, 2026-11-10), so the holder list only
+	// Full access blocks nothing (project lead, 2026-11-10), so the holder list only
 	// narrows computer_use at the lower tiers.
 	if family == ComputerUseFamily && resolved.Tier != seam.PermissionTierFull {
 		decision, holderOK = p.computerUseHolderDecision(string(ExecutionContextFrom(ctx).StandingAgentID))

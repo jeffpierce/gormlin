@@ -10,7 +10,7 @@ import (
 )
 
 // SetStandingAgentEntries installs the Palace agents reader once the Palace is
-// open. Agents are Palace entries (Jeff, 2026-10-27: "It takes a soul entry, a
+// open. Agents are Palace entries (project lead, 2026-10-27: "It takes a soul entry, a
 // role entry, and agent_instructions entry, no hashes, no nothing").
 func (a *Authority) SetStandingAgentEntries(entries seam.StandingAgentEntries) {
 	if a == nil {

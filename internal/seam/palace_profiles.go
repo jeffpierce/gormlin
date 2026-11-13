@@ -56,7 +56,7 @@ const PalaceProfileRoleRoutingUnresolved = "bootstrap_profile_role_routing_unres
 // nothing here enumerates the catalog, and no name is derived from another
 // (r52). Standing is a flag on the profile, not a second field.
 //
-// Roles (Jeff's ruling 2026-10-16, Palace memory gormlin:47: "extend the
+// Roles (the project lead's ruling 2026-10-16: "extend the
 // bootstrap profile roles") is the optional six-role routing, using the
 // bootstrap wire's own role shape. Each role is a whole catalogued database
 // name or empty; nothing is derived from Databases or from another role. A

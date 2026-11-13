@@ -7,7 +7,7 @@
  * Deferred web-page permission requests. A page asks (camera, mic, location,
  * notifications, clipboard, ...) and CEF waits on a callback; the shim keeps
  * that callback in this table and hands the request to Go, which answers from
- * the stored per-origin decision or after Jeff's prompt in Gormlin's own UI.
+ * the stored per-origin decision or after the project lead's prompt in Gormlin's own UI.
  * Two CEF paths feed it: on_show_permission_prompt (prompt) and
  * on_request_media_access_permission (getUserMedia, screen capture).
  *

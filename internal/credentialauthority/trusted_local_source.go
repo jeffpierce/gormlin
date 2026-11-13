@@ -1,6 +1,6 @@
 package credentialauthority
 
-// Jeff's ruling B, 2026-09-21 21:30, on the Claude sign-in credentials file:
+// The project lead's ruling B, 2026-09-21 21:30, on the Claude sign-in credentials file:
 // "I'm not sure why the old app could handle this fine and we have trouble
 // handling claude credentials files. Sounds like someone built theodosian walls
 // around a construction site and called it secure when a goddamn credentials

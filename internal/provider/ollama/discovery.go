@@ -60,7 +60,7 @@ func (a *Adapter) DiscoverModels(ctx context.Context, c seam.CredentialHandle) (
 		id := m.ID()
 		unavailable := reason
 		// One Ollama is one account with a local route and a cloud relay route
-		// (Jeff, 2026-11-10). Each route lists the models it serves: the local
+		// (project lead, 2026-11-10). Each route lists the models it serves: the local
 		// route the ones held on this computer, the relay the ones the daemon
 		// forwards. Listing all of them on both, with the other route's marked
 		// unavailable, showed every model twice in the one account.

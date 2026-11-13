@@ -87,7 +87,7 @@ static int cu_create(IUIAutomation **out,char *cause,size_t cap){HRESULT hr=CoCr
 /* subtree=1 prefetches the whole control-view subtree in ONE cross-process
  * call; the walk then reads cached children locally. Walking with a
  * TreeWalker costs two cross-process calls per node, which took 11.7-15 s on
- * a CEF window (gormlin:827). */
+ * a CEF window. */
 static int cu_create_inspect_cache(IUIAutomation *a,IUIAutomationCacheRequest **out,int subtree){
     if(FAILED(IUIAutomation_CreateCacheRequest(a,out))||!*out)return 0;
     PROPERTYID properties[]={UIA_RuntimeIdPropertyId,UIA_NamePropertyId,UIA_ControlTypePropertyId,UIA_AutomationIdPropertyId,UIA_ClassNamePropertyId,UIA_IsEnabledPropertyId,UIA_HasKeyboardFocusPropertyId,UIA_IsOffscreenPropertyId,UIA_IsPasswordPropertyId,UIA_BoundingRectanglePropertyId,UIA_IsInvokePatternAvailablePropertyId,UIA_IsValuePatternAvailablePropertyId,UIA_IsTogglePatternAvailablePropertyId,UIA_IsSelectionItemPatternAvailablePropertyId,UIA_IsExpandCollapsePatternAvailablePropertyId,UIA_IsScrollItemPatternAvailablePropertyId,UIA_IsScrollPatternAvailablePropertyId,UIA_IsTextPatternAvailablePropertyId,UIA_ValueValuePropertyId,UIA_ValueIsReadOnlyPropertyId,UIA_ToggleToggleStatePropertyId,UIA_SelectionItemIsSelectedPropertyId,UIA_ExpandCollapseExpandCollapseStatePropertyId};

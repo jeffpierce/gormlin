@@ -1,6 +1,6 @@
 /**
  * Gormlin's own sentence for an image route the account has not opted in to,
- * shown beside the composer before anyone asks for an image (Jeff's ruling
+ * shown beside the composer before anyone asks for an image (the project lead's ruling
  * "B": hosted image generation is a per-account opt-in, default off, and the
  * user is told why, never left to the model's wording). The host decides both
  * facts: the model's image_output capability (openai.HostsImageGeneration)

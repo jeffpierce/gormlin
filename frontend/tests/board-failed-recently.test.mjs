@@ -15,7 +15,7 @@ const job = (outcome, toolCallId) => ({ job_id: `j-${outcome}-${toolCallId}`, jo
   created_at: '2026-11-04T21:00:00Z', updated_at: '2026-11-04T21:00:05Z', command: { command: 'go', args: ['test'] },
   producer: { kind: 'work', principal_id: 'p', host_id: 'h', conversation_id: 'c', standing_agent_id: 'agent:prime:main', operation_id: 'o', tool_call_id: toolCallId } });
 
-// Jeff 2026-11-04 13:15: "We're putting up failures for commands that get redone, it's not a good look."
+// The project lead 2026-11-04 13:15: "We're putting up failures for commands that get redone, it's not a good look."
 test('an agent tool-step command that failed is not counted in Failed recently, but its row still says failed', { timeout: 30000 }, () => {
   const agentFail = jobRow(job('failed', 'toolu_1'));
   assert.equal(agentFail.agentStep, true);

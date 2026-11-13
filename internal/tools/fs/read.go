@@ -17,21 +17,21 @@ import (
 const maxReadBytes = 10 * 1024 * 1024
 
 // sha256Hex mirrors the quarry helper at
-// C:/Users/jeffr/projects/gormlin-app/internal/agent/tools/result.go:108-114.
+// ../gormlin-app/internal/agent/tools/result.go:108-114.
 func sha256Hex(data []byte) string {
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
 }
 
 // normalizeCRLF applies the quarry edit path's LF normalization at
-// C:/Users/jeffr/projects/gormlin-app/internal/agent/tools/file/file_edit.go:54-59
+// ../gormlin-app/internal/agent/tools/file/file_edit.go:54-59
 // and :117-124.
 func normalizeCRLF(value string) string {
 	return strings.ReplaceAll(value, "\r\n", "\n")
 }
 
 // countLines mirrors the shared quarry rule at
-// C:/Users/jeffr/projects/gormlin-app/internal/agent/tools/file/line_count.go:6-25.
+// ../gormlin-app/internal/agent/tools/file/line_count.go:6-25.
 func countLines(value string) int {
 	if value == "" {
 		return 0
@@ -67,7 +67,7 @@ func intParam(params map[string]interface{}, name string, fallback int) (int, er
 }
 
 // Read is the plain-text path ported from
-// C:/Users/jeffr/projects/gormlin-app/internal/agent/tools/file/file_read_dispatch.go:18-59
+// ../gormlin-app/internal/agent/tools/file/file_read_dispatch.go:18-59
 // (the complete result envelope is at :75-84). It preserves raw-file hashing,
 // offset/limit line paging, and the terminating-newline split/re-append rule.
 func Read(ctx context.Context, params map[string]interface{}) (it.ToolResult, error) {

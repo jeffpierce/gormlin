@@ -60,9 +60,9 @@ func (e *GarbageError) Unwrap() error {
 // root rather than among release artifacts.
 //
 // The source rationale is recorded in the read-only quarry at
-// C:/Users/jeffr/projects/gormlin-app/internal/provider/childproc/projectroot.go:8-11
+// ../gormlin-app/internal/provider/childproc/projectroot.go:8-11
 // and the per-operation precedence is recorded at
-// C:/Users/jeffr/projects/gormlin-app/internal/provider/claudecli/resolve.go:64-67,96-98;
+// ../gormlin-app/internal/provider/claudecli/resolve.go:64-67,96-98;
 // the source's "workspace, when non-empty, wins" wording is at :88-90.
 // The boot join should emit one receipt after this call:
 // slog.InfoContext(ctx, "workspace root", "module", "tools", "path", root.Path, "source", root.Source)

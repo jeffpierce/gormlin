@@ -35,7 +35,7 @@ func saveAgentEntry(t *testing.T, s *Store, ctx context.Context, memoryType, sub
 	return saved.ID
 }
 
-// Jeff, 2026-10-27: "It takes a soul entry, a role entry, and
+// The project lead, 2026-10-27: "It takes a soul entry, a role entry, and
 // agent_instructions entry, no hashes, no nothing". The agent is read from
 // exactly those entries, as they are right now.
 func TestStandingAgentIsItsThreeEntries(t *testing.T) {

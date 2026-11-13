@@ -2,7 +2,7 @@ import type { ContextCompactionSettings } from '../bridge/configClient';
 
 /*
  * Context compaction fields. They belong to Admin › General's one draft and its
- * one Save (Jeff 2026-10-22: this section had its own footer and its own apply,
+ * one Save (project lead, 2026-10-22: this section had its own footer and its own apply,
  * so two sticky save bars stacked and covered "Open setup wizard"). The panel
  * owns state, validation and the apply; this only renders the fields.
  */

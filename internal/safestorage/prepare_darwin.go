@@ -28,7 +28,7 @@ type prep struct {
 // from the canonical copy, before CEF starts. It never shows Keychain UI and
 // never reads Chromium's default "Chromium Safe Storage" item: a root whose
 // cookies and logins predate per-root items starts a fresh key, and its
-// sites ask to sign in again once (Jeff, 2026-11-06). When the result names
+// sites ask to sign in again once (project lead, 2026-11-06). When the result names
 // an account the caller hands it to CEF even if err is set: err then names a
 // degraded path (Chromium reads that item itself and may ask) and the
 // outcome its cause.

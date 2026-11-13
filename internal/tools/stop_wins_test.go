@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// Jeff, 2026-10-27: "there should be no point that I am unable to assert
+// The project lead, 2026-10-27: "there should be no point that I am unable to assert
 // control over my own application". A handler that never looks at its
 // context must still give control back as soon as Stop lands.
 func TestStopReturnsWhileHandlerIgnoresContext(t *testing.T) {

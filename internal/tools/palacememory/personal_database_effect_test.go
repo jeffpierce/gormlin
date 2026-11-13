@@ -44,7 +44,7 @@ func TestCapturedPersonalDatabaseRoutesRealMemoryWrites(t *testing.T) {
 		`{"action":"save","database":"explicit","command_id":"explicit-write","memory":{"subject":"explicit","content":"saved"}}`); got != "explicit" {
 		t.Fatalf("explicit database wrote to %q, want explicit", got)
 	}
-	// Jeff, 2026-11-10: an agent creates a database by writing a memory to it.
+	// the project lead, 2026-11-10: an agent creates a database by writing a memory to it.
 	if got := save(tools.ExecutionContext{}, `{"action":"save","database":"brand-new","memory":{"subject":"first","content":"creates it"}}`); got != "brand-new" {
 		t.Fatalf("first write to a new name wrote to %q, want brand-new", got)
 	}

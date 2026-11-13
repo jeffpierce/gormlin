@@ -3,7 +3,7 @@ import type { ComposerModelOption } from './useComposerModelOptions';
 const maxVisiblePerRoute = 10;
 const routeKey = (option: ComposerModelOption) => `${option.accountId}\u0000${option.routeId}`;
 
-/** The catalog date is the release date (Jeff's ruling); an explicit release date wins when present. */
+/** The catalog date is the release date (the project lead's ruling); an explicit release date wins when present. */
 export function releaseDateOf(option: Pick<ComposerModelOption, 'releasedAt' | 'createdAt'>): string | undefined {
   return option.releasedAt || option.createdAt || undefined;
 }

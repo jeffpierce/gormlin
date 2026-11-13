@@ -25,7 +25,7 @@ export function desiredDefaultPresent(choice: RouteModelChoice | null, topology:
     && route.execution_modes.includes(choice.execution_mode)));
 }
 /** Presentation route for an existing route type: the canonical descriptor or its catalog id (RT-…), which
- * profiles enrolled before the descriptor names (Jeff's Oct-22 profile) carry in the topology. */
+ * profiles enrolled before the descriptor names (the project lead's Oct-22 profile) carry in the topology. */
 export function onboardingProviderRoute(type: string): ProviderRouteId | undefined {
   switch (type) {
     case 'anthropic.subscription.messages': case 'RT-ANTHROPIC-SUBSCRIPTION-MESSAGES': return 'claude-subscription';

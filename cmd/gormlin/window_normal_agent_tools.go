@@ -16,7 +16,7 @@ import (
 	toolsteams "github.com/jeffpierce/gormlin/internal/tools/teams"
 )
 
-// teamsToolReleased offers agents the teams tool. Off for 1.0 (Jeff 2026-11-03:
+// teamsToolReleased offers agents the teams tool. Off for 1.0 (project lead, 2026-11-03:
 // Teams is moved out of 1.0, "proceed with hiding it again"); the Teams host,
 // store and bridge routes still compose, so true restores the tool unchanged.
 const teamsToolReleased = false

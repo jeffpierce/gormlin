@@ -146,7 +146,7 @@
   "holds": [
     {
       "hold_id": "HOLD-MODEL-SELECTION-001",
-      "owner": "Jeff/operator, surfaced by F01",
+      "owner": "the project lead/operator, surfaced by F01",
       "condition": "Neither selected operator binding names an exact vendor model identifier.",
       "evidence_needed": "An explicit model selection for each binding; no first-configured or most-recent model default is permitted."
     },

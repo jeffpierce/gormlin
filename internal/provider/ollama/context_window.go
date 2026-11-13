@@ -75,7 +75,7 @@ func (a *Adapter) planContextWindow(ctx context.Context, log *slog.Logger, req s
 	plan.kvBytesPerToken, plan.capKnown = estimate.kvBytesPerTokenLogValue(), estimate.known
 	baseWindow := estimate.chosenTokens
 	if plan.configured == 0 && (plan.trained <= 0 || estimate.source == "memory_cap_below_minimum") {
-		// Never block a turn over a missing or impossible estimate (Jeff,
+		// Never block a turn over a missing or impossible estimate (project lead,
 		// 2026-10-21: default is the trained context capped by memory, and
 		// never degrade silently, not "refuse"). Leave num_ctx to Ollama, say
 		// so by name, and let /api/ps report the window that actually ran.

@@ -12,7 +12,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Witnessed 2026-10-27 17:42 on a copy of Jeff's r99 profile: agents entry #5,
+// Witnessed 2026-10-27 17:42 on a copy of the project lead's r99 profile: agents entry #5,
 // an agent_def in the pre-2026-10-27 shape, was refused on every read
 // ("persona is not an agent_def field"), so Main had no model choice. Boot
 // converts it once and nothing in it is lost.
@@ -62,7 +62,7 @@ func TestBootConvertsAnOldShapeAgentDef(t *testing.T) {
 	}
 }
 
-// Witnessed 2026-11-06 10:04 on Jeff's Mac profile (0.9.979+06dd38bc): agents
+// Witnessed 2026-11-06 10:04 on the project lead's Mac profile (0.9.979+06dd38bc): agents
 // entry #2, the agent_def for "prime" (name, enabled, standing and inline
 // instructions, no persona), was refused on every boot since 2026-10-27
 // ("instructions is not an agent_def field") because the conversion only

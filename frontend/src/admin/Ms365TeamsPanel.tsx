@@ -13,7 +13,7 @@ const stateText: Record<string, string> = {
 };
 
 /**
- * Microsoft 365 is one sign-in (Jeff, 2026-11-10): no application ID, no tenant field, no admin
+ * Microsoft 365 is one sign-in (project lead, 2026-11-10): no application ID, no tenant field, no admin
  * checklist. Sign in installs the pinned server on first use, saves its MCP entry and opens the
  * system browser for SSO with the server's own built-in application.
  */

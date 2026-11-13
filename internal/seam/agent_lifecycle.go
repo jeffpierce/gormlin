@@ -56,7 +56,7 @@ type RetiredStandingAgent struct {
 
 // StandingAgentLifecycle retires (archives the agent_def, soul, role and
 // agent_instructions entries; the agent leaves the roster and route choices)
-// and restores a standing agent (Jeff, 2026-11-02: "Approved").
+// and restores a standing agent (project lead, 2026-11-02: "Approved").
 type StandingAgentLifecycle interface {
 	RetireStandingAgent(ctx context.Context, id OpaqueID) (StandingAgentRetirement, error)
 	RestoreStandingAgent(ctx context.Context, id OpaqueID) (StandingAgentRetirement, error)

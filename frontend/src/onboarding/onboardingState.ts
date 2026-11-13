@@ -24,7 +24,7 @@ interface Dependencies {
 }
 const terminal = (value: OnboardingPreference): boolean => value === 'completed' || value === 'skipped';
 /** First run is done when its marker says so, or when the provider graph already holds an account: a profile that
- * predates the plain-file homes lost its marker with the ledger (deleted, nothing imported; Jeff, 2026-10-27), and its
+ * predates the plain-file homes lost its marker with the ledger (deleted, nothing imported; the project lead, 2026-10-27), and its
  * accounts are the evidence that setup happened. Only a profile with no account and no marker gets first run. */
 const setupDone = (current: { readonly preference: OnboardingPreference; readonly accounts: number }): boolean =>
   terminal(current.preference) || current.accounts > 0;

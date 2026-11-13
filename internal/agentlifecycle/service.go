@@ -1,4 +1,4 @@
-// Package agentlifecycle retires and restores standing agents (Jeff,
+// Package agentlifecycle retires and restores standing agents (project lead,
 // 2026-11-02: "Approved"). Retiring archives the agent's agent_def, soul, role
 // and agent_instructions Palace entries, which takes it off the roster and out
 // of the route choices; restoring unarchives them. The Admin bridge route and

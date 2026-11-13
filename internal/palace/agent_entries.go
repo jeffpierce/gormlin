@@ -10,7 +10,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/standingagent"
 )
 
-// AgentsDatabase holds every standing agent (Jeff, 2026-10-27: "It takes a
+// AgentsDatabase holds every standing agent (project lead, 2026-10-27: "It takes a
 // soul entry, a role entry, and agent_instructions entry, no hashes, no
 // nothing"). An agent is its agent_def entry (Subject = the agent id) plus
 // the soul, role and agent_instructions entries that agent_def names by entry
@@ -192,7 +192,7 @@ func (s *Store) AgentDefEntries(ctx context.Context, id seam.OpaqueID) ([]Memory
 // AllAgentDefEntries returns every active agent_def entry, for every agent, in
 // any format. Boot converts each old-shape one (cmd/gormlin
 // standing_agent_old_shape.go); converting only the default agent's left
-// Jeff's "prime" refused on every boot from 2026-10-27 to 2026-11-06.
+// the project lead's "prime" refused on every boot from 2026-10-27 to 2026-11-06.
 func (s *Store) AllAgentDefEntries(ctx context.Context) ([]Memory, error) {
 	if s == nil {
 		return nil, agentEntryError("palace_unavailable", "The Palace is unavailable.")

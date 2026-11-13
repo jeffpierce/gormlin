@@ -140,7 +140,7 @@ func TestWindowsSandboxRunsToolsAndHoldsItsBoundaries(t *testing.T) {
 		if _, err := os.Stat(made); err != nil {
 			t.Fatalf("workspace write at %s is not on disk: %v", tier, err)
 		}
-		// Full access blocks nothing (Jeff, 2026-11-10); the project tier still hides the data root.
+		// Full access blocks nothing (project lead, 2026-11-10); the project tier still hides the data root.
 		out, code := w.launch(t, tier, "node", "-e", nodeRead, w.secret)
 		read := code == 0 && strings.Contains(out, "data-root-secret")
 		if tier == seam.PermissionTierFull && !read {

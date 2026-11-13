@@ -26,8 +26,8 @@ static int cu_foreground(const char *id,HWND h,int *possible,char *cause,size_t 
     }while(GetTickCount64()<deadline);
     /* Windows' foreground lock refuses SetForegroundWindow from a process that
      * is not the foreground one (this helper never is), so an unfocused target
-     * stayed behind: target_foreground_failed on every first click (gormlin:827
-     * driver run). Sharing the foreground thread's input state for the call is
+     * stayed behind: target_foreground_failed on every first click of a
+     * driver run. Sharing the foreground thread's input state for the call is
      * the standard keystroke-free way past it; detach immediately after. */
     HWND fg=GetForegroundWindow();
     DWORD fgThread=fg?GetWindowThreadProcessId(fg,NULL):0,self=GetCurrentThreadId();

@@ -13,7 +13,7 @@ export interface Inventory {
 export const successfulModelRefreshIntervalMs = 60_000;
 export const inventoryScope = (view: ProviderTopology) => JSON.stringify({
     // Route identity only: a settings edit that leaves every route, generation and credential
-    // unchanged must not read as "Provider routes changed" (gormlin:819).
+    // unchanged must not read as "Provider routes changed".
     routes: view.routes.map(route => [route.account_id, route.route_instance_id, route.generation, route.credential_reference_id, route.enabled, route.billing_lane_id, route.execution_modes, route.availability, route.unavailable_cause])
 });
 export const failureText = (error: unknown) => error instanceof Error ? error.message : 'Model listing was not reached.';

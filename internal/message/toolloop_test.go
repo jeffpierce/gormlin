@@ -129,7 +129,7 @@ func TestRunToolLoopUnregisteredToolIsErrorResultNotDropped(t *testing.T) {
 	}
 }
 
-// TestRunToolLoopHasNoIterationCap protects Jeff's 2026-09-24 ruling: there
+// TestRunToolLoopHasNoIterationCap protects the project lead's 2026-09-24 ruling: there
 // is no tool-round cap for 1.0. The former hardcoded 8-round limit killed
 // real agentic turns mid-task; the loop must run well past it and end only
 // when the provider stops requesting tools.

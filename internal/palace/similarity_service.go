@@ -12,7 +12,7 @@ package palace
 // registry and bridge handler dispatch is the tool-face contract's owner
 // (rulings 26/46), not this leaf; see this leaf's port-completion requests.
 //
-// DIVERGENCE (recorded for the port manifest owner and Jeff): the wire
+// DIVERGENCE (recorded for the port manifest owner and the project lead): the wire
 // reply's cohort-coverage fields — cohort_memories, cohort_archived,
 // other_cohorts, unrecorded_provenance — are palace-index-coverage.v1.md's
 // counts, meant to be read from that projection rather than counted here a

@@ -23,7 +23,7 @@ func composeRoutePools(d windowDeps, log *slog.Logger) *routing.Store {
 
 // composeRoutingPools is the saved pools, Auto (which reads the chosen account
 // route's model list from the same inventory the picker shows, places it with
-// Jeff's tier map and picks by the operator's vendor preference), and the
+// the project lead's tier map and picks by the operator's vendor preference), and the
 // decision model on the operator's local Ollama at the one configured Ollama
 // URL (MemoryEmbeddingOllamaURL, read at each call).
 func composeRoutingPools(d windowDeps, w *windowStartup) *routing.Pools {

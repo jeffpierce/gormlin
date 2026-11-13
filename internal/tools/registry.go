@@ -135,7 +135,7 @@ func (r *Registry) register(def ToolDefinition, h registeredHandler) {
 //
 // Sorting is load-bearing, not cosmetic: the quarry's old registry documents
 // the provider prompt-cache prefix requirement at
-// C:/Users/jeffr/projects/gormlin-app/internal/agent/tools/registry.go:52-64.
+// ../gormlin-app/internal/agent/tools/registry.go:52-64.
 func (r *Registry) Definitions() []ToolDefinition {
 	r.mu.RLock()
 	out := make([]ToolDefinition, len(r.defs))

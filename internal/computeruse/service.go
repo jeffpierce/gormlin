@@ -210,7 +210,7 @@ func (s *Service) begin(owner Owner, done <-chan struct{}) error {
 	s.indicatorShown = showErr == nil
 	s.mu.Unlock()
 	if showErr != nil {
-		// The session runs without its indicator (Jeff, 2026-11-10: computer use never started on
+		// The session runs without its indicator (project lead, 2026-11-10: computer use never started on
 		// macOS, where the indicator's Escape listener needs a permission nobody had been asked
 		// for). Stop in Gormlin still ends it; only the on-screen indicator and its Escape key are missing.
 		s.log.Warn("computer use runs without its indicator", "effect", "session_started_without_indicator; Stop in Gormlin is the only way to end it", "module", "computeruse", "receipt", true, "operation_id", owner.OperationID, "cause", showErr)

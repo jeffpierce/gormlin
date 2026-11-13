@@ -4,7 +4,7 @@ import "encoding/json"
 
 // ReadStored decodes section from settings.json alone, without gormlin.json's
 // keys laid over it. A section's owner uses it to change what Gormlin wrote
-// without copying Jeff's overrides into settings.json.
+// without copying the project lead's overrides into settings.json.
 func (f *File) ReadStored(section string, v any) (found bool, err error) {
 	f.mu.Lock()
 	base, err := f.readAll(Path)
@@ -16,7 +16,7 @@ func (f *File) ReadStored(section string, v any) (found bool, err error) {
 }
 
 // ReadOverride decodes section from gormlin.json alone, so the owner can tell
-// which keys Jeff supplies.
+// which keys the project lead supplies.
 func (f *File) ReadOverride(section string, v any) (found bool, err error) {
 	over, err := f.readAll(Override)
 	if err != nil {

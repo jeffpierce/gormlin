@@ -14,7 +14,7 @@ import (
 )
 
 // pageVerdict folds the stored decisions for every permission a request names.
-// A single block wins, every name allowed is allow, anything else asks Jeff.
+// A single block wins, every name allowed is allow, anything else asks the project lead.
 func pageVerdict(rules []seam.PagePermissionRule, origin string, names []string) (verdict, detail string) {
 	allowed := 0
 	for _, name := range names {

@@ -2,7 +2,7 @@ package contextbudget
 
 import "github.com/jeffpierce/gormlin/internal/seam"
 
-// Jeff's ruling (2026-10-21 14:25), extended to every vendor: on a route that
+// The project lead's ruling (2026-10-21 14:25), extended to every vendor: on a route that
 // bills per token, a model whose pricing bills the WHOLE request at a higher
 // rate once input passes a published price line (OpenAI: 272K; Anthropic
 // Haiku 5.5: 100K) compacts under that line by default. A full-window choice,

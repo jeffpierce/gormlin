@@ -86,7 +86,7 @@ func TestResolveContradictionResultsRetractionAndNonSemanticRowsDoNotBundle(t *t
 func TestResolveContradictionResultsDoesNotChooseWinnerAndDetachesEvidence(t *testing.T) {
 	first := contradictionTestEdge("z", "a", false, "evidence-z")
 	second := contradictionTestEdge("m", "n", false, "evidence-m")
-	second.Provenance.Actor = "operator:jeff"
+	second.Provenance.Actor = "operator:user"
 	edges := []ClassedSemanticEdge{first, second}
 	got := ResolveContradictionResults([]NodeRef{contradictionTestNode("z"), contradictionTestNode("n")}, edges)
 

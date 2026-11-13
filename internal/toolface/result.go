@@ -9,7 +9,7 @@
 // deterministic gormlin:// URI, the no-HTML-escaping rule and the clamp note
 // are all preserved. The wire types came from the quarry's parent internal/mcp
 // package, which W does not have, so they are declared here.
-// divergences: results carry no trust marking (Jeff's ruling: Gormlin's own
+// divergences: results carry no trust marking (the project lead's ruling: Gormlin's own
 // tool results are platform content from a single-operator agent platform, not
 // distrusted). W's tools.ToolResult has no
 // StructuredContent field, so the quarry's separate structuredContent envelope

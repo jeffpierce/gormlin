@@ -11,7 +11,7 @@ const ServerName = "ms365"
 
 // scopeArgs are the flags that decide which Graph scopes the server asks for:
 // its documented organization mode, whole tool set, read and write (mail,
-// calendar, files, Teams and the rest; Jeff, 2026-11-10: "we use the whole M365
+// calendar, files, Teams and the rest; the project lead, 2026-11-10: "we use the whole M365
 // suite"). No --extra-scopes: the server documents that flag for an app
 // registration of your own, and organization mode already asks for User.Read.
 // Sign-in must use the same flags as the running server so the cache matches.

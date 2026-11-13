@@ -57,7 +57,7 @@ func (r *Router) routeCredentialDiscovery(env Envelope, deps Deps, log *slog.Log
 // candidate rows the host observed, and each row's source_id with the state it was
 // observed in. It is a receipt (never filtered, available without --debug) because
 // the question it answers — "did discovery actually run, and what did it see?" — is
-// the question Jeff's r82 run could not answer: its logs held 141 page posts and no
+// the question the project lead's r82 run could not answer: its logs held 141 page posts and no
 // discovery line at all, since no --debug selection was active.
 //
 // PRESENCE ONLY. No credential value, length, prefix, or fingerprint reaches this

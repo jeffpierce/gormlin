@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// Account shortnames. Jeff's 2026-09-21 15:38 ruling: "multiple logins for the
+// Account shortnames. The project lead's 2026-09-21 15:38 ruling: "multiple logins for the
 // same path… model drop downs will likely need to be sorted by configured
 // accounts, and the user should be able to give their accounts a shortname that
 // prefixes a model choice in the chat panel."
@@ -18,7 +18,7 @@ import (
 //   - Every account's effective shortname is distinct, so a prefixed model choice
 //     names exactly one account. An explicit collision is REFUSED at validation
 //     (the operator chose it and must be told); a derived collision — two Claude
-//     subscription logins, the case Jeff named — is resolved by a stable ordinal,
+//     subscription logins, the case the project lead named — is resolved by a stable ordinal,
 //     because refusing it would be refusing the enrollment itself.
 //
 // This file makes no provider contact and reads no credential. A shortname is

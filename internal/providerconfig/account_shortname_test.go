@@ -45,7 +45,7 @@ func TestDerivedShortnamesNameTheRouteKind(t *testing.T) {
 	}
 }
 
-// Jeff's case, 2026-09-21 15:38: "multiple logins for the same path". Both
+// The project lead's case, 2026-09-21 15:38: "multiple logins for the same path". Both
 // accounts get a usable, distinct name and neither enrollment is refused.
 func TestTwoLoginsOnTheSamePathGetDistinctDerivedShortnames(t *testing.T) {
 	desired := shortnameGraph(route("acct-1", RouteTypeAnthropicSubscriptionMessages),

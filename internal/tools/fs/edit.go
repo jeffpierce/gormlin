@@ -16,7 +16,7 @@ const CodeHashMismatch = "ERR-TOOL-HASH-MISMATCH"
 type editOp struct{ search, replace string }
 
 // Edit ports the read/guard/match/write path at
-// C:/Users/jeffr/projects/gormlin-app/internal/agent/tools/file/file_edit.go:19-97.
+// ../gormlin-app/internal/agent/tools/file/file_edit.go:19-97.
 // parseEdits below ports the source validator at file_edit.go:99-130. The
 // action keeps the source's exactly-one-match rule and normalizes both the file
 // and every edit string before matching, while adding the clean-room typed hash
@@ -89,7 +89,7 @@ func Edit(ctx context.Context, params map[string]interface{}) (it.ToolResult, er
 	})
 }
 
-// parseEdits mirrors C:/Users/jeffr/projects/gormlin-app/internal/agent/tools/
+// parseEdits mirrors ../gormlin-app/internal/agent/tools/
 // file/file_edit.go:99-130. CRLF is flattened before the exactly-one-match
 // loop and before a replacement can be restored to disk.
 func parseEdits(params map[string]interface{}) ([]editOp, error) {

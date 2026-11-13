@@ -261,9 +261,9 @@ func TestToolReferenceReachesAnthropicToolResult(t *testing.T) {
 	}
 }
 
-// The provider-visible surface is DESIGN 6.7 minus palace_message (Jeff,
+// The provider-visible surface is DESIGN 6.7 minus palace_message (project lead,
 // 2026-11-02: the Palace mailbox is not used for live messaging) and minus
-// config_reload (no such capability exists), minus teams (Jeff, 2026-11-03:
+// config_reload (no such capability exists), minus teams (project lead, 2026-11-03:
 // Teams is out of 1.0; cmd/gormlin teamsToolReleased), plus the operator-interaction
 // tools that have no family in the design and are reported, not invented into one.
 func TestProviderSurfaceMatchesDesign67(t *testing.T) {

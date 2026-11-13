@@ -6,7 +6,7 @@
 /* NSApplication's existing sendEvent boundary calls this before menu/paste
  * dispatch. CEF host-injected events go directly to the render widget and
  * never pass through NSApplication. No global tap. The one synthesized
- * NSEvent is the agent wheel (shim_content_wheel_darwin.m, Jeff's Option A,
+ * NSEvent is the agent wheel (shim_content_wheel_darwin.m, the project lead's Option A,
  * 2026-10-21): never posted, handed straight to Chromium's widget view. */
 static int filtering_enabled;
 void shim_mac_content_input_install(void) { filtering_enabled = 1; }

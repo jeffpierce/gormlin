@@ -13,7 +13,7 @@ import (
 
 // faceRoleTools resolves a face's role to its admitted tools, read from the
 // Palace agents database on every call so a role edit by Prime applies at once
-// (Jeff, 2026-11-01). Prime has every tool whatever its role says. A role with
+// (project lead, 2026-11-01). Prime has every tool whatever its role says. A role with
 // no tool list has every tool. A role that does not exist, or whose list does
 // not resolve, is an error: the face refuses rather than serve a guess.
 func faceRoleTools(store *palace.Store) toolface.RoleToolsFunc {

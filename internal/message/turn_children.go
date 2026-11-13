@@ -249,7 +249,7 @@ func (a *Authority) childStopNotice(op *opState) string {
 	a.mu.Lock()
 	s := op.childStopSummary
 	a.mu.Unlock()
-	// User-facing vocabulary is "subagent" (Jeff, 2026-10-21, gormlin:799).
+	// User-facing vocabulary is "subagent" (project lead, 2026-10-21).
 	message := "Turn stopped by the operator. Stopped " + pluralCount(s.Stopped, "subagent") + " it dispatched."
 	if s.CancelRequested > 0 {
 		message += " Cancellation requested for " + pluralCount(s.CancelRequested, "already running subagent") + "."

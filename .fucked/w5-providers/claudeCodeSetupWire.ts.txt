@@ -2,7 +2,7 @@
  * Wire shape for contracts/catalog/claude-code-setup.v1.md.
  * Mirrors internal/bridge/route_claude_code.go and route_claude_code_signin.go.
  *
- * These two commands exist because of Jeff's ruling of 2026-09-21 12:49: the
+ * These two commands exist because of the project lead's ruling of 2026-09-21 12:49: the
  * Claude subscription route is the Claude Code sign-in file, so when nobody is
  * signed in the app offers to install the CLI through npm and then launch its
  * sign-in. Installation uses explicit consent for its fixed command; sign-in is

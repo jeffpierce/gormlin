@@ -8,7 +8,7 @@ import (
 )
 
 // A tool face serving the Prime role is still a face, not Prime inside Gormlin:
-// it cannot edit roles or tool lists (Jeff's ruling); the operator still can.
+// it cannot edit roles or tool lists (the project lead's ruling); the operator still can.
 func TestFaceServingPrimeRoleCannotWriteRoles(t *testing.T) {
 	s, ctx := agentEntriesStore(t)
 	role := saveAgentEntry(t, s, ctx, "role", "worker role", "tools[1]: fs.read\nDo the work.")

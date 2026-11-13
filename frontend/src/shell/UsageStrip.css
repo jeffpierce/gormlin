@@ -87,7 +87,7 @@
   background: var(--color-border-subtle);
 }
 
-/* Spend is plain text, the same in every layout (Jeff 2026-10-22: "unify it
+/* Spend is plain text, the same in every layout (project lead, 2026-10-22: "unify it
  * without colors for now"); no threshold colouring. */
 .usage-strip__cost {
   color: inherit;
@@ -249,7 +249,7 @@
 .usage-strip__settingsRow > .usage-strip__composerSettings { margin-top: 0; flex: 1 1 auto; min-width: 0; }
 .usage-strip__contextTools { flex: 0 0 auto; margin-inline-start: auto; min-width: 0; }
 
-/* The strip is ONE line at every width (Jeff 2026-10-22: it flipped between one
+/* The strip is ONE line at every width (project lead, 2026-10-22: it flipped between one
  * and two lines as numbers changed). Width, not content, picks the compact
  * forms: a container query on the strip, so a value change can't re-wrap it. */
 /* Room under the row so the focus ring of the last control is never cut by the window edge. */

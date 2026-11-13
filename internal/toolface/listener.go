@@ -10,7 +10,7 @@
 // internal boundaries: the transport here, the listener lifecycle in
 // listener_bind.go (same header), and one face's construction in the W-native
 // face_server.go.
-// divergences: R2 (Jeff's Palace ruling 2) the quarry's bearer check is NOT
+// divergences: R2 (the project lead's Palace ruling 2) the quarry's bearer check is NOT
 // ported: v1 has no caller authentication, the origin allowlist is a
 // DNS-rebinding defence and nothing else, and the per-face token is later
 // hardening whose shape is reserved by keeping this one pre-routing gate point

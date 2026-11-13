@@ -9,12 +9,12 @@ import (
 // two primaries would put two hosts on one data root. These spellings require the
 // Windows filepath implementation; Unix treats backslashes as filename bytes.
 func TestRootKeyFoldsEquivalentSpellings(t *testing.T) {
-	want := RootKey(`C:\Users\jeffr\.gormlin-clean`)
+	want := RootKey(`C:\Users\someone\.gormlin-clean`)
 	for _, spelling := range []string{
-		`c:\users\jeffr\.gormlin-clean`,
-		`C:\Users\jeffr\.gormlin-clean\`,
-		`C:\Users\jeffr\foo\..\.gormlin-clean`,
-		`  C:\Users\jeffr\.gormlin-clean  `,
+		`c:\users\someone\.gormlin-clean`,
+		`C:\Users\someone\.gormlin-clean\`,
+		`C:\Users\someone\foo\..\.gormlin-clean`,
+		`  C:\Users\someone\.gormlin-clean  `,
 	} {
 		if got := RootKey(spelling); got != want {
 			t.Fatalf("RootKey(%q) = %q, want %q", spelling, got, want)
@@ -27,8 +27,8 @@ func TestRootKeyFoldsEquivalentSpellings(t *testing.T) {
 // different state - including another application that happens to be running -
 // so the data root has to be inside both names and two roots must never agree.
 func TestNamesEmbedTheDataRootAndStayDistinct(t *testing.T) {
-	clean := NamesFor(`C:\Users\jeffr\.gormlin-clean`)
-	other := NamesFor(`C:\Users\jeffr\.gormlin`)
+	clean := NamesFor(`C:\Users\someone\.gormlin-clean`)
+	other := NamesFor(`C:\Users\someone\.gormlin`)
 	if clean.Key == other.Key {
 		t.Fatalf("two data roots share the key %q", clean.Key)
 	}
@@ -51,7 +51,7 @@ func TestNamesEmbedTheDataRootAndStayDistinct(t *testing.T) {
 // The key is a digest, never a truncation: a truncated long path would collide
 // with every sibling directory under it.
 func TestRootKeyIsADigestNotATruncation(t *testing.T) {
-	base := `C:\Users\jeffr\a\very\long\data\root\path\that\keeps\going`
+	base := `C:\Users\someone\a\very\long\data\root\path\that\keeps\going`
 	first, second := RootKey(base+`\one`), RootKey(base+`\two`)
 	if first == second {
 		t.Fatal("two long roots sharing a prefix produced one key")

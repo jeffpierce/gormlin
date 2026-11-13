@@ -63,7 +63,7 @@ export interface RequestTargetsView {
 }
 
 // A standing agent is its agent_def entry plus the soul, role and
-// agent_instructions entries it names in the Palace agents database (Jeff,
+// agent_instructions entries it names in the Palace agents database (project lead,
 // 2026-10-27). revision is the agent_def entry number.
 export interface StandingAgentDefinition {
   readonly standing_agent_id: string;

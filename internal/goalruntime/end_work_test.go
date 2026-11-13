@@ -9,7 +9,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Jeff's ruling, 2026-11-04 12:25: a stopped (or completed) goal takes all its
+// The project lead's ruling, 2026-11-04 12:25: a stopped (or completed) goal takes all its
 // outstanding work down; a paused goal lets running work finish and admits
 // nothing new. Witnessed 2026-11-03: a superseded goal's 300 s background
 // command job kept running.

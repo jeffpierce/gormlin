@@ -1,12 +1,12 @@
 /*
  * Admin add account, route -> control, through the form.
  *
- * Jeff rejected r82's onboarding for asking people to read a source table instead
+ * The project lead rejected r82's onboarding for asking people to read a source table instead
  * of answering a question, and Admin's add-account form had the same shape plus a
  * payer defect: its paste fallback cast the DISCOVERY provider straight into an
  * api-key provider, so "Claude" with nothing discoverable offered a field that
  * enrolled a subscription-only person onto the metered 'anthropic' API account.
- * Both are asserted here: the form asks Jeff's question from the shared route
+ * Both are asserted here: the form asks the project lead's question from the shared route
  * list, and the Claude subscription route can no longer resolve to an api-key
  * provider in any state of its chain.
  *
@@ -50,7 +50,7 @@ const cli = (state) => exe('claude-executable', 'Claude Code CLI', state, state 
 
 const form = async (probe) => renderAddAccountForm({ ...probe, sources: await read(probe.sources) });
 
-/** The four states of Jeff's 12:49 Claude subscription chain, as the host reports them. */
+/** The four states of the project lead's 12:49 Claude subscription chain, as the host reports them. */
 const SUBSCRIPTION_CHAIN = {
   'signed in': [signIn('found'), node, npm('found'), cli('found')],
   'not signed in, CLI present': [signIn('absent'), node, npm('found'), cli('found')],
@@ -58,7 +58,7 @@ const SUBSCRIPTION_CHAIN = {
   'npm absent': [signIn('absent'), exe('node-executable', 'Node.js', 'absent'), npm('absent'), cli('absent')],
 };
 
-test('the form asks Jeff\'s question once, from the shared route list, in his order', async () => {
+test('the form asks the route question once, from the shared route list, in the ruled order', async () => {
   const markup = await form({ routeId: 'claude-subscription', sources: [signIn('found')] });
   assert.ok(markup.includes('>Provider</label>'), markup);
   for (const route of PROVIDER_ROUTES) {

@@ -186,7 +186,7 @@ func validateQuery(p *request) error {
 
 // validateMutation: command_id and expected_updated_at are optional. Without
 // a command_id one is minted; without expected_updated_at an update writes the
-// entry as it is now (Jeff, 2026-10-27: remove the checks).
+// entry as it is now (project lead, 2026-10-27: remove the checks).
 func validateMutation(p *request) error {
 	if p.CommandID == "" {
 		p.CommandID = "palace-" + string(seam.NewOpaqueID())

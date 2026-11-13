@@ -1,6 +1,6 @@
 // W-native; no quarry provenance.
 //
-// listener_gate.go is the pre-routing gate for the MCP path (Jeff,
+// listener_gate.go is the pre-routing gate for the MCP path (project lead,
 // 2026-11-01). The face has no caller credential, so it refuses the three
 // things a web page can do to a localhost port: send an Origin (any browser
 // request to another origin carries one), be addressed by a name other than the

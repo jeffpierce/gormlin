@@ -39,9 +39,9 @@ func TestClassifyLegacyRowClassPutsCreatedByBeforeTheRegistry(t *testing.T) {
 		{"the citation mechanism's references row is a citation",
 			edgeClassTestEdge(1, 2, RelationReferences, legacyCreatorExplicitRef, EdgeClassUnclassified), EdgeClassCitation},
 		{"an operator's relates_to is an authored claim",
-			edgeClassTestEdge(1, 2, RelationRelatesTo, "jeff", EdgeClassUnclassified), EdgeClassSemantic},
+			edgeClassTestEdge(1, 2, RelationRelatesTo, "user", EdgeClassUnclassified), EdgeClassSemantic},
 		{"an authored supersedes is an authored claim",
-			edgeClassTestEdge(1, 2, RelationSupersedes, "jeff", EdgeClassUnclassified), EdgeClassSemantic},
+			edgeClassTestEdge(1, 2, RelationSupersedes, "user", EdgeClassUnclassified), EdgeClassSemantic},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -66,10 +66,10 @@ func TestClassifyLegacyRowClassRefusesRatherThanGuessing(t *testing.T) {
 		wantReason string
 	}{
 		{"an unregistered relation",
-			edgeClassTestEdge(1, 2, "fixture_relation_not_registered", "jeff", EdgeClassUnclassified),
+			edgeClassTestEdge(1, 2, "fixture_relation_not_registered", "user", EdgeClassUnclassified),
 			LegacyAmbiguousUnregisteredRelation},
 		{"a registered but gated relation",
-			edgeClassTestEdge(1, 2, RelationDerivedFrom, "jeff", EdgeClassUnclassified),
+			edgeClassTestEdge(1, 2, RelationDerivedFrom, "user", EdgeClassUnclassified),
 			LegacyAmbiguousGatedRelation},
 		{"the similarity creator on a relation it does not produce",
 			edgeClassTestEdge(1, 2, RelationSupersedes, legacyCreatorAutoLink, EdgeClassUnclassified),
@@ -103,7 +103,7 @@ func TestClassifyLegacyRowClassRefusesRatherThanGuessing(t *testing.T) {
 // R22: the classifier decides a CLASS and never reads Strength, so a legacy strength
 // above 1 is not a refusal here — the lift clamps it and preserves the stored value.
 func TestClassifyLegacyRowClassIgnoresStrengthEntirely(t *testing.T) {
-	edge := edgeClassTestEdge(1, 2, RelationSupersedes, "jeff", EdgeClassUnclassified)
+	edge := edgeClassTestEdge(1, 2, RelationSupersedes, "user", EdgeClassUnclassified)
 	edge.Strength = 7.5
 	class, ambiguity := ClassifyLegacyRowClass(LegacyRowFromEdge("db", edge))
 	if ambiguity != nil {

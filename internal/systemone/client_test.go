@@ -108,7 +108,7 @@ func clientFor(t *testing.T, f *fakeOllama) *Client {
 	return New(Config{BaseURL: server.URL})
 }
 
-// The tier reply below is Tev1's live answer to Jeff's remark "This will either
+// The tier reply below is Tev1's live answer to the project lead's remark "This will either
 // blow up spectacularly, or be AMAZING." (2026-11-05 20:49): level 2 alone.
 const remarkTier = `{"model":"jeffrpierce/gormlin-router:4b-q4_k_m","answers":{"tier":{"type":"score","score":2.2,"legend":{},"probabilities":{"0":0.018,"1":0.05,"2":0.644,"3":0.288},"confidence":0.64}}}`
 

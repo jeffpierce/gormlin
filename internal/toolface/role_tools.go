@@ -1,6 +1,6 @@
 // W-native; no quarry provenance.
 //
-// role_tools.go makes a face serve its role's tools (Jeff, 2026-11-01). The
+// role_tools.go makes a face serve its role's tools (project lead, 2026-11-01). The
 // face names a standing agent (FaceConfig.Role); every tools/list and
 // tools/call asks the resolver for that role's admitted set, which is the same
 // set a turn of that agent gets. Registry.Run enforces it on the call; the list

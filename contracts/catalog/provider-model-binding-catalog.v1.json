@@ -1,7 +1,7 @@
 {
   "schema_version": "provider-model-binding-catalog.v1",
   "status": "partial:first-capability",
-  "authority_status": "retired 2026-09-24 by Jeff's ruling (gormlin:771); legacy records remain readable for import and in-flight work; see RETIRED.md.",
+  "authority_status": "retired 2026-09-24 by the project lead's ruling; legacy records remain readable for import and in-flight work; see RETIRED.md.",
   "selection_rule": "Historical records remain readable for import and in-flight work; current model choice is made from the account route.",
   "bindings": [
     {
@@ -27,10 +27,10 @@
       },
       "dispatch_precondition": "Explicit model coordinate provided by operator; F01 dispatches this binding with vendor_model_id claude-sonnet-5. First configured model remains forbidden.",
       "status": "selected-binding-model-resolved",
-      "owner": "Jeff/operator, surfaced by F01",
+      "owner": "the project lead/operator, surfaced by F01",
       "vendor_model_selection": {
-        "recorded": "palace gormlin:650",
-        "decider": "Jeff",
+        "recorded": "private project notes",
+        "decider": "the project lead",
         "statement": "Test it with claude-sonnet-5 on the Anthropic HTTP subscription path and gpt-5.6-luna for OpenAI paths.",
         "at": "2026-09-04T19:25-07:00",
         "route_support_evidence": "pending: F01 witness must show the route accepts this model id (HOLD-MODEL-SELECTION-001 evidence_needed second half)"
@@ -59,10 +59,10 @@
       },
       "dispatch_precondition": "Explicit model coordinate provided by operator (gpt-5.6-luna). Q02/M09 must still prove app-server compatibility and the exact installed schema before dispatch; no API-route substitute.",
       "status": "selected-binding-auth-hold",
-      "owner": "Q02/M09 plus Jeff/operator for model selection",
+      "owner": "Q02/M09 plus the project lead/operator for model selection",
       "vendor_model_selection": {
-        "recorded": "palace gormlin:650",
-        "decider": "Jeff",
+        "recorded": "private project notes",
+        "decider": "the project lead",
         "statement": "Test it with claude-sonnet-5 on the Anthropic HTTP subscription path and gpt-5.6-luna for OpenAI paths.",
         "at": "2026-09-04T19:25-07:00",
         "route_support_evidence": "pending: Q02/M09 app-server schema proof"
@@ -80,7 +80,7 @@
   "holds": [
     {
       "hold_id": "HOLD-MODEL-SELECTION-001",
-      "owner": "Jeff/operator, surfaced by F01",
+      "owner": "the project lead/operator, surfaced by F01",
       "condition": "The operator froze the two account/route selections but did not name a vendor model.",
       "evidence_needed": "An explicit model choice for each selected binding and a source receipt proving it is supported by the exact route.",
       "status": "resolved-model-named; route-support-evidence-pending",

@@ -1,5 +1,5 @@
 // Package claudecode is the host side of
-// contracts/catalog/claude-code-setup.v1.md: the two commands Jeff's 12:49 ruling
+// contracts/catalog/claude-code-setup.v1.md: the two commands the project lead's 12:49 ruling
 // of 2026-09-21 requires for the Claude subscription route.
 //
 // The ruling, verbatim: "I vetoed using `claude setup-token` to generate a

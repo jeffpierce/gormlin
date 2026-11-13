@@ -37,7 +37,7 @@ func TestReserveCombinesExplicitDefaultAndReplyMaximum(t *testing.T) {
 	if got := DefaultPolicy.Reserve(1_000_000, 200_000); got != 200_000 {
 		t.Fatalf("reply max did not raise reserve: %d", got)
 	}
-	// Jeff's ruling (2026-10-21): no window may leave automatic compaction
+	// the project lead's ruling (2026-10-21): no window may leave automatic compaction
 	// without a budget. A small window keeps half usable and says so; large
 	// windows keep the historical arithmetic exactly (922k -> 781,800 usable).
 	if b := DefaultPolicy.ForWindow(10_000, 1_000); !b.Viable || b.UsableTokens != 5_000 || !b.ReserveCapped {

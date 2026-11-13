@@ -3,7 +3,7 @@ import type { RouteModelChoice } from '../bridge/routeModelChoiceClient';
 import type { UsageSummaryView } from '../usage/usageClient';
 import type { SelectedBindingLaneHint } from './usageLanePresentation';
 
-/* Values for the usage strip. Jeff, 2026-11-05: "why are we showing blank context ever". Every
+/* Values for the usage strip. The project lead, 2026-11-05: "why are we showing blank context ever". Every
  * field is a value or a word with its reason; none is a bare dash. Cost text is "<face>; <detail>":
  * the strip and the Board show the part before ";", the tooltip and the Board note the rest. */
 

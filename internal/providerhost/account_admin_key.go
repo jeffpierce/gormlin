@@ -71,7 +71,7 @@ func keyedRouteFor(routeType string) (keyedRoute, bool) {
 // holds, and plans a source replacement on the account's one keyed route. A
 // metered API source that read an environment variable is converted to the
 // stored key (same source identity, payer and routes). A Claude subscription
-// sign-in is never converted to a pasted token (Jeff's setup-token veto).
+// sign-in is never converted to a pasted token (the project lead's setup-token veto).
 func (a *AccountAdmin) planReplaceKey(ctx context.Context, snapshot config.Snapshot, state config.ProviderState, request seam.ProviderAccountUpdate, secret []byte, endpoint seam.SurfaceEndpoint) (accountUpdatePlan, error) {
 	var plan accountUpdatePlan
 	var route providerconfig.Route
@@ -114,7 +114,7 @@ func (a *AccountAdmin) planReplaceKey(ctx context.Context, snapshot config.Snaps
 		return plan, accountError(seam.CodeConfigConflict, "account_has_no_key")
 	}
 	if convert && route.TypeID == providerconfig.RouteTypeAnthropicSubscriptionMessages {
-		// Jeff vetoed pasted setup tokens for the Claude subscription until
+		// the project lead vetoed pasted setup tokens for the Claude subscription until
 		// their refresh exists; only an already-pasted token is replaced.
 		return plan, accountError(seam.CodeConfigConflict, "account_has_no_key")
 	}

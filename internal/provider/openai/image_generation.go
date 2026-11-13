@@ -7,7 +7,7 @@ import (
 )
 
 // ImageGenerationModel is the one image model Gormlin's hosted tool runs; it
-// names the generator in provenance. Jeff, 2026-11-10: gpt-image-2 is being
+// names the generator in provenance. The project lead, 2026-11-10: gpt-image-2 is being
 // deprecated, use the GPT-Image-2.6 family. Read the same day:
 //   - deprecations page: gpt-image-2 and gpt-image-2-2026-04-21 are removed
 //     from the API on February 10, 2027; replacement gpt-image-2.6-sunburst or
@@ -43,7 +43,7 @@ type imageOffer struct {
 }
 
 // imageGenerationOffer decides from the accepted request alone: the account's
-// opt-in captured at acceptance (Jeff's ruling "B": default off), the endpoint
+// opt-in captured at acceptance (the project lead's ruling "B": default off), the endpoint
 // (only the Responses API hosts the tool), and the request's purpose.
 func imageGenerationOffer(req seam.DispatchRequest) imageOffer {
 	switch {

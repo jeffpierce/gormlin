@@ -35,7 +35,7 @@ const OLLAMA_LOCAL_ROUTES = new Set(['RT-OLLAMA-LOCAL-PROXY', 'ollama.local.prox
 const OLLAMA_RELAY_ROUTES = new Set(['RT-OLLAMA-SUBSCRIPTION-LOCAL-RELAY', 'ollama.subscription.local-relay']);
 
 /**
- * One Ollama on this computer is one account (Jeff, 2026-11-10): its local models and, when it
+ * One Ollama on this computer is one account (project lead, 2026-11-10): its local models and, when it
  * is signed in to an Ollama account, Ollama's cloud models through the same daemon. This is the
  * found sign-in of the very daemon the local row names, or nothing.
  */
@@ -66,7 +66,7 @@ export function ollamaHalfAccount(view: ProviderTopology | null | undefined): Ol
 
 /** What the Ollama row says about local and cloud models, under its state line. */
 export function ollamaCloudLine(cloud: DiscoveredCredentialSource | undefined, joins: OllamaHalfAccount | undefined): string {
-  // One short line each (Jeff, 2026-11-10: no paragraphs under a field); the manual has the rest.
+  // One short line each (project lead, 2026-11-10: no paragraphs under a field); the manual has the rest.
   if (joins?.has === 'cloud') return `Adds local models to ${joins.label}.`;
   if (cloud && joins) return `Adds cloud models to ${joins.label}.`;
   if (cloud) return 'Includes cloud models, which use your Ollama plan.';

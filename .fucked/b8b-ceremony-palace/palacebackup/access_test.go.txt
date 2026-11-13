@@ -29,13 +29,13 @@ type accNoService struct{ seam.PalaceBackupService }
 type accWithSets struct{ accNoService }
 
 func (accWithSets) BackupSetDatabases(_ context.Context, setID string) ([]string, error) {
-	return []string{"jeff", "prime"}, nil
+	return []string{"user", "prime"}, nil
 }
 func (accWithSets) BackupListDatabases(_ context.Context, database string) ([]string, error) {
 	if database == "" {
-		return []string{"codex", "jeff", "prime"}, nil
+		return []string{"codex", "user", "prime"}, nil
 	}
-	return []string{"jeff", "prime"}, nil
+	return []string{"user", "prime"}, nil
 }
 
 func TestEveryActionAsksTheGateBeforeTheServiceRuns(t *testing.T) {
@@ -49,10 +49,10 @@ func TestEveryActionAsksTheGateBeforeTheServiceRuns(t *testing.T) {
 	}{
 		{"backup, case-variant key", `{"action":"backup","command_id":"c","DATABASES":["prime","codex"]}`, req("backup", write, "prime", "codex")},
 		{"rehearse", `{"action":"rehearse","command_id":"c","databases":["prime"],"target_dir":"x"}`, req("rehearse", write, "prime")},
-		{"restore writes the set's databases", `{"action":"restore","command_id":"c","set_id":"s1","target_dir":"x"}`, req("restore", write, "jeff", "prime")},
-		{"verify reads the set's databases", `{"action":"verify","set_id":"s1"}`, req("verify", read, "jeff", "prime")},
-		{"list reads every disclosed database", `{"action":"list"}`, req("list", read, "codex", "jeff", "prime")},
-		{"list filtered reads the co-members too", `{"action":"list","database":"prime"}`, req("list", read, "jeff", "prime")},
+		{"restore writes the set's databases", `{"action":"restore","command_id":"c","set_id":"s1","target_dir":"x"}`, req("restore", write, "user", "prime")},
+		{"verify reads the set's databases", `{"action":"verify","set_id":"s1"}`, req("verify", read, "user", "prime")},
+		{"list reads every disclosed database", `{"action":"list"}`, req("list", read, "codex", "user", "prime")},
+		{"list filtered reads the co-members too", `{"action":"list","database":"prime"}`, req("list", read, "user", "prime")},
 	}
 	for _, c := range cases {
 		gate := &accGate{err: errors.New("ERR-PALACE-ACCESS: refused")}

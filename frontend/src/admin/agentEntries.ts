@@ -1,7 +1,7 @@
 import { RUNTIME_KEYS, runtimeLines, type AgentRuntimeDraft } from './agentRuntime';
 
 // A standing agent is three Palace agents-database entries named by its
-// agent_def entry (Jeff, 2026-10-27: "It takes a soul entry, a role entry,
+// agent_def entry (project lead, 2026-10-27: "It takes a soul entry, a role entry,
 // and agent_instructions entry, no hashes, no nothing").
 export const AGENTS_DATABASE = 'agents';
 /** The primary agent: it can't be retired, and Admin never deletes its agent_def. */

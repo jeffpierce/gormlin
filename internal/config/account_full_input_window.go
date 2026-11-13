@@ -7,7 +7,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// The account full-input-window opt-in (Jeff's 2026-10-21 14:25 ruling). Like
+// The account full-input-window opt-in (the project lead's 2026-10-21 14:25 ruling). Like
 // the shortname, it lives on the account in the desired provider graph and is
 // applied through the ordinary configuration command path, so Admin, a
 // watched-file edit of providers, and readers of the provider graph all see

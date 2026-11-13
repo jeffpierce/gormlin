@@ -53,7 +53,7 @@ func TestExtractMemoryRefs_IgnoresClockTimesAgainstRealDBNames(t *testing.T) {
 	// match against the palace's actual registered databases, because "21"
 	// is never one of them.
 	text := "We shipped at 21:52 and again at 09:15."
-	refs := ExtractMemoryRefs(text, knownDBs("gormlin", "prime", "jeff", "life"))
+	refs := ExtractMemoryRefs(text, knownDBs("gormlin", "prime", "user", "life"))
 	if len(refs) != 0 {
 		t.Fatalf("refs = %+v, want none — clock times must not match real db names", refs)
 	}

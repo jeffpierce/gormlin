@@ -4,7 +4,7 @@ package seam
 // configuration authority projects it. Shortname is always populated: the
 // operator's own word when they gave one, otherwise the name derived from this
 // account's vendor and route kind, with derived collisions separated. So a
-// surface that must say WHICH account a model belongs to — Jeff's 2026-09-21
+// surface that must say WHICH account a model belongs to — the project lead's 2026-09-21
 // 15:38 ruling about prefixing a model choice in the chat panel — reads one
 // field and never derives its own.
 //

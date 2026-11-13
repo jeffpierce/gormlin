@@ -19,7 +19,7 @@ import (
 type Guard struct {
 	Security func() seam.SecurityConfig
 	// FullAccess reports a call made under the full permission tier. Full
-	// access blocks nothing (Jeff, 2026-11-10), so such a call skips every
+	// access blocks nothing (project lead, 2026-11-10), so such a call skips every
 	// rule here; nil means no call is treated as full.
 	FullAccess func(context.Context) bool
 	Log        *slog.Logger

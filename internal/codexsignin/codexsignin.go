@@ -1,6 +1,6 @@
 // Package codexsignin opens a visible terminal running `codex login` against
-// one Gormlin Codex account's own sign-in home (CODEX_HOME). Per Jeff's ruling
-// (JEFF-RULINGS-2026-09-24, gormlin:777) the operator signs in through Codex
+// one Gormlin Codex account's own sign-in home (CODEX_HOME). Per the project lead's ruling
+// (ruling 2026-09-24) the operator signs in through Codex
 // itself; this package only starts that program where the account reads its
 // login. It never reads the window, the browser flow or the file Codex writes:
 // the account's route picks the new login up from that file at its next

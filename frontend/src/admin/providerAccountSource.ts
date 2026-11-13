@@ -36,7 +36,7 @@ export function accountSource(view: ProviderTopology | null, row: ProviderAccoun
   const credential = route && view ? view.credentials.find((item) => item.credential_reference_id === route.credential_reference_id) : undefined;
   const codex = route !== undefined && CODEX_ROUTES.has(route.route_type_id);
   // A Claude subscription takes a replacement only for a token already pasted:
-  // its sign-in is never converted to a pasted setup token (Jeff's veto).
+  // its sign-in is never converted to a pasted setup token (the project lead's veto).
   const keyed = route ? KEYED_ROUTES[route.route_type_id] : undefined;
   const keyGuidance = keyed === 'anthropic-subscription-token' && credential?.source_class !== 'pasted_key' ? undefined : keyed;
   const base = { credential, keyGuidance, codex, ...(credential?.sign_in_notice ? { notice: credential.sign_in_notice } : {}) };

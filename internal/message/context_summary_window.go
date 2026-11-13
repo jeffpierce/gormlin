@@ -9,7 +9,7 @@ const contextSummaryMaxEstimateScale = 4.0
 // contextSummaryWindow is the window, in the local estimator's units, that one
 // summary request may fill, and the estimate-per-provider-token ratio it used.
 //
-// A compaction that took 4 min 32 s (Jeff, 2026-11-10) summarised 1.65 MB in
+// A compaction that took 4 min 32 s (project lead, 2026-11-10) summarised 1.65 MB in
 // ten requests one after another. The provider had counted the conversation at
 // 248,088 tokens; the local estimate said 805,652, and each request was sized
 // from the estimate. Two facts make one request enough there:

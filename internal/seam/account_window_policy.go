@@ -1,6 +1,6 @@
 package seam
 
-// Jeff's ruling (2026-10-21 14:25): a model whose pricing has a long-context
+// The project lead's ruling (2026-10-21 14:25): a model whose pricing has a long-context
 // price line compacts UNDER that line by default, with an explicit choice to
 // use the model's full documented input window. The choice belongs to the
 // conversation (WindowChoice*); the account's switch (Admin > Providers, the

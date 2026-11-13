@@ -7,7 +7,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Jeff's 2026-10-21 ruling is a shared contract: the meter, keyframe and
+// The project lead's 2026-10-21 ruling is a shared contract: the meter, keyframe and
 // compaction all read this cap, and the opt-in in force re-decides it.
 func TestLongContextPriceTierCapFollowsTheOptInInForce(t *testing.T) {
 	installPriceLines(t, fakePriceLines{snapshot: true})

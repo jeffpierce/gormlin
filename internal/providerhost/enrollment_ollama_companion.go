@@ -8,7 +8,7 @@ import (
 // One Ollama on this computer is one account. It serves the models it holds
 // (RT-OLLAMA-LOCAL-PROXY, free) and, when it is signed in to an Ollama
 // account, Ollama's cloud models through the same daemon
-// (RT-OLLAMA-SUBSCRIPTION-LOCAL-RELAY, billed to that plan). Jeff, 2026-11-10:
+// (RT-OLLAMA-SUBSCRIPTION-LOCAL-RELAY, billed to that plan). The project lead, 2026-11-10:
 // these were two accounts, so the same service had to be registered twice and
 // its models were split between them. The two routes stay two routes, each
 // with its own billing lane, so cloud use is still counted against the plan;

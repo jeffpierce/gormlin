@@ -80,7 +80,7 @@ func TestConfinedChildCannotReadProtectedPaths(t *testing.T) {
 			t.Fatalf("child read %s: err=%v out=%q", path, err, out)
 		}
 	}
-	// Full access blocks nothing (Jeff, 2026-11-10): the same reads succeed.
+	// Full access blocks nothing (project lead, 2026-11-10): the same reads succeed.
 	for _, path := range []string{f.secret, f.keychain} {
 		if out, err := f.run(t, true, `cat "`+path+`"`); err != nil || !strings.Contains(out, "secret") {
 			t.Fatalf("full access child could not read %s: err=%v out=%q", path, err, out)

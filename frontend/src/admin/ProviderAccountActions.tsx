@@ -9,7 +9,7 @@ import { accountReceiptLines, type AccountSource } from './providerAccountSource
 import type { ProviderAccountRow } from './providerAccounts';
 
 /*
- * One account's changes, in Jeff's Save model: choose what to change, then
+ * One account's changes, in the project lead's Save model: choose what to change, then
  * Save. Disable keeps everything and stops billing the account; Remove deletes
  * it from Gormlin; Replace key puts a different key on the same account, payer
  * lane and models. Sign in (Codex) opens Codex's own login against this
@@ -62,9 +62,9 @@ export function ProviderAccountActions({ client, row, source, onChanged }: {
       <button type="button" disabled={busy} onClick={() => void launchSignIn()}>Sign in</button>
       {signIn && <span role="status" className="providerAccounts__meta">{signIn}</span>}
     </div>}
-    {/* Every action is visible (Jeff 2026-10-22: "actions are buried in drop down
+    {/* Every action is visible (project lead, 2026-10-22: "actions are buried in drop down
         menus"). Choosing one only stages it; Save applies it ("Nothing should be one
-        click. Everything should take hitting the save button." JEFF-RULINGS:39). */}
+        click. Everything should take hitting the save button."). */}
     <div className="providerAccounts__actions" role="group" aria-labelledby={`${id}-change`}>
       <span id={`${id}-change`} className="providerAccounts__meta">Change</span>
       {(enabled ? [['disable', 'Disable account']] : [['enable', 'Enable account']]).concat(guidance ? [['replace_key', 'Replace key']] : [], [['remove', 'Remove account']]).map(([value, label]) =>

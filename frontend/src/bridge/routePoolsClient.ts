@@ -4,7 +4,7 @@ import type { AutoView, DeciderStatus, Member, Pool, PoolsReply, PoolsRequest, R
 /** One exact account, route and model (the same fields a model chip choice carries), its effort and its level (0-3). */
 export type RoutePoolMember = Member;
 export type RoutePool = Pool;
-/** Auto for one account route: the current model of each of Jeff's four tiers the route lists (one per level), the
+/** Auto for one account route: the current model of each of the project lead's four tiers the route lists (one per level), the
  * models it leaves out and why, the decision model's status, or the exact reason it cannot route. */
 export type RouteAutoView = AutoView;
 /** The operator's vendor preference for Auto, most preferred first (saved, or Gormlin's default). */

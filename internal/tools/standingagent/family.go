@@ -43,7 +43,7 @@ type listReply struct {
 const usage = `standing_agent takes {"action":"list"|"retired"} or {"action":"retire"|"restore","standing_agent_id":"..."}.`
 
 // Handler lists agents from their Palace entries. Changing an agent is plain
-// Palace editing of those entries (Jeff, 2026-10-27).
+// Palace editing of those entries (project lead, 2026-10-27).
 func Handler(cfg Config) tools.RichHandler {
 	return func(ctx context.Context, call tools.ToolCall) (tools.ToolResult, error) {
 		if cfg.Lifetime == nil || cfg.Lifetime.Err() != nil || cfg.Agents == nil {

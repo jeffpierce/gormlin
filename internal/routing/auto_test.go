@@ -25,7 +25,7 @@ func autoModels(view AutoView) []string {
 	return out
 }
 
-// The model IDs Jeff's Claude subscription and Codex account listed on
+// The model IDs the project lead's Claude subscription and Codex account listed on
 // 2026-11-05: Auto takes the newest model of each tier-map family, one per
 // level, on the chosen account route only.
 func TestBuildAutoTakesTheCurrentModelOfEachDeclaredFamily(t *testing.T) {

@@ -49,7 +49,7 @@ type providerPacer struct {
 // accountPaceState spaces request STARTS on one account. It deliberately does
 // NOT hold an in-flight slot: concurrent requests on one account (parent and
 // child agents, two chats, heartbeat plus chat, DAG workers) are normal work.
-// Jeff's ruling 2026-09-24 removed the former one-request-per-account
+// The project lead's ruling 2026-09-24 removed the former one-request-per-account
 // single-flight lock, which failed any second operation with account_busy
 // after 15s and made same-account agent swarms impossible. Throttling is
 // reactive: an observed 429/5xx cools the exact route (observe below).

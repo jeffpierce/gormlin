@@ -24,7 +24,7 @@ func codexSearchDirectories() []string {
 	localAppData := os.Getenv("LOCALAPPDATA")
 	userProfile := os.Getenv("USERPROFILE")
 	programData := os.Getenv("ProgramData")
-	// The Codex app's own install (measured 2026-09-04, gormlin:663): a
+	// The Codex app's own install (measured 2026-09-04): a
 	// content-addressed directory under OpenAI\Codex\bin whose name changes
 	// with every update. Walk that bin directory's immediate children, bounded.
 	codexAppBin := join(localAppData, "OpenAI", "Codex", "bin")

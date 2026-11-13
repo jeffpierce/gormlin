@@ -12,7 +12,7 @@ import (
 // A secure session is the span from the first secure tab opening to the last
 // one closing. Its mode is latched at the start from the SSO state, so every
 // secure tab of one session shares one profile and one retention rule
-// (Jeff 2026-11-04, jeff:185):
+// (project lead, 2026-11-04):
 //   - sealed (SSO configured): history is kept, and persistent cookies are
 //     restored from and saved to the sealed jar;
 //   - incognito (SSO not configured): nothing is kept, no history and no jar.

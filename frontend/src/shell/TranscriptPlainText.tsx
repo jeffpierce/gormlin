@@ -5,7 +5,7 @@ const BACKSLASH = String.fromCharCode(92);
 const BACKTICK = '`';
 
 /**
- * The operator's own words, drawn as Markdown like every other message (Jeff, 2026-11-10: a typed
+ * The operator's own words, drawn as Markdown like every other message (project lead, 2026-11-10: a typed
  * `count` showed its backticks). Backslashes outside code are doubled first, so a Windows path keeps
  * every backslash; inside code they are already literal.
  */

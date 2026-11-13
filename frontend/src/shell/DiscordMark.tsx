@@ -1,6 +1,6 @@
 import './DiscordMark.css';
 
-/* Marks an input that arrived over the Discord DM bridge (Jeff 2026-09-24: "Use the discord icon if it comes from there."). */
+/* Marks an input that arrived over the Discord DM bridge (project lead, 2026-09-24: "Use the discord icon if it comes from there."). */
 export function DiscordMark() {
   return <svg className="gormlinDiscordMark" role="img" aria-label="via Discord" viewBox="0 0 24 24" width="14" height="14">
     <title>via Discord</title>

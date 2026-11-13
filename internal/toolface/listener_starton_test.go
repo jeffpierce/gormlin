@@ -3,7 +3,7 @@
 // seam adaptation: the served-set assertion reads this package's own
 // ToolsListResult, and Start/StartOn return a Listening carrying the bound
 // address.
-// divergences: Jeff's Palace ruling 2 — the quarry file's four bearer-token
+// divergences: the project lead's Palace ruling 2 — the quarry file's four bearer-token
 // tests (TestBearer_UnsetFaceNeedsNoHeader, _RequiredTokenGatesEveryRequest,
 // _SchemeIsCaseInsensitive, _CoversTheHookPathToo) are NOT carried, because v1
 // implements no bearer token: they would test a feature this face deliberately

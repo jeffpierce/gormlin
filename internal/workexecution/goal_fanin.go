@@ -6,7 +6,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// recordGoalChildResult is the goal's side of the fan-in rule (Jeff,
+// recordGoalChildResult is the goal's side of the fan-in rule (project lead,
 // 2026-11-06). A coordinator child's turn that ended, with its own
 // subagents or jobs still outstanding, is not the child's completion: the
 // goal keeps the child outstanding and logs the hold. The child's completion is

@@ -2,7 +2,7 @@ package providerhost
 
 // The prerequisite-executable rows of the 2026-09-22 additive amendment to
 // contracts/catalog/credential-discovery.v1.md: node, npm, and the Claude Code
-// CLI. They exist because Jeff's 12:49 ruling makes the Claude subscription route
+// CLI. They exist because the project lead's 12:49 ruling makes the Claude subscription route
 // the Claude Code sign-in file: not signed in means the app offers to install the
 // CLI through npm and then launch its sign-in, and it can only offer what it has
 // actually observed on this machine.

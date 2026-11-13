@@ -61,7 +61,7 @@ func (s *Store) ControlDAG(ctx context.Context, cmd seam.DAGTaskCommand) (out se
 	return s.retryAttempt(ctx, cmd)
 }
 
-// controlTarget checks that the run is Jeff's and the expected attempt is the
+// controlTarget checks that the run is the project lead's and the expected attempt is the
 // task's current one, on a run that mutate or copyRun handed over.
 func controlTarget(r *runDoc, cmd seam.DAGTaskCommand) (*taskDoc, *attemptDoc, error) {
 	t := r.task(cmd.TaskID)

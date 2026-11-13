@@ -39,7 +39,7 @@
   <!-- Privacy usage strings: the keys Chromium 156 ships for its embedded web features
        (chrome/tools/build/mac/infoplist_strings_util.cc), with Chromium's reason text.
        Without one, macOS TCC aborts the app the first time a page uses that resource
-       (2026-11-06 11:19, Jeff's Mac: passkey creation -> Bluetooth -> SIGABRT). -->
+       (2026-11-06 11:19, the project lead's Mac: passkey creation -> Bluetooth -> SIGABRT). -->
   <key>NSAudioCaptureUsageDescription</key><string>Once Gormlin has access, websites will be able to ask you for access.</string>
   <key>NSBluetoothAlwaysUsageDescription</key><string>Once Gormlin has access, websites will be able to ask you for access.</string>
   <key>NSBluetoothPeripheralUsageDescription</key><string>Once Gormlin has access, websites will be able to ask you for access.</string>

@@ -4,7 +4,7 @@ package anthropic
 // subscription identity system block untouched, as in the source client; on
 // the API-key route there is none, so the first block can anchor the prefix.
 //
-// Both cache lifetimes are used (Jeff, 2026-11-10: "both caches matter"):
+// Both cache lifetimes are used (project lead, 2026-11-10: "both caches matter"):
 //
 //   - 1 hour on what a human pause must not lose: the static system/tools
 //     prefix and the conversation up to the human's latest message. Cost: a

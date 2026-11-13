@@ -286,7 +286,7 @@ static void cuRemovePanel(void) {
 // The panel with its Stop button is the indicator; Escape is a second way to stop. The Escape
 // listener needs Input Monitoring, which a Gormlin that was running when the permission was
 // granted may not get until it restarts. Show used to fail when the listener could not start,
-// and every action of the session was then refused as indicator_unavailable (Jeff, 2026-11-10,
+// and every action of the session was then refused as indicator_unavailable (project lead, 2026-11-10,
 // right after granting all three permissions). The panel now shows either way and its hint says
 // whether Escape works.
 int CUIndicatorShow(const char *content, const char *detail, const char *accessible, const char **cause) {

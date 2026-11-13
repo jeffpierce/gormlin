@@ -8,7 +8,7 @@
 // this proves is that a client's tools/call arrives at the owning service with
 // its arguments intact, under this face's identity, and that a family the face
 // does not expose is neither listed nor callable. A durable effect against real
-// bytes is the live witness's job (Jeff's Palace ruling 3), not this test's.
+// bytes is the live witness's job (the project lead's Palace ruling 3), not this test's.
 // divergences: the quarry's Identity-as-default-database rows are not carried —
 // W's families require an explicit database and this face supplies no default,
 // which is the correct posture for a caller that "reached the port".

@@ -35,7 +35,7 @@ func (l AdmissionLane) Valid() bool {
 	return false
 }
 
-// Admission behavior after SEND-L14, the current Jeff ruling, and PAPER-I26's
+// Admission behavior after SEND-L14, the current ruling, and PAPER-I26's
 // export map supersedes the earlier bounded-queue contract:
 //
 //	Q1. Valid work appends to an unbounded FIFO without waiting for its drainer.

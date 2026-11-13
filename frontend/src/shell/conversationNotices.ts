@@ -40,7 +40,7 @@ export function mergeNoticeHistory(item: ConversationController, durable: readon
     const occurrences = new Map([...(prior?.occurrences ?? []), ...notice.occurrences].map((event) => [event.event_id, event]));
     conditions.set(key, { ...notice, occurrences: [...occurrences.values()] });
   }
-  // Auto's model choice is not a row in the chat (Jeff, 2026-11-10: it showed as "completed", out of order, and read as
+  // Auto's model choice is not a row in the chat (project lead, 2026-11-10: it showed as "completed", out of order, and read as
   // the model having stopped when it had only been picked). The host still logs the choice; a fallback keeps its row.
   return [...conditions.values()].filter((notice) => notice.code !== 'route_pool_choice').map(noticeRow);
 }

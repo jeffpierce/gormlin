@@ -198,7 +198,7 @@ export function BrowserChrome({
       return;
     }
     // The intent button shows a Tab key cap, so Tab does exactly that: it changes the intent and the
-    // caret stays in the field (Jeff, 2026-11-10: it moved focus away instead). Shift+Tab and Escape
+    // caret stays in the field (project lead, 2026-11-10: it moved focus away instead). Shift+Tab and Escape
     // leave the field, so the keyboard is never trapped here.
     if (event.key === 'Tab' && !event.shiftKey) {
       event.preventDefault(); cycleIntent(false);

@@ -14,7 +14,7 @@ import (
 // attachPublishedFacts gives each listed model what its own OpenAI model page
 // states: input modalities, reasoning-effort levels and default, the input
 // limit and the long-context price tier. /v1/models reports none of these.
-// Jeff, 2026-11-10: use what the vendor publishes about its models, not a
+// The project lead, 2026-11-10: use what the vendor publishes about its models, not a
 // table copied from it. The copied tables still answer for a model whose page
 // could not be read (the embedded effort catalog, attached before this runs,
 // and documentedlimits' table); how many models that was is logged here.

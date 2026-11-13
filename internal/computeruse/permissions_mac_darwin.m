@@ -5,7 +5,7 @@
 #import <CoreGraphics/CoreGraphics.h>
 #import "permissions_mac.h"
 
-// Gormlin shows its own window for the macOS permissions computer use needs (Jeff, 2026-11-10).
+// Gormlin shows its own window for the macOS permissions computer use needs (project lead, 2026-11-10).
 // Asking macOS for all of them at launch showed one dialog out of three: the requests reached
 // macOS within 80 ms of each other and it presented the first, and Gormlin's window then opened
 // over it. Here each row has its own button, the button opens that list in System Settings in

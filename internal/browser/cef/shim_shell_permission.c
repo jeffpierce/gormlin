@@ -4,7 +4,7 @@
 #include "include/capi/cef_permission_handler_capi.h"
 
 /*
- * Shell clipboard permission, user-initiated only (Jeff, 2026-10-22: web-page
+ * Shell clipboard permission, user-initiated only (project lead, 2026-10-22: web-page
  * clipboard "Allow, user-initiated only").
  *
  * The shell writes the clipboard from a host event after the operator picks a
@@ -52,7 +52,7 @@ static int CEF_CALLBACK show_permission_prompt(
               shim_popup_tracked(browser->get_identifier(browser));
   (void)self;
   /* Web pages (tabs and their popups) are answered by Go, from the stored
-   * per-origin decision or Jeff's prompt; the callback is kept until then. */
+   * per-origin decision or the project lead's prompt; the callback is kept until then. */
   if ((shim_kind_is_page(context_kind) || popup) && callback != NULL && browser != NULL) {
     int owner = popup ? shim_popup_opener_handle(browser->get_identifier(browser)) : handle;
     if (shim_page_permission_request(browser, owner, popup, 0, prompt_id,

@@ -48,7 +48,7 @@ func (e *Evaluator) requestFor(view seam.UsageAttemptView) (seam.PricingEstimate
 			tier, tierBasis = "standard", "documented_default_service_tier"
 		} else if view.HostEstimate != nil {
 			// No tier was requested and the provider returned none: price the
-			// estimate at the standard rate and say so. Jeff 2026-11-04 13:54:
+			// estimate at the standard rate and say so. The project lead 2026-11-04 13:54:
 			// "Standard should be the assumed tier when pricing a cancellation,
 			// it'll estimate high instead of low which is fine."
 			tier, tierBasis = "standard", "host_estimate_default_tier"

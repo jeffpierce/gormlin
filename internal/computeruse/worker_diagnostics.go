@@ -25,7 +25,7 @@ func (b *workerBackend) debugDiagnostic(ctx context.Context, stderr []byte) stri
 		return ""
 	}
 	// What the helper wrote before it failed is the cause. It is always given to
-	// the caller and the log (Jeff, 2026-11-10: "exited with code 2" said nothing
+	// the caller and the log (project lead, 2026-11-10: "exited with code 2" said nothing
 	// about what happened); it used to be kept only when debug was on.
 	head := stderrHead(stderr)
 	b.log.WarnContext(ctx, "computer helper failed", "module", "computeruse", "stderr_bytes", len(stderr), "stderr_head", head,

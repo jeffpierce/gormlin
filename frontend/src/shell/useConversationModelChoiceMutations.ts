@@ -24,7 +24,7 @@ export function useConversationModelChoiceMutations(client: HostClient, current:
 
   // Resolves to the refusal text for the picker's notice (null once saved, or once the operator moved to another conversation).
   const selectRouteModel = useCallback(async (choice: RouteModelChoice): Promise<string | null> => {
-    // With no conversation open, picking a model starts one and the choice lands on it (Jeff,
+    // With no conversation open, picking a model starts one and the choice lands on it (project lead,
     // 2026-11-10: it was refused with "open or start a conversation and choose again").
     let id: string | null = activeID.current;
     if (id === null) {

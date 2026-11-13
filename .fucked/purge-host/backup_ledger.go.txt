@@ -5,7 +5,7 @@ package palace
 // **not** part of any backup set, so a receipt's own digest is never
 // circular and a restore can never roll the ledger back.
 //
-// Ruling 16 is undecided (Jeff's). Its default — a sibling backups/
+// Ruling 16 is undecided (the project lead's). Its default — a sibling backups/
 // directory rather than a new file beside the store's own — is implemented
 // here behind backupLedgerPath, the one function every reader and writer
 // calls, so the later ruling changes one function instead of every caller.
@@ -68,7 +68,7 @@ type backupArtifactRecord struct {
 	SHA256             string
 }
 
-// backupLedgerPath is pending ruling 16 (Jeff's); default is the sibling
+// backupLedgerPath is pending ruling 16 (the project lead's); default is the sibling
 // backups/ directory this contract already uses for set directories.
 func (s *Store) backupLedgerPath() string {
 	return filepath.Join(s.dir, "backups", "_gormlin-backup.gob")

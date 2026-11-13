@@ -9,7 +9,7 @@ import (
 )
 
 // Retiring archives a standing agent's entries and takes it off the roster;
-// restoring brings it back (Jeff, 2026-11-02: "Approved"). From the window
+// restoring brings it back (project lead, 2026-11-02: "Approved"). From the window
 // these are always the operator's.
 const (
 	SchemaAgentRetire  = seam.SchemaAgentRetire

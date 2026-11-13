@@ -39,7 +39,7 @@ export interface BoardRow {
   readonly goal?: BoardGoal;
   readonly stop: BoardStop;
   /** A command an agent ran as a tool step: its outcome went back to that agent, which may fix and rerun it,
-   * so it is not a Board failure of its own (Jeff 2026-11-04: failures for commands that get redone are not a good look). */
+   * so it is not a Board failure of its own (project lead, 2026-11-04: failures for commands that get redone are not a good look). */
   readonly agentStep?: boolean;
 }
 

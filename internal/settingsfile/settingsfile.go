@@ -1,7 +1,7 @@
 // Package settingsfile is the settings home of
 // docs/storage-four-homes-2026-10-27.md: settings.json under the data root,
 // written by Admin and by agents. Each top-level key is a section owned by
-// one package. Jeff's hand-edited gormlin.json overrides it key by key: a key
+// one package. The project lead's hand-edited gormlin.json overrides it key by key: a key
 // inside a section of gormlin.json replaces the same key of settings.json.
 package settingsfile
 
@@ -18,7 +18,7 @@ import (
 
 const (
 	Path     = "settings.json" // written by Gormlin
-	Override = "gormlin.json"  // written by Jeff; read here, never written
+	Override = "gormlin.json"  // written by the project lead; read here, never written
 )
 
 // File reads and writes settings.json. One mutex serializes every write, so
@@ -94,7 +94,7 @@ func overlay(base, over json.RawMessage) (json.RawMessage, bool, error) {
 }
 
 // Write replaces section in settings.json with v. gormlin.json is untouched,
-// so a key Jeff set there still wins at the next Read.
+// so a key the project lead set there still wins at the next Read.
 func (f *File) Write(section string, v any) error {
 	data, err := json.Marshal(v)
 	if err != nil {

@@ -147,7 +147,7 @@ func TestProviderPaceHonorsServerRetryAfter(t *testing.T) {
 	}
 }
 
-// TestProviderPaceAllowsConcurrentRequestsOnSameAccount protects Jeff's
+// TestProviderPaceAllowsConcurrentRequestsOnSameAccount protects the project lead's
 // 2026-09-24 ruling removing the one-request-per-account single-flight lock:
 // a parent agent streaming a long response must not starve its own child (or
 // a second chat, heartbeat, DAG worker) on the same account into account_busy.

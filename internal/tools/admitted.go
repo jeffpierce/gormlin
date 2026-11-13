@@ -11,7 +11,7 @@ import (
 const CodeToolRoleDenied = "ERR-TOOL-ROLE-DENIED"
 
 // AdmittedTools is the set of family/action pairs one agent's role grants,
-// resolved once when a turn is accepted (Jeff, 2026-11-01). A nil set admits
+// resolved once when a turn is accepted (project lead, 2026-11-01). A nil set admits
 // everything: a role with no tool list has every tool, and so does Prime.
 // The set is immutable after Resolve, so it needs no lock.
 type AdmittedTools struct {

@@ -7,7 +7,7 @@ package providerhost
 // pinnable check every other candidate gets, and logs the source so "why did
 // this resolve?" is answered by the log, not this file.
 //
-// Why this tier exists (measured on Jeff's machine 2026-09-04, gormlin:663):
+// Why this tier exists (measured on the project lead's machine 2026-09-04):
 // the Codex app installs its CLI at a content-addressed directory
 // (%LOCALAPPDATA%\OpenAI\Codex\bin\<hash>\codex.exe) whose name changes with
 // every update, and puts NOTHING on PATH. The CLI records its own location in

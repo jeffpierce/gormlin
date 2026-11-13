@@ -272,7 +272,7 @@ func (r *Runtime) faceLog() *slog.Logger {
 // face stored before faces named an agent (2026-11-01) has no role; it serves
 // prime, which admits every tool of the face's families, as it did before the
 // rule. Refusing it instead put an error on every start of an old profile
-// (Jeff, 2026-11-10).
+// (project lead, 2026-11-10).
 func cloneFace(face seam.FaceConfig) seam.FaceConfig {
 	face.Families = append([]string(nil), face.Families...)
 	face.Access = face.Access.Clone()

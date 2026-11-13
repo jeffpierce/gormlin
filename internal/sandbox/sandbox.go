@@ -123,7 +123,7 @@ func (c *Confiner) confine(p Policy, r Request) (Confined, launchSpec, wrapped, 
 	default:
 		return Confined{}, launchSpec{}, wrapped{}, fmt.Errorf("sandbox: agent %q has unknown sandbox mode %q", p.AgentID, p.Mode)
 	}
-	// Full access is unconfined (Jeff, 2026-11-10: nothing is blocked under full
+	// Full access is unconfined (project lead, 2026-11-10: nothing is blocked under full
 	// access). The child runs as the operator would run it: no OS sandbox, no
 	// hidden data root or credential store, the whole environment. Cost: the
 	// child can read and change anything the operator can. The lower tiers and

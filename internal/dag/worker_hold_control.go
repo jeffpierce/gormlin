@@ -67,7 +67,7 @@ func (s *Store) ReceiveHoldRuling(_ context.Context, id seam.DAGWorkerIdentity, 
 	return holdReply(snap), true, nil
 }
 
-// RuleHold records Jeff's ruling on an open hold, or cancels its attempt.
+// RuleHold records the project lead's ruling on an open hold, or cancels its attempt.
 // A refusal is a returned mutation with Applied=false and the cause.
 func (s *Store) RuleHold(ctx context.Context, cmd seam.DAGHoldRulingCommand) (seam.DAGHoldMutation, error) {
 	if err := validateHoldCommand(cmd); err != nil {

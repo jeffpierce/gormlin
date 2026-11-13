@@ -39,7 +39,7 @@ func (s *accService) Bootstrap(_ context.Context, r seam.PalaceBootstrapRequest)
 }
 
 func routing() seam.PalaceBootstrapScope {
-	return seam.PalaceBootstrapScope{Personal: "prime", Shared: "jeff", About: "jeff", Project: "gormlin", Sessions: "prime_sessions", Handoff: "prime_handoff"}
+	return seam.PalaceBootstrapScope{Personal: "prime", Shared: "user", About: "user", Project: "gormlin", Sessions: "prime_sessions", Handoff: "prime_handoff"}
 }
 
 func TestBootstrapAuthorizesAllResolvedRolesBeforeAnythingIsRead(t *testing.T) {
@@ -51,7 +51,7 @@ func TestBootstrapAuthorizesAllResolvedRolesBeforeAnythingIsRead(t *testing.T) {
 		t.Fatalf("refusal was not returned unchanged: %v", err)
 	}
 	want := seam.PalaceAccessRequest{Family: FamilyName, Action: "bootstrap", Class: seam.PalaceAccessClassRead,
-		Databases: []string{"prime", "jeff", "gormlin", "prime_sessions", "prime_handoff"}}
+		Databases: []string{"prime", "user", "gormlin", "prime_sessions", "prime_handoff"}}
 	if len(gate.got) != 1 || !reflect.DeepEqual(gate.got[0], want) {
 		t.Fatalf("gate saw %#v, want %#v", gate.got, want)
 	}

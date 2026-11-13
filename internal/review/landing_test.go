@@ -31,7 +31,7 @@ func TestLandingRetainsOnlyApprovedFilesAndUnrelatedIndex(t *testing.T) {
 	}
 	git("init", "--quiet")
 	git("config", "user.name", "Fixture Agent")
-	git("config", "user.email", "jeff+sandy@spectrumgamecreations.com")
+	git("config", "user.email", "agent@example.invalid")
 	git("config", "core.autocrlf", "false")
 	git("config", "core.filemode", "false")
 	write("chosen.txt", "old\n")

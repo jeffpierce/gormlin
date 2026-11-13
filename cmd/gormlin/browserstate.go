@@ -240,7 +240,7 @@ func (b *browserWiring) recordHistoryAddressLocked(tab *browserTabState, address
 	if address == "" || address == "about:blank" {
 		return "", "", requestID
 	}
-	if tab.Secure && b.secureIncognito() { // an incognito session keeps no history (jeff:185)
+	if tab.Secure && b.secureIncognito() { // an incognito session keeps no history
 		return "secure_incognito_not_recorded", "", requestID
 	}
 	if !hasNativeNavigation && tab.lastHistoryAddress == address {

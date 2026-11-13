@@ -7,7 +7,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// The account hosted-image-generation opt-in (Jeff's 2026-10-21 ruling "B").
+// The account hosted-image-generation opt-in (the project lead's 2026-10-21 ruling "B").
 // Like the full-input-window opt-in it lives on the account in the desired
 // provider graph and is applied through the ordinary configuration command
 // path, so Admin, a watched-file edit of providers, and readers of the provider

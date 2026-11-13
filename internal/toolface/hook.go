@@ -45,7 +45,7 @@ import (
 // use shows which knobs matter: the hook must work zero-config first.
 const (
 	// HookBodyBoundBytes is the hook path's own, much smaller body bound —
-	// R27, Jeff's to settle. Default until ruled: 1 MiB per hook body,
+	// R27, the project lead's to settle. Default until ruled: 1 MiB per hook body,
 	// hard. This is a named constant behind (eventually) the configuration
 	// authority's reader per palace-tool-face.v1.md, so the ruling changes
 	// a value rather than a code path; nothing here reads

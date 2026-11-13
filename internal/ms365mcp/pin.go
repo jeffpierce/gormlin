@@ -3,7 +3,7 @@ package ms365mcp
 import _ "embed"
 
 // Version is the one release the preset installs: the newest release at the
-// time of pinning (Jeff, 2026-11-10: "use the newest ms-365 MCP server from
+// time of pinning (project lead, 2026-11-10: "use the newest ms-365 MCP server from
 // softeria"). The lockfile pins every transitive package with its sha512
 // integrity, and npm ci verifies each one.
 const Version = "0.182.2"

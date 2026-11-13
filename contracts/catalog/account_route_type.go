@@ -18,7 +18,7 @@ import (
 type Account struct {
 	AccountID      string
 	SelectionOrder SelectionOrder
-	// OperatorLabel is the human label Jeff selected the account by.
+	// OperatorLabel is the human label the project lead selected the account by.
 	OperatorLabel          string
 	VendorID               string
 	SelectedRouteTypeID    string

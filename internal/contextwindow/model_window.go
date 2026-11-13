@@ -37,7 +37,7 @@ func lastSuccessfulModelWindow(ctx context.Context, inventory Inventory, choice 
 	snapshot, err := reader.ReadRoute(ctx, choice.ConfigurationRevision, coordinate)
 	if (err != nil || !snapshot.Current) && choice.CredentialGeneration > 0 {
 		// The choice may be pinned to a generation an unrelated settings edit
-		// retired (gormlin:819). Same route instance + same credential
+		// retired. Same route instance + same credential
 		// generation is the same capability; read it at the active generation.
 		if active, ok := inventory.(activeGenerationInventory); ok {
 			if moved, found, movedErr := active.ReadRouteAtActiveGeneration(ctx, choice.ConfigurationRevision,

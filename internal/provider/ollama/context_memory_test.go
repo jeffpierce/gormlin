@@ -40,7 +40,7 @@ func TestSlidingWindowKVEstimateCapsAtTheLargestFitting1024Tokens(t *testing.T) 
 }
 
 // A missing trained context never blocks the turn: num_ctx is left to Ollama,
-// the decision is named, and the meter fact says so (Jeff, 2026-10-21).
+// the decision is named, and the meter fact says so (project lead, 2026-10-21).
 func TestMissingTrainedContextLeavesWindowToOllamaByName(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	plan := (&Adapter{local: true}).planContextWindow(context.Background(), log, seam.DispatchRequest{}, dispatchFacts{})

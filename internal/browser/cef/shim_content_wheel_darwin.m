@@ -8,7 +8,7 @@
 #include <string.h>
 #include "shim_presentation_mac.h"
 
-/* macOS agent wheel (Option A, approved by Jeff 2026-10-21; the one
+/* macOS agent wheel (Option A, approved by the project lead 2026-10-21; the one
  * synthesized NSEvent the content input filter allows).
  *
  * CEF's send_mouse_wheel_event on Mac passes a kMouseWheel event to

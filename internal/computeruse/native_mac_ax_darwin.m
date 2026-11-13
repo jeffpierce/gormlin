@@ -143,7 +143,7 @@ static NSDictionary *elementRecord(AXUIElementRef e, NSString *windowID, NSArray
     // Text the app shows is in three attributes: a control's title, a description (a row or an
     // unlabelled button), and the value (static text, which is how mail bodies and list cells
     // arrive). The value was recorded only for editable fields, so an inbox came back as rows
-    // with no words in them (Jeff, 2026-11-10).
+    // with no words in them (project lead, 2026-11-10).
     NSString *name=axString(e,kAXTitleAttribute); if(!name.length) name=axString(e,kAXDescriptionAttribute);
     NSMutableDictionary *out = [@{@"id":elementID, @"parent_id":parent ?: @"", @"name":name,
         @"role":roleOf(e), @"automation_id":axString(e,kAXIdentifierAttribute), @"class_name":axString(e,kAXSubroleAttribute),
@@ -169,7 +169,7 @@ static void walk(AXUIElementRef e, NSString *wid, NSArray<NSNumber *> *path, NSS
                  NSMutableArray *out, int max, BOOL *truncated, NSMutableSet *seen) {
     // An element is recorded once. Some apps report an element among its own descendants (a search
     // field whose child is the same search field); without this the walk nested it again and again
-    // (Jeff, 2026-11-10: the same Search Bar, repeatedly). AXUIElements compare by CFEqual.
+    // (project lead, 2026-11-10: the same Search Bar, repeatedly). AXUIElements compare by CFEqual.
     id identity=(__bridge id)e; if([seen containsObject:identity]) return; [seen addObject:identity];
     if (out.count >= max) { *truncated=YES; return; }
     NSDictionary *record=elementRecord(e,wid,path,parent,truncated); [out addObject:record];
@@ -186,7 +186,7 @@ NSDictionary *cu_mac_inspect(NSDictionary *request) {
     NSString *cause=nil; NSDictionary *window=cu_mac_window_for_id(request[@"window_id"]);
     if(!window)return @{@"ok":@NO,@"cause":@"window_stale_or_invalid"};
     AXUIElementRef root=axWindow(window,&cause);if(!root)return @{@"ok":@NO,@"cause":cu_mac_cause(cause)};
-    // With no max_nodes the whole tree is returned (Jeff, 2026-11-10: an accessibility tree cut at
+    // With no max_nodes the whole tree is returned (project lead, 2026-11-10: an accessibility tree cut at
     // 300 nodes hides the rest of the app from the agent). CU_MAX_TREE_NODES bounds a runaway tree
     // and is reported as truncated if it is ever reached.
     int max=[request[@"max_nodes"] intValue];if(max==0)max=CU_MAX_TREE_NODES;if(max<1||max>CU_MAX_TREE_NODES){CFRelease(root);return @{@"ok":@NO,@"cause":@"max_nodes_out_of_range"};}

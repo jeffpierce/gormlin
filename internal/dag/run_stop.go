@@ -88,7 +88,7 @@ func queueRunStopCancels(r *runDoc) {
 // settleStoppedTasks cancels, on a stopped run, every task that was
 // interrupted: its worker ended without finishing (a Gormlin restart, a lost
 // child), so no worker is left to answer the Stop and the run would stay held
-// with its board warning forever (Jeff, 2026-11-10). Reconcile applies it too,
+// with its board warning forever (project lead, 2026-11-10). Reconcile applies it too,
 // which ends runs stopped before this rule existed.
 func settleStoppedTasks(r *runDoc) bool {
 	if !r.StopRequested {

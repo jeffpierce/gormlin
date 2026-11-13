@@ -51,7 +51,7 @@ type ToolLoopOutcome struct {
 	Model, Route string
 }
 
-// The tool round-trip has NO iteration cap (Jeff's ruling, 2026-09-24, for
+// The tool round-trip has NO iteration cap (the project lead's ruling, 2026-09-24, for
 // 1.0). The former hardcoded 8-round limit (ERR-TOOL-ITERATIONS) killed
 // ordinary agentic work mid-task. An operation now runs until the provider
 // stops requesting tools, the operator cancels/stops it, or a real failure

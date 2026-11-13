@@ -7,7 +7,7 @@
 //
 // It also holds the long-context price tier where OpenAI documents one: the
 // input size past which the WHOLE request is billed at the long-context rate.
-// Jeff's ruling (2026-10-21 14:25) caps the budget window under that tier by
+// The project lead's ruling (2026-10-21 14:25) caps the budget window under that tier by
 // default, so compaction runs before a conversation becomes premium-priced.
 //
 // Rules: exact model IDs only (no prefix or family matching); every entry
@@ -104,8 +104,8 @@ var limits = map[string]entry{
 	"gpt-5.2":            derived(272_000, "gpt-5.2"),
 	"gpt-5.2-2025-12-11": derived(272_000, "gpt-5.2"),
 
-	// Read 2026-11-10 (Jeff: gpt-6.1-terra ran at the 200,000 default): every
-	// model of Jeff's API inventory whose page states a window, all derived.
+	// Read 2026-11-10 (the project lead: gpt-6.1-terra ran at the 200,000 default): every
+	// model of the project lead's API inventory whose page states a window, all derived.
 	// A dated ID uses its alias's page, as above. gpt-live-1,
 	// gpt-5-search-api and chat-latest state no window and have no entry.
 	// "1,050,000 context window", "128,000 max output tokens"; the

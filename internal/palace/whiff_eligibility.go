@@ -95,12 +95,12 @@ func isGreetingPrompt(s string) bool {
 	}
 	switch words[0] {
 	case "hi", "hello", "hey", "hiya", "howdy", "yo", "greetings":
-		return len(words) == 1 || (len(words) == 2 && isOneOf(words[1], "everyone", "folks", "jeff", "sandy", "team", "there"))
+		return len(words) == 1 || (len(words) == 2 && isOneOf(words[1], "everyone", "folks", "sandy", "team", "there"))
 	case "morning", "afternoon":
 		return len(words) == 1
 	case "good":
 		return len(words) == 2 && isOneOf(words[1], "morning", "afternoon", "evening", "night") ||
-			len(words) == 3 && isOneOf(words[1], "morning", "afternoon", "evening", "night") && isOneOf(words[2], "jeff", "sandy", "there")
+			len(words) == 3 && isOneOf(words[1], "morning", "afternoon", "evening", "night") && isOneOf(words[2], "sandy", "there")
 	default:
 		return false
 	}

@@ -42,7 +42,7 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 	// asynchronous and bounded (diag.AsyncSink): a parent that stops draining
 	// the pipe costs dropped stderr lines, never a blocked goroutine — the
 	// synchronous version froze the shell's STA thread on its first receipt
-	// and hung the process (gormlin:729, fixed in the wave-4 close-out).
+	// and hung the process.
 	stderrSink := diag.NewAsyncSink(diag.NewStderrSink(stderr), diag.DefaultStderrQueueCapacity)
 	ring := diag.NewRing()
 	sessionID := string(seam.NewOpaqueID())

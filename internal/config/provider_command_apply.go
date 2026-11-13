@@ -70,7 +70,7 @@ func validateProviderHandoff(h ProviderCommandHandoff) error {
 	// A handoff carries a reservation receipt only when a route needed a new
 	// generation. Since caafd6f8 a command that changes no route reuses every
 	// generation and reserves nothing, and requiring a receipt whenever routes
-	// were listed refused every such command: Jeff could not switch image
+	// were listed refused every such command: the project lead could not switch image
 	// generation on for an account (ERR-CONFIG-INVALID, 2026-11-10). A receipt
 	// that is present must still be a well-formed identity.
 	if h.ReservationReceiptID != "" && !boundedCommandID(h.ReservationReceiptID) {

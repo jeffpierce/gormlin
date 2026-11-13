@@ -27,16 +27,16 @@ import (
 // land in six distinct response arms with no leakage between them.
 func TestBootstrap_ScopeRoutesEachRoleToItsOwnDatabase(t *testing.T) {
 	ctx := context.Background()
-	store := newBootstrapFixture(t, "test", "life", "jeff", "rpg_project", "rpg_sessions", "rpg_handoff")
+	store := newBootstrapFixture(t, "test", "life", "user", "rpg_project", "rpg_sessions", "rpg_handoff")
 	mustSaveMemory(t, store, "test", "personal subject", "p")
 	mustSaveMemory(t, store, "life", "shared subject", "s")
-	mustSaveMemory(t, store, "jeff", "about subject", "a")
+	mustSaveMemory(t, store, "user", "about subject", "a")
 	mustSaveMemory(t, store, "rpg_project", "project subject", "pr")
 	mustSaveMemory(t, store, "rpg_sessions", "sessions subject", "se")
 	mustSaveMemory(t, store, "rpg_handoff", "handoff subject", "h")
 
 	profiles := ProfileRegistry{"rpg": ScopeProfile{
-		Personal: "test", Shared: "life", About: "jeff",
+		Personal: "test", Shared: "life", About: "user",
 		Project: "rpg_project", Sessions: "rpg_sessions", Handoff: "rpg_handoff",
 	}}
 	svc := NewBootstrapService(store, staticProfiles{registry: profiles, revision: 7}, slog.Default())

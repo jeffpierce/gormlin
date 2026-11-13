@@ -1,7 +1,7 @@
 /*
  * Question 1's decision, against a mocked host.
  *
- * This is the regression Jeff's r82 rejection earned: "onboarding has no route for
+ * This is the regression the project lead's r82 rejection earned: "onboarding has no route for
  * Anthropic subscription which is literally the main route here." Every route's
  * found and not-found row is asserted here, and the discovery rows travel through
  * the real gormlin.credential-discovery.v1 parser on the way in, so a wire shape
@@ -37,7 +37,7 @@ const ollama = (state, cause) => ({ source_id: 'endpoint:ollama:local', provider
   endpoint: 'http://127.0.0.1:11434', ...(cause === undefined ? {} : { cause_type: cause }) });
 const screenFor = async (id, sources) => routeScreen(providerRoute(id), await read(sources));
 
-test('the dropdown is Jeff 12:43\'s route list, in his order', () => {
+test('the dropdown is the ruled route list, in the ruled order', () => {
   assert.deepEqual(PROVIDER_ROUTES.map((route) => route.id),
     ['claude-subscription', 'claude-api', 'openai-codex', 'openai-api', 'gemini-api', 'ollama-cloud', 'ollama-signed-in', 'ollama-local']);
   assert.deepEqual(PROVIDER_ROUTES.map((route) => route.label),
@@ -60,7 +60,7 @@ test('Claude subscription: a found sign-in record continues', async () => {
 
 test('Claude subscription: the chain offers only the step the host observed the means for', async () => {
   const node = exe('node-executable', 'Node.js', 'found', 'C:\\node.exe');
-  // CLI present: sign in. Jeff's 12:49 ruling - no setup-token field, ever.
+  // CLI present: sign in. The project lead's 12:49 ruling - no setup-token field, ever.
   const withCLI = await screenFor('claude-subscription', [signIn('absent'), node,
     exe('npm-executable', 'npm', 'found', 'C:\\npm.cmd'), exe('claude-executable', 'Claude Code CLI', 'found', 'C:\\claude.cmd')]);
   assert.equal(withCLI.line, 'Claude sign-in not found');

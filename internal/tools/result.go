@@ -13,7 +13,7 @@ import (
 // process; the seam conversion at the message join owns the wire format.
 //
 // The fields are the clean-room equivalent of the quarry's ContentBlock
-// (C:/Users/jeffr/projects/gormlin-app/internal/agent/tools/result.go:11-30),
+// (../gormlin-app/internal/agent/tools/result.go:11-30),
 // narrowed to the text, JSON, and image payloads this registry exposes.
 type Block struct {
 	Type      string               `json:"type"`

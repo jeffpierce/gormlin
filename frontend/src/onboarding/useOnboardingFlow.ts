@@ -56,7 +56,7 @@ export function useOnboardingFlow(client: HostClient, topology: ProviderTopology
     setReuse(true); setModelId(saved.vendor_model_id); setMode(saved.execution_mode);
   }, [account, modelDefault.current, modelDefault.loaded, view]);
   // A healthy account the graph already holds for the chosen provider is the selection: Continue goes on to the
-  // model step instead of the duplicate-sign-in dead end (Jeff, 2026-11-05 20:48). It waits for the saved default.
+  // model step instead of the duplicate-sign-in dead end (project lead, 2026-11-05 20:48). It waits for the saved default.
   const existing = !compatKind && view && !declined.has(account.route.id)
     ? existingAccountFor(view, account.route.id, modelDefault.current?.route_model?.route_instance_id) : undefined;
   useEffect(() => {

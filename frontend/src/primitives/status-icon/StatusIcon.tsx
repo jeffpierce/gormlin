@@ -55,7 +55,7 @@ const GLYPHS = {
     </>
   ),
   'hollow-circle': <circle cx="6" cy="6" r="4" fill="none" stroke="currentColor" strokeWidth="1.5" />,
-  // Warnings get their own shape (Jeff 2026-10-22: the warnings chip used the holds glyph
+  // Warnings get their own shape (project lead, 2026-10-22: the warnings chip used the holds glyph
   // and read as a duplicate holds button). Geometry from the C2 alert row's triangle.
   'warning-triangle': (
     <>

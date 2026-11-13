@@ -11,7 +11,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Jeff, 2026-10-27: "the default agent has no clue what to make the default
+// The project lead, 2026-10-27: "the default agent has no clue what to make the default
 // role and soul". A profile with no agent_def gets one at boot, made of a
 // soul, a role and an agent_instructions entry, and a second boot adds nothing.
 func TestBootSeedsTheDefaultAgentOnce(t *testing.T) {

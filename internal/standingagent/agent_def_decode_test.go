@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// Jeff, 2026-10-27: an agent takes a soul entry, a role entry and an
+// The project lead, 2026-10-27: an agent takes a soul entry, a role entry and an
 // agent_instructions entry. agent_def names them by entry number.
 func TestDecodeAgentDefReadsEntryNumbers(t *testing.T) {
 	body, err := DecodeAgentDef([]byte(strings.Join([]string{

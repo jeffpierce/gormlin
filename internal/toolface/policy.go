@@ -12,7 +12,7 @@
 // (quarry permission_gate.go's facePermissionIdentity; its own
 // face_identity_test.go is the test that pinned the defect's shape).
 //
-// W's answer, per prime's seam ruling 26 and Jeff's Palace ruling 2: the
+// W's answer, per prime's seam ruling 26 and the project lead's Palace ruling 2: the
 // admitting Policy is tools.AllowToolFace, implemented by the tools owner, ONE
 // INSTANCE PER FACE, carrying that face's own Label and its own explicit family
 // allowlist, and deny for anything unnamed. It is never a widening of
@@ -22,7 +22,7 @@
 //
 // Caller authentication is honestly absent in v1. The origin allowlist in
 // listener.go is a DNS-rebinding defence and nothing else; every local process
-// passes it, so this face's caller story is "reached the port". Per Jeff's
+// passes it, so this face's caller story is "reached the port". Per the project lead's
 // ruling 2 the per-face bearer token is deferred hardening with its shape
 // reserved — an optional bearer compared in constant time, checked ahead of
 // path routing so it covers the hook endpoint and every future path, empty

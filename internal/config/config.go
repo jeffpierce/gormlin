@@ -35,7 +35,7 @@ type Config struct {
 	ShellUDF          string
 	CodexHome         string
 	// ClaudeCredentialsPath reimplements the user-home path resolved by the
-	// read-only quarry at C:/Users/jeffr/projects/gormlin-app/internal/provider/anthropic/auth.go:24-44.
+	// read-only quarry at ../gormlin-app/internal/provider/anthropic/auth.go:24-44.
 	ClaudeCredentialsPath string
 	// ProviderOrigin is immutable first-seed provenance, retained after enrollment.
 	ProviderOrigin string `json:"ProviderOrigin,omitempty"`
@@ -48,7 +48,7 @@ type Config struct {
 	RequestLimits []seam.RequestLimitRule
 	TimeLimits    []seam.TimeLimitRule  `json:"TimeLimits,omitempty"`
 	MoneyLimits   []seam.MoneyLimitRule `json:"MoneyLimits,omitempty"`
-	// StandingAgentRevisions is retired: agents are Palace entries now (Jeff,
+	// StandingAgentRevisions is retired: agents are Palace entries now (project lead,
 	// 2026-10-27). The field stays only so older saved revisions still load;
 	// nothing enumerates agents from it. Use Authority.ListStandingAgents.
 	StandingAgentRevisions map[string]uint64
@@ -263,7 +263,7 @@ func (c Config) WithDataRoot(root string) Config {
 // model and the layer that supplied it. The operator override argument is
 // empty for every binding because no config-file override field exists yet
 // (models.go documents the planned keys; first-boot/onboarding will write
-// them later per Jeff's 2026-09-16 ruling), so today's receipts normally read
+// them later per the project lead's 2026-09-16 ruling), so today's receipts normally read
 // source=catalog. A binding that resolves to no model at all is a boot-time
 // error — never a silently substituted default.
 func (c *Config) ResolveModels(log *slog.Logger) error {

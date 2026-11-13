@@ -2,7 +2,7 @@ package seam
 
 // SecurityConfig is the operator's security position, one section of the
 // config authority, edited in Admin and applied live. Tools are allowed by
-// default (Jeff, 2026-11-01): a rule exists only to deny, to ask, or to record
+// default (project lead, 2026-11-01): a rule exists only to deny, to ask, or to record
 // an "always allow" an operator gave at an Ask card. An agent may also ask on
 // its own before an action it judges dangerous or destructive.
 type SecurityConfig struct {

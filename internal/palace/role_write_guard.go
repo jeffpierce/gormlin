@@ -11,7 +11,7 @@ import (
 // tool list (standingagent.ParseRoleTools). Only Prime (agent:prime:main) may
 // write a tool list, create a standing agent, or repoint an agent_def at a
 // different role entry; no other agent can widen its own role or mint an
-// unrestricted agent (Jeff, 2026-11-01). The operator's own Memory Bank and
+// unrestricted agent (project lead, 2026-11-01). The operator's own Memory Bank and
 // host code (boot seeding) are not agents and are not refused.
 //
 // Every route that can change an agents entry runs this check: Set,

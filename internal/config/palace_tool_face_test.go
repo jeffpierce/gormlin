@@ -50,7 +50,7 @@ func TestDefaultPalaceToolFaceIsTheRuledShape(t *testing.T) {
 }
 
 // A face binds loopback by default. Any other address, including a name or an
-// empty host, needs the face's explicit allow_remote flag (Jeff, 2026-11-01).
+// empty host, needs the face's explicit allow_remote flag (project lead, 2026-11-01).
 func TestPalaceToolFaceNeedsAllowRemoteOffLoopback(t *testing.T) {
 	for _, listen := range []string{"0.0.0.0:7777", ":7777", "192.168.1.10:7777", "example.com:7777", "localhost:7777"} {
 		for _, enabled := range []bool{false, true} {

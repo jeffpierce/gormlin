@@ -3,7 +3,7 @@ import { CodexInstallPanel } from './CodexInstallPanel';
  * Question 1: "Who is your provider?"
  *
  * One question, one answer, one state row, one next control. The dropdown is
- * Jeff's route list in Jeff's order (providerRoutes.ts); picking one runs
+ * the project lead's route list in the project lead's order (providerRoutes.ts); picking one runs
  * discovery behind the scenes and the screen reports what the host saw. Nothing
  * here names an environment variable, a file path or an endpoint, and nothing
  * asks the person a fact about their own machine.

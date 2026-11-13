@@ -1,6 +1,6 @@
 // Package routecost prices one message on each of Auto's candidate members,
 // so Auto can take the cheapest model at or above the decided level with its
-// prompt cache state counted (Jeff 2026-11-05 21:19). Every input has one
+// prompt cache state counted (project lead, 2026-11-05 21:19). Every input has one
 // authority: the prefix, reply and cache lifetimes come from the usage log,
 // the rates and arithmetic from pricing through usage valuation's request
 // rules (usagevaluation.Evaluator.Quote). The one estimate is the message being
@@ -31,7 +31,7 @@ type Quoter interface {
 }
 
 // historyLimit bounds how far back one conversation is read; accountSample is
-// the first message's expected-output sample (Jeff: the median of the
+// the first message's expected-output sample (the project lead: the median of the
 // account's last 20 requests).
 const (
 	historyLimit  = 200

@@ -81,7 +81,7 @@ func (s *Store) DuplicateConversation(ctx context.Context, cmd seam.DuplicateCon
 			if factsErr != nil {
 				return factsErr
 			}
-			// Duplicate is an empty branch with ancestry (Jeff 2026-09-24); the
+			// Duplicate is an empty branch with ancestry (project lead, 2026-09-24); the
 			// title must not imply the transcript was copied.
 			title = "Branch of " + facts.Title
 		}

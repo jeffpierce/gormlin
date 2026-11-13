@@ -30,7 +30,7 @@
       "owner": "f1-compat",
       "source_evidence": [
         "docs/research-openai-compatible-providers-2026-11-02.md",
-        "Jeff ruling 2026-11-02: Chat Completions first; OpenRouter, Fireworks and Ollama Cloud first"
+        "ruling 2026-11-02: Chat Completions first; OpenRouter, Fireworks and Ollama Cloud first"
       ],
       "unknowns": [
         "No live host witnessed; operator adds keys in Admin.",
@@ -50,7 +50,7 @@
       "capability_status": "implementation-in-progress-not-live-qualified",
       "owner": "provider-parity alpha.4",
       "source_evidence": [
-        "Jeff requires Gemini before chat completion; provider-parity goal 2026-09-20",
+        "the project lead requires Gemini before chat completion; provider-parity goal 2026-09-20",
         "https://ai.google.dev/api/generate-content",
         "https://ai.google.dev/api/models"
       ],
@@ -272,7 +272,7 @@
     },
     {
       "hold_id": "HOLD-ANTHROPIC-DISTRIBUTION-001",
-      "owner": "Jeff plus Q02/M09",
+      "owner": "the project lead plus Q02/M09",
       "condition": "Raw subscription HTTP distribution/authentication restrictions are not resolved by local source feasibility.",
       "evidence_needed": "An explicit policy/distribution ruling for the selected Anthropic subscription HTTP route; do not substitute CLI or API."
     }

@@ -4,7 +4,7 @@
  * the two surfaces cannot drift: the same routes, the same order, the same
  * copy for the same observed state.
  *
- * Jeff's ruling of 2026-09-22 12:43, verbatim:
+ * The project lead's ruling of 2026-09-22 12:43, verbatim:
  *
  *   "it _looks_ really nice and I like how it's presented, but I think we're
  *   still overwhelming users with information when we should be asking questions
@@ -54,7 +54,7 @@ export interface ProviderRouteLink {
 
 export interface ProviderRoute {
   readonly id: ProviderRouteId;
-  /** Exactly the words in Jeff's dropdown. */
+  /** Exactly the words in the project lead's dropdown. */
   readonly label: string;
   readonly discoveryProvider: CredentialSourceProvider;
   /**
@@ -71,7 +71,7 @@ export interface ProviderRoute {
    */
   readonly envNames?: readonly string[];
   readonly enrollment: ProviderRouteEnrollment;
-  /** The small cost-hint chip beside the provider question (Jeff, 2026-09-24 21:48). */
+  /** The small cost-hint chip beside the provider question (project lead, 2026-09-24 21:48). */
   readonly cost: { readonly kind: 'local' | 'subscription' | 'metered'; readonly text: string };
   /**
    * Mandatory wherever a paste field appears: where to get the key, a link to
@@ -90,7 +90,7 @@ export interface ProviderRoute {
 }
 
 /**
- * Jeff's order, unchanged. 'Claude subscription' is first because it is the main
+ * The project lead's order, unchanged. 'Claude subscription' is first because it is the main
  * route: per his 12:49 ruling it is the Claude Code sign-in file, read at use and
  * never held, with the CLI keeping it fresh.
  */
@@ -157,7 +157,7 @@ export const PROVIDER_ROUTES: readonly ProviderRoute[] = [
 
 /**
  * The routes a person chooses between when adding an account. The Ollama on this computer is one
- * choice (Jeff, 2026-11-10): it used to be two, "Ollama (local)" and "Ollama Cloud (signed in)",
+ * choice (project lead, 2026-11-10): it used to be two, "Ollama (local)" and "Ollama Cloud (signed in)",
  * which registered the same service twice. The signed-in route stays in PROVIDER_ROUTES because
  * accounts made before this still carry it; choosing Ollama enrolls it with the local route when
  * the daemon is signed in (useAddAccount).

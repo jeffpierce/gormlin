@@ -36,7 +36,7 @@ type ProfileSource interface {
 
 // BootstrapService implements seam.PalaceBootstrapService over the projection
 // seam and an injected profile source. It owns no bytes, no derived state and
-// no receipt (Jeff's Palace ruling 1, Option C).
+// no receipt (the project lead's Palace ruling 1, Option C).
 type BootstrapService struct {
 	source   ProjectionSource
 	profiles ProfileSource

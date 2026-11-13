@@ -47,7 +47,7 @@ func (e *ModelSelectionError) Error() string {
 //
 //  1. operatorOverride — the binding's config-file value (empty string means
 //     unset). This is the SAME field first-boot/onboarding will write later
-//     (Jeff, operator ruling 2026-09-16 16:20: "default models should be
+//     (project lead, operator ruling 2026-09-16 16:20: "default models should be
 //     chosen during first-boot/onboarding"); until onboarding exists, an
 //     operator may set it by hand in the gormlin config file. See
 //     configKeyFor for the exact key per binding, registered in

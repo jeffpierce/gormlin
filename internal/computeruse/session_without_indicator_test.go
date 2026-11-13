@@ -30,7 +30,7 @@ func (oneWindowBackend) Close() error { return nil }
 // A session that started without its indicator runs its actions. On
 // 2026-11-10 the start was logged as "runs without its indicator" and the
 // first action after it was refused as indicator_unavailable, so computer use
-// did nothing right after Jeff granted its permissions.
+// did nothing right after the project lead granted its permissions.
 func TestSessionWithoutIndicatorStillRunsActions(t *testing.T) {
 	service, err := New(oneWindowBackend{}, absentIndicator{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {

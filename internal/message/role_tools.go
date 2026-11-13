@@ -11,7 +11,7 @@ import (
 )
 
 // admitRole resolves the tool set the agent's role grants and the provider
-// tool definitions narrowed to it (Jeff, 2026-11-01). Prime always has every
+// tool definitions narrowed to it (project lead, 2026-11-01). Prime always has every
 // tool, whatever its role says; a role with no tool list, and an agent with no
 // agent_def, have every tool. A list that names an unregistered tool refuses
 // the turn at the point of cause rather than guessing what was meant.

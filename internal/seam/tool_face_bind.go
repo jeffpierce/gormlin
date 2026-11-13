@@ -19,7 +19,7 @@ func FaceListenIsLoopback(address string) bool {
 }
 
 // ValidateFaceBind is the one rule for where a face may listen: a loopback IP
-// literal, unless the face config sets allow_remote (Jeff, 2026-11-01). The
+// literal, unless the face config sets allow_remote (project lead, 2026-11-01). The
 // receipt of a face bound with allow_remote names the flag.
 func ValidateFaceBind(face FaceConfig) error {
 	address := face.ListenAddress()

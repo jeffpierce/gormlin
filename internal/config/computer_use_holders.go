@@ -13,7 +13,7 @@ const (
 	maxComputerUseHolderLen = 128
 )
 
-// DefaultComputerUseHolders is Jeff's 2026-09-24 ruling: only the standing
+// DefaultComputerUseHolders is the project lead's 2026-09-24 ruling: only the standing
 // prime agent holds the one cursor.
 func DefaultComputerUseHolders() []string { return []string{string(seam.StandingAgentID)} }
 

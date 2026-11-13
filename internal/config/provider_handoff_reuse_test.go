@@ -8,7 +8,7 @@ import (
 
 // A provider command that changes no route reuses every route generation and
 // reserves nothing, so its handoff lists routes and carries no reservation
-// receipt. That handoff was refused as ERR-CONFIG-INVALID, which stopped Jeff
+// receipt. That handoff was refused as ERR-CONFIG-INVALID, which stopped the project lead
 // switching image generation on for an account (2026-11-10).
 func TestProviderHandoffThatReusesEveryRouteIsValid(t *testing.T) {
 	route := ProviderRouteKey{RouteInstanceID: seam.NewOpaqueID(), Generation: 3}

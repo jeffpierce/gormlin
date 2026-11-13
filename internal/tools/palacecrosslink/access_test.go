@@ -43,7 +43,7 @@ func TestEveryActionAsksTheGateBeforeTheServiceRuns(t *testing.T) {
 		want       seam.PalaceAccessRequest
 	}{
 		{"query", `{"action":"query","database":"prime","memory_id":1}`, req("query", read, "prime")},
-		{"follow names database plus every scope entry", `{"action":"follow","DATABASE":"prime","memory_id":1,"databases":["jeff","prime"]}`, req("follow", read, "prime", "jeff")},
+		{"follow names database plus every scope entry", `{"action":"follow","DATABASE":"prime","memory_id":1,"databases":["user","prime"]}`, req("follow", read, "prime", "user")},
 		{"link writes both ends", `{"action":"link","command_id":"c","source_db":"gormlin","source_id":1,"target_db":"prime","target_id":2,"relation_type":"r","class":1,"strength":1}`, req("link", write, "gormlin", "prime")},
 		{"unlink writes both ends", `{"action":"unlink","command_id":"c","SOURCE_DB":"gormlin","source_id":1,"target_db":"prime","target_id":2,"relation_type":"r","class":1}`, req("unlink", write, "gormlin", "prime")},
 	}

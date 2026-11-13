@@ -107,7 +107,7 @@ test('a second stale after a rebase is shown as a failure and never loops', BOUN
   });
 });
 
-// Jeff, 2026-11-05 20:48: a profile from before the plain-file homes has accounts but lost its marker with the ledger.
+// The project lead, 2026-11-05 20:48: a profile from before the plain-file homes has accounts but lost its marker with the ledger.
 // Its accounts mean setup is done; only a profile with no account and no marker gets first run.
 test('first run shows only when there is no marker and no provider account', BOUND, async () => {
   for (const [accounts, expected] of [[[{ account_id: 'acct-synthetic' }], 'workspace'], [[], 'setup']]) {

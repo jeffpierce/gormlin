@@ -63,7 +63,7 @@ import (
 // here: they are a live-embedder measurement, which R51 assigns to W's own two
 // fixtures and the contract's Witness section, not to a test.
 //
-// THE DROP ITSELF IS STILL JEFF'S. This note records what is not carried and
+// THE DROP ITSELF IS STILL THE PROJECT LEAD'S. This note records what is not carried and
 // what covers each of its operative rules, as the port manifest's
 // Provenance-header rule requires of any dropped quarry file; it does not
 // declare the harness unnecessary. The quarry file is not deleted.

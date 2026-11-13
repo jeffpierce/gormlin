@@ -10,7 +10,7 @@ set -u
 cd "$(dirname "$0")/../.."
 LABEL=${1:?label}; IDLE=${2:-600}; RN=${3:-$LABEL}
 OUT="$PWD/callhome-out"; mkdir -p "$OUT/$RN"
-export GORMLIN_CEF_RELEASE_DIR=${GORMLIN_CEF_RELEASE_DIR:-'C:\Users\jeffr\projects\gormlin\.claude\worktrees\r4-cefpin\dist\r4-cefpin\cef'}
+export GORMLIN_CEF_RELEASE_DIR=${GORMLIN_CEF_RELEASE_DIR:-'C:\Users\someone\projects\gormlin\.claude\worktrees\r4-cefpin\dist\r4-cefpin\cef'}
 export CALLHOME_ROOT="$(cygpath -w "$OUT/$RN")" CALLHOME_IDLE_SECONDS=$IDLE
 NETLOG="$(cygpath -w "$OUT/$LABEL.netlog.json")"
 EXTRA=()

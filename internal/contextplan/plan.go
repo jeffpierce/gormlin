@@ -1,9 +1,9 @@
 // Package contextplan builds detached provider prompt views from durable
 // transcript and working-turn state. It does not mutate canonical input.
 //
-// Compaction is a lossy summary by design (Jeff, 2026-11-05). Do not add
+// Compaction is a lossy summary by design (project lead, 2026-11-05). Do not add
 // verbatim retention, envelopes, placeholders, or recall of exact text into
-// requests; the exact history is the durable transcript. Ask Jeff before
+// requests; the exact history is the durable transcript. Ask the project lead before
 // changing this.
 package contextplan
 

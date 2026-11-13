@@ -47,7 +47,7 @@ func TestQuestionTextsArePinnedToTheirVersion(t *testing.T) {
 // LevelFor: work below 0.5 is level 0 whatever the score says; at 0.5 or
 // above the score's argmax decides (an exact tie goes to the lower level).
 func TestLevelForGatesOnWorkThenTakesTheArgmax(t *testing.T) {
-	remark := [Levels]float64{0.018, 0.05, 0.644, 0.288} // Jeff's 20:49 remark: level 2 by the score alone
+	remark := [Levels]float64{0.018, 0.05, 0.644, 0.288} // the project lead's 20:49 remark: level 2 by the score alone
 	cases := []struct {
 		workP float64
 		p     [Levels]float64

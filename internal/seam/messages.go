@@ -119,7 +119,7 @@ type Content struct {
 // ContentBlock is one ordered piece of canonical content. This is the only
 // shape the runner, bridge, and transcript see: provider shaping
 // happens only inside adapters, which translate to/from this block at the
-// boundary (jeff:133).
+// boundary.
 type ContentBlock struct {
 	Type ContentBlockType `json:"type"`
 	// ProviderItemID preserves an actual provider item boundary for report

@@ -31,10 +31,10 @@ const (
 	// (LevelFor, EffortOf). Three questions on the same state, each in its
 	// own request, sent in parallel: asked together in one request, Tev1's
 	// score answers shift. The effort question is judged independently of the
-	// level and the model (Jeff 2026-11-05 22:08). A "noul" work gate: below
+	// level and the model (project lead, 2026-11-05 22:08). A "noul" work gate: below
 	// WorkGate the level is 0; otherwise one
 	// "score" question over Levels ordered levels, lowest first, decides by
-	// its argmax. The legend names the four roles of Jeff's swarm tiers
+	// its argmax. The legend names the four roles of the project lead's swarm tiers
 	// (implement, reconcile, join, plan). Measured 2026-11-05 on tev1:0.8b (the same Q8_0 blob)
 	// (GPU) over 16 synthetic prompts labelled by role and 8 remarks: 12/16
 	// exact, 16/16 within one level, 8/8 remarks at level 0; the earlier
@@ -56,7 +56,7 @@ const (
 	// The effort question: a "score" over EffortLegend; the judged effort is
 	// its argmax (EffortOf), and admission clamps it to the chosen model's
 	// advertised levels. Measured 2026-11-05 on tev1:0.8b (GPU) over 34
-	// synthetic messages labelled by Jeff's effort rule (coding with minor
+	// synthetic messages labelled by the project lead's effort rule (coding with minor
 	// judgment calls is high even on a cheap model): 18-19/34 exact and
 	// 30-31/34 within one step over two runs, against 17/34 and 24/34 for the
 	// fixed level table it replaces (low, low, medium, high).
@@ -67,7 +67,7 @@ const (
 
 	// StateLimitBytes bounds the state sent to the decision model (longer
 	// text keeps its start and its end, state.go). Measured
-	// 2026-11-05 on Jeff's machine with tev1:0.8b on a CPU-only Ollama 0.40.4,
+	// 2026-11-05 on the project lead's machine with tev1:0.8b on a CPU-only Ollama 0.40.4,
 	// unique states, the score question alone: 768 B p95 725 ms, 1 KB 912 ms
 	// (40 runs; one busier 20-run sample read 1096 ms), 1.5 KB 1111 ms, 2 KB
 	// 1366 ms, 4 KB 2042 ms, 8 KB 4384 ms. 1 KB is the largest measured bound
@@ -88,7 +88,7 @@ var (
 )
 
 // LevelLegend is the score question's criteria, level 0 first: the roles of
-// Jeff's swarm tiers (Haiku/Luna implement, Sonnet/Terra reconcile, Opus/Sol
+// the project lead's swarm tiers (Haiku/Luna implement, Sonnet/Terra reconcile, Opus/Sol
 // join, Fable/Astra plan or orchestrate deep research). The array order is
 // the level order Tev1 scores against.
 var LevelLegend = [Levels]string{

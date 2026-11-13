@@ -33,8 +33,8 @@ func TestEveryActionAsksTheGateBeforeTheServiceRuns(t *testing.T) {
 	}{
 		{"single sends no query text before the check", `{"action":"single","database":"prime","query":"q"}`,
 			seam.PalaceAccessRequest{Family: FamilyName, Action: "single", Class: seam.PalaceAccessClassRead, Databases: []string{"prime"}}},
-		{"many checks every named database, case-variant key", `{"action":"many","DATABASES":["prime","jeff"],"query":"q"}`,
-			seam.PalaceAccessRequest{Family: FamilyName, Action: "many", Class: seam.PalaceAccessClassRead, Databases: []string{"prime", "jeff"}}},
+		{"many checks every named database, case-variant key", `{"action":"many","DATABASES":["prime","user"],"query":"q"}`,
+			seam.PalaceAccessRequest{Family: FamilyName, Action: "many", Class: seam.PalaceAccessClassRead, Databases: []string{"prime", "user"}}},
 	}
 	for _, c := range cases {
 		gate := &accGate{err: errors.New("ERR-PALACE-ACCESS: refused")}

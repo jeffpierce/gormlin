@@ -12,7 +12,7 @@ import (
 const firstWriteDatabaseDescription = "Created by the first memory written to it"
 
 // ensureWritableDatabase creates in.Database when a new memory is saved to a
-// name the catalog does not hold (Jeff, 2026-11-10: an agent creates a
+// name the catalog does not hold (project lead, 2026-11-10: an agent creates a
 // database by writing a memory to it). CreateDatabase stays the sole catalog
 // writer and words the refusal for an unusable name; a create that loses a
 // race to another writer is success. Edits and deletes never create.

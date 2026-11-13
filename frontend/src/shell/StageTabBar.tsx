@@ -11,7 +11,7 @@ import './Stage.css';
  * The five stage surfaces from the C2 packet (README.md:117-119,342-350;
  * Redesign-C2-MissionControl.dc.html:227-250). Admin is a permanent stage
  * tab in the current shell contract; the older conditional/closable Admin
- * treatment is superseded by Jeff's current UI instruction.
+ * treatment is superseded by the project lead's current UI instruction.
  */
 export type StageTab = 'board' | 'jobs' | 'browser' | 'teams' | 'admin' | 'help';
 

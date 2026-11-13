@@ -35,9 +35,9 @@ func TestEveryActionAsksTheGateBeforeTheServiceRuns(t *testing.T) {
 		name, args string
 		want       seam.PalaceAccessRequest
 	}{
-		{"forward", `{"action":"forward","databases":["prime","jeff"],"database":"prime","memory_id":1}`, req("forward", "prime", "jeff")},
-		{"backlinks names the queried database even outside scope, case-variant key", `{"action":"backlinks","DATABASES":["jeff"],"database":"prime","memory_id":1}`, req("backlinks", "jeff", "prime")},
-		{"stats", `{"action":"stats","databases":["prime","jeff"]}`, req("stats", "prime", "jeff")},
+		{"forward", `{"action":"forward","databases":["prime","user"],"database":"prime","memory_id":1}`, req("forward", "prime", "user")},
+		{"backlinks names the queried database even outside scope, case-variant key", `{"action":"backlinks","DATABASES":["user"],"database":"prime","memory_id":1}`, req("backlinks", "user", "prime")},
+		{"stats", `{"action":"stats","databases":["prime","user"]}`, req("stats", "prime", "user")},
 		{"drift", `{"action":"drift","databases":["prime"]}`, req("drift", "prime")},
 	}
 	for _, c := range cases {

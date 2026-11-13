@@ -3,7 +3,7 @@
  * the rows credential discovery reported, what is the single state row, and what
  * is the next control?
  *
- * It is pure on purpose. The screen is the thing Jeff rejected r82 over, so the
+ * It is pure on purpose. The screen is the thing the project lead rejected r82 over, so the
  * rule that decides it is testable without a host, a browser or a render, and the
  * same answer drives Onboarding and (through providerRoutes) Admin.
  *
@@ -66,11 +66,11 @@ const observedCause = (source: DiscoveredCredentialSource | undefined): { cause?
 };
 
 /**
- * The Claude subscription chain, in Jeff's 12:49 order: signed in → sign in →
+ * The Claude subscription chain, in the project lead's 12:49 order: signed in → sign in →
  * install → get Node. Each step is offered only when the host observed the means
  * for it, so a machine with no npm is never offered an install it cannot run.
  *
- * The setup-token paste field is deliberately absent. Jeff vetoed it ("I vetoed
+ * The setup-token paste field is deliberately absent. The project lead vetoed it ("I vetoed
  * using `claude setup-token` ... unless we also include the proper way to refresh
  * the key"), so the route is the CLI's own sign-in file and nothing else.
  */

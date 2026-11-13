@@ -139,7 +139,7 @@ type logDoc struct {
 	Outcome   string `json:"outcome,omitempty"`
 }
 
-// holdDoc is a worker's question to the operator and Jeff's reply to it.
+// holdDoc is a worker's question to the operator and the project lead's reply to it.
 type holdDoc struct {
 	ID         seam.OpaqueID               `json:"id"`
 	Sequence   int64                       `json:"sequence"`

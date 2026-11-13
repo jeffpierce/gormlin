@@ -4,7 +4,7 @@ import { adminErrorText } from './adminErrorText';
 import './providerAccounts.css';
 
 /*
- * Jeff's 2026-10-21 ruling: on the OpenAI API route, a model whose pricing has
+ * The project lead's 2026-10-21 ruling: on the OpenAI API route, a model whose pricing has
  * a long-context tier compacts UNDER that tier unless this account opts into
  * the model's full documented input window. One checkbox, saved through the
  * ordinary configuration command; the chat meter names the effect.

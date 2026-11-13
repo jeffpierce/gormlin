@@ -21,7 +21,7 @@ type tiered struct {
 }
 
 // currentModels sorts the route's chat models into levels by the tier map
-// and keeps only the newest version of each family (Jeff, 2026-11-05 18:03:
+// and keeps only the newest version of each family (project lead, 2026-11-05 18:03:
 // older models are not considered). Each model's level is the row for its
 // own version (glm-5.3 is level 2 although glm-5.2 is 1), so the level used
 // is the newest version's. Equal versions keep the plain ID over a host

@@ -15,7 +15,7 @@
      * The reference floor is 11.5px, and only for column headers and monospace
      * metadata (ids, paths, tool names, URLs). Nothing below this floor
      * appears by default. Operator text-size preferences may go smaller.
-     * Jeff explicitly requires smaller sizes, including Compact. packet README:503.
+     * The project lead explicitly requires smaller sizes, including Compact. packet README:503.
      */
     --font-size-10-5: calc(0.65625rem * var(--ui-text-scale, 1)); /* 10.5px — below floor; column-header/mono metadata use only */
     --font-size-11: calc(0.6875rem * var(--ui-text-scale, 1)); /* 11px — below floor; column-header/mono metadata use only */

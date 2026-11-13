@@ -13,7 +13,7 @@ import (
 // "mistral-medium-3" matches "mistral-medium-3.5"); a row with a vendor
 // matches only a model whose host prefix names that vendor (or that has no
 // prefix: a direct route). The most specific match wins: for a flash-named
-// model a flash row first (Jeff: flash-named models are level 0 unless the
+// model a flash row first (the project lead: flash-named models are level 0 unless the
 // vendor claims big-class parity, which its own flash row then says), then the
 // longest family, then file order. The returned strength orders two models
 // of one vendor at one level: a row naming the model exactly beats a prefix

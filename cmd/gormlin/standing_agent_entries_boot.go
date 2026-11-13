@@ -10,7 +10,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Default entries for an agent that has none. Jeff can replace any of them;
+// Default entries for an agent that has none. The project lead can replace any of them;
 // they are ordinary agents-database entries.
 const (
 	defaultSoul         = "You are Gormlin's default agent: direct, warm and honest. You say what you know, what you don't, and what you did."
@@ -19,7 +19,7 @@ const (
 		"When the operator gives you a new soul, role or instructions, edit those entries with the palace tool. They never live in files, so never search the filesystem for them."
 )
 
-// ensureStandingAgentEntries gives the default agent its Palace entries (Jeff,
+// ensureStandingAgentEntries gives the default agent its Palace entries (project lead,
 // 2026-10-27: "It takes a soul entry, a role entry, and agent_instructions
 // entry"): when it has no agent_def it writes a soul, a role and an
 // agent_instructions entry plus the agent_def that names them. A failure is logged and never stops

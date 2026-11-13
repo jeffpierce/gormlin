@@ -28,7 +28,7 @@ func optionalText(params map[string]interface{}, name string) (string, bool, err
 }
 
 // Write is ported from the hash/append/write/read-back path at
-// C:/Users/jeffr/projects/gormlin-app/internal/agent/tools/file/file_write.go:24-124.
+// ../gormlin-app/internal/agent/tools/file/file_write.go:24-124.
 // The clean-room path resolves relative names against its workspace context,
 // checks policy before creating parents, names missing-file hash assertions,
 // and omits the post-write hash when a bounded 5 MB read-back is not possible.
