@@ -135,18 +135,6 @@ static void CEF_CALLBACK win_destroyed(cef_window_delegate_t* self, cef_window_t
   if (owned) owned->base.base.base.release(&owned->base.base.base);
 }
 
-/* The page is its own window. AppKit does not deliver the click that makes a
- * window key unless its view accepts the first mouse, so a click into a page
- * after a click in the shell only handed the page the keyboard: the field
- * under the pointer took no focus and showed no caret, and the keys typed
- * next went to the page body (witnessed 2026-11-13 in a split window). The
- * page takes that click, as a page in a browser's own window does. */
-static cef_state_t CEF_CALLBACK win_first_mouse(cef_window_delegate_t* self, cef_window_t* window) {
-  (void)self;
-  (void)window;
-  return STATE_ENABLED;
-}
-
 void shim_mac_page_window_install(shim_mac_page_window_t* pw) {
   pw->api.get_window_runtime_style = win_style;
   pw->api.get_initial_bounds = win_bounds;
@@ -154,7 +142,6 @@ void shim_mac_page_window_install(shim_mac_page_window_t* pw) {
   pw->api.can_resize = win_no;
   pw->api.can_maximize = win_no;
   pw->api.can_minimize = win_no;
-  pw->api.accepts_first_mouse = win_first_mouse;
   pw->api.on_window_created = win_created;
   pw->api.can_close = win_can_close;
   pw->api.on_window_closing = win_closing;

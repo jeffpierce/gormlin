@@ -37,6 +37,29 @@ void shim_mac_shell_reclaim_key(void) {
     shim_mac_shell_take_key("shell_focus_request");
 }
 
+static void page_of_window(shim_mac_page_window_t* pw, void* arg) {
+  void** probe = (void**)arg;
+  if (pw->ns_window == probe[0]) probe[1] = pw;
+}
+
+/* A page is its own window. AppKit uses up the click that makes a window key
+ * unless the window is key already, so a click into a page after a click in
+ * the shell only moved the keyboard: the field under the pointer took no focus
+ * and showed no caret, and the keys typed next went to the page body
+ * (witnessed 2026-11-13 in a split window). While one of Gormlin's windows
+ * holds key status, the page is made key here, before the click is
+ * dispatched, so the click is delivered as a click. When no Gormlin window is
+ * key, the click is the one that activates the application from outside, and
+ * it stays AppKit's: it brings Gormlin forward and presses nothing, as in
+ * every other browser. */
+static void page_take_key_for_click(NSEvent* event) {
+  NSWindow* w = [event window];
+  if (!w || [w isKeyWindow] || [NSApp keyWindow] == nil) return;
+  void* probe[2] = {(void*)w, NULL};
+  shim_mac_page_registry_each(page_of_window, probe);
+  if (probe[1]) shim_mac_page_window_make_key(((shim_mac_page_window_t*)probe[1])->handle);
+}
+
 void shim_mac_shell_key_install(void) {
   static id mouse_monitor, key_observer;
   if (mouse_monitor) return;
@@ -45,6 +68,7 @@ void shim_mac_shell_key_install(void) {
       handler:^NSEvent*(NSEvent* event) {
     NSWindow* sw = shell_window();
     if (sw && [event window] == sw && ![sw isKeyWindow]) shim_mac_shell_take_key("mouse_down");
+    else page_take_key_for_click(event);
     return event;
   }];
   [mouse_monitor retain];
