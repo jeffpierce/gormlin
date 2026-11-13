@@ -35,6 +35,19 @@ and the test steps gathered in `CHECKLIST.md`.
 3. Finish B, J02, J06; start the units never started.
 4. The reported macOS problem (typed text not visible in a page) is still unexplained and untested.
 
-## Not on this branch
+## On the Windows PC only (full paths)
 
-The audit findings report and the record of false statements are on the Windows PC only.
+Everything from the day is kept under `C:\Users\jeffr\projects\gormlin\.local-history\2026-11-13\`, a folder git
+ignores:
+
+- Audit findings report: `C:\Users\jeffr\projects\gormlin\.local-history\2026-11-13\audit\REPORT.md`
+  (its rows: `...\audit\verified\`; the generator: `...\audit\make_report.py`)
+- Record of false statements: `C:\Users\jeffr\projects\gormlin\.local-history\2026-11-13\record\RECORD.md`
+  (data: `...\record\record.json`; readers' entries: `...\record\entries\`; the checker and compiler:
+  `...\record\validate.py`, `...\record\compile.py`; reader brief: `...\record\BRIEF.md`)
+- This checklist and the unit reports: `C:\Users\jeffr\projects\gormlin\.local-history\2026-11-13\handoff\`
+- Fix work files and brief: `C:\Users\jeffr\projects\gormlin\.local-history\2026-11-13\tuesday\`
+- Comment-only checker: `C:\Users\jeffr\projects\gormlin\.local-history\2026-11-13\codecheck\check.py`
+- Build and test helpers: `C:\Users\jeffr\projects\gormlin\.local-history\2026-11-13\harness\`
+
+The audit findings report and the record of false statements are not on any branch.
