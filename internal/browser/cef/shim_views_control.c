@@ -77,6 +77,9 @@ void shim_views_request_close(int handle) {
 #if defined(__APPLE__)
   if (handle == g_shell_handle) mac_shell_close_authorized = 1;
 #endif
+#if defined(_WIN32)
+  if (handle == g_shell_handle) shim_quit_authorize(); /* the host's own close asks no page */
+#endif
   host->close_browser(host, 1);
   host->base.release(&host->base);
 }

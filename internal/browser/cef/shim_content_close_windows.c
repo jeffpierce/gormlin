@@ -13,7 +13,7 @@ extern void goCefContentCloseExpectation(int event, int target, int handle, unsi
                                          int origin, unsigned int win32_error);
 
 enum { TARGET_SINK = 1, TARGET_SHELL = 2 };
-enum { ORIGIN_BEFORE_CLOSE = 2, ORIGIN_LIVE_TEARDOWN = 3 };
+enum { ORIGIN_BEFORE_CLOSE = 2, ORIGIN_LIVE_TEARDOWN = 3, ORIGIN_LEFT_SHELL = 4 };
 enum { EV_ABSORBED = 1, EV_RETIRED = 2, EV_PASSED = 3, EV_TABLE_FULL = 5,
        EV_FENCE_FAILED = 6, EV_TARGET_GONE = 7, EV_DETACHED_CLOSE = 8 };
 
@@ -202,15 +202,13 @@ void shim_content_close_operator(int entering) {
   if (g_operator_close < 0) g_operator_close = 0;
 }
 
-/* BeforeClose of a windowed page still rooted at the shell: any WM_CLOSE its
- * teardown posted is already queued, so a fence posted now arrives after it. */
-void shim_content_close_teardown(int handle) {
-  shim_slot_t* slot = shim_slot_get(handle);
+/* Any WM_CLOSE a page already queued at the shell is absorbed by one
+ * expectation; a fence posted now arrives after it and retires the rest. */
+static void fence_queued_close(int handle, int origin) {
   expect_t* e;
   HWND target;
-  if (slot != NULL && slot->close_detached) return; /* the sink absorbs its WM_CLOSE */
   e = expect_for_handle(handle);
-  if (e == NULL) e = expect_add(handle, TARGET_SHELL, ORIGIN_BEFORE_CLOSE);
+  if (e == NULL) e = expect_add(handle, TARGET_SHELL, origin);
   if (e == NULL) return;
   target = (HWND)(ULONG_PTR)shim_views_window_handle();
   e->fenced = 1;
@@ -225,6 +223,18 @@ void shim_content_close_teardown(int handle) {
     memset(e, 0, sizeof(*e));
   }
 }
+
+/* BeforeClose of a windowed page still rooted at the shell. */
+void shim_content_close_teardown(int handle) {
+  shim_slot_t* slot = shim_slot_get(handle);
+  if (slot != NULL && slot->close_detached) return; /* the sink absorbs its WM_CLOSE */
+  fence_queued_close(handle, ORIGIN_BEFORE_CLOSE);
+}
+
+/* A page window that agreed to close was taken off the shell other than at
+ * the shell's WM_CLOSE: a close notice CEF queued at the shell before the move
+ * is absorbed too. */
+void shim_content_close_left_shell(int handle) { fence_queued_close(handle, ORIGIN_LEFT_SHELL); }
 
 /* A live page browser Gormlin did not detach whose window is gone or no longer
  * under the shell is mid-teardown and has no expectation yet. */

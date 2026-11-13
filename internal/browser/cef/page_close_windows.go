@@ -68,7 +68,8 @@ func goCefPageCloseObservation(event, handle, detail C.int, win32Error C.uint) {
 		log.Info("cef.quit.waits_on_pages", "module", moduleBrowser, "receipt", true, "page_tabs", d,
 			"next", "each_page_is_asked_and_may_ask_the_person")
 	case 7:
-		log.Info("cef.quit.accepted", "module", moduleBrowser, "receipt", true, "waited_on_pages", d != 0)
+		log.Info("cef.quit.accepted", "module", moduleBrowser, "receipt", true, "waited_on_pages", d == 1,
+			"host_shutdown_close", d == 2)
 	case 8:
 		log.Info("cef.quit.cancelled", "module", moduleBrowser, "receipt", true, "handle", hd, "page_tabs_left", d,
 			"cause", "person_chose_stay", "effect", "window_stays_open")

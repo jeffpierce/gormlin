@@ -30,7 +30,7 @@ func goCefContentCloseDetached(handle C.int, outcome C.int, win32Error C.uint) {
 
 var (
 	closeTargets = map[int]string{1: "detach_sink", 2: "shell_window"}
-	closeOrigins = map[int]string{0: "none", 2: "page_before_close", 3: "live_page_teardown"}
+	closeOrigins = map[int]string{0: "none", 2: "page_before_close", 3: "live_page_teardown", 4: "agreed_page_left_shell"}
 )
 
 // goCefContentCloseExpectation reports one step of a page teardown's WM_CLOSE:

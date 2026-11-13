@@ -133,7 +133,7 @@ func launchPwshProbe(path string) error {
 	cmd := osexec.CommandContext(ctx, path, "-NoProfile", "-NonInteractive", "-Command", "exit 0")
 	cmd.Env = buildEnv(nil, os.Environ(), "windows")
 	cmd.Stdout, cmd.Stderr = io.Discard, io.Discard
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000} // CREATE_NO_WINDOW: no console window
 	if err := cmd.Run(); err != nil {
 		if ctx.Err() != nil {
 			return fmt.Errorf("probe timed out: %w", ctx.Err())

@@ -34,9 +34,12 @@ func processDetails(cmd *exec.Cmd) (string, int) {
 	return "taskkill_tree", cmd.Process.Pid
 }
 
+// Gormlin is a windowed program with no console of its own, so a console
+// command it starts gets a new console; CREATE_NO_WINDOW makes that console
+// windowless, so no console or terminal window ever opens for a command.
 func configureProcessTree(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{
-		CreationFlags: syscall.CREATE_NEW_PROCESS_GROUP,
+		CreationFlags: syscall.CREATE_NEW_PROCESS_GROUP | 0x08000000, // CREATE_NO_WINDOW
 		HideWindow:    true,
 	}
 	cmd.Cancel = func() error { return killProcessTree(cmd) }
@@ -61,9 +64,9 @@ func killProcessTree(cmd *exec.Cmd) error {
 		return nil
 	}
 	pid := strconv.Itoa(cmd.Process.Pid)
-	// HideWindow keeps the cancellation helper from flashing a console too.
+	// The cancellation helper opens no console window either.
 	taskkill := exec.Command("taskkill.exe", "/PID", pid, "/T", "/F")
-	taskkill.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	taskkill.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000} // CREATE_NO_WINDOW
 	if err := taskkill.Run(); err == nil {
 		return nil
 	} else if killErr := cmd.Process.Kill(); killErr != nil {

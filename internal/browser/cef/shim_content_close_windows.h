@@ -21,6 +21,10 @@ int shim_content_close_fence(UINT message, WPARAM wparam);
 /* A windowed page browser's slot is being freed (its BeforeClose). */
 void shim_content_close_teardown(int handle);
 
+/* A page that agreed to close left the shell other than at the shell's own
+ * WM_CLOSE: a close notice already queued at the shell for it is absorbed. */
+void shim_content_close_left_shell(int handle);
+
 /* Destroys the hidden detach window after CEF has shut down. */
 void shim_content_close_sink_release(void);
 
@@ -37,6 +41,7 @@ int shim_content_close_detach(int handle, HWND hwnd, unsigned int* win32_error);
 int shim_page_close_ready(void);
 int shim_page_close_message(HWND sink, UINT message, WPARAM wparam, LPARAM lparam);
 int shim_quit_can_close(void);
+void shim_quit_authorize(void);
 void shim_page_close_retiring(int handle);
 
 #endif

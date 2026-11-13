@@ -128,10 +128,11 @@ The default data root is `%LOCALAPPDATA%\Gormlin` on Windows and `~/.gormlin`
 on macOS/Linux; a bare launch uses the folder named in
 `~/.gormlin-default-profile` instead when that file exists. `run-gormlin.cmd`
 starts `dist\gormlin.exe` from a terminal with that same data root and passes
-its arguments along; it copies no profile by itself. To copy a profile, with an
-explicit source and destination, launch the executable with both `--adopt-profile-from SOURCE` and
-`--data-root DESTINATION`. Keep the source application closed while adopting a
-profile. See [provider setup](howto/provider-setup.md) for first-run behavior.
+its arguments along; it copies no profile by itself. To copy a profile, launch
+the executable with both `--adopt-profile-from SOURCE` and
+`--data-root DESTINATION`; the source is preserved and an initialized
+destination is not overwritten. Keep the source application closed while
+adopting a profile. See [provider setup](howto/provider-setup.md) for first-run behavior.
 
 ## Measuring the browser's own network traffic (`--net-log`)
 

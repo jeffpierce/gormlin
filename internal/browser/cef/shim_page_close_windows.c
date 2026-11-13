@@ -37,6 +37,7 @@ enum {
 #define ASK_TIMER_MS 100
 
 static int g_quit_pending; /* the shell's close waits on the page tabs */
+static int g_quit_authorized; /* the host itself is closing the shell */
 static int g_resume_posted;
 /* Page tabs asked to close whose page has not agreed yet. CEF's readiness is
  * read for them on a short owner-thread timer as well as when the shell gets
@@ -98,10 +99,12 @@ static int asked_any(void) {
 /* The page agreed: its window leaves the shell (its teardown WM_CLOSE then
  * reaches the sink) and is destroyed on the next owner-thread turn, outside
  * whatever CEF or window call noticed it. */
-static void finish_page_close(int handle, HWND hwnd, int event) {
+static void finish_page_close(int handle, HWND hwnd, int event, int at_shell_notice) {
   unsigned int err = 0;
-  HWND sink;
+  HWND sink, shell = (HWND)(ULONG_PTR)shim_views_window_handle();
+  int in_shell = hwnd != NULL && IsWindow(hwnd) && shell != NULL && GetAncestor(hwnd, GA_ROOT) == shell;
   int detached = shim_content_close_detach(handle, hwnd, &err);
+  if (in_shell && !at_shell_notice) shim_content_close_left_shell(handle);
   asked_remove(handle);
   shim_owner_forget(handle);
   goCefPageCloseObservation(event, handle, detached, err);
@@ -112,8 +115,9 @@ static void finish_page_close(int handle, HWND hwnd, int event) {
     goCefPageCloseObservation(EV_DESTROY_POST_FAILED, handle, 0, GetLastError());
 }
 
-/* Finishes handle's close when CEF says its page is ready to be closed. */
-static int finish_if_ready(int handle) {
+/* Finishes handle's close when CEF says its page is ready to be closed.
+ * at_shell_notice: the shell's WM_CLOSE being handled is that page's notice. */
+static int finish_if_ready(int handle, int at_shell_notice) {
   int ready = 0;
   HWND hwnd;
   if (!live_page_tab(handle) || shim_slot_get(handle)->close_detached) {
@@ -122,7 +126,7 @@ static int finish_if_ready(int handle) {
   }
   hwnd = page_window(handle, &ready);
   if (!ready) return 0;
-  finish_page_close(handle, hwnd, EV_READY);
+  finish_page_close(handle, hwnd, EV_READY, at_shell_notice);
   return 1;
 }
 
@@ -140,7 +144,7 @@ static void watch_asked(void) {
 
 static void asked_tick(HWND sink) {
   for (int i = 0; i < ASK_MAX; i++)
-    if (g_asked[i] != 0) (void)finish_if_ready(g_asked[i]);
+    if (g_asked[i] != 0) (void)finish_if_ready(g_asked[i], 0);
   if (asked_any()) return;
   KillTimer(sink, ASK_TIMER_ID);
   g_timer_on = 0;
@@ -164,7 +168,7 @@ int shim_close_ask(int handle) {
   host->close_browser(host, 0);
   host->base.release(&host->base);
   goCefPageCloseObservation(EV_ASKED, handle, g_quit_pending, 0);
-  if (finish_if_ready(handle)) return 1; /* no beforeunload to run: it closes now */
+  if (finish_if_ready(handle, 0)) return 1; /* no beforeunload to run: it closes now */
   if (!asked_add(handle)) goCefPageCloseObservation(EV_WATCH_FAILED, handle, ASK_MAX, 0);
   watch_asked();
   return 1;
@@ -172,7 +176,7 @@ int shim_close_ask(int handle) {
 
 int shim_page_close_ready(void) {
   for (int handle = shim_table_next(0); handle; handle = shim_table_next(handle))
-    if (finish_if_ready(handle)) return handle;
+    if (finish_if_ready(handle, 1)) return handle;
   return 0;
 }
 
@@ -215,10 +219,14 @@ int shim_page_close_message(HWND sink, UINT message, WPARAM wparam, LPARAM lpara
   return 0;
 }
 
+/* The host's own ordered close of the shell (shutdown) asks no page: it closes
+ * the pages itself and must not wait on a prompt. */
+void shim_quit_authorize(void) { g_quit_authorized = 1; }
+
 int shim_quit_can_close(void) {
   int count = page_tab_count();
-  if (count == 0) {
-    goCefPageCloseObservation(EV_QUIT_ACCEPTED, 0, g_quit_pending, 0);
+  if (count == 0 || g_quit_authorized) {
+    goCefPageCloseObservation(EV_QUIT_ACCEPTED, 0, g_quit_authorized ? 2 : g_quit_pending, 0);
     g_quit_pending = 0;
     return 1;
   }
@@ -238,7 +246,7 @@ void shim_page_close_retiring(int handle) {
   HWND sink;
   for (int i = 0; i < ASK_MAX; i++) asked = asked || g_asked[i] == handle;
   if (asked && slot != NULL && !slot->close_detached)
-    finish_page_close(handle, page_window(handle, NULL), EV_CLOSED_BEFORE_READY);
+    finish_page_close(handle, page_window(handle, NULL), EV_CLOSED_BEFORE_READY, 0);
   asked_remove(handle);
   if (!g_quit_pending || g_resume_posted || page_tab_count() != 0) return;
   sink = shim_content_close_sink();
