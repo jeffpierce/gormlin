@@ -1,0 +1,28 @@
+{
+ "rows": [
+  {
+   "id": "bugs--bugs-1#14",
+   "kind": "bug",
+   "severity": 1,
+   "title": "MANUAL-011 \u2014 Verbose stopped-turn explanation wastes a full line of chat UI",
+   "os": {},
+   "status": "PARTLY_FIXED",
+   "claim": "A stopped turn added 'This turn was stopped before it finished. The completed work above is kept.' as a full-width row. Required: the short state Stopped or Interrupted, as appropriate, in the compact status treatment; no explanatory sentence or extra row.",
+   "second_reader": "Stopped: internal/seam/partial_content.go:60-63 CodeCancelled returns the retained blocks with no note; transcriptPresentation.ts:3, :63-66 strips the old STOPPED_NOTE; Transcript.tsx:280 shows 'Stopped' in the heading. Interrupted: wireOutcomeFor maps CodeStreamTerminalLost/CodeUnsafeRetry to OutcomeInterrupted (internal/message/receipt_outcomes.go:48-49), and partial_content.go:64-69 appends 'The provider stopped before its final result was received. The work above is kept and the request will not be replayed.' or interruptedToolNotice (:94-110), committed by receipt.go:124-128. The frontend strips only cancelled and failed notes (transcriptPresentation.ts:26-29); the interrupted outcome renders as a separate outcome row with the failed icon (layoutTranscriptPresentation.ts:22), and no 'Interrupted' heading word exists.",
+   "fix": "Frontend: in transcriptPresentation.ts treat an operation whose latest typed outcome is 'interrupted' like 'cancelled': omit the exact notes written by seam.RetainedInterruptedContent for that operation and its outcome row, and record the message in an interruptedMessageIDs set; Transcript.tsx:280 then shows 'Interrupted' in the heading with the cause in the existing details. Keep the saved transcript unchanged, because the note and the 'Tool call ended before a result was retained.' tool result are model-visible history. Add cases to transcriptPresentation.test.mjs.",
+   "remaining": null,
+   "fix_size": "local",
+   "fix_files": [
+    "frontend/src/shell/transcriptPresentation.ts",
+    "frontend/src/shell/Transcript.tsx",
+    "frontend/src/shell/transcriptPresentation.test.mjs"
+   ],
+   "risk": "If instead the Go note is dropped (partial_content.go, partial_content_test.go, partial_commit_notice_test.go), the next provider request loses the explicit 'not run again' signal for an interrupted exec; prefer the display-only change. No OS dependence."
+  }
+ ],
+ "files": [
+  "frontend/src/shell/Transcript.tsx",
+  "frontend/src/shell/transcriptPresentation.test.mjs",
+  "frontend/src/shell/transcriptPresentation.ts"
+ ]
+}

@@ -1,0 +1,107 @@
+{
+ "rows": [
+  {
+   "id": "baseline--pointer#5",
+   "kind": "baseline",
+   "severity": 3,
+   "title": "Right-click on selected text: Copy, Search the web for the selection",
+   "os": {
+    "windows": "BROKEN",
+    "macos": "BROKEN",
+    "linux": "BROKEN"
+   },
+   "status": null,
+   "claim": null,
+   "second_reader": "CEF 156 cef_command_ids.h:300 IDC_CONTENT_CONTEXT_COPY 50150, :332 IDC_CONTENT_CONTEXT_SEARCHWEBFOR 50191; neither is in edit_command's range (shim_context_menu_filter.c:16-20) or the nav list (:36-37), so remove_disallowed drops them (:80-82). has_selection is recorded (:136) but shim_context_menu_add_gormlin_items (:177-215) adds only Gormlin Home, image and link items, never Copy. Same Chrome-style id evidence as the Back/Forward row.",
+   "fix": "Same edit as the Back/Forward row: accept IDC_CONTENT_CONTEXT_COPY for page kinds. Leave Search the web out until Chrome's tab-opening commands are routed to Gormlin tabs, or add a Gormlin item that opens the search URL in a Gormlin tab.",
+   "remaining": null,
+   "fix_size": "local",
+   "fix_files": [
+    "internal/browser/cef/shim_context_menu_filter.c"
+   ],
+   "risk": "none beyond the Back/Forward row"
+  },
+  {
+   "id": "baseline--pointer#6",
+   "kind": "baseline",
+   "severity": 3,
+   "title": "Right-click in a text field: Undo, Redo, Cut, Copy, Paste, Paste as plain text, Delete, Select all, spelling suggestions, Add to dictionary",
+   "os": {
+    "windows": "BROKEN",
+    "macos": "BROKEN",
+    "linux": "BROKEN"
+   },
+   "status": null,
+   "claim": null,
+   "second_reader": "CEF 156 cef_command_ids.h:300-307 IDC_CONTENT_CONTEXT_COPY 50150 .. PASTE_AND_MATCH_STYLE 50157, :256 IDC_SPELLCHECK_SUGGESTION_0 41000, :259 IDC_SPELLCHECK_ADD_TO_DICTIONARY 41110, :453 IDC_SPELLCHECK_MENU 57329. edit_command accepts only 110-117 and 200-206 (shim_context_menu_filter.c:16-20; cef_types.h:2052-2074). Submenus are removed by type (:80). The editable flag is recorded (:137) but nothing is added for it (:177-215).",
+   "fix": "Same edit as the Back/Forward row, accepting IDC_CONTENT_CONTEXT_UNDO, REDO, CUT, COPY, PASTE, PASTE_AND_MATCH_STYLE, DELETE, SELECTALL, IDC_SPELLCHECK_SUGGESTION_0..4 and IDC_SPELLCHECK_ADD_TO_DICTIONARY for page kinds. Whether the spell-check and writing-direction submenus stay is Jeff's call; they are removed by type today.",
+   "remaining": null,
+   "fix_size": "local",
+   "fix_files": [
+    "internal/browser/cef/shim_context_menu_filter.c"
+   ],
+   "risk": "none beyond the Back/Forward row"
+  },
+  {
+   "id": "baseline--pointer#4",
+   "kind": "baseline",
+   "severity": 2,
+   "title": "Right-click menu on an empty part of a page: Back, Forward, Reload, Stop",
+   "os": {
+    "windows": "BROKEN",
+    "macos": "BROKEN",
+    "linux": "BROKEN"
+   },
+   "status": null,
+   "claim": null,
+   "second_reader": "shim_context_menu_filter.c:32-40 cef_content_command keeps, for page kinds, only edit_command ids (MENU_ID 110-117, 200-206) and MENU_ID_BACK/FORWARD/RELOAD/STOPLOAD; remove_disallowed (:69-84) removes everything else. CEF 156 SDK (%LOCALAPPDATA%/Gormlin/cef-sdk/cef_binary_156.0.26+g8ea0c73..., the pinned SDK per tools/cef/pin.json) include/cef_command_ids.h:43-48 IDC_BACK 33000, IDC_FORWARD 33001, IDC_RELOAD 33002, IDC_STOP 33006; internal/cef_types.h:2045 MENU_ID_BACK = 100. cef_command_handler.h:52-59: Chrome-style context menu commands are Chrome IDC commands (OnChromeCommand is called after OnContextMenuCommand). A real receipt in the repo shows the effect: .local-history/witness-2026-10-30/profile-extw2/logs/gormlin.log.jsonl:1035 (2026-11-01, context_kind browser) offered_ids [33000,33001,33002,35004,35003,35011,51034,35002,50162], kept_ids [26504] (Gormlin Home only). Page style: Windows shim_contexts.c:92; macOS shim_mac_page_create_darwin.m:15-18; Linux shim_content_create_linux.c:60-62 leaves runtime_style DEFAULT, which CEF 156 resolves to Chrome style for windowed browsers (cef_types_runtime.h:38-58; Alloy is forced only for windowless). The filter file is built for all three OSes (//go:build windows || darwin || linux).",
+   "fix": "In shim_context_menu_filter.c include include/cef_command_ids.h (already used by shim_zoom_command.c and shim_mac_command_darwin.m, pinned by the startup API hash check) and, for page kinds only, also accept IDC_BACK, IDC_FORWARD, IDC_RELOAD and IDC_STOP. Keep the MENU_ID path for the Alloy shell. Do not let through Chrome items that open a tab or window (IDC_CONTENT_CONTEXT_OPENLINKNEWTAB/OPENLINKNEWWINDOW/OPENIMAGENEWTAB, IDC_VIEW_SOURCE, search-the-web): they run Chrome's own navigation against the page's hidden Chrome Browser, not Gormlin's tab strip (see the Ctrl+click row). On macOS a kept IDC_RELOAD reaches shim_mac_command_darwin.m:25 and becomes the Cmd-R shortcut event, which still reloads. Read cef.context_menu.policy kept_ids on each OS afterwards.",
+   "remaining": null,
+   "fix_size": "local",
+   "fix_files": [
+    "internal/browser/cef/shim_context_menu_filter.c"
+   ],
+   "risk": "Low. Chrome executes the kept ids on the page's own Browser on all three OSes; macOS reload goes through the Go shortcut table. Removing too little would expose tab-opening Chrome items that escape Gormlin's tab strip."
+  },
+  {
+   "id": "baseline--navigation#31",
+   "kind": "baseline",
+   "severity": 1,
+   "title": "view-source: (typed, Ctrl+U / Cmd+Option+U, context menu View page source)",
+   "os": {
+    "windows": "BROKEN",
+    "macos": "BROKEN",
+    "linux": "BROKEN"
+   },
+   "status": null,
+   "claim": "There is no dependable way to view a page's source: typing view-source: yields a broken address and the context-menu item is removed.",
+   "second_reader": "Partly fixed after the audit: commit a305cebd added view-source to ADDRESS_SCHEME (BrowserOneField.tsx:37), so typed view-source:https://a.com is now sent unchanged and view-source is a document scheme (app_link.go:38), so it loads; corrected status is PARTIAL on all three OSes. Still true: the page context menu keeps only edit commands and Back/Forward/Reload/Stop (shim_context_menu_filter.c:32-40), removing Chromium's View page source; Ctrl+U (0x55) and Cmd+Option+U are in no Gormlin table (shim_keyboard.c:96-117, browserkeyboard.go:76-105, chromeKeyAction :20-51); on Windows/Linux Chrome's IDC_VIEW_SOURCE keeps its default (shim_zoom_command.c:30-31) and on macOS the chord is skipped because Option is a non-primary modifier (shim_keyboard.c:84) - neither path is traced to a Gormlin tab.",
+   "fix": "Corrected (typed path already done): add a Gormlin 'View page source' item to the page context menu that opens view-source:<page url> in a new tab through createTabWith (secure tab stays secure); map Ctrl+U (Windows/Linux) and Cmd+Option+U (macOS) to the same action after the page declines the key, and route IDC_VIEW_SOURCE in shim_zoom_command.c / shim_mac_command_darwin.m into it.",
+   "remaining": null,
+   "fix_size": "cross",
+   "fix_files": [
+    "internal/browser/cef/shim_context_menu_filter.c",
+    "internal/browser/cef/shim_context_menu.c",
+    "cmd/gormlin/browser_context_menu.go",
+    "cmd/gormlin/browserkeyboard.go",
+    "cmd/gormlin/browserkeyboard_chrome.go",
+    "internal/browser/cef/shim_keyboard.c",
+    "internal/browser/cef/shim_zoom_command.c",
+    "internal/browser/cef/shim_mac_command_darwin.m",
+    "docs/manual/keyboard.md"
+   ],
+   "risk": "All OSes: Ctrl+U is used by web editors (underline); handle it only after the page declines it."
+  }
+ ],
+ "files": [
+  "cmd/gormlin/browser_context_menu.go",
+  "cmd/gormlin/browserkeyboard.go",
+  "cmd/gormlin/browserkeyboard_chrome.go",
+  "docs/manual/keyboard.md",
+  "internal/browser/cef/shim_context_menu.c",
+  "internal/browser/cef/shim_context_menu_filter.c",
+  "internal/browser/cef/shim_keyboard.c",
+  "internal/browser/cef/shim_mac_command_darwin.m",
+  "internal/browser/cef/shim_zoom_command.c"
+ ]
+}

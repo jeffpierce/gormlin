@@ -1,0 +1,24 @@
+{
+ "rows": [
+  {
+   "id": "bugs--bugs-1#10",
+   "kind": "bug",
+   "severity": 1,
+   "title": "MANUAL-007 \u2014 Current ruling: Prime submission is standard, human entry optional, 'Jobs system' naming distinct from background exec commands",
+   "os": {},
+   "status": "PARTLY_FIXED",
+   "claim": "Agent docs/tool descriptions must call it the Jobs system and distinguish background exec commands; a human interface must also exist; the GUI-only sentence in the clean-room contract is a divergence.",
+   "second_reader": "Naming verified: internal/tools/exec/describe.go:21 '...background exec command with no implicit deadline; this is separate from the Jobs system (dag action=spec_submit)'; internal/tools/jobs/definition.go:14 'Inspect retained background exec commands (exec background=true), separate from the Jobs system.'; internal/tools/dag/definition.go:19 ends 'Background exec commands ... are separate from the Jobs system.'; frontend jobsSystemToolResultFacts.ts:26. Human entry: dag/DAGRuns.tsx:167 client.createDAG, mounted at admin/AdminView.tsx:13,135. Stale contract read with a shell grep (ripgrep skips it: .gitignore:65 ignores /contracts/catalog/*): contracts/catalog/dag-execution.v1.md:15 'Create is an explicit local-GUI command against a live endpoint and exact attachment + parent head/generation...' and it also demands an explicit route/model choice per task while the tool lets route_model be omitted to preserve the parent's route (definition.go:19); :19 'Fresh GUI actions require live endpoint...' and :47 'The first operator surface is an Admin DAG runs section...' describe GUI-only creation. No contract mentions spec_submit or the Jobs system.",
+   "fix": "Amend contracts/catalog/dag-execution.v1.md:15 to state that Create is accepted from Prime's registered dag tool (action=spec_submit, the standard path, carrying the accepted caller's operation/tool-call provenance with the accepted parent as parent; an omitted route_model preserves the parent's exact account/route/payer/model/mode) and, optionally, from the local GUI command against a live endpoint and exact attachment + parent head/generation; adjust :19 and :47 so GUI creation reads as optional, and name it the Jobs system, distinct from background exec commands. The file is git-ignored, so the edit is not versioned.",
+   "remaining": null,
+   "fix_size": "text",
+   "fix_files": [
+    "contracts/catalog/dag-execution.v1.md"
+   ],
+   "risk": "none"
+  }
+ ],
+ "files": [
+  "contracts/catalog/dag-execution.v1.md"
+ ]
+}

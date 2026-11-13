@@ -1,0 +1,66 @@
+{
+ "rows": [
+  {
+   "id": "bugs--bugs-5#57",
+   "kind": "bug",
+   "severity": 1,
+   "title": "Source139 numeric forms the host accepts must not block an unrelated Save (BUGS.md:2175-2183)",
+   "os": {},
+   "status": "STILL_PRESENT",
+   "claim": "The editor rejects integral number forms the host decoder accepts (131072.0, 1.31072e5), blocking any Save of that agent.",
+   "second_reader": "agentRuntime.ts:49-50 whole() accepts only /^[0-9]+$/; readAgentRuntime (33-42) loads the raw saved text, so an agent_def holding 'contextWindow: 131072.0' or 'maxTokens: 1.6e4' fills the draft with that text. StandingAgentsPanel.tsx:105-106 runs runtimeProblem on every save and stops with the error even when the user edited only the soul text. Host accepts these: standingagent/agent_def_decode_fields.go:127-132 parses toonNumber (140) with ParseFloat; setInt (212-219) requires only an integral value within +/-(2^53-1).",
+   "fix": "In whole(), accept any value matching the TOON number grammar whose Number() is a safe integer >= 1 (so 131072.0 and 1.31072e5 pass), and keep runtimeLines writing Number(value), which normalizes it to 131072 on Save.",
+   "remaining": null,
+   "fix_size": "local",
+   "fix_files": [
+    "frontend/src/admin/agentRuntime.ts"
+   ],
+   "risk": "none; frontend only, same on all OS"
+  },
+  {
+   "id": "bugs--bugs-5#58",
+   "kind": "bug",
+   "severity": 2,
+   "title": "Source139 invalid budget error offscreen at form top; Source140 field-scoped correction (BUGS.md:2255-2270, 2276)",
+   "os": {},
+   "status": "STILL_PRESENT",
+   "claim": "A runtime-field error shows at the top of the section, not at the field; no aria-invalid, no focus, and it is not cleared on edit.",
+   "second_reader": "StandingAgentsPanel.tsx:105-106 'const problem = runtimeProblem(runtime); if (problem) { setError(problem); return; }'; :169 renders the alert above the list and form, which holds three 6-row textareas and the runtime details before the Save button (189-210). StandingAgentRuntime.tsx:22-24 inputs have no aria-invalid or error slot and nothing moves focus. :204 onChange runs setRuntime, setTouched, setStatus(null) and leaves the stale error; it clears only on load (58) or the next valid Save (107).",
+   "fix": "Make runtimeProblem return the field key with the message; pass a fieldError prop to StandingAgentRuntime that renders the message under that input with role alert, sets aria-invalid and aria-describedby, opens the details, focuses and scrolls the input; clear the field error in the runtime onChange. Then open Admin Agents in the running app, enter 0 in Context window, Save, and see the message at the field.",
+   "remaining": null,
+   "fix_size": "local",
+   "fix_files": [
+    "frontend/src/admin/agentRuntime.ts",
+    "frontend/src/admin/StandingAgentsPanel.tsx",
+    "frontend/src/admin/StandingAgentRuntime.tsx"
+   ],
+   "risk": "UI only; same on all OS"
+  },
+  {
+   "id": "bugs--bugs-6#1",
+   "kind": "bug",
+   "severity": 2,
+   "title": "Source140 budget control witnessed: invalid 0 budget feedback shown in view (Source140 correction of the Source139 offscreen error)",
+   "os": {},
+   "status": "STILL_PRESENT",
+   "claim": "Source139 showed the invalid zero-budget error at the global form top, offscreen from the scrolled Save, with no focus movement. Source140 was witnessed returning focus to the budget field and showing the exact error in that field's own help slot (role alert, aria-invalid, scrolled into view, cleared on edit/load/reselection/valid Save). Auditor: the Source140 field-scoped correction is no longer in the code.",
+   "second_reader": "Read the current files (line numbers moved since the audit; content matches). StandingAgentRuntime.tsx:23 renders the Context window input with no aria-invalid, no aria-describedby and no help slot; the component takes only draft/disabled/onChange, so it cannot show a field error. agentRuntime.ts:48-57 runtimeProblem returns a bare string ('Context window must be empty (inherit) or a whole number of 1 or more.'), with no field identity. StandingAgentsPanel.tsx:105-106 'const problem = runtimeProblem(runtime); if (problem) { setError(problem); return; }' and :169 renders that error as the one div role=alert at the top of the section, above the agent list and the form; Save is at :206 below three 6-row entry textareas (:194-203) and the runtime block (:204). Grep 'scrollIntoView|\\.focus\\(|aria-invalid|sticky' over frontend/src/admin: no hit in StandingAgents*/agentRuntime; standingAgents.css:37-38 gives the error no sticky placement. The runtime onChange at :204 clears status but not error, so the stale error persists while the user edits. The panel is mounted in AdminView.tsx:130 (Agents section). Grep of contracts/ for the field-scoped behavior finds nothing, so the canonical description was also lost.",
+   "fix": "agentRuntime.ts: make runtimeProblem return { field: keyof AgentRuntimeDraft; message: string } | null (field = maxTokens, contextWindow, temperature, model, effort or database, matching the check that failed). StandingAgentRuntime.tsx: add props problem?: {field,message} and a ref map; render under each input a <small id=agent-runtime-<field>-help> that shows the problem message with role=alert when that field is the problem, set aria-invalid and aria-describedby on the offending input, and expose a focusField(field) (useImperativeHandle or a focus token prop) that opens the <details>, focuses the input and calls scrollIntoView({ block: 'center' }). StandingAgentsPanel.tsx: keep a runtimeProblem state separate from the global error; on a rejected save set it (not setError) and request focus; clear it in the runtime onChange, in choose(), load(), newAgent() and after a successful save. Leave other global errors as they are. standingAgents.css: error colour for the help slot and input[aria-invalid] border. All files stay under 300 lines.",
+   "remaining": null,
+   "fix_size": "local",
+   "fix_files": [
+    "frontend/src/admin/agentRuntime.ts",
+    "frontend/src/admin/StandingAgentRuntime.tsx",
+    "frontend/src/admin/StandingAgentsPanel.tsx",
+    "frontend/src/admin/standingAgents.css"
+   ],
+   "risk": "Frontend only, same on Windows, macOS and Linux. The <details> open attribute is driven by 'active'; forcing it open for focus must not fight React's controlled value. scrollIntoView inside the Admin scroller must target the section's scroll container; check with the sticky Admin footer that the field is not hidden under it."
+  }
+ ],
+ "files": [
+  "frontend/src/admin/StandingAgentRuntime.tsx",
+  "frontend/src/admin/StandingAgentsPanel.tsx",
+  "frontend/src/admin/agentRuntime.ts",
+  "frontend/src/admin/standingAgents.css"
+ ]
+}

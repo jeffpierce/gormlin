@@ -1,0 +1,36 @@
+{
+ "rows": [
+  {
+   "id": "bugs--bugs-6#13",
+   "kind": "bug",
+   "severity": 2,
+   "title": "Source143: no production Gormlin updater; Check for updates placement question pending",
+   "os": {},
+   "status": "STILL_PRESENT",
+   "claim": "The accepted ruling requires an in-app check/download/verify/swap/relaunch (Brew/repo clone first, then choco/npm). No production Gormlin updater was found, and the question of where Check for updates goes (Admin General or a supplied design) is unanswered.",
+   "second_reader": "In-app part confirmed: Grep '(?i)(api\\.github\\.com|/releases|latest_version|newer version|appcast)' over *.go/*.ts/*.tsx/*.c/*.m/*.h: no matches; Grep for updater/check for updates/update_available finds no Go or frontend updater and no control. But the auditor missed the release tooling, so its evidence and remaining are partly wrong: tools/release/repo-update.sh is a working repo-clone updater (fetch exact tag, build in a detached worktree, codesign verify, swap dist/Gormlin.app with rollback, launch), restricted to Apple Silicon macOS (:22-25); tools/release/windows-stage-update.ps1 downloads an HTTPS ZIP, verifies SHA-256, rejects unsafe entries, checks gormlin.exe --version, installs into versions/<v> and flips current.json/previous.json with rollback; homebrew-cask.py, render-chocolatey.py with chocolatey/*, render-npm.py with npm/install.js and bin-gormlin.js already produce the Brew, choco and npm packages and reuse windows-stage-update.ps1. Nothing in the app invokes any of these, and there is no Linux update path.",
+   "fix": "Build the in-app part only, reusing the existing release mechanics instead of new package-manager work: a Go update service that reads the release source for the newest tag/version, compares with early_version, and on the operator's command downloads and verifies (SHA-256 as the scripts do), then swaps and relaunches: Windows through the windows-stage-update.ps1 runtime-root pointer flow (current.json/previous.json), macOS through the repo-update.sh flow (or Homebrew upgrade when installed by the cask), Linux needs a new path (none exists). Add a Check for updates control once Jeff answers the placement question (Admin General or his supplied design). Extend repo-update.sh beyond arm64 macOS only if the ruling requires it.",
+   "remaining": null,
+   "fix_size": "feature",
+   "fix_files": [
+    "internal/ (new update package)",
+    "cmd/gormlin/ (wiring and relaunch)",
+    "tools/wiregen/ (bridge surface)",
+    "frontend/src/bridge/generated/",
+    "frontend/src/admin/GeneralPanel.tsx (pending placement answer)",
+    "tools/release/repo-update.sh",
+    "tools/release/windows-stage-update.ps1"
+   ],
+   "risk": "Swapping a running app differs per OS: Windows cannot replace a running exe (the pointer flow avoids it), macOS bundle replacement must follow the one-Gormlin.app-at-/Applications rule and ad-hoc signing re-prompts permissions, Linux has no install layout yet. A broken swap leaves users without a working app, so rollback must be kept."
+  }
+ ],
+ "files": [
+  "cmd/gormlin/ (wiring and relaunch)",
+  "frontend/src/admin/GeneralPanel.tsx (pending placement answer)",
+  "frontend/src/bridge/generated/",
+  "internal/ (new update package)",
+  "tools/release/repo-update.sh",
+  "tools/release/windows-stage-update.ps1",
+  "tools/wiregen/ (bridge surface)"
+ ]
+}

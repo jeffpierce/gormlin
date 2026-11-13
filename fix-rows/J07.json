@@ -1,0 +1,32 @@
+{
+ "rows": [
+  {
+   "id": "bugs--bugs-3#16",
+   "kind": "bug",
+   "severity": 2,
+   "title": "Sources93-96 (BUGS.md:969-972, 1021-1022, 1042, 1114, 1120) Artifacts inventory unwired, component unmounted; an empty heading must not read as zero files",
+   "os": {},
+   "status": "PARTLY_FIXED",
+   "claim": "Real artifact inventory was unwired and the Artifacts component unmounted; an empty heading must not be reported as zero actual files or completed inventory.",
+   "second_reader": "Mounted: frontend/src/control-plane/DAGJobsSurface.tsx:56-64 RunArtifacts renders DAGJobsArtifacts (:59), used at :77; a header count is shown only when fileCount is defined (DAGJobsArtifacts.tsx:70). Host: internal/runartifacts/query.go:63-122 reads publications, review proposals, log exports, job outputs and transcripts, records an issue per failed source (:76-93) and clears FileCount/UncommittedCount when membership is incomplete (:106-111). Gap confirmed: issues are only used in the page-consistency key (readRunArtifactsSnapshot.ts:7); runArtifactPresentation.ts:24-38 never projects them, and grep of frontend/src for issues found no other reader. With an unreadable review source the committed group still says 'NOT COMMITTED YET' / 'nothing from this run has been committed' (DAGJobsArtifacts.tsx:60) and the empty uncommitted group says 'needs a decision before this job lands' (:49, since :58 requires uncommittedCount === 0). Log exports: internal/runartifacts/join_needs_jobs.go:97-104 OwnedRunSources.LogExports returns nil, nil, so DAG log exports (internal/dag/log_export.go) are never listed.",
+   "fix": "Frontend: add issues to DAGJobsArtifactsModel in frontend/src/control-plane/runArtifactPresentation.ts and render one short line per unreadable source in DAGJobsArtifacts.tsx; in groupHeading show the 'needs a decision' and 'NOT COMMITTED YET / nothing ... committed' notes only when uncommittedCount and fileCount are defined, otherwise say the list could not be read completely. Host: either keep a log-export record on the run when internal/dag/log_export.go publishes one and return it from OwnedRunSources.LogExports, or remove 'dag_logs' from the inventory sources so nothing implies they are listed.",
+   "remaining": null,
+   "fix_size": "cross",
+   "fix_files": [
+    "frontend/src/control-plane/runArtifactPresentation.ts",
+    "frontend/src/control-plane/DAGJobsArtifacts.tsx",
+    "internal/runartifacts/join_needs_jobs.go",
+    "internal/runartifacts/query.go",
+    "internal/dag/log_export.go"
+   ],
+   "risk": "UI wording only on all OS for the frontend part; a new log-export record changes the run job file shape (all OS)"
+  }
+ ],
+ "files": [
+  "frontend/src/control-plane/DAGJobsArtifacts.tsx",
+  "frontend/src/control-plane/runArtifactPresentation.ts",
+  "internal/dag/log_export.go",
+  "internal/runartifacts/join_needs_jobs.go",
+  "internal/runartifacts/query.go"
+ ]
+}

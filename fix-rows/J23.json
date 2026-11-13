@@ -1,0 +1,24 @@
+{
+ "rows": [
+  {
+   "id": "bugs--bugs-5#18",
+   "kind": "bug",
+   "severity": 1,
+   "title": "Source131 correction: literal backtick-r/backtick-n heading prefix (BUGS.md:1792)",
+   "os": {},
+   "status": "STILL_PRESENT",
+   "claim": "BUGS.md:1770 still begins with a literal `r`n so the heading is not a Markdown heading.",
+   "second_reader": "Read BUGS.md:1770: '`r`n## Source128 cold PASS, source129 preservation failure, source130 join - 2026-10-19T06:32Z'.",
+   "fix": "Delete the leading `r`n so the line starts with '## ' (keep a blank line before it).",
+   "remaining": null,
+   "fix_size": "text",
+   "fix_files": [
+    "BUGS.md"
+   ],
+   "risk": "none"
+  }
+ ],
+ "files": [
+  "BUGS.md"
+ ]
+}

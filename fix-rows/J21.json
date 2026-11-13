@@ -1,0 +1,28 @@
+{
+ "rows": [
+  {
+   "id": "bugs--bugs-4#16",
+   "kind": "bug",
+   "severity": 1,
+   "title": "Source104/105/108 (BUGS.md:1348, 1391) returning to Admin closes Job runs",
+   "os": {},
+   "status": "STILL_PRESENT",
+   "claim": "Returning to Admin closed the Job runs disclosure again; the query survived only after reopening it.",
+   "second_reader": "DAGRuns.tsx:74 'const [expanded, setExpanded] = useState(false)' drives <details open={expanded}> (:195). DAGRuns is mounted only inside AdminView (AdminView.tsx:135), and Stage.tsx:138-139 mounts the Admin children only while Admin is active; only the Board is retained (:135). useWorkspacePanels.tsx:38 keeps adminSection in shell state and runListObservation/search lives in the shell (useDAGJobsRunListObservation), but nothing keeps the disclosure's open state, so every return to Admin remounts it closed.",
+   "fix": "Lift the Job runs open state to the shell: add a useState in useWorkspacePanels (or beside runListObservation in useControlPlanePanels), pass runsOpen/onRunsOpenChange through AdminView to DAGRuns, and have DAGRuns use them in place of its local expanded state (keeping the local state as the fallback when the props are absent).",
+   "remaining": null,
+   "fix_size": "cross",
+   "fix_files": [
+    "frontend/src/dag/DAGRuns.tsx",
+    "frontend/src/admin/AdminView.tsx",
+    "frontend/src/shell/useWorkspacePanels.tsx"
+   ],
+   "risk": "Low. Mounting already open starts DAGRuns' config and route-choice reads immediately (the same reads a manual open starts). No OS-specific risk."
+  }
+ ],
+ "files": [
+  "frontend/src/admin/AdminView.tsx",
+  "frontend/src/dag/DAGRuns.tsx",
+  "frontend/src/shell/useWorkspacePanels.tsx"
+ ]
+}

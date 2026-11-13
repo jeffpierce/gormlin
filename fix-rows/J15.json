@@ -1,0 +1,26 @@
+{
+ "rows": [
+  {
+   "id": "bugs--bugs-7#25",
+   "kind": "bug",
+   "severity": 2,
+   "title": "GOAL-TOOLS-001 - Agent tooling must make sense to the agent's priors (BUGS.md:3288)",
+   "os": {},
+   "status": "PARTLY_FIXED",
+   "claim": "Unify names, nesting, types, units and defaults for the same concept across related actions (one memory-ID convention for recall/read/edit/delete), make returned IDs directly usable, have schemas/validation/behaviour agree with errors naming the field, distinguish agent release from human Stop, and reconcile the listed Palace reports.",
+   "second_reader": "internal/tools/palacememory/request.go:32-47 accepts memory_id, memory.id or memory.memory_id; :114-134 normalizeMemoryID refuses only two different numbers; :136-157 errors name the field and expected type. palacerecall/evidence.go:67 returns memory_id; palacesemantic/request.go:20 and palacesimilarity/family.go:88 take memory_id. Still divergent: palacemaintenance/request.go:51 and family.go:55 take 'ids' for memory ids. Get/save results carry the memory as seam.PalaceMemory with key 'id' (seam/palace.go:12), which the request side also accepts as memory.id, so it is usable. The other listed Palace reports (31/51, 36/46/52, 37, 43/44, release vs Stop) were not traced by the auditor or by me.",
+   "fix": "Accept memory_ids in palace_maintenance repair (keep ids as an accepted alias) in request.go and the schema in family.go; then trace each listed Palace report against its current tool and witness memory search/read -> edit -> readback from the advertised surface. Leave graph/similarity target_id alone: it names an edge endpoint, a different concept.",
+   "remaining": null,
+   "fix_size": "cross",
+   "fix_files": [
+    "internal/tools/palacemaintenance/request.go",
+    "internal/tools/palacemaintenance/family.go"
+   ],
+   "risk": "Renaming without the alias would break agents or skills already sending ids; keep both. OS-independent."
+  }
+ ],
+ "files": [
+  "internal/tools/palacemaintenance/family.go",
+  "internal/tools/palacemaintenance/request.go"
+ ]
+}

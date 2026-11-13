@@ -1,0 +1,26 @@
+{
+ "rows": [
+  {
+   "id": "bugs--bugs-5#17",
+   "kind": "bug",
+   "severity": 2,
+   "title": "Source130 money join: Board Raise for an estimated-money park (BUGS.md:1784, 1788)",
+   "os": {},
+   "status": "STILL_PRESENT",
+   "claim": "Board sends a money-only raise; the bridge shape check refuses it.",
+   "second_reader": "frontend/src/control-plane/PolicyParkCard.tsx:12 offers a money candidate and :74 sends { money_limit: {...rule, limit_amount: draft} }. internal/bridge/route_policy_parks.go:116-121 accepts a raise only when exactly one of RequestLimit/TimeLimit is set, ignoring MoneyLimit, so :74-76 replies 'Policy park ruling requires an exact action and command identity.' Everything downstream supports money: raisePatch (105-110) carries MoneyLimit; conversation/policy_ruling_command.go:13-25 requires exactly one of the three; config/control_apply.go:273-274 applies a MoneyLimit patch; seam/policy_park_wire.go:24 has the field (its comment at :20 still says only two).",
+   "fix": "Change validPolicyParkRuleShape's raise case to count non-nil RequestLimit, TimeLimit and MoneyLimit and require exactly one; update the comment at seam/policy_park_wire.go:20. Then raise a money park from the Board in the running app.",
+   "remaining": null,
+   "fix_size": "local",
+   "fix_files": [
+    "internal/bridge/route_policy_parks.go",
+    "internal/seam/policy_park_wire.go"
+   ],
+   "risk": "Low; the later validators already enforce one rule. Same on all OS."
+  }
+ ],
+ "files": [
+  "internal/bridge/route_policy_parks.go",
+  "internal/seam/policy_park_wire.go"
+ ]
+}

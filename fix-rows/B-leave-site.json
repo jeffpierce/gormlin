@@ -1,0 +1,87 @@
+{
+ "rows": [
+  {
+   "id": "baseline--tabs-windows#30",
+   "kind": "baseline",
+   "severity": 3,
+   "title": "Closing a tab with unsaved form data asks first (beforeunload on tab close)",
+   "os": {
+    "windows": "BROKEN",
+    "macos": "BROKEN",
+    "linux": "BROKEN"
+   },
+   "status": null,
+   "claim": "Windows/Linux: closing a tab (X, Ctrl+W, menu, Close other tabs) discards a half-filled form with no 'Leave site?' prompt. macOS: the prompt appears, but its Leave/Stay answer queues behind the blocked close on the command lane, so the dialog never resolves and every later command on that lane (other browser actions, chat sends) waits until restart; with page-focused Cmd+W the prompt only appears after a 10 s freeze.",
+   "second_reader": "Windows: pump.go:214-238 Host.Close -> shim_close_checked; page tabs are windowed (no view), so shim_content_close_windows.c:175-183 detaches then close_browser(host, 1) and DestroyWindow. Linux: pump_linux.go:196-198 shim_close -> shim_view_ops_linux.c:37 -> shim_views_request_close -> shim_views_control.c:71 close_browser(host, 1). CEF force_close=1 skips the prompt (cef_browser_capi.h close_browser doc); shim.h:229 claims force_close=0, which is false. macOS: shim_view_ops_darwin.c:46-51 -> shim_mac_page_window_request_close -> win_can_close try_close_browser (shim_mac_page_close_darwin.m:84-105) shows the prompt. browsertabs.go:81-135 holds presentationMu across host.Close; pump_darwin.go:219-249 waits for BeforeClose or ctx. X/menu/chrome Cmd+W arrive as browser.control on seam.LaneCommand (route_browsercontrol.go:136-143); lane ctx is lanes.go:65 context.WithCancel(context.Background()) with no deadline and one drainer runs one job at a time (:135-157). The answer js_dialog_accept/dismiss (BrowserJSDialog.tsx:81-82) is also browser.control on LaneCommand, so it waits behind the close that waits for it. Page-focused Cmd+W: routeEvent -> routeChromeEvent -> routeKeyboardShortcut runs on the fan-out goroutine (browserstate_chrome.go:12-13, browserwiring.go:148-170) with a 10 s ctx (browserkeyboard.go:140, keyboardActionTimeout browserkeyboard_chrome.go:15), while the dialog event (jsdialog.go:70 -> event_dispatch.go:39-40) must be routed by that same goroutine.",
+   "fix": "Windows/Linux: request the close with force_close=0 while the page is still parented in the shell, and detach/DestroyWindow (Windows) only after CEF's DoClose says the page allowed it; the Windows WM_CLOSE expectation machinery in shim_content_close_windows.c already absorbs teardown WM_CLOSE at the shell. All OS: make closeTab issue the close and return 'close_requested' without waiting for BeforeClose inside a bridge lane job, the fan-out goroutine or while holding presentationMu; let the BeforeClose event (routeBeforeClose -> reconcileClosedTabLocked) finish the state change; make closeOtherTabs and the agent close (browsertool_tabops.go:41-43) follow the same asynchronous rule; route js_dialog_accept/js_dialog_dismiss on a lane a pending close cannot block (LaneCancel or a dedicated lane). Correct the shim.h:229 comment.",
+   "remaining": null,
+   "fix_size": "cross",
+   "fix_files": [
+    "internal/browser/cef/shim_content_close_windows.c",
+    "internal/browser/cef/shim_view_ops_linux.c",
+    "internal/browser/cef/shim_views_control.c",
+    "internal/browser/cef/shim.h",
+    "internal/browser/cef/pump.go",
+    "internal/browser/cef/pump_linux.go",
+    "internal/browser/cef/pump_darwin.go",
+    "cmd/gormlin/browsertabs.go",
+    "cmd/gormlin/browserchrome.go",
+    "cmd/gormlin/browserkeyboard.go",
+    "cmd/gormlin/browsertool_tabops.go",
+    "cmd/gormlin/browsertab_reconcile.go",
+    "internal/bridge/route_browsercontrol.go",
+    "cmd/gormlin/browsertab_reconcile_test.go"
+   ],
+   "risk": "High on Windows: shim_content_close_windows.c:180-181 records that a non-forced close of an embedded WS_CHILD browser never completed, which is why the forced close and detach exist; the new order must be shown working (close with and without a beforeunload handler, Stay, Leave) before release. All OS: asynchronous close changes the receipts and timing the agent tools rely on."
+  },
+  {
+   "id": "baseline--page-capabilities#19",
+   "kind": "baseline",
+   "severity": 2,
+   "title": "'Leave site?' (beforeunload) when closing a tab or quitting Gormlin with unsaved work",
+   "os": {
+    "windows": "BROKEN",
+    "macos": "WORKS_IN_CODE",
+    "linux": "BROKEN"
+   },
+   "status": null,
+   "claim": "On Windows and Linux, Ctrl+W, the tab's close button or quitting discards a half-written form or editor with no 'Leave site?' question. macOS asks.",
+   "second_reader": "Windows: browsertabs.go:130 host.Close -> pump.go:213-224 'C.shim_close_checked' -> shim_content_close_windows.c:151-186 detaches the page HWND, then ':182 host->close_browser(host, 1);' and DestroyWindow; shim_browser_close.c:9-19 do_close returns 1 for tabs. Linux: pump_linux.go:187-198 'C.shim_close' -> shim_view_ops_linux.c:37 -> shim_views_control.c:62-73 'host->close_browser(host, 1);'. Quit: Windows Host.Shutdown pump.go:244-256 closes every handle through the same Close. shim.h:229-233 says 'Requests a close (force_close=0, lets the page's beforeunload run)', contradicted by both. macOS: shim_view_ops_darwin.c:46-51 -> shim_mac_page_window_request_close -> window close -> win_can_close shim_mac_page_close_darwin.m:84-105 'ok = host->try_close_browser(host);' (pending while the prompt waits); quit cancel app_quit_darwin.go:27-48. try_close_browser appears nowhere else for pages (grep).",
+   "fix": "Windows and Linux: close page tabs with try_close_browser first; while it returns 0 the page's beforeunload arrives through on_before_unload_dialog (already shown as 'Leave this page?'); keep the tab, its HWND/X window and its strip entry until the browser agrees, then finish as today (Windows still needs the DestroyWindow step: the w5b note at shim_content_close_windows.c:179-180). Host.Close (pump.go, pump_linux.go) must not let ctx expiry turn a pending prompt into a forced close, and browsertabs.go must handle Stay (tab kept, close receipt says declined). Quit: before Host.Shutdown, ask each page (try_close) and cancel the quit on Stay, matching macOS. Correct shim.h:229.",
+   "remaining": null,
+   "fix_size": "feature",
+   "fix_files": [
+    "internal/browser/cef/shim_content_close_windows.c",
+    "internal/browser/cef/shim_browser_close.c",
+    "internal/browser/cef/shim_views_control.c",
+    "internal/browser/cef/shim_view_ops_linux.c",
+    "internal/browser/cef/shim.h",
+    "internal/browser/cef/pump.go",
+    "internal/browser/cef/pump_linux.go",
+    "internal/browser/cef/shutdown_linux.go",
+    "cmd/gormlin/browsertabs.go",
+    "docs/manual/browser.md"
+   ],
+   "risk": "High on Windows: embedded WS_CHILD close previously never completed without the forced path (w5b); a page that never answers must not block quit forever; Linux X11 child lifetime and tab-strip state during a pending close."
+  }
+ ],
+ "files": [
+  "cmd/gormlin/browserchrome.go",
+  "cmd/gormlin/browserkeyboard.go",
+  "cmd/gormlin/browsertab_reconcile.go",
+  "cmd/gormlin/browsertab_reconcile_test.go",
+  "cmd/gormlin/browsertabs.go",
+  "cmd/gormlin/browsertool_tabops.go",
+  "docs/manual/browser.md",
+  "internal/bridge/route_browsercontrol.go",
+  "internal/browser/cef/pump.go",
+  "internal/browser/cef/pump_darwin.go",
+  "internal/browser/cef/pump_linux.go",
+  "internal/browser/cef/shim.h",
+  "internal/browser/cef/shim_browser_close.c",
+  "internal/browser/cef/shim_content_close_windows.c",
+  "internal/browser/cef/shim_view_ops_linux.c",
+  "internal/browser/cef/shim_views_control.c",
+  "internal/browser/cef/shutdown_linux.go"
+ ]
+}

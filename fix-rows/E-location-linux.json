@@ -1,0 +1,34 @@
+{
+ "rows": [
+  {
+   "id": "baseline--page-capabilities#3",
+   "kind": "baseline",
+   "severity": 2,
+   "title": "Location (geolocation) actually returns a position after Allow",
+   "os": {
+    "windows": "PARTIAL",
+    "macos": "WORKS_IN_CODE",
+    "linux": "BROKEN"
+   },
+   "status": null,
+   "claim": "Linux: the person clicks Allow and the site reports that the location is unavailable. Windows: works only when Windows Location is on and Chromium's system provider is in use; otherwise the same failure, with no explanation from Gormlin. macOS: works after the macOS location prompt.",
+   "second_reader": "'location' is prompt bit 8 (page_permission.go:50) mapped to CEF_CONTENT_SETTING_TYPE_GEOLOCATION (shim_page_permission_chromium.c:31); plist :48 NSLocationUsageDescription. Searched GOOGLE_API_KEY|google-api-key|google_api_key|GOOGLE_DEFAULT_CLIENT over the repo: only provider-credential code (internal/seam/credential_discovery.go:126, internal/tools/exec/env.go:10, internal/mcpclient/connect.go:100, frontend provider files); nothing reaches CEF's environment or command line. Searched geoloc|geoclue|location_provider in .go/.c/.m/.h/.ts/.tsx/.sh/.ps1/.json: only the permission table and its test. Gormlin supplies no position source and no message when the page gets no position. The per-OS outcome rests on Chromium's providers (Linux has only the Google network provider, which needs the key; macOS uses CoreLocation; Windows depends on which provider Chromium 156 selects) - consistent with the finding, not witnessed. The cited 'disable-background-networking' does not govern page geolocation requests; it is irrelevant evidence.",
+   "fix": "Witness first on each OS (a page calling navigator.geolocation.getCurrentPosition after Allow; record the error code). Linux: an owner decision is required before any position source that leaves the machine (a Google network-provider key conflicts with the no-call-home rule, shim_callhome_switches.c:9-13); otherwise document that Linux pages get no location. Windows: confirm Windows Location on/off behaviour and document it. Gormlin cannot see the page's error code from the host, so the explanation belongs in docs/manual/browser.md and, if wanted, as a note under the location prompt on Linux.",
+   "remaining": null,
+   "fix_size": "feature",
+   "fix_files": [
+    "docs/manual/browser.md",
+    "frontend/src/browser/BrowserPageAccess.tsx",
+    "frontend/src/browser/browserPageAccessState.ts",
+    "internal/browser/cef/shim_callhome_switches.c"
+   ],
+   "risk": "A network location key sends requests to Google from the browser process (no-call-home rule); Linux and Windows. Docs-only change has no risk."
+  }
+ ],
+ "files": [
+  "docs/manual/browser.md",
+  "frontend/src/browser/BrowserPageAccess.tsx",
+  "frontend/src/browser/browserPageAccessState.ts",
+  "internal/browser/cef/shim_callhome_switches.c"
+ ]
+}

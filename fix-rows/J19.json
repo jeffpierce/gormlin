@@ -1,0 +1,36 @@
+{
+ "rows": [
+  {
+   "id": "bugs--bugs-2#32",
+   "kind": "bug",
+   "severity": 1,
+   "title": "Source87: the browser text read does not expose a textarea's current edited value",
+   "os": {},
+   "status": "STILL_PRESENT",
+   "claim": "While verifying ownership, the page text read showed no edited textarea or input value; only native captures proved the field effect.",
+   "second_reader": "read_page path: tools/browser/qualified_reads.go:57-88 calls QualifiedDOM.ReadPage; cmd/gormlin/browserread.go:65-66 and headless_dom.go:18-19 use dom.NativeReadPage with native_scripts.go. native_scripts.go:47-71 textWalk walks text nodes only (createTreeWalker(root,4)), so a textarea yields its default child text and an input yields nothing; :106-125 collectElements emits tag, role, text, href, selector, rect and visible, no value. dom/snapshot.go:6-11 SnapshotElement has no value field. accessibility.go:73-83 axNode decodes role/name/description/properties but not the CDP AXNode value; :147-155 keep only boolean-like states. Partial workarounds: type_into_selector reads back its own entry (browserToolResultFacts.ts:98) and 'evaluate' is in the action enum (family.go:99).",
+   "fix": "native_scripts.go collectElements: for textarea, select and input other than type password, hidden and file, add value: clip(String(el.value||''),2000) (select: the selected option's text); omit it when autocomplete is cc-*, one-time-code, current-password or new-password. dom/snapshot.go: add Value string (json tag value,omitempty); native_read.go:121-133: clip Value like Text and record truncation. accessibility.go: add Value axValue to axNode and Value string (omitempty) to AccessibilityNode, clipped to axMaxNodeText. tools/browser/ports.go SnapshotElement and cmd/gormlin/browserread.go:84-91 copy Value. family.go description: read_page elements carry current form values, secrets redacted.",
+   "remaining": null,
+   "fix_size": "cross",
+   "fix_files": [
+    "internal/browser/dom/native_scripts.go",
+    "internal/browser/dom/snapshot.go",
+    "internal/browser/dom/native_read.go",
+    "internal/browser/dom/accessibility.go",
+    "internal/tools/browser/ports.go",
+    "internal/tools/browser/family.go",
+    "cmd/gormlin/browserread.go"
+   ],
+   "risk": "Tool results go to the model provider, so an unredacted field would send what the person typed (card numbers, secrets) off the machine; the redaction rule is the safety-critical part. Shared page script, so identical on Windows, macOS and Linux. Element results grow by at most 2000 characters per form control."
+  }
+ ],
+ "files": [
+  "cmd/gormlin/browserread.go",
+  "internal/browser/dom/accessibility.go",
+  "internal/browser/dom/native_read.go",
+  "internal/browser/dom/native_scripts.go",
+  "internal/browser/dom/snapshot.go",
+  "internal/tools/browser/family.go",
+  "internal/tools/browser/ports.go"
+ ]
+}

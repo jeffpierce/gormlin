@@ -1,0 +1,32 @@
+{
+ "rows": [
+  {
+   "id": "baseline--page-capabilities#21",
+   "kind": "baseline",
+   "severity": 2,
+   "title": "WebGL and GPU acceleration (3D maps, Figma, games, smooth scrolling and video)",
+   "os": {
+    "windows": "BROKEN",
+    "macos": "WORKS_IN_CODE",
+    "linux": "WORKS_IN_CODE"
+   },
+   "status": null,
+   "claim": "Windows: all rendering, canvas and video run in software, and WebGL has no GPU process; current Chromium no longer falls back to SwiftShader for WebGL without --enable-unsafe-swiftshader, so WebGL sites (Google Earth/Maps 3D, Figma, three.js, browser games) are likely to fail or degrade. macOS and Linux use the GPU.",
+   "second_reader": "shim_process_switches.c:26-31 'disable-gpu','disable-gpu-compositing' appended to every process (:44-62; comment :10-13 GPU process crash loop and PrintWindow capture). Searched swiftshader|use-angle|use-gl|enable-gpu|ignore-gpu: none. macOS shim_process_switches_darwin.c:14-25 and Linux shim_process_switches_linux.c:13-28 append only callhome + keychain/password-store switches; no GPU switch anywhere else (append_switch callers grep).",
+   "fix": "Windows: find the cause of the GPU-process crash loop with the GPU process enabled, then remove both switches; witness WebGL (get.webgl.org), hardware video decode, and the capture paths the comment names (PrintWindow / owner readback used for screenshots). Correction: the switches cannot be 'confined to the shell' - they are process-wide and all browsers share one GPU process.",
+   "remaining": null,
+   "fix_size": "local",
+   "fix_files": [
+    "internal/browser/cef/shim_process_switches.c",
+    "internal/browser/cef/process_switches_windows.go",
+    "docs/manual/browser.md"
+   ],
+   "risk": "Windows only: the GPU crash loop and blocked PrintWindow capture may return; agent screenshots depend on the capture path."
+  }
+ ],
+ "files": [
+  "docs/manual/browser.md",
+  "internal/browser/cef/process_switches_windows.go",
+  "internal/browser/cef/shim_process_switches.c"
+ ]
+}

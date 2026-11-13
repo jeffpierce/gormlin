@@ -1,0 +1,24 @@
+{
+ "rows": [
+  {
+   "id": "bugs--bugs-5#39",
+   "kind": "bug",
+   "severity": 1,
+   "title": "Source135 window_normal.go line bound (BUGS.md:1918)",
+   "os": {},
+   "status": "STILL_PRESENT",
+   "claim": "window_normal.go is over the 300-line code-file rule.",
+   "second_reader": "wc -l cmd/gormlin/window_normal.go: 351 lines. CLAUDE.md: 'Code files stay at or below 300 lines'. The file is currently modified in the working tree, so the count can move.",
+   "fix": "Split window_normal.go at a named boundary, for example move the message.Config construction (134-170) into its own function and file, keeping the field-by-field assignment of normal (192) intact so billing and the others survive.",
+   "remaining": null,
+   "fix_size": "local",
+   "fix_files": [
+    "cmd/gormlin/window_normal.go"
+   ],
+   "risk": "Composition code: a missed field reintroduces the typed-nil billing fault from BUGS.md:1933. Build and launch on each OS after."
+  }
+ ],
+ "files": [
+  "cmd/gormlin/window_normal.go"
+ ]
+}

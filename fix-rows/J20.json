@@ -1,0 +1,28 @@
+{
+ "rows": [
+  {
+   "id": "bugs--bugs-2#41",
+   "kind": "bug",
+   "severity": 1,
+   "title": "Source90-91: the model picker showed constant 'Provider listed \u00b7 Send checks access' copy and raw route diagnostic codes",
+   "os": {},
+   "status": "PARTLY_FIXED",
+   "claim": "Remove the unrequested constant copy and the raw route codes from picker rows. Keep the details in Admin.",
+   "second_reader": "Grep 'Provider listed|Send checks access' over frontend/src: no hits. modelInventoryText.ts:77-96 maps known notes. composerModelReason.ts:12-23 shows any unmapped code as 'Marked unavailable on this route (<code>)'. A reachable unmapped code: ollama/discovery.go:50-56 puts cloudEnabled's err.Error() on every relay model, and dispatch_preflight.go:149-150 returns the account errors raw, so 'ollama: relay_account_mismatch' and 'ollama: relay_account_unavailable' (errors.go:21, preflight_refusal.go:153-163) reach ComposerModelChoiceRow.tsx:29 as a caption on a row that stays selectable (composerModelOption.ts:29-36: modelNote never sets unavailableReason). frontend/tests/composer-model-advisory-selection.test.mjs:23 pins the raw-code wording. Admin already shows mapped text with the raw code in a title (ProviderAccountModels.tsx:117).",
+   "fix": "modelInventoryText.ts modelNotes: add 'ollama: relay_account_mismatch' -> 'Ollama app signed into another account \u00b7 see Admin' and 'ollama: relay_account_unavailable' -> 'Ollama sign-in not confirmed \u00b7 sign in to Ollama'. composerModelReason.ts composerModelNote: for an unmapped code return a neutral 'Provider note \u00b7 details in Admin' (no code, no 'unavailable'); the code stays in Admin (ProviderAccountModels.tsx:117). Update composer-model-advisory-selection.test.mjs:23 to the new wording.",
+   "remaining": null,
+   "fix_size": "local",
+   "fix_files": [
+    "frontend/src/bridge/modelInventoryText.ts",
+    "frontend/src/shell/composerModelReason.ts",
+    "frontend/tests/composer-model-advisory-selection.test.mjs"
+   ],
+   "risk": "Frontend only, same on all OSes. A future unmapped code is no longer named on the row, only in Admin."
+  }
+ ],
+ "files": [
+  "frontend/src/bridge/modelInventoryText.ts",
+  "frontend/src/shell/composerModelReason.ts",
+  "frontend/tests/composer-model-advisory-selection.test.mjs"
+ ]
+}

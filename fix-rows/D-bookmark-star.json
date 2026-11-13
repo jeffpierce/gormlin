@@ -1,0 +1,42 @@
+{
+ "rows": [
+  {
+   "id": "baseline--navigation#38",
+   "kind": "baseline",
+   "severity": 2,
+   "title": "Starring a page that is already bookmarked (bookmark older than the newest 100)",
+   "os": {
+    "windows": "BROKEN",
+    "macos": "BROKEN",
+    "linux": "BROKEN"
+   },
+   "status": null,
+   "claim": "On a page bookmarked before the newest 100, the star shows 'Bookmark current page'; pressing it or Ctrl/Cmd+D deletes the existing bookmark instead of keeping it.",
+   "second_reader": "Star state from the loaded page only: BrowserChrome.tsx:57 state.bookmarks.some(url) and :262 label. Toggle searches the whole database: findBookmark (bookmarks.go:63-89) then ToggleBookmark deletes when found (:143-148); toggleBookmark mirrors the result (browsertabs.go:171-187). Same for Ctrl/Cmd+D from the page (runChromeShortcut bookmark_page, browserkeyboard_chrome.go:110-111) and the toolbar (useBrowserShortcuts.ts:74).",
+   "fix": "Derive the star from the store: the host looks up the active URL with findBookmark on address change and posts a bookmarked flag for the active tab, or all bookmarks are loaded; make Ctrl/Cmd+D add-or-keep (never delete; Chrome opens an edit bubble with Remove), and let only a click on a filled star remove.",
+   "remaining": null,
+   "fix_size": "cross",
+   "fix_files": [
+    "internal/browser/library/bookmarks.go",
+    "cmd/gormlin/browsertabs.go",
+    "cmd/gormlin/browserstate.go",
+    "cmd/gormlin/browserkeyboard_chrome.go",
+    "internal/seam/wire_browser_state.go",
+    "frontend/src/bridge/generated/browser.gen.ts",
+    "frontend/src/browser/BrowserChrome.tsx",
+    "frontend/src/browser/useBrowserShortcuts.ts"
+   ],
+   "risk": "All OSes: a per-address Palace lookup on every commit needs a bound and must skip secure tabs (refuseSecureStore)."
+  }
+ ],
+ "files": [
+  "cmd/gormlin/browserkeyboard_chrome.go",
+  "cmd/gormlin/browserstate.go",
+  "cmd/gormlin/browsertabs.go",
+  "frontend/src/bridge/generated/browser.gen.ts",
+  "frontend/src/browser/BrowserChrome.tsx",
+  "frontend/src/browser/useBrowserShortcuts.ts",
+  "internal/browser/library/bookmarks.go",
+  "internal/seam/wire_browser_state.go"
+ ]
+}

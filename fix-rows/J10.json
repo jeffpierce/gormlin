@@ -1,0 +1,26 @@
+{
+ "rows": [
+  {
+   "id": "bugs--bugs-5#22",
+   "kind": "bug",
+   "severity": 2,
+   "title": "Source131 repeated compaction in one operation (BUGS.md:1817-1819)",
+   "os": {},
+   "status": "PARTLY_FIXED",
+   "claim": "No-source summarize is a recorded no-effect, but RequestSummarizeCompaction has no per-operation repeat check.",
+   "second_reader": "context_compaction.go:138-152 records no_eligible_source and clears forceContextSummary. context_control.go:40-52 sets op.forceContextSummary = true on every call with no repeat check; the only caller is tools/contextcompact/handler.go:79-86 (mounted as introspect compact_summarize by cmd/gormlin/context_compaction.go:33-35). Additional mitigation the auditor did not cite: after a checkpoint the model receives a host fact (provider/context_checkpoint.go:21-26) saying the checkpoint fulfils the request and not to repeat compact_summarize for it. So a repeat is discouraged by instruction, not prevented.",
+   "fix": "Witness the current behaviour first. If a repeat still happens, prefer reporting over refusing (Jeff's rule against unasked restrictions): have the summarize handler return the already-saved checkpoint ID and coverage when this operation already holds one and nothing new was added; decide with Jeff.",
+   "remaining": null,
+   "fix_size": "local",
+   "fix_files": [
+    "internal/message/context_control.go",
+    "internal/tools/contextcompact/handler.go"
+   ],
+   "risk": "none until a change is chosen"
+  }
+ ],
+ "files": [
+  "internal/message/context_control.go",
+  "internal/tools/contextcompact/handler.go"
+ ]
+}

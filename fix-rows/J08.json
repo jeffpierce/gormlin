@@ -1,0 +1,24 @@
+{
+ "rows": [
+  {
+   "id": "bugs--bugs-4#25",
+   "kind": "bug",
+   "severity": 2,
+   "title": "Source112/113 (BUGS.md:1443, 1455) worker roster failure omits its cause",
+   "os": {},
+   "status": "PARTLY_FIXED",
+   "claim": "Opening the spawned-worker manager failed with ERR-ROUTE-UNAVAILABLE and no underlying cause; the first fix still dropped the plain *errors.errorString cause.",
+   "second_reader": "route_worker_roster.go:120-152: TypedError (value or pointer) and JSON errors are classified, and *errors.errorString gets a redacted cause (:148-150). Every other error type, including fmt.Errorf %w wraps and *fs.PathError, falls to 'cause_type unclassified' with no cause (:151). error_type at :125 gives only the Go type. The UI reply is always the generic 'Spawned worker roster could not be read.' (:104). ReadWorkerRoster (internal/conversation/worker_roster.go:14-174) returns many pass-through errors (:21, :25, :57, :91, :100, :109, :120, :165, :169). Correction to the auditor's note: the roster is not Teams-only. The shipping Board reads it every refresh, at useBoardWork.ts:56 ('Child agents', client.readWorkerRoster) mounted from BoardSurface.tsx:61, so a failure is visible today, and severity is raised to 2.",
+   "fix": "In workerRosterReadFailureAttrs, replace the final 'unclassified' return with append(attrs, \"cause_type\", \"unclassified\", \"cause\", safeRosterErrorText(err.Error())). The JSON cases above stay structural, so retained bodies never enter logs. Optionally carry the same bounded, redacted cause in the reply text at :104 so the Board's 'Child agents:' line names it.",
+   "remaining": null,
+   "fix_size": "local",
+   "fix_files": [
+    "internal/bridge/route_worker_roster.go"
+   ],
+   "risk": "An error string may include a local file path. safeRosterErrorText redacts tokens and bounds it to 240 runes. No OS-specific risk."
+  }
+ ],
+ "files": [
+  "internal/bridge/route_worker_roster.go"
+ ]
+}

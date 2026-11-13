@@ -1,0 +1,28 @@
+{
+ "rows": [
+  {
+   "id": "bugs--bugs-5#50",
+   "kind": "bug",
+   "severity": 1,
+   "title": "Source127-139 canonical contracts updated alongside (BUGS.md:1742, 1769, 1784, 1846, 1908, 1986)",
+   "os": {},
+   "status": "STILL_PRESENT",
+   "claim": "actual-billing.v1.md, money-policy.v1.md and time-policy.v1.md are absent while the field catalog points at one of them.",
+   "second_reader": "ls contracts/catalog filtered for billing|money|time-pol: none of the three exists (alerts-ceilings.v1.md does). git ls-files contracts/catalog: none of them tracked; .gitignore:47 '/contracts/catalog/*.md' and :65 '/contracts/catalog/*' ignore them. config-field-catalog.v1.json:464 '\"source_contract\": \"contracts/catalog/actual-billing.v1.md\"'. Note ripgrep skips these ignored files, so a plain repo search shows no references.",
+   "fix": "Restore the three contract files from the checkout that wrote them (the sandy/context-recovery work named in BUGS.md), or rewrite them from the code, and keep them where the field catalog points; decide with Jeff whether contract .md files should be tracked.",
+   "remaining": null,
+   "fix_size": "text",
+   "fix_files": [
+    "contracts/catalog/actual-billing.v1.md",
+    "contracts/catalog/money-policy.v1.md",
+    "contracts/catalog/time-policy.v1.md"
+   ],
+   "risk": "none"
+  }
+ ],
+ "files": [
+  "contracts/catalog/actual-billing.v1.md",
+  "contracts/catalog/money-policy.v1.md",
+  "contracts/catalog/time-policy.v1.md"
+ ]
+}

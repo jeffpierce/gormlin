@@ -1,0 +1,24 @@
+{
+ "rows": [
+  {
+   "id": "bugs--bugs-5#42",
+   "kind": "bug",
+   "severity": 2,
+   "title": "Source135 no exact Gormlin cost attribution (BUGS.md:1914, 2002)",
+   "os": {},
+   "status": "STILL_PRESENT",
+   "claim": "No join from provider bills to Gormlin attempts/lanes exists.",
+   "second_reader": "billing/host.go:161-163 only sets Reason 'provider_scope_not_attributed'. Grep (?i)attribut in internal/billing: only that line. goalruntime/spend_budget.go:16 and :186-188 report actual_billed_cost as 'not composed'. BUGS.md:2001-2003 lists exact attribution as required and open.",
+   "fix": "Build the exact attribution join from provider report rows (project/API key/workspace, line item, UTC day) to Gormlin attempts and lanes, with unattributed remainder shown as such and never prorated.",
+   "remaining": null,
+   "fix_size": "feature",
+   "fix_files": [
+    "internal/billing/host.go"
+   ],
+   "risk": "New capability; no OS difference."
+  }
+ ],
+ "files": [
+  "internal/billing/host.go"
+ ]
+}

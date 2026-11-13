@@ -1,0 +1,42 @@
+{
+ "rows": [
+  {
+   "id": "baseline--text-input#14",
+   "kind": "baseline",
+   "severity": 2,
+   "title": "IME composition in the application's own text fields: Return that accepts an input-method candidate must not send the chat message or run a command",
+   "os": {
+    "windows": "WORKS_IN_CODE",
+    "macos": "BROKEN",
+    "linux": "WORKS_IN_CODE"
+   },
+   "status": null,
+   "claim": "macOS (Japanese, Chinese, Korean input): Return that accepts an IME candidate in the chat box sends the half-composed message; the slash menu, Quick Actions, page prompt dialog and find bar act on the same Return.",
+   "second_reader": "Composer.tsx:144-156 handleKeyDown: 'if (event.key !== 'Enter') return; if (event.shiftKey) return; event.preventDefault(); commitSend(...)' with no composition test. Same unguarded Enter in useSlashMenu.ts:59, QuickActions.tsx:40, BrowserJSDialog.tsx:86, BrowserFindBar.tsx:31, BrowserChrome.tsx:209 (suggestion Enter), and also admin/MemoryRecall.tsx:106 and admin/MemoryBankAdminPanel.tsx:28 (search fields). Grep frontend/src for isComposing, keyCode === 229, compositionstart/compositionend, onComposition: one hit, browserFocus.ts:18 (zoom chord). Chromium on macOS sends the IME-consumed Return keydown with key 'Enter', keyCode 229 and isComposing true, while Windows (TSF) and Linux (InputMethodAuraLinux) send key 'Process', so the per-OS split stated is correct; this platform behaviour is from Chromium, not this repo.",
+   "fix": "Add one helper (e.g. frontend/src/primitives/ime.ts: isComposingKey(e) = e.nativeEvent.isComposing || e.keyCode === 229) and return early from Enter/Escape/Arrow/Tab handling when it is true in Composer.tsx, useSlashMenu.ts, QuickActions.tsx, BrowserJSDialog.tsx, BrowserFindBar.tsx, BrowserChrome.tsx onChatbarKeyDown, MemoryRecall.tsx and MemoryBankAdminPanel.tsx. Apply on every OS: it is a no-op where keys arrive as 'Process'.",
+   "remaining": null,
+   "fix_size": "local",
+   "fix_files": [
+    "frontend/src/shell/Composer.tsx",
+    "frontend/src/shell/useSlashMenu.ts",
+    "frontend/src/shell/QuickActions.tsx",
+    "frontend/src/browser/BrowserJSDialog.tsx",
+    "frontend/src/browser/BrowserFindBar.tsx",
+    "frontend/src/browser/BrowserChrome.tsx",
+    "frontend/src/admin/MemoryRecall.tsx",
+    "frontend/src/admin/MemoryBankAdminPanel.tsx"
+   ],
+   "risk": "None expected on any OS; a keyCode 229 test alone would also skip some dead-key Enter presses, which is the intended effect."
+  }
+ ],
+ "files": [
+  "frontend/src/admin/MemoryBankAdminPanel.tsx",
+  "frontend/src/admin/MemoryRecall.tsx",
+  "frontend/src/browser/BrowserChrome.tsx",
+  "frontend/src/browser/BrowserFindBar.tsx",
+  "frontend/src/browser/BrowserJSDialog.tsx",
+  "frontend/src/shell/Composer.tsx",
+  "frontend/src/shell/QuickActions.tsx",
+  "frontend/src/shell/useSlashMenu.ts"
+ ]
+}

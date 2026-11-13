@@ -1,0 +1,24 @@
+{
+ "rows": [
+  {
+   "id": "bugs--bugs-5#32",
+   "kind": "bug",
+   "severity": 2,
+   "title": "Source133 separate actual-billed view unimplemented (BUGS.md:1848, 1867)",
+   "os": {},
+   "status": "PARTLY_FIXED",
+   "claim": "Importers exist for OpenAI and Anthropic only; no Google or other vendors; no real import run.",
+   "second_reader": "billing/fetch.go:89-117 providerQuery handles VENDOR-OPENAI (organization/costs) and VENDOR-ANTHROPIC (cost_report) and returns unsupported_billing_vendor otherwise. Grep (?i)google|bigquery|gemini|ollama in internal/billing: no match. Read path and no-source text exist (billing/host.go:110-165; frontend/src/usage/BillingEvidence.tsx:54-58). BUGS.md:2001-2003 lists Google/other-provider scope as required and open.",
+   "fix": "Build the remaining vendor importers (Google Cloud Billing export/BigQuery and any other configured vendor) behind the same source config and env-var key rule, then witness a real import, a failed refresh that keeps the prior good report, and a correction.",
+   "remaining": null,
+   "fix_size": "feature",
+   "fix_files": [
+    "internal/billing/fetch.go"
+   ],
+   "risk": "New outbound provider calls only when a source is enabled with its env key; same on all OS."
+  }
+ ],
+ "files": [
+  "internal/billing/fetch.go"
+ ]
+}

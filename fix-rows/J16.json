@@ -1,0 +1,43 @@
+{
+ "rows": [
+  {
+   "id": "bugs--bugs-4#53",
+   "kind": "bug",
+   "severity": 1,
+   "title": "Source124 (BUGS.md:1664) failed relay listing cause not retained",
+   "os": {},
+   "status": "STILL_PRESENT",
+   "claim": "Opening Admin during Jobs showed the relay inventory as unavailable (73 choices), and the exact failed-listing cause was no longer in the retained logs.",
+   "second_reader": "route_authority.go:95-102 logs every outcome, including failures with their cause, only at Info. The other records on this path are also below Warn: providerhost/source_models.go:130-137 at Info, bridge/route_source_models.go:49-53 at Debug. route_store.go:45 overwrites the in-memory latest observation, so a later success erases the failure. RequestPolicyPanel.tsx:111-112 sends a warn uiEvent carrying only 'inventory_unavailable' and a count, not the per-route cause. diag/handler.go:136-148 drops Info from an unselected module. Searching internal/modeldiscovery for a receipt attribute on this path finds none.",
+   "fix": "In completeRoute, log a non-success outcome at Warn with observation_id, route, configuration and credential generation, and the bounded cause. Gate it on a transition (the prior latest outcome for that route scope was success or absent) so a route that stays down does not warn on every refresh; keep repeated failures at Info. Optionally add the per-route cause_type list to the Admin uiEvent fields.",
+   "remaining": null,
+   "fix_size": "local",
+   "fix_files": [
+    "internal/modeldiscovery/route_authority.go",
+    "frontend/src/admin/RequestPolicyPanel.tsx"
+   ],
+   "risk": "Without the transition gate, an unreachable local Ollama route could produce repeated warnings. Logs are bounded and rotated. No OS-specific risk."
+  },
+  {
+   "id": "bugs--bugs-4#54",
+   "kind": "bug",
+   "severity": 1,
+   "title": "Source124 (BUGS.md:1664) selecting a target hides inventory errors",
+   "os": {},
+   "status": "STILL_PRESENT",
+   "claim": "Selecting a target clears the UI errors, so their absence is not proof that the inventory recovered.",
+   "second_reader": "RequestPolicyPanel.tsx:132-133 selectBinding calls setError(null) and setStatus(null). :123 puts inventory and projection notes in that same error slot (setError(notes.join(' '))), and :169 renders it. Choosing a row therefore hides an unresolved inventory or target-projection failure until the next loadConfig.",
+   "fix": "Hold inventory and projection notes in their own state (for example inventoryNotes), set only in loadConfig and replaced only by a fresh read. Render them separately from the per-target action error. selectBinding keeps clearing only the per-target error and status.",
+   "remaining": null,
+   "fix_size": "local",
+   "fix_files": [
+    "frontend/src/admin/RequestPolicyPanel.tsx"
+   ],
+   "risk": "None. TimePolicyPanel and MoneyPolicyPanel keep using onError=setError for per-target errors."
+  }
+ ],
+ "files": [
+  "frontend/src/admin/RequestPolicyPanel.tsx",
+  "internal/modeldiscovery/route_authority.go"
+ ]
+}

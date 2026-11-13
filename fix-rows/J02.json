@@ -1,0 +1,86 @@
+{
+ "rows": [
+  {
+   "id": "baseline--app-shell#5",
+   "kind": "baseline",
+   "severity": 2,
+   "title": "Launching from Explorer, Start, the taskbar, a notification or a link opens only the app window (no console or terminal window)",
+   "os": {
+    "windows": "BROKEN",
+    "macos": "WORKS_IN_CODE",
+    "linux": "WORKS_IN_CODE"
+   },
+   "status": null,
+   "claim": "On Windows, double-clicking gormlin.exe or a pinned taskbar icon opens a black console window (and a second taskbar button) beside Gormlin; closing that console ends Gormlin. Clicking a Gormlin notification or a link while Gormlin is the default browser flashes a console window each time.",
+   "second_reader": "tools/build.ps1:137 ldflags '-s -w -X ...' only; :159 '# Keep the console subsystem'; :160-168 go build without -H windowsgui. Grep 'FreeConsole|GetConsoleWindow|AttachConsole|AllocConsole|windowsgui' over *.go,*.c,*.h,*.ps1,*.sh,*.yml: none; Grep 'subsystem|mwindows' in internal/: no linker setting. internal/alerts/activation_windows.go:44-48 and internal/defaultbrowser/windows.go:51-55 register commands that start gormlin.exe; cmd/gormlin/launch_instance.go:38-41 forwards and returns, so the forwarding process is a short-lived console process. internal/defaultbrowser/linux.go:92 'Terminal=false'; macOS launches through the bundle.",
+   "fix": "Build the shipped Windows exe with '-H windowsgui' added to $ldflags in tools/build.ps1. Add a Windows-only startup step in cmd/gormlin (new console_windows.go, no-op console_other.go) that calls AttachConsole(ATTACH_PARENT_PROCESS) and reopens os.Stdout/os.Stderr when the process was started from a terminal, so --version, --help, --debug-list, --default-browser=..., usage errors and early failures still print; receipts stay in logs/gormlin.log.jsonl. Chocolatey: Install-BinFile with -UseStart (GUI target) or drop the .cmd shim. Keep crash_stderr_windows.go (it sets STD_ERROR_HANDLE explicitly and still works).",
+   "remaining": null,
+   "fix_size": "cross",
+   "fix_files": [
+    "tools/build.ps1",
+    "cmd/gormlin/main.go",
+    "cmd/gormlin/console_windows.go",
+    "cmd/gormlin/console_other.go",
+    "tools/release/chocolatey/chocolateyInstall.ps1",
+    "tools/release/chocolatey/gormlin.cmd",
+    "docs/manual/install.md"
+   ],
+   "risk": "Windows only. A GUI-subsystem exe returns the terminal prompt immediately and Ctrl+C in that terminal no longer reaches it; witness scripts that read gormlin's stdout from an unredirected console lose it (redirected pipes keep working). Any tooling that relies on closing the console to stop Gormlin changes."
+  },
+  {
+   "id": "bugs--bugs-5#16",
+   "kind": "bug",
+   "severity": 1,
+   "title": "Source129/130 build output not retained (BUGS.md:1776, 1794)",
+   "os": {},
+   "status": "STILL_PRESENT",
+   "claim": "build.ps1 writes progress with Write-Host (information stream) and writes no log, so a plain '> file' capture drops it.",
+   "second_reader": "tools/build.ps1:23, 67, 95, 178 use Write-Host; :185 uses Write-Error; no Start-Transcript, Tee-Object or log file anywhere in the script. Native step output flows to the success stream (29), so only progress, the final 'Built' line and the failure line are lost to a plain redirect. Correction to the remaining-work text: do not convert the Write-Host inside Invoke-NativeStep to Write-Output, because steps run with -CaptureOutput return the function's pipeline output, and $gitDescribe/$gitCommit (127-130) would then contain the '==> step' banner and corrupt -ldflags.",
+   "fix": "Have build.ps1 keep its own complete log: Start-Transcript -LiteralPath (Join-Path $outputDirectory 'build.log') right after the output directory is known (or at script start into dist/), and Stop-Transcript in the outer finally; print the log path at the end. Leave Invoke-NativeStep's banner on Write-Host.",
+   "remaining": null,
+   "fix_size": "local",
+   "fix_files": [
+    "tools/build.ps1"
+   ],
+   "risk": "Windows-only script; a transcript locks its file while running. No effect on macOS/Linux builds."
+  },
+  {
+   "id": "bugs--bugs-7#24",
+   "kind": "bug",
+   "severity": 2,
+   "title": "MANUAL-015 - Normal GUI launch must open Jeff's retained profile (BUGS.md:3272)",
+   "os": {},
+   "status": "PARTLY_FIXED",
+   "claim": "A normal double-clickable Windows launcher and Mac application must open the intended retained profile without a PowerShell/Terminal command, copied arguments, profile reset or repeated setup.",
+   "second_reader": "Present: cmd/gormlin/main.go:167-184 reads ~/.gormlin-default-profile on a bare launch (launch_profile.go:11, :25-50; a missing folder is an error, not a fresh profile); documented at docs/manual/install.md:134. Gaps confirmed: grep preferredProfileFile/gormlin-default-profile finds only the reader, its test and the manual, so nothing writes the selector; tools/build.ps1:159 keeps the console subsystem, no -H windowsgui anywhere in tools/, and grep FreeConsole|GetConsoleWindow|AttachConsole finds nothing, so a double-clicked gormlin.exe opens a console window; tools/release/package-windows.ps1 produces only a ZIP and tools/release/chocolatey/chocolateyInstall.ps1:13-14 installs only a command-line shim (Install-BinFile), no Start-menu shortcut or installer (grep Start Menu|.lnk|CreateShortcut|IShellLink: none); run-gormlin.cmd:5-17 launches --data-root %LOCALAPPDATA%\\Gormlin with --adopt-profile-from %~dp0.tmp\\cef-shell-ui-r99. Additional gap: the code default root itself is %LOCALAPPDATA%\\Gormlin (internal/appdata/paths_windows.go:10-19), the root the project notes record as the old app's, so a selector-less double-click opens that root.",
+   "fix": "(1) Have Setup completion or the first windowed launch write ~/.gormlin-default-profile (absolute path, atomic write) when the operator picks or adopts a profile, instead of a hand-made file. (2) Windows: keep the console subsystem for terminal use but, at startup, call FreeConsole when GetConsoleProcessList reports this process is the console's only member (Explorer double-click), in a new cmd/gormlin/console_windows.go. (3) Ship a Start-menu shortcut: Install-ChocolateyShortcut in chocolateyInstall.ps1 (remove it in chocolateyUninstall.ps1) and/or a real installer. (4) Retire or correct run-gormlin.cmd so it does not target the old app's root. (5) Record the double-click witness on Windows and Mac.",
+   "remaining": null,
+   "fix_size": "feature",
+   "fix_files": [
+    "cmd/gormlin/launch_profile.go",
+    "cmd/gormlin/main.go",
+    "cmd/gormlin/console_windows.go",
+    "tools/release/chocolatey/chocolateyInstall.ps1",
+    "tools/release/chocolatey/chocolateyUninstall.ps1",
+    "tools/release/package-windows.ps1",
+    "tools/build.ps1",
+    "run-gormlin.cmd",
+    "docs/manual/install.md"
+   ],
+   "risk": "Windows: FreeConsole on a double-click drops stdout/stderr receipts for that launch only (the log file keeps them); a wrong selector write would point every bare launch at the wrong profile, so write it only from an explicit operator choice and never at %LOCALAPPDATA%\\Gormlin without checking whose profile it is. macOS/Linux unaffected except the selector writer."
+  }
+ ],
+ "files": [
+  "cmd/gormlin/console_other.go",
+  "cmd/gormlin/console_windows.go",
+  "cmd/gormlin/launch_profile.go",
+  "cmd/gormlin/main.go",
+  "docs/manual/install.md",
+  "run-gormlin.cmd",
+  "tools/build.ps1",
+  "tools/release/chocolatey/chocolateyInstall.ps1",
+  "tools/release/chocolatey/chocolateyUninstall.ps1",
+  "tools/release/chocolatey/gormlin.cmd",
+  "tools/release/package-windows.ps1"
+ ]
+}

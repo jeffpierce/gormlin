@@ -1,0 +1,28 @@
+{
+ "rows": [
+  {
+   "id": "bugs--bugs-5#4",
+   "kind": "bug",
+   "severity": 1,
+   "title": "Source126/127 false 'Context unknown: different model or account' (BUGS.md:1729, 1744-1746)",
+   "os": {},
+   "status": "PARTLY_FIXED",
+   "claim": "The config-revision gate is gone, but incomplete or explicit-unverified choices still return selected_route_model_mismatch and the UI says 'The latest request used a different model or account.'",
+   "second_reader": "measure.go:98-104: 'if !choice.Complete() || choice.ExplicitUnverified || a.SelectedRouteModel == nil || a.SelectedBinding.ModelBindingID != \"\" || !seam.SameRouteModelSelection(...) { return unavailable(\"selected_route_model_mismatch\") }'; no ConfigRevision comparison remains. estimate.go:24-37 turns that reason into cross_model_estimate only when the choice is complete and not explicit-unverified, otherwise returns it unchanged. frontend/src/usage/contextMeasurementText.ts:17 renders selected_route_model_mismatch as 'The latest request used a different model or account. Send a message with the current selection to measure it.' Explicit-unverified choices are user-reachable from the composer (frontend/src/bridge/routeModelChoices.ts:42 sets explicit_unverified: true). So after sending with an unverified model ID, the meter falsely says a different model or account was used. An existing reason and sentence already fit: selected_route_model_unverified (model_window.go:21-22; contextMeasurementText.ts:16). measure_native.go:15-18 has the same !Complete() merge.",
+   "fix": "In measure.go split the gate before the selection comparison: !choice.Complete() returns a new reason selected_route_model_incomplete, choice.ExplicitUnverified returns the existing selected_route_model_unverified; keep selected_route_model_mismatch only for a real account/route/model difference. Do the same for the !Complete() case in measure_native.go. Add a plain sentence for selected_route_model_incomplete to unmeasuredReasons in contextMeasurementText.ts. estimate.go needs no change (new reasons fall to its default branch).",
+   "remaining": null,
+   "fix_size": "cross",
+   "fix_files": [
+    "internal/contextwindow/measure.go",
+    "internal/contextwindow/measure_native.go",
+    "frontend/src/usage/contextMeasurementText.ts"
+   ],
+   "risk": "Low. Only the reason string changes for those two cases; the reason is a free string on the wire. Same on all OS."
+  }
+ ],
+ "files": [
+  "frontend/src/usage/contextMeasurementText.ts",
+  "internal/contextwindow/measure.go",
+  "internal/contextwindow/measure_native.go"
+ ]
+}

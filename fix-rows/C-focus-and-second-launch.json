@@ -1,0 +1,108 @@
+{
+ "rows": [
+  {
+   "id": "baseline--app-shell#6",
+   "kind": "baseline",
+   "severity": 2,
+   "title": "Single instance: a second launch brings the running window forward without changing its state",
+   "os": {
+    "windows": "BROKEN",
+    "macos": "PARTIAL",
+    "linux": "BROKEN"
+   },
+   "status": null,
+   "claim": "With Gormlin maximized, launching it again, clicking one of its notifications, or clicking a link in another app un-maximizes the window to its normal size. A normal window that is behind other windows is not raised. On macOS a command-line second launch does not activate the app, and Views' restore also ends full screen.",
+   "second_reader": "cmd/gormlin/launch_instance.go:20-23 forwards singleinstance.FocusPayload; cmd/gormlin/activation.go:131-145 calls the bound focus; cmd/gormlin/window_normal.go:65 binds shellActivationFocus; cmd/gormlin/windowcontrol.go:19-31 calls only sh.Restore() then ReadState. internal/shell/cef_window_windows.go:52 and cef_window_views.go:113 map Restore to WindowAction('restore'); internal/browser/cef/views_{windows,darwin,linux}.go map it to code 3; shim_views_control.c:114 'g_window->restore(g_window)'. internal/shell/cef_windowstate_windows.go:75-91 waits for 'normal', so a maximized window is driven to normal. No activate/bring_to_top/SetForegroundWindow on this path (cef_window_capi.h:113 activate and :129 bring_to_top exist and are unused here). Secondary grants foreground at internal/singleinstance/acquire_windows.go:105 (wire_windows.go:132-141) but the owner never calls SetForegroundWindow; tray does (internal/shell/tray_wndproc_windows.go:59-69). Notification clicks reach the same focus (internal/alerts/activation_route.go:124-133) and link opens call r.resolve(nil, FocusPayload) (cmd/gormlin/activation_open_url.go:100), including macOS Apple-event links.",
+   "fix": "Replace shellActivationFocus's Restore with a raise: read state; un-minimize only when minimized; leave maximized/full-screen state alone; then activate. Add a shim window action (e.g. code 5) that calls g_window->bring_to_top and g_window->activate, plus on Windows SetForegroundWindow on the top-level HWND (the forwarded AllowSetForegroundWindow grant makes it succeed), on macOS [NSApp activate]/makeKeyAndOrderFront, on Linux CEF activate (Chromium's X11 activation). Add Shell.Raise() returning the observed state without requiring 'normal'.",
+   "remaining": null,
+   "fix_size": "cross",
+   "fix_files": [
+    "cmd/gormlin/windowcontrol.go",
+    "internal/shell/cef_window_windows.go",
+    "internal/shell/cef_windowstate_windows.go",
+    "internal/shell/cef_window_views.go",
+    "internal/browser/cef/shim_views_control.c",
+    "internal/browser/cef/shim.h",
+    "internal/browser/cef/views_windows.go",
+    "internal/browser/cef/views_darwin.go",
+    "internal/browser/cef/views_linux.go"
+   ],
+   "risk": "Windows foreground lock: when the grant has expired (slow toast activation) SetForegroundWindow fails and the taskbar flashes instead. Linux window managers with focus-stealing prevention may ignore activation without a user timestamp. macOS: activateIgnoringOtherApps is deprecated from 14."
+  },
+  {
+   "id": "baseline--text-input#5",
+   "kind": "baseline",
+   "severity": 2,
+   "title": "Clicking into the application chrome (chat box, address bar, panels) takes the keyboard away from the page",
+   "os": {
+    "windows": "WORKS_IN_CODE",
+    "macos": "WORKS_IN_CODE",
+    "linux": "BROKEN"
+   },
+   "status": null,
+   "claim": "Linux: after clicking into the chat box or address bar, keystrokes go into the web page whenever the mouse pointer rests over the page view (and wherever Chromium left X focus on the page window).",
+   "second_reader": "Windows: a shell button-down calls shim_focus(g_shell_handle) (shim_focus_getmessage_windows.c:52-63) -> shim_views_request_focus does SetFocus(window) on the CEF top-level first (shim_views_control.c:47-55). macOS: the mouse monitor calls shim_mac_shell_take_key('mouse_down') for a click in a non-key shell window (shim_mac_shell_key_darwin.m:70), which makes the shell key and focuses its view (:16-30). Linux: no equivalent. Grep over internal and cmd for XSetInputFocus, ButtonPress and shim_linux_page_focus: XSetInputFocus only at shim_linux_focus.c:30 (release path) and shim_linux_owner.c:138 (agent owner start); shim_linux_page_focus is reached only through Host.PageFocusOwner (jsdialog.go:113-119), whose only caller is the page-dialog path (browserjsdialog.go:136). Linux installs no CEF focus handler (shim_handlers.c:254-256 is _WIN32, :262-264 is __APPLE__). The page X window is a direct child of the shell's X window (shim_content_create_linux.c:21, :62, :107-108), and browserjsdialog.go:103-108 records a witnessed Linux case where, with the pointer over the page view, keys reached the page even after CEF and X focus were given to the shell. The auditor's remedy 'X focus to a shell window that is not an ancestor of the page view' is not available as stated: the shell's only X window is the page's parent (shim_content_create_linux.c:21, :62).",
+   "fix": "Linux only. (1) Release the page on a shell pointer-down: the shell document reports a trusted pointerdown outside the stage hole (frontend) to the host, which calls Host.PageFocusOwner(activeHandle, release=true) (jsdialog.go:113; shim_linux_page_focus blurs the page's CEF focus and XSetInputFocus to the shell top-level when the page held X focus) and logs focus_owner_before/after as browserjsdialog.go:136-141 does; skip it when the click is the address-bar submit that is about to call focusNativeTab. (2) Witness typing in the chat with the pointer resting over the page view. If keys still reach the page (X routes them to the deepest window under the pointer inside the focus window), gate them in on_pre_key_event on Linux: while a per-handle 'shell holds keyboard' flag (set by step 1, cleared by shim_focus on that page or a click into it) is set, return 1 for the page's key events and log each drop. Windows and macOS: no change.",
+   "remaining": null,
+   "fix_size": "cross",
+   "fix_files": [
+    "frontend/src/shell/useFocusZones.ts",
+    "internal/bridge/route_ui_event.go",
+    "internal/seam/wire_browser_actions.go",
+    "frontend/src/bridge/generated/browser.gen.ts",
+    "cmd/gormlin/browserfocus.go",
+    "internal/browser/cef/jsdialog.go",
+    "internal/browser/cef/shim_linux_focus.c",
+    "internal/browser/cef/shim_keyboard.c",
+    "docs/manual/keyboard.md"
+   ],
+   "risk": "Linux only if gated by build tag. Releasing on every shell click can race the address-bar submit that hands focus to the page; swallowing page keys can drop IME/compose input and must be cleared reliably on a page click, or the page stops taking keys. Windows and macOS are untouched."
+  },
+  {
+   "id": "baseline--text-input#9",
+   "kind": "baseline",
+   "severity": 2,
+   "title": "Returning to the window (Alt+Tab / Cmd+Tab back, closing a popup window or a file chooser) gives the keyboard back to the field you were typing in",
+   "os": {
+    "windows": "BROKEN",
+    "macos": "WORKS_IN_CODE",
+    "linux": "BROKEN"
+   },
+   "status": null,
+   "claim": "Windows/Linux: after switching away and back, or after a file picker or popup closes, the page field no longer has the keyboard; keys go to the shell.",
+   "second_reader": "shim_views_window_activation_changed (shim_views_control.c:139-156) is the shell window delegate's on_window_activation_changed (shim_views.c:249). On activation it returns early only for macOS visible content (:145-147) or a visible Views overlay (:149-153), then shim_focus(g_shell_handle) and SHIM_EV_SHELL_FOCUS_REQUESTED. Windows and Linux pages are not overlays: createBrowser uses create_content_hwnd under the shell window for every non-darwin page (browser_contexts.go:81-85, :108-110), and Linux creates a windowed child with parent_window = the shell window (shim_content_create_linux.c:21, :62); the overlay path (shim_views.c:174-208) is reached only via shim_create_content_view, which is darwin-only (browser_contexts.go:85). The Go side only logs the request (shellcefevents.go:37-39). macOS: page windows are their own key windows (shim_mac_page_window_darwin.m:166-173) and the became-key observer only acts on the shell window (shim_mac_shell_key_darwin.m:75-80).",
+   "fix": "Windows/Linux: when the shell window deactivates, record which page held native keyboard focus (Windows: GetFocus() is the content HWND or its child; Linux: shim_linux_page_focus(handle, 0) bit 0). On reactivation, if that page is still visible and the operator owns input, focus that page instead of the shell, deferred until after Chromium's own activation focus restore (post to the next pump turn), and emit a receipt naming the page handle and the decision; otherwise keep today's shell focus.",
+   "remaining": null,
+   "fix_size": "cross",
+   "fix_files": [
+    "internal/browser/cef/shim_views_control.c",
+    "internal/browser/cef/shim_linux_focus.c",
+    "internal/browser/cef/events.go",
+    "cmd/gormlin/shellcefevents.go"
+   ],
+   "risk": "Windows: Chromium's views FocusManager restores the shell view on WM_ACTIVATE, so an undeferred page focus can be overridden or fight it; Linux: X focus can be reset by the window manager after activation. If the recorded page was closed or hidden meanwhile the shell must still get focus. macOS untouched."
+  }
+ ],
+ "files": [
+  "cmd/gormlin/browserfocus.go",
+  "cmd/gormlin/shellcefevents.go",
+  "cmd/gormlin/windowcontrol.go",
+  "docs/manual/keyboard.md",
+  "frontend/src/bridge/generated/browser.gen.ts",
+  "frontend/src/shell/useFocusZones.ts",
+  "internal/bridge/route_ui_event.go",
+  "internal/browser/cef/events.go",
+  "internal/browser/cef/jsdialog.go",
+  "internal/browser/cef/shim.h",
+  "internal/browser/cef/shim_keyboard.c",
+  "internal/browser/cef/shim_linux_focus.c",
+  "internal/browser/cef/shim_views_control.c",
+  "internal/browser/cef/views_darwin.go",
+  "internal/browser/cef/views_linux.go",
+  "internal/browser/cef/views_windows.go",
+  "internal/seam/wire_browser_actions.go",
+  "internal/shell/cef_window_views.go",
+  "internal/shell/cef_window_windows.go",
+  "internal/shell/cef_windowstate_windows.go"
+ ]
+}

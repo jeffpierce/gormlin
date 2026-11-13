@@ -1,0 +1,30 @@
+{
+ "rows": [
+  {
+   "id": "baseline--navigation#27",
+   "kind": "baseline",
+   "severity": 2,
+   "title": "Links to other applications opened with target=_blank or window.open (Join meeting / Email us buttons that open a new window)",
+   "os": {
+    "windows": "BROKEN",
+    "macos": "BROKEN",
+    "linux": "PARTIAL"
+   },
+   "status": null,
+   "claim": "Windows/macOS: a meeting or mailto link that opens in a new tab or window leaves an empty 'New tab' and the application is never offered. Linux: the application is offered, but an empty popup window is left open.",
+   "second_reader": "on_before_popup never checks target_url's scheme (shim_popup.c:90-128). Windows/macOS: a tab-disposition popup is adopted with URL = the link itself (browserpopup_tab.go:20-23, :37-38). Its navigation is then cancelled in on_before_browse (shim_navigation.c:81); owner is the adopted handle once adopted, or shim_popup_opener_handle which returns 0 for an adopted tab because adoption returns before g_popups tracking (shim_popup.c:178). offerAppLink then stops at no_tab_to_anchor (browserapplink.go:80-83) or origin_unusable because the tab's URL is 'mailto:...' and origin.Of gives 'mailto:' (origin.go:31-32, browserpageaccess.go:52-58). Nothing closes the tab (browserloaderror.go:30-33 keeps it). Linux: the popup is tracked in g_popups with opener_handle (shim_popup.c:183-187), so shim_app_link.c:30 anchors the offer to the opener tab; the CEF window stays.",
+   "fix": "In on_before_popup, before emitting SHIM_EV_POPUP_REQUESTED, call goCefAppLink(handle /*opener tab*/, opener, target_url, user_gesture, 1); when it returns 1, return 1 so no popup or tab is created and the offer is anchored to the opener page. A popup opened blank and then sent to an app link by script is left as is (rare).",
+   "remaining": null,
+   "fix_size": "local",
+   "fix_files": [
+    "internal/browser/cef/shim_popup.c",
+    "internal/browser/cef/shim_app_link.c"
+   ],
+   "risk": "All OSes: the check must run before the popup is counted or a tab slot is reserved (shim_popup_tab_prepare), else a reserved slot leaks; secure openers still anchor to the secure tab."
+  }
+ ],
+ "files": [
+  "internal/browser/cef/shim_app_link.c",
+  "internal/browser/cef/shim_popup.c"
+ ]
+}

@@ -1,0 +1,28 @@
+{
+ "rows": [
+  {
+   "id": "bugs--bugs-5#31",
+   "kind": "bug",
+   "severity": 2,
+   "title": "Source133 non-metered money branch: subscription routes never accumulate (BUGS.md:1846)",
+   "os": {},
+   "status": "STILL_PRESENT",
+   "claim": "Estimated-money ceilings apply only to metered-api; an Ollama Cloud route (subscription class, billed per token from a dollar credit) can never trigger and the panel says it does not apply.",
+   "second_reader": "Admission: money_policy_rules.go:59-61 marks every rule not_metered_api unless the attempt class is metered-api. Measurement: money_policy_summary.go:50-54 returns early with not_metered_api for any non-metered scope, and :85-87 skips non-metered attempts. Panel: MoneyPolicyPanel.tsx:35 and :95 show 'Not applicable to subscription work.' Class source: contracts/catalog/provider-route-type-catalog.v1.json:206-227 gives RT-OLLAMA-SUBSCRIPTION-LOCAL-RELAY and RT-OLLAMA-SUBSCRIPTION-CLOUD-HTTP intended_billing_lane 'subscription' (loaded by providerconfig/registry.go:199; lanes must match, validate.go:158,245). The code already treats Ollama subscription attempts as per-token estimated cost elsewhere: goalruntime/spend_budget.go:29-31 'kind == \"estimated_api_cost\" && (metered-api || ollama && subscription)'. Per Jeff's stated fact Ollama Cloud draws a dollar credit at per-token prices, so this gate is wrong for those routes.",
+   "fix": "Use one predicate for 'priced per token' shared by admission, summary and panel: metered-api, or vendor Ollama with class subscription (matching spend_budget.go). Apply it at money_policy_rules.go:59, money_policy_summary.go:50 and :85, and in MoneyPolicyPanel.tsx (summaryIsMetered/NonMetered should follow the reply, e.g. a host-provided applicable flag, not the class string). Local Ollama inference on the relay (valued local by usagevaluation/request.go:106) must still value at zero. Record the rule in the money-policy contract once it is restored (see BUGS line 50 finding).",
+   "remaining": null,
+   "fix_size": "cross",
+   "fix_files": [
+    "internal/usage/money_policy_rules.go",
+    "internal/usage/money_policy_summary.go",
+    "frontend/src/admin/MoneyPolicyPanel.tsx"
+   ],
+   "risk": "Moderate: enabled money rules on Ollama Cloud lanes start holding requests once reached. No OS difference."
+  }
+ ],
+ "files": [
+  "frontend/src/admin/MoneyPolicyPanel.tsx",
+  "internal/usage/money_policy_rules.go",
+  "internal/usage/money_policy_summary.go"
+ ]
+}
