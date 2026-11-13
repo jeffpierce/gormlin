@@ -13,6 +13,19 @@ This branch holds working notes only. Delete it before the repository is made pu
   the environment variable `GORMLIN_SPIKE_INWINDOW_URL`. Seen once showing a page inside the window. Typing into
   it, resizing, extensions and tab switching were never tried; tab switching is not built.
 
+## Build results on `b0308e83` (14:37 to 14:51 PST)
+
+- Windows, whole tree: build passes, gofmt clean, `go test` 132 packages pass and 0 fail, frontend type-check
+  passes, frontend tests 194 pass and 4 fail (before the fix wave: 191 pass, 5 fail).
+  Logs: `C:\Users\jeffr\projects\gormlin\.local-history\2026-11-13\gobuild-wave1.log`, `gotest-wave1.log`, `tsc-wave1.log`.
+- Linux, whole tree in WSL: `tools/build-linux.sh` exits 0 in about 14 minutes; package at
+  `/home/jeff/.cache/gormlin-linux-build-20261113T223715Z-WzuTXU/package/Gormlin`, reporting `0.10.13+b0308e83.dirty`.
+  Log in WSL: `~/gormlin-witness/build-wave1.log`. Where the 14 minutes go has not been measured.
+- macOS: not built.
+- These are compile and test results. Nothing has been run in the app on any system.
+- Known defect in this commit: on Windows, PowerShell capturing the program's output into a variable or
+  redirecting it to a file receives nothing (a pipe works). Fix before a Windows build from it is used.
+
 ## Fix units
 
 Reports are in `fix-reports/`, the audit rows each unit worked from in `fix-rows/`, the brief in `FIXBRIEF.md`,
