@@ -65,7 +65,11 @@ static void forget_pending(HWND frame) {
     if (g_frames[i].frame == frame) memset(&g_frames[i], 0, sizeof(g_frames[i]));
 }
 
+int shim_resize_message(HWND hwnd, UINT message, WPARAM wparam);
+
 static LRESULT CALLBACK frame_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
+  /* Dragging or sizing this native frame runs Windows' modal loop; keep CEF serviced. */
+  if (shim_resize_message(hwnd, message, wparam)) return 0;
   switch (message) {
     case WM_SIZE:
       fit_child(hwnd);

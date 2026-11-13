@@ -11,5 +11,6 @@ void shim_caption_native_before(HWND hwnd, UINT message, WPARAM wparam,
 void shim_caption_native_after(HWND hwnd, UINT message, LPARAM lparam,
     LRESULT result);
 void shim_caption_client_down(HWND hwnd, LPARAM lparam);
+void shim_caption_nonclient_child(const MSG* message);
 
 #endif

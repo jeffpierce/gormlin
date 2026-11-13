@@ -51,6 +51,7 @@ type nativeOperation struct {
 	message uint32
 	started time.Time
 	warned  atomic.Bool
+	nested  nativeNested
 }
 
 type nativePump struct {
@@ -65,6 +66,7 @@ type nativePump struct {
 
 func newNativePump(log *slog.Logger, threadID uint32) *nativePump {
 	p := &nativePump{log: log, threadID: threadID, stop: make(chan struct{})}
+	ownerNativePump.Store(p)
 	go p.watch()
 	return p
 }
@@ -127,14 +129,24 @@ func (p *nativePump) begin(stage string, hwnd uintptr, message uint32) {
 		message: message, started: time.Now()})
 }
 
+// end judges the longest unserviced gap, not the call's length: a modal
+// loop that kept servicing CEF is a long call, not a stall.
 func (p *nativePump) end() {
 	op := p.active.Swap(nil)
-	if op != nil && time.Since(op.started) >= nativeSlowThreshold {
-		if op.warned.CompareAndSwap(false, true) {
-			p.logSlow("cef.native.slow_return", op)
-		} else {
-			p.log.Info("cef.native.recovered", p.operationFields(op)...)
+	if op == nil {
+		return
+	}
+	gap := max(op.nested.worst, op.unserviced(time.Now()))
+	switch {
+	case gap < nativeSlowThreshold:
+		if time.Since(op.started) >= nativeSlowThreshold {
+			p.logServicedReturn(op, gap)
 		}
+	case op.warned.CompareAndSwap(false, true):
+		p.logSlow("cef.native.slow_return", op, gap)
+	case !op.nested.recovered:
+		op.nested.recovered = true
+		p.logRecovered(op, gap, "call_returned")
 	}
 }
 
@@ -143,14 +155,18 @@ func (p *nativePump) end() {
 func (p *nativePump) watch() {
 	ticker := time.NewTicker(nativeSlowThreshold)
 	defer ticker.Stop()
+	defer ownerNativePump.CompareAndSwap(p, nil)
 	for {
 		select {
 		case <-p.stop:
 			return
 		case <-ticker.C:
 			op := p.active.Load()
-			if op != nil && time.Since(op.started) >= nativeSlowThreshold && op.warned.CompareAndSwap(false, true) {
-				p.logSlow("cef.native.stalled", op)
+			if op == nil {
+				continue
+			}
+			if gap := op.unserviced(time.Now()); gap >= nativeSlowThreshold && op.warned.CompareAndSwap(false, true) {
+				p.logSlow("cef.native.stalled", op, gap)
 			}
 		}
 	}

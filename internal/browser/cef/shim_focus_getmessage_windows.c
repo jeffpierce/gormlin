@@ -33,6 +33,7 @@ static LRESULT CALLBACK focus_getmessage_proc(int code, WPARAM wparam,
                                                LPARAM lparam) {
   if (code == HC_ACTION && wparam == PM_REMOVE && lparam != 0) {
     const MSG* message = (const MSG*)(ULONG_PTR)lparam;
+    shim_caption_nonclient_child(message);
     if (focus_button_message(message->message) && message->hwnd != NULL) {
       HWND shell = (HWND)(ULONG_PTR)shim_views_window_handle();
       int shell_target = shell != NULL &&

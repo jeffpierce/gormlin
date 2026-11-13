@@ -76,6 +76,21 @@ void shim_caption_native_after(HWND hwnd, UINT message, LPARAM lparam,
   }
 }
 
+/* WM_NCLBUTTONDOWN is posted to the window under the cursor, so an edge or
+ * caption press over a shell child never reaches the top-level subclass. The
+ * WH_GETMESSAGE hook reports those removed messages here; input is unchanged. */
+void shim_caption_nonclient_child(const MSG* message) {
+  HWND shell;
+  if (message->message != WM_NCLBUTTONDOWN && message->message != WM_NCLBUTTONUP)
+    return;
+  shell = (HWND)(ULONG_PTR)shim_views_window_handle();
+  if (shell == NULL || message->hwnd == NULL || message->hwnd == shell ||
+      !IsChild(shell, message->hwnd))
+    return;
+  shim_caption_native_before(message->hwnd, message->message, message->wParam,
+      message->lParam);
+}
+
 /* Existing WH_GETMESSAGE observation, after content HWNDs are excluded.
  * Map only this removed shell message's point; no hit-test/input is issued. */
 void shim_caption_client_down(HWND hwnd, LPARAM lparam) {

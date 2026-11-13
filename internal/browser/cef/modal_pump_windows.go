@@ -23,16 +23,17 @@ type modalPumpState struct {
 	operation                uint64
 	window, timer            uint64
 	osmodal                  bool
+	loop                     int
 	cefBounds                [4]int
 }
 
-// The Windows modal sizing loop dispatches this callback on the same locked
-// thread as Host.run. Service its existing command queue so the shell's new
-// stage.rect measurements can reach the content view during the drag too.
-// Do not recursively drain native messages: Windows already owns that loop.
+// The Windows move/size and menu modal loops dispatch this callback on the
+// same locked thread as Host.run. Service its existing command queue and CEF
+// so the shell keeps rendering and stage.rect reaches the content view during
+// the loop. Do not recursively drain native messages: Windows owns that loop.
 //
 //export goCefModalPump
-func goCefModalPump(phase C.int, nativeError C.uint, window, timer C.ulonglong, osmodal C.int) {
+func goCefModalPump(phase C.int, nativeError C.uint, window, timer C.ulonglong, osmodal, loop C.int) {
 	h := getActiveHost()
 	if h == nil {
 		return
@@ -45,17 +46,22 @@ func goCefModalPump(phase C.int, nativeError C.uint, window, timer C.ulonglong, 
 			now := time.Now()
 			*state = modalPumpState{active: true, pumpStart: h.pump.completedWork,
 				started: now, lastObservation: now, operation: operation,
-				window: uint64(window), timer: uint64(timer), osmodal: osmodal != 0}
+				window: uint64(window), timer: uint64(timer), osmodal: osmodal != 0, loop: int(loop)}
 		}
 		if phase == 2 {
 			name = "exited"
 			state.active = false
 		}
+		nativeNestedLoop(state.loop, state.active)
 		h.logModalProgress(name, uint32(nativeError), false)
 		return
 	}
 	h.pump.modal.ticks++
 	defer h.observeModalProgress()
+	// A tick nested inside CEF's own work cannot run CEF; it is not a service.
+	if !h.pump.active {
+		defer nativeServiceEnd(nativeServiceBegin())
+	}
 	deadline := time.Now().Add(nativeBatchBudget)
 	for count := 0; count < nativeBatchLimit && time.Now().Before(deadline); count++ {
 		select {
@@ -112,8 +118,9 @@ func (h *Host) logModalProgress(phase string, nativeError uint32, debug bool) {
 	var rect [4]C.int
 	valid := C.shim_resize_read_bounds(C.ulonglong(state.window), &rect[0]) != 0
 	args := []any{"module", moduleBrowser, "receipt", true, "thread_id", h.threadID,
-		"resize_id", state.operation, "window", state.window, "timer_id", state.timer,
-		"phase", phase, "during_modal", state.active, "elapsed_ms", time.Since(state.started).Milliseconds(),
+		"resize_id", state.operation, "loop", nestedLoopName(int32(state.loop)),
+		"window", state.window, "timer_id", state.timer, "phase", phase,
+		"during_modal", state.active, "elapsed_ms", time.Since(state.started).Milliseconds(),
 		"timer_error", nativeError, "osmodal_export_resolved", state.osmodal,
 		"timer_ticks", state.ticks, "host_commands", state.commands, "command_depth", len(h.cmdCh),
 		"bounds_callbacks", state.bounds, "cef_pump_calls", h.pump.completedWork - state.pumpStart,
