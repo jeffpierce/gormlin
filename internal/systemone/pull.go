@@ -29,7 +29,7 @@ type pullLine struct {
 // any other digest is reported and the model is still not asked. One download
 // runs at a time; a second press reports the running one.
 func (c *Client) StartPull(ctx context.Context) routing.DeciderStatus {
-	sel := c.selectSpec(ctx, false)
+	sel := c.selectSpec(ctx, false, &tagsOnce{})
 	spec := sel.spec
 	c.mu.Lock()
 	if c.pull != nil && c.pull.State == routing.PullRunning {
@@ -67,6 +67,9 @@ func (c *Client) runPull(id string, spec routing.DecisionSpec) {
 	c.pull.State, c.pull.Cause = state, cause
 	snapshot := *c.pull
 	c.mu.Unlock()
+	// The model is now present (or the download failed): the Auto rows and
+	// Admin's setup row read the new status.
+	c.refreshHeld("download_ended")
 	if cause != "" {
 		c.log.Warn("routing: decision model download failed", "receipt", true, "pull_id", id, "decision_model", spec.Model,
 			"model_digest", c.digestOf(spec), "last_status", snapshot.Status, "cause", cause, "elapsed_ms", time.Since(started).Milliseconds(),

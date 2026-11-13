@@ -26,7 +26,7 @@ func (l *Lanes) settleJob(jobID uint64, which seam.AdmissionLane, j laneJob, sta
 	ctxErr := l.jobCtx.Err()
 	l.mu.Lock()
 	delete(l.active, jobID)
-	delete(l.polls, j.corr)
+	delete(l.marks, j.corr)
 	l.pendingJobs--
 	l.mu.Unlock()
 	l.log.Info("job.settled", "module", j.logModule(), "lane", string(which),

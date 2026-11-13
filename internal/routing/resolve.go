@@ -27,9 +27,18 @@ func NewPools(store *Store, auto *AutoSource, decider Decider) *Pools {
 	return &Pools{Store: store, auto: auto, decider: decider}
 }
 
+// SetStateChangeSink gives the saved pools and the decision model the sink
+// their changes are pushed through.
+func (p *Pools) SetStateChangeSink(sink seam.StateChangeSink) {
+	p.Store.SetStateChangeSink(sink)
+	if source, ok := p.decider.(interface{ SetStateChangeSink(seam.StateChangeSink) }); ok {
+		source.SetStateChangeSink(sink)
+	}
+}
+
 // Auto reads Auto for one account route (the Chat menu's Auto row): its
-// members, and the decision model's status. Auto that cannot decide is shown
-// with the decider's exact reason.
+// members, and the decision model's status, both from what the host already
+// holds. Auto that cannot decide is shown with the decider's exact reason.
 func (p *Pools) Auto(ctx context.Context, choice seam.RouteModelIntent) (AutoView, error) {
 	view := p.auto.Read(ctx, choice)
 	view.Decider = p.DeciderStatus(ctx)
@@ -75,10 +84,18 @@ func (p *Pools) Decide(ctx context.Context, state DecisionState) (Verdict, error
 }
 
 // Resolve returns the pool a choice names at send: Auto built from its account
-// route, or the saved pool by ID. An unusable reference is a *RefError.
+// route (waiting for the route's listing when none is held yet), or the saved
+// pool by ID. An unusable reference is a *RefError.
 func (p *Pools) Resolve(ctx context.Context, choice seam.RouteModelIntent) (Pool, error) {
+	return p.resolve(ctx, choice, p.auto.ReadListed)
+}
+
+// resolve is Resolve with the Auto read the caller can afford: a send waits for
+// the route's listing (ReadListed), a page read answers from what is held (Read).
+func (p *Pools) resolve(ctx context.Context, choice seam.RouteModelIntent,
+	readAuto func(context.Context, seam.RouteModelIntent) AutoView) (Pool, error) {
 	if choice.IsAutoPool() {
-		view := p.auto.Read(ctx, choice)
+		view := readAuto(ctx, choice)
 		if len(view.Pool.Members) == 0 || view.Cause != "" {
 			return Pool{}, &RefError{Cause: view.Cause, Message: view.Unavailable}
 		}

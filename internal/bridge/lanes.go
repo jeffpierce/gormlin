@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/depwait"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -16,6 +17,7 @@ type laneJob struct {
 	enqueuedAt time.Time
 	recovery   bool
 	module     seam.ModuleName
+	schema     string
 }
 
 type activeLaneJob struct {
@@ -53,7 +55,7 @@ type Lanes struct {
 	active       map[uint64]activeLaneJob
 	recoveryWg   sync.WaitGroup
 	drainWg      sync.WaitGroup
-	polls        map[string]struct{}
+	marks        map[string]laneMark
 }
 
 func NewLanes(log *slog.Logger) *Lanes {
@@ -102,10 +104,11 @@ func (l *Lanes) Submit(which seam.AdmissionLane, corr string, job func(context.C
 		return false, l.reject(which, corr, seam.RejectShuttingDown, depth)
 	}
 	module := seam.ModuleBridge
-	if _, poll := l.polls[corr]; poll {
+	mark := l.admitMarkLocked(corr)
+	if mark.poll {
 		module = seam.ModulePoll
 	}
-	ln.queue = append(ln.queue, laneJob{corr: corr, fn: job, enqueuedAt: time.Now(), module: module})
+	ln.queue = append(ln.queue, laneJob{corr: corr, fn: job, enqueuedAt: time.Now(), module: module, schema: mark.schema})
 	l.pendingJobs++
 	depth := len(ln.queue)
 	notify(ln)
@@ -170,9 +173,18 @@ func (l *Lanes) runJob(which seam.AdmissionLane, j laneJob) {
 				"lane", string(which), "correlation_id", j.corr, "panic", recovered)
 		}
 	}()
-	if j.fn != nil {
-		j.fn(l.jobCtx)
+	if j.fn == nil {
+		return
 	}
+	if j.recovery {
+		j.fn(l.jobCtx)
+		return
+	}
+	// A drainer job holds every request queued behind it: its hold receipt
+	// names what it waited on (lanes_hold.go).
+	ctx, waits := depwait.With(l.jobCtx)
+	defer func() { l.reportHold(which, j, startedAt, waits) }()
+	j.fn(ctx)
 }
 
 // Depths returns a point-in-time queue observation. Bound zero means there is

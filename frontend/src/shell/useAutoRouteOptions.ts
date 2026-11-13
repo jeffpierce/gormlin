@@ -3,6 +3,7 @@ import type { HostClient } from '../bridge/client';
 import type { ProviderTopology } from '../bridge/generated/providers.gen';
 import { AUTO_POOL_ID, autoRouteChoice } from '../bridge/routeModelChoiceClient';
 import { subscribeRouteModelInventory } from '../bridge/routeModelInventoryEvents';
+import { subscribeStateTopic } from '../bridge/stateTopic';
 import { modelDisplayName } from './modelDisplayName';
 import { ROUTE_POOLS_CHANGED, type RouteAutoView, type RouteDeciderStatus } from '../bridge/routePoolsClient';
 import type { ComposerModelOption } from './composerModelOptionTypes';
@@ -86,8 +87,8 @@ function autoOption(base: AutoBase, read: AutoRead | undefined, view: ProviderTo
 /** The chat menu's Auto rows, one per account route Auto can run on now (autoBases, autoOption). The host builds each
  * (routing.Pools.Auto) from that route's models with the tier map. Each is read again when the menu's model list
  * changes (inventoryKey), when a listing reply arrives for its route, when the configuration changes, when Admin
- * changes Auto's setup (ROUTE_POOLS_CHANGED), when the menu is opened (refresh), and on a timer while something outside
- * the menu can change it. needsSetup is true when an account has models for Auto and only the decision model is missing. */
+ * changes Auto's setup (ROUTE_POOLS_CHANGED), when the host pushes a new decision model status (routing.auto), when
+ * the menu is opened (refresh), and on a timer while something outside the menu can change it. needsSetup is true when an account has models for Auto and only the decision model is missing. */
 export function useAutoRouteOptions(client: HostClient, view: ProviderTopology | null, bases: readonly AutoBase[], selected: RouteModelChoice | null,
   inventoryKey: string): { readonly options: readonly ComposerModelOption[]; readonly needsSetup: boolean; readonly refresh: () => void } {
   const keys = JSON.stringify(bases.map((base) => base.key));
@@ -104,6 +105,8 @@ export function useAutoRouteOptions(client: HostClient, view: ProviderTopology |
     window.addEventListener(ROUTE_POOLS_CHANGED, refresh);
     return () => window.removeEventListener(ROUTE_POOLS_CHANGED, refresh);
   }, [refresh]);
+  // The host answers Auto from the decision model status it holds and pushes routing.auto when that status moves.
+  useEffect(() => subscribeStateTopic(client, 'routing.auto', refresh), [client, refresh]);
   useEffect(() => {
     let live = true;
     const timers = new Map<string, ReturnType<typeof setTimeout>>();

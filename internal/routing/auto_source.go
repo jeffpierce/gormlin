@@ -25,10 +25,15 @@ type AutoRoute struct {
 	Cause  string
 }
 
-// AutoInventory qualifies an Auto choice's account route and reads the model
-// list the route last returned. An error means the route itself is unusable.
+// AutoInventory qualifies an Auto choice's account route and reads its model
+// list. An error means the route itself is unusable.
 type AutoInventory interface {
+	// AutoRoute reads the list the route last returned and never contacts a
+	// provider; with none held yet, Listed is false and Cause says why.
 	AutoRoute(ctx context.Context, choice seam.RouteModelIntent) (AutoRoute, error)
+	// ListRoute is AutoRoute, joining or starting the route's listing when no
+	// list is held. Only a send waits for it.
+	ListRoute(ctx context.Context, choice seam.RouteModelIntent) (AutoRoute, error)
 }
 
 const maxReportedExclusions = 4096
@@ -57,16 +62,35 @@ func NewAutoSource(inventory AutoInventory, vendorOrder func(context.Context) Ve
 		reported: map[string]struct{}{}}
 }
 
-// Read returns Auto's members for the choice's account route, or an empty
-// Auto whose Cause and Unavailable say exactly why it cannot route.
+// Read returns Auto's members for the choice's account route from the list
+// the host holds, or an empty Auto whose Cause and Unavailable say exactly why
+// it cannot route. A page read uses it: the menu reads Auto again when the
+// route's listing lands (frontend useComposerModelPicker).
 func (s *AutoSource) Read(ctx context.Context, choice seam.RouteModelIntent) AutoView {
 	if s == nil || s.inventory == nil {
+		return s.read(ctx, choice, nil)
+	}
+	return s.read(ctx, choice, s.inventory.AutoRoute)
+}
+
+// ReadListed is Read for a send: with no list held it waits for the route's
+// listing.
+func (s *AutoSource) ReadListed(ctx context.Context, choice seam.RouteModelIntent) AutoView {
+	if s == nil || s.inventory == nil {
+		return s.read(ctx, choice, nil)
+	}
+	return s.read(ctx, choice, s.inventory.ListRoute)
+}
+
+func (s *AutoSource) read(ctx context.Context, choice seam.RouteModelIntent,
+	routeOf func(context.Context, seam.RouteModelIntent) (AutoRoute, error)) AutoView {
+	if routeOf == nil {
 		return emptyAuto(AutoCauseRouteUnavailable, "Auto is unavailable: this session has no provider model inventory.")
 	}
 	if !choice.IsAutoPool() || !choice.SelectionComplete() {
 		return emptyAuto(AutoCauseRouteUnavailable, "Auto stays on one account: choose Auto on the account it should use.")
 	}
-	route, err := s.inventory.AutoRoute(ctx, choice)
+	route, err := routeOf(ctx, choice)
 	var view AutoView
 	switch {
 	case err != nil:

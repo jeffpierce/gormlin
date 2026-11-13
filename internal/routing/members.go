@@ -18,10 +18,12 @@ type MemberRoute struct {
 }
 
 // Members returns the pool a choice names (the same list the chooser uses) and
-// each member's route facts. A member whose account route cannot be qualified
-// is kept with its cause, never dropped silently.
+// each member's route facts, from the listings the host holds: it answers the
+// context meter, a page read, so it never waits for a provider. A member whose
+// account route cannot be qualified is kept with its cause, never dropped
+// silently.
 func (p *Pools) Members(ctx context.Context, choice seam.RouteModelIntent) (Pool, []MemberRoute, error) {
-	pool, err := p.Resolve(ctx, choice)
+	pool, err := p.resolve(ctx, choice, p.auto.Read)
 	if err != nil {
 		return Pool{}, nil, err
 	}

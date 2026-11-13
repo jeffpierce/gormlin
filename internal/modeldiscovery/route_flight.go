@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/depwait"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -30,6 +31,9 @@ func (a *Authority) RefreshRoute(ctx context.Context, revision uint64, route Rou
 	if revision == 0 || !validRoute(route) {
 		return RouteObservation{}, &Error{Cause: "invalid_route"}
 	}
+	// A lane job that waits for a listing names it in its hold receipt.
+	listingStarted := time.Now()
+	defer func() { depwait.Record(ctx, "model discovery route listing", time.Since(listingStarted)) }()
 	ctx, cancel := context.WithTimeout(ctx, RefreshTimeout)
 	defer cancel()
 	for {

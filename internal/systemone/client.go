@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/depwait"
 	"github.com/jeffpierce/gormlin/internal/routing"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -57,6 +58,12 @@ type Client struct {
 	lastModel, lastKind        string
 	statusModel                string
 	proc                       evidence
+	// held is the last probed status reads answer from (status_held.go);
+	// probing is open while a probe runs; sink tells the page it moved.
+	held    *heldStatus
+	probing chan struct{}
+	sink    seam.StateChangeSink
+	pushes  int64
 }
 
 func New(cfg Config) *Client {
@@ -93,14 +100,16 @@ func (c *Client) pinned(base string, spec routing.DecisionSpec) routing.DeciderS
 		DigestSource: c.digestSource, OllamaURL: base, KeepAlive: routing.DecisionKeepAlive}
 }
 
-// Status reads Ollama's version and the pinned model's presence. It changes
-// nothing on the operator's machine.
-func (c *Client) Status(ctx context.Context) routing.DeciderStatus {
-	return c.statusFor(ctx, c.selectSpec(ctx, false))
+// probe reads Ollama's version and the pinned model's presence now, reading
+// /api/tags once. It changes nothing on the operator's machine.
+func (c *Client) probe(ctx context.Context) routing.DeciderStatus {
+	tags := &tagsOnce{}
+	return c.statusFor(ctx, c.selectSpec(ctx, false, tags), tags)
 }
 
-// statusFor is the status of the selected decision model.
-func (c *Client) statusFor(ctx context.Context, sel selection) routing.DeciderStatus {
+// statusFor is the status of the selected decision model; tags is this
+// read's one /api/tags answer.
+func (c *Client) statusFor(ctx context.Context, sel selection, tags *tagsOnce) routing.DeciderStatus {
 	spec := sel.spec
 	base := c.baseURL(ctx)
 	out := c.pinned(base, spec)
@@ -127,7 +136,7 @@ func (c *Client) statusFor(ctx context.Context, sel selection) routing.DeciderSt
 			version.Version, spec.Model, routing.MinOllamaVersion)
 		return c.noted(out)
 	}
-	found, err := c.tagDigest(ctx, spec)
+	found, err := tags.digest(ctx, c, spec)
 	switch {
 	case err != nil:
 		out.Cause, out.Message = routing.DeciderStatusFailed, fmt.Sprintf("Ollama's model list could not be read (%s).", netCause(err))
@@ -160,29 +169,6 @@ func (c *Client) noted(status routing.DeciderStatus) routing.DeciderStatus {
 			"min_ollama_version", routing.MinOllamaVersion)
 	}
 	return status
-}
-
-type tagList struct {
-	Models []struct {
-		Name   string `json:"name"`
-		Model  string `json:"model"`
-		Digest string `json:"digest"`
-	} `json:"models"`
-}
-
-// tagDigest is the manifest digest Ollama holds for the decision model's
-// tag, "sha256:<hex>", or "" when the tag is absent.
-func (c *Client) tagDigest(ctx context.Context, spec routing.DecisionSpec) (string, error) {
-	var tags tagList
-	if err := c.getJSON(ctx, "/api/tags", 4<<20, &tags); err != nil {
-		return "", err
-	}
-	for _, model := range tags.Models {
-		if model.Name == spec.Model || model.Model == spec.Model {
-			return "sha256:" + strings.TrimPrefix(model.Digest, "sha256:"), nil
-		}
-	}
-	return "", nil
 }
 
 // resident is what Ollama's /api/ps lists for the pinned model.
@@ -239,6 +225,9 @@ func (c *Client) loaded(ctx context.Context, spec routing.DecisionSpec) bool {
 }
 
 func (c *Client) getJSON(ctx context.Context, path string, limit int64, into any) error {
+	// The job that waits for this local call names it in its lane receipt.
+	started := time.Now()
+	defer func() { depwait.Record(ctx, "ollama GET "+path, time.Since(started)) }()
 	ctx, cancel := context.WithTimeout(ctx, statusTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL(ctx)+path, nil)

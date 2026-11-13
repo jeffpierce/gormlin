@@ -89,11 +89,12 @@ func otherEvidence(models []psModel) evidence {
 }
 
 // selectSpec chooses the active decision model. It reads Ollama (/api/ps, and
-// /api/tags only while nothing is known), logs a receipt when the choice
-// changes and, when unload is set, unloads the 4B once Ollama runs it on the CPU.
+// tags' one /api/tags read only while nothing is known), logs a receipt when
+// the choice changes and, when unload is set, unloads the 4B once Ollama runs
+// it on the CPU.
 // Only Decide sets it, at the start and after its own receipts: a status poll
 // that unloaded the 4B mid-decision made the load receipt report 0 bytes.
-func (c *Client) selectSpec(ctx context.Context, unload bool) selection {
+func (c *Client) selectSpec(ctx context.Context, unload bool, tags *tagsOnce) selection {
 	ev, gpuLoaded := c.observe(ctx)
 	var sel selection
 	switch ev.kind {
@@ -112,8 +113,8 @@ func (c *Client) selectSpec(ctx context.Context, unload bool) selection {
 		sel = selection{spec: routing.DecisionGPU, kind: routing.ProcessorUnknown, why: fmt.Sprintf(
 			"Ollama has not loaded a decision model yet, so it is not known whether it runs on a GPU. Auto starts with %s and reads where Ollama runs it after it loads; a CPU-only Ollama switches to %s.",
 			routing.DecisionGPU.Model, routing.DecisionCPU.Model)}
-		big, bigErr := c.tagDigest(ctx, routing.DecisionGPU)
-		small, smallErr := c.tagDigest(ctx, routing.DecisionCPU)
+		big, bigErr := tags.digest(ctx, c, routing.DecisionGPU)
+		small, smallErr := tags.digest(ctx, c, routing.DecisionCPU)
 		if bigErr == nil && smallErr == nil && big == "" && small != "" {
 			sel = selection{spec: routing.DecisionCPU, kind: routing.ProcessorUnknown, why: fmt.Sprintf(
 				"Ollama has not loaded a decision model yet, so it is not known whether it runs on a GPU. %s is not installed and %s is, so Auto starts with %s and reads where Ollama runs it after it loads.",

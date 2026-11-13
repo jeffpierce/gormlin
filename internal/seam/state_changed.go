@@ -41,6 +41,9 @@ const (
 	StateTopicCaptureRefusals StateTopic = "child_capture_refusals"
 	StateTopicConfig          StateTopic = "config"
 	StateTopicUsage           StateTopic = "usage"
+	// StateTopicRoutingAuto says the decision model's status on the local Ollama moved (ready, a download ended, what
+	// Ollama holds). The Chat menu's Auto rows and Admin's Auto setup row read it again.
+	StateTopicRoutingAuto StateTopic = "routing.auto"
 )
 
 // StateScopeGlobal is the scope of a topic that has one state for the whole host.

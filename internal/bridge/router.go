@@ -69,9 +69,14 @@ func (r *Router) handle(kind string, raw json.RawMessage, deps Deps) {
 		return
 	}
 	module := seam.ModuleBridge
-	if pollingQuery(env) && deps.Lanes != nil {
-		module = seam.ModulePoll
-		deps.Lanes.MarkPoll(env.CorrelationID)
+	if deps.Lanes != nil {
+		poll := pollingQuery(env)
+		if poll {
+			module = seam.ModulePoll
+		}
+		// The lane's hold receipt names the request's schema (lanes_hold.go).
+		deps.Lanes.MarkReceived(env.CorrelationID, env.SchemaVersion, poll)
+		defer deps.Lanes.ReleaseMark(env.CorrelationID)
 	}
 	log := newRouteLogger(r.log, string(module), env.CorrelationID)
 	log.Info("bridge: receive", "kind", env.Kind, "schema", env.SchemaVersion, "bytes", len(raw))

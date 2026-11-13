@@ -2,6 +2,7 @@ import { CodedMessage } from '../shell/CodedMessage';
 import { useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import { ROUTE_POOLS_CHANGED, type RouteDeciderStatus } from '../bridge/routePoolsClient';
+import { subscribeStateTopic } from '../bridge/stateTopic';
 import { adminErrorText } from './adminErrorText';
 
 const AUTO_SETUP_HEADING_ID = 'route-pools-auto-heading';
@@ -72,6 +73,11 @@ export function RoutePoolsDecisionModel({ client }: { readonly client: HostClien
     void run(() => client.routeDeciderStatus());
     return () => { mounted.current = false; };
   }, [client]);
+  // The host answers from the status it holds, probes Ollama behind the read and pushes routing.auto when it moves:
+  // Check again and a started Ollama show here without a wait on the page.
+  useEffect(() => subscribeStateTopic(client, 'routing.auto', () => {
+    void client.routeDeciderStatus().then(accept).catch(() => undefined);
+  }), [client]);
   const pulling = status?.pull?.state === 'running';
   useEffect(() => {
     if (!pulling) return undefined;

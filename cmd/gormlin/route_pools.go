@@ -49,7 +49,9 @@ func composeRoutingPools(d windowDeps, w *windowStartup) *routing.Pools {
 		}
 		return routing.EffectiveVendorOrder(saved, directVendors(ctx, d.configAuthority))
 	}
-	return routing.NewPools(store, routing.NewAutoSource(inventory, vendorOrder, w.log), systemone.New(decider))
+	decision := systemone.New(decider)
+	decision.Prime()
+	return routing.NewPools(store, routing.NewAutoSource(inventory, vendorOrder, w.log), decision)
 }
 
 // routeCostPools is the message authority's pool source with Auto's cost
@@ -89,38 +91,22 @@ type autoRouteInventory struct {
 // AutoRoute qualifies the Auto choice's account, route, credential reference,
 // payer and mode against the current configuration (the same check a model
 // choice gets), names the maker a direct route serves, then reads the route's
-// retained model list.
+// retained model list. It never contacts a provider: the Chat menu and the
+// context meter read it on the drainer every page read shares.
 func (r autoRouteInventory) AutoRoute(ctx context.Context, choice seam.RouteModelIntent) (routing.AutoRoute, error) {
-	if r.config == nil {
-		return routing.AutoRoute{}, errors.New("configuration_unavailable")
+	out, _, err := r.heldRoute(ctx, choice)
+	return out, err
+}
+
+// ListRoute is AutoRoute for a send: with no list retained yet (just after
+// start, or a listing still in flight) it joins or starts the same exact route
+// listing the model picker runs.
+func (r autoRouteInventory) ListRoute(ctx context.Context, choice seam.RouteModelIntent) (routing.AutoRoute, error) {
+	out, listing, err := r.heldRoute(ctx, choice)
+	if err != nil || out.Listed || listing == nil {
+		return out, err
 	}
-	snapshot, err := r.config.Read(ctx)
-	if err != nil {
-		return routing.AutoRoute{}, fmt.Errorf("configuration_read_failed")
-	}
-	current, err := config.ResolveRouteModelIntent(snapshot, choice)
-	if err != nil {
-		return routing.AutoRoute{}, errors.New("selected_route_unavailable")
-	}
-	meta, err := config.RouteModelMetadata(snapshot.Config, current)
-	if err != nil {
-		return routing.AutoRoute{}, errors.New("account_route_payer_or_mode_changed")
-	}
-	out := routing.AutoRoute{Route: current, Cause: "model_inventory_unavailable", Vendor: routing.DirectVendor(meta.VendorID)}
-	if r.models == nil {
-		return out, nil
-	}
-	coordinate := modeldiscovery.RouteCoordinate{AccountID: current.AccountID, RouteInstanceID: current.RouteInstanceID,
-		RouteTypeID: current.RouteTypeID, RouteGeneration: current.RouteGeneration, CredentialReference: current.CredentialReference}
-	if observed, err := r.models.ReadRoute(ctx, snapshot.Revision, coordinate); err == nil && observed.LastSuccess != nil {
-		out.Listed, out.Cause = true, ""
-		out.ObservationID, out.Models = observed.LastSuccess.ID, observed.LastSuccess.Models
-		out.Route.CredentialGeneration = observed.LastSuccess.CredentialGeneration
-		return out, nil
-	}
-	// No list retained yet (just after start, or a listing still in flight):
-	// join or start the same exact route listing the model picker runs.
-	fresh, err := r.models.RefreshRoute(ctx, snapshot.Revision, coordinate)
+	fresh, err := r.models.RefreshRoute(ctx, listing.revision, listing.coordinate)
 	switch {
 	case err != nil:
 		out.Cause = "model_listing_failed:" + modeldiscovery.ListingFailureCause(err)
@@ -132,4 +118,48 @@ func (r autoRouteInventory) AutoRoute(ctx context.Context, choice seam.RouteMode
 		out.Route.CredentialGeneration = fresh.CredentialGeneration
 	}
 	return out, nil
+}
+
+// routeListing is the exact route listing a send would join.
+type routeListing struct {
+	revision   uint64
+	coordinate modeldiscovery.RouteCoordinate
+}
+
+func (r autoRouteInventory) heldRoute(ctx context.Context, choice seam.RouteModelIntent) (routing.AutoRoute, *routeListing, error) {
+	if r.config == nil {
+		return routing.AutoRoute{}, nil, errors.New("configuration_unavailable")
+	}
+	snapshot, err := r.config.Read(ctx)
+	if err != nil {
+		return routing.AutoRoute{}, nil, fmt.Errorf("configuration_read_failed")
+	}
+	current, err := config.ResolveRouteModelIntent(snapshot, choice)
+	if err != nil {
+		return routing.AutoRoute{}, nil, errors.New("selected_route_unavailable")
+	}
+	meta, err := config.RouteModelMetadata(snapshot.Config, current)
+	if err != nil {
+		return routing.AutoRoute{}, nil, errors.New("account_route_payer_or_mode_changed")
+	}
+	out := routing.AutoRoute{Route: current, Cause: "model_inventory_unavailable", Vendor: routing.DirectVendor(meta.VendorID)}
+	if r.models == nil {
+		return out, nil, nil
+	}
+	coordinate := modeldiscovery.RouteCoordinate{AccountID: current.AccountID, RouteInstanceID: current.RouteInstanceID,
+		RouteTypeID: current.RouteTypeID, RouteGeneration: current.RouteGeneration, CredentialReference: current.CredentialReference}
+	observed, err := r.models.ReadRoute(ctx, snapshot.Revision, coordinate)
+	switch {
+	case err != nil:
+		out.Cause = "model_inventory_read_failed:" + modeldiscovery.ListingFailureCause(err)
+	case observed.LastSuccess != nil:
+		out.Listed, out.Cause = true, ""
+		out.ObservationID, out.Models = observed.LastSuccess.ID, observed.LastSuccess.Models
+		out.Route.CredentialGeneration = observed.LastSuccess.CredentialGeneration
+	case observed.Refreshing:
+		out.Cause = "model_listing_in_progress"
+	default:
+		out.Cause = "model_list_not_read"
+	}
+	return out, &routeListing{revision: snapshot.Revision, coordinate: coordinate}, nil
 }

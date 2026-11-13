@@ -18,9 +18,12 @@ import (
 // plus the load allowance when Ollama does not list the model as loaded.
 // Any request failing fails the decision; there is no fewer-question rule.
 func (c *Client) Decide(ctx context.Context, state routing.DecisionState) (routing.Verdict, error) {
-	sel := c.selectSpec(ctx, true)
+	tags := &tagsOnce{}
+	sel := c.selectSpec(ctx, true, tags)
 	spec := sel.spec
-	status := c.statusFor(ctx, sel)
+	status := c.statusFor(ctx, sel, tags)
+	// A send reads the decision model's status fresh; reads answer from it.
+	c.hold(status)
 	if !status.Ready {
 		return routing.Verdict{Model: spec.Model, Digest: c.digestOf(spec), Processor: sel.kind, SelectionWhy: sel.why},
 			&routing.DecideError{Cause: status.Cause, Message: status.Message}
@@ -112,7 +115,11 @@ func (c *Client) Decide(ctx context.Context, state routing.DecisionState) (routi
 	// The processor Ollama declares now that the model has answered: a model this
 	// decision just loaded shows where Ollama runs it, and a CPU-only answer
 	// switches the next decision to the smaller build.
-	after := c.selectSpec(ctx, true)
+	after := c.selectSpec(ctx, true, &tagsOnce{})
 	verdict.Processor, verdict.SelectionWhy = after.kind, after.why
+	if !loaded || after.spec.Model != spec.Model {
+		// What Ollama holds or which build decides changed: the Auto rows say so.
+		c.refreshHeld("decision_changed_what_ollama_holds")
+	}
 	return verdict, nil
 }
