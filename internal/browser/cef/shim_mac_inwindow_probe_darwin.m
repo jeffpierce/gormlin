@@ -99,6 +99,7 @@ int shim_mac_inwindow_probe_attach(cef_window_t* window) {
   memset(&settings, 0, sizeof(settings));
   settings.size = sizeof(settings);
   settings.background_color = 0xFFFFFFFF;
+  shim_client_init(); /* the shell view, created after this, is the usual first caller */
   cef_client_t* client = shim_client();
   client->base.add_ref(&client->base);
   context->base.base.add_ref(&context->base.base);
