@@ -118,6 +118,30 @@ int shim_mac_page_window_sync(shim_mac_content_t* r) {
   return strcmp(r->failure, "none") == 0;
 }
 
+static void is_page_one(shim_mac_page_window_t* pw, void* arg) {
+  void** probe = (void**)arg;
+  if (pw->ns_window == probe[0]) probe[1] = probe[0];
+}
+
+/* A page is the lowest window above the shell. Attaching one orders it in
+ * front of every other window the shell owns (witnessed 2026-11-13: the page
+ * covered the right half of the macOS permissions window). Each such window
+ * is put through the attach and order-front the page just had, which puts it
+ * back in front of the page. */
+static void keep_shell_windows_above_page(NSWindow* sw, shim_mac_content_t* r) {
+  for (NSWindow* other in [NSArray arrayWithArray:[sw childWindows]]) {
+    void* probe[2] = {(void*)other, NULL};
+    shim_mac_page_registry_each(is_page_one, probe);
+    if (probe[1] || ![other isVisible]) continue;
+    [sw removeChildWindow:other];
+    [sw addChildWindow:other ordered:NSWindowAbove];
+    [other orderFront:nil];
+    char detail[64];
+    snprintf(detail, sizeof(detail), "window_id=%ld", (long)[other windowNumber]);
+    shim_mac_page_receipt_record("shell_window_kept_above_page", r, detail);
+  }
+}
+
 /* Child of the shell, above it, never keyed or activated by being ordered in. */
 void shim_mac_page_window_order(shim_mac_content_t* r, int want) {
   NSView* sv = shell_view();
@@ -130,6 +154,7 @@ void shim_mac_page_window_order(shim_mac_content_t* r, int want) {
   if (want && sw && !r->attached) {
     [sw addChildWindow:nw ordered:NSWindowAbove];
     [nw orderFront:nil];
+    keep_shell_windows_above_page(sw, r);
     r->attached = 1;
     r->ever_shown = 1;
     shim_mac_page_receipt_record("attach_show", r, [sw isKeyWindow] ? "shell_key" : "shell_not_key");
