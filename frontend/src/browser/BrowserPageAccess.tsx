@@ -33,11 +33,11 @@ export function BrowserPageAccess({ prompts, popups, rules, rulesOpen, onRulesCl
   const decide = (action: BrowserControlAction, id: string): void => onAction(action, undefined, { request_id: id });
   return <div className="browser-page-access" data-browser-page-access="true">
     {mine.map((p, index) => <section key={p.id} className="browser-page-access__prompt" role="alertdialog" aria-label={`${hostOf(p.origin)} permission request`}>
-      <p><strong>{hostOf(p.origin)}</strong> wants to {wants(p)}.</p>
+      <p><strong>{hostOf(p.origin)}</strong> wants to {p.app ? `open ${p.app}` : wants(p)}.</p>
       <div className="browser-page-access__actions">
-        <button ref={index === 0 ? firstRef : undefined} type="button" disabled={disabled} onClick={() => decide('page_permission_allow_once', p.id)}>Allow once</button>
-        <button type="button" disabled={disabled} onClick={() => decide('page_permission_always', p.id)}>Always allow</button>
-        <button type="button" disabled={disabled} onClick={() => decide('page_permission_block', p.id)}>Block</button>
+        <button ref={index === 0 ? firstRef : undefined} type="button" disabled={disabled} onClick={() => decide('page_permission_allow_once', p.id)}>{p.app ? `Open ${p.app}` : 'Allow once'}</button>
+        <button type="button" disabled={disabled} onClick={() => decide('page_permission_always', p.id)}>{p.app ? 'Always open' : 'Always allow'}</button>
+        <button type="button" disabled={disabled} onClick={() => decide('page_permission_block', p.id)}>{p.app ? 'Never' : 'Block'}</button>
         <button type="button" disabled={disabled} aria-label={`Dismiss ${hostOf(p.origin)} request without saving`} title="Ask again next time" onClick={() => decide('page_permission_dismiss', p.id)}>Not now</button>
       </div>
     </section>)}

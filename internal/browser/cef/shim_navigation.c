@@ -22,6 +22,7 @@ typedef struct {
   int url_len;
   int truncated;
 } nav_resource_handler_t;
+void shim_responsive_install(cef_request_handler_t* request); /* shim_responsive.c */
 static cef_request_handler_t* g_request = NULL;
 static cef_frame_handler_t* g_frame = NULL;
 static int copy_string(const cef_string_t* src, unsigned short* dst,
@@ -77,6 +78,7 @@ static int CEF_CALLBACK on_before_browse(cef_request_handler_t* self,
   int transition = 0, flags = NAV_FLAG_MAIN_FRAME;
   int bid, handle;
   (void)self;
+  if (shim_app_link_kept(browser, frame, request, user_gesture)) return 1;
   if (!frame_is_main(frame) || request == NULL) return 0;
   bid = browser_id(browser);
   handle = shim_table_find_by_browser_id(bid);
@@ -97,8 +99,6 @@ static int CEF_CALLBACK on_before_browse(cef_request_handler_t* self,
     goCefNavigationRefused(handle, 2, url, url_len);
     return 1;
   }
-  if (goCefAppLinkKept(handle, bid, url, url_len, user_gesture))
-    return 1; /* another application's link: the page stays (app_link.go) */
   if (shim_secure_navigation_refused(handle, bid, url, url_len, trunc_url))
     return 1; /* outside the secure tab's reach: Go shows the block page */
   shim_shell_navigation(handle); /* retire the prior renderer generation */
@@ -156,10 +156,7 @@ static cef_resource_request_handler_t* CEF_CALLBACK request_get_resource(
     const cef_string_t* request_initiator, int* disable_default_handling) {
   nav_resource_handler_t* h;
   int trunc_frame = 0, trunc_url = 0;
-  (void)self;
-  (void)is_download;
-  (void)request_initiator;
-  (void)disable_default_handling;
+  (void)self, (void)is_download, (void)request_initiator, (void)disable_default_handling;
   if (!is_navigation || !frame_is_main(frame) || request == NULL) return NULL;
   h = (nav_resource_handler_t*)shim_nav_rc_new(
       sizeof(cef_resource_request_handler_t), sizeof(*h));
@@ -287,6 +284,7 @@ void shim_native_navigation_install(cef_client_t* client) {
       g_request->get_resource_request_handler = request_get_resource;
       g_request->on_document_available_in_main_frame =
           on_document_available_in_main_frame;
+      shim_responsive_install(g_request);
     }
   }
   if (g_frame == NULL) {

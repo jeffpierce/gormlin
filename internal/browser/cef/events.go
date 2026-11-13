@@ -169,6 +169,7 @@ type Event struct {
 	JSDialog          JSDialogRequest
 	PageActivation    string // EventPageActivated: pointer_down or focus
 	SecureRefusal     SecureRefusal
+	AppLink           AppLinkRequest
 }
 
 // consoleSep matches shim_handlers.c's packing of source+message into

@@ -8,5 +8,7 @@ export function permissionLabel(name: string): string {
     multiple_downloads: 'download several files', pointer_lock: 'lock your pointer', keyboard_lock: 'lock your keyboard',
     idle_detection: 'know when you are idle', storage_access: 'use its stored data while embedded in another site',
   };
+  // open_app_<scheme>: a site's links to another application (linear://, zoommtg://).
+  if (name.startsWith('open_app_')) return `open ${name.slice('open_app_'.length).replace(/_/g, '-')} links in their app`;
   return known[name] ?? name.replace(/_/g, ' ');
 }

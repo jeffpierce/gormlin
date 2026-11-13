@@ -199,7 +199,7 @@ func (b *browserWiring) decidePagePermission(ctx context.Context, cmd bridge.Bro
 			}
 		}
 	}
-	respondErr := b.respondPagePermission(p.requestID, decision, keep)
+	code, respondErr := b.resolvePagePrompt(p, decision, keep)
 	b.removePagePrompt(p.requestID)
 	b.postState()
 	args := []any{"module", string(seam.ModuleBrowser), "receipt", true, "request_id", p.requestID, "tab_id", p.prompt.TabID,
@@ -207,7 +207,7 @@ func (b *browserWiring) decidePagePermission(ctx context.Context, cmd bridge.Bro
 		"chromium_keeps", chromiumKeepsName(keep), "source", "operator", "secure", secure, "waited_ms", time.Since(p.asked).Milliseconds()}
 	if respondErr != nil {
 		b.log.Warn("browser page permission answer failed", append(args, "effect", "page_permission_prompt_not_answered", "error", respondErr.Error())...)
-		return "page_permission_gone", respondErr
+		return code, respondErr
 	}
 	b.log.Info("browser page permission decided", args...)
 	return "", nil

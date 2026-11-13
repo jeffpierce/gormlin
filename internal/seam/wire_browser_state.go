@@ -63,6 +63,10 @@ type BrowserPagePermission struct {
 	Permissions []string `json:"permissions"`
 	Media       bool     `json:"media"`
 	Popup       bool     `json:"popup"`
+	// App is set when the page asks to open another application: its name as
+	// the operating system reports it. Permissions then holds one open_app_
+	// name for the link's scheme.
+	App string `json:"app,omitempty"`
 }
 
 // BrowserJSDialogKind is the closed set of page JavaScript dialogs.

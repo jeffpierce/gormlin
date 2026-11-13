@@ -20,6 +20,9 @@ type pendingPagePrompt struct {
 	handle    cef.Handle
 	prompt    bridge.BrowserPagePermission
 	asked     time.Time
+	// appLink is the address an app-link prompt opens (browserapplink.go);
+	// empty for a permission CEF is holding a callback for.
+	appLink string
 }
 
 type openPopup struct {
@@ -61,6 +64,8 @@ func (b *browserWiring) routePageAccessEvent(ev cef.Event) bool {
 		b.observePagePermission(ev)
 	case cef.EventPagePermissionWithdrawn:
 		b.withdrawPagePermission(ev)
+	case cef.EventAppLink:
+		b.observeAppLink(ev)
 	case cef.EventJSDialog:
 		b.observeJSDialog(ev)
 	case cef.EventJSDialogReset:

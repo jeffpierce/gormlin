@@ -242,6 +242,7 @@ export interface BrowserPagePermission {
   readonly permissions: readonly string[];
   readonly media: boolean;
   readonly popup: boolean;
+  readonly app?: string;
 }
 
 export interface BrowserPopup {

@@ -47,6 +47,10 @@ const (
 
 var macKeyRouteSeq atomic.Uint64
 
+// macKeyTargets names the window that held key status when a key-down was
+// seen (shim_mac_key_route_darwin.m key_target).
+var macKeyTargets = [4]string{"none", "shell", "page", "other"}
+
 // goCefMacKeyRoute records where a key-down was seen and whether that stage
 // acted on it. A Command shortcut reports its letter or digit; a plain key
 // reports key "none" (never which key), as the positive control that the
@@ -55,7 +59,7 @@ var macKeyRouteSeq atomic.Uint64
 // under "browser".
 //
 //export goCefMacKeyRoute
-func goCefMacKeyRoute(stage, key, modifiers, handled, quit C.int) {
+func goCefMacKeyRoute(stage, key, modifiers, handled, quit, target C.int, responder *C.char) {
 	log := slog.Default()
 	if h := getActiveHost(); h != nil && h.log != nil {
 		log = h.log
@@ -69,6 +73,7 @@ func goCefMacKeyRoute(stage, key, modifiers, handled, quit C.int) {
 	}
 	attrs := []any{"module", moduleBrowser, "stage", name, "key", macKeyName(int(key)),
 		"modifiers", macKeyModifiers(int(modifiers)), "handled", handled != 0,
+		"key_window", macKeyTargets[int(target)&3], "first_responder", C.GoString(responder),
 		"seq", macKeyRouteSeq.Add(1)}
 	if quit != 0 {
 		log.Info("cef.mac.key_route.quit", append(attrs, "receipt", true)...)
