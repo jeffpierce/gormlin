@@ -121,7 +121,7 @@ The panel lists only downloads started since Gormlin launched (at most 100). Chr
 
 ## Page permission prompts
 
-The choices below describe the [accepted page-consent contract](../../contracts/catalog/browser-page-consent.v1.md), including the [later permission ruling](../decisions/JEFF-RULINGS-2026-09-24.md#rulings-2026-11-14-browser-page-consent). Native Once, storage-access and exact-source app-link hooks are not yet complete in the stock browser build. Runtime, cross-platform and WCAG AA qualification remain pending; this section is not a claim that those paths are finished.
+The choices below describe the [accepted page-consent contract](../../contracts/catalog/browser-page-consent.v1.md). Native Once, storage-access and exact-source app-link hooks are not yet complete in the stock browser build. Runtime, cross-platform and WCAG AA qualification remain pending; this section is not a claim that those paths are finished.
 
 When a site asks for something such as your camera, microphone, location or notifications, a bar appears above the page, never over it: "**example.com** wants to use your camera." Four buttons answer it:
 

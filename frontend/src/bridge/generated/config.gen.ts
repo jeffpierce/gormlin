@@ -159,6 +159,9 @@ export interface GeneralPatch {
   readonly logging_format?: string;
   readonly logging_file_path?: string;
   readonly logging_retention_budget_bytes?: number;
+  readonly dag_replay_total_bytes?: number;
+  readonly dag_replay_max_records?: number;
+  readonly dag_replay_per_run_bytes?: number;
   readonly session_mode?: string;
   readonly onboarding?: OnboardingPreference;
   readonly page_accessibility_policy?: PageAccessibilityPolicy;
@@ -192,6 +195,9 @@ export interface GeneralSettings {
   readonly logging_format: string;
   readonly logging_file_path: string;
   readonly logging_retention_budget_bytes: number;
+  readonly dag_replay_total_bytes: number;
+  readonly dag_replay_max_records: number;
+  readonly dag_replay_per_run_bytes: number;
   readonly session_mode: string;
   readonly onboarding: OnboardingPreference;
   readonly page_accessibility_policy: PageAccessibilityPolicy;
