@@ -60,8 +60,13 @@ if [ -L "$workspace" ] || [ ! -d "$workspace" ] || \
     exit 1
 fi
 printf 'Source snapshot: %s\n' "$snapshot"
+# Local-only folders are left behind: other checkouts, build caches and notes
+# are gigabytes that the build never reads.
 tar -C "$source_root" \
     --exclude='./.git' --exclude='./.local-history' --exclude='./.tmp' --exclude='./dist' \
+    --exclude='./.claude' --exclude='./.gocache-*' --exclude='./_retired' \
+    --exclude='./baselines' --exclude='./census' --exclude='./dags' --exclude='./design' \
+    --exclude='./provenance' --exclude='./spikes' \
     --exclude='./frontend/node_modules' --exclude='./node_modules' \
     --exclude='./third_party' --exclude='./internal/assets/dist' \
     -cf - . | tar -C "$snapshot" -xf -
