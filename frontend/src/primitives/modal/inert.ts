@@ -5,10 +5,15 @@ interface BackgroundRecord {
   pointerEvents: string;
 }
 
+// The live regions sit under body so that a hold or a failure is still
+// announced while a modal is open (shell/Announcer.tsx); they stay live here.
+const ANNOUNCER_ROOT = 'data-gormlin-announcer-root';
+
 export function makeBackgroundInert(portalHost: HTMLElement): () => void {
   const bodyChildren = Array.from(document.body.children).filter(
     (element): element is HTMLElement =>
-      element instanceof HTMLElement && element !== portalHost,
+      element instanceof HTMLElement && element !== portalHost &&
+      !element.hasAttribute(ANNOUNCER_ROOT),
   );
   const records: BackgroundRecord[] = bodyChildren.map((element) => ({
     element,
