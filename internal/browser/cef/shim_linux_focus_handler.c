@@ -2,6 +2,7 @@
 
 #include "shim_internal.h"
 #include "shim_window_return.h"
+#include "shim_page_activation.h"
 #include "include/capi/cef_focus_handler_capi.h"
 
 /* Linux learns which page last gained keyboard focus from CEF, because X focus
@@ -23,8 +24,12 @@ static void CEF_CALLBACK focus_got(cef_focus_handler_t* self,
     shim_window_return_note_page(handle);
     /* Chromium also focuses a page when a key reaches it only because the
      * pointer rests over it; that is not the operator choosing the page. */
-    if (shim_linux_pointer_pressed_in_page(handle))
+    if (shim_linux_pointer_pressed_in_page(handle)) {
       shim_linux_page_takes_keyboard(handle);
+      /* The shell's own fields see no blur; it is told the operator moved. */
+      shim_emit_event(handle, SHIM_EV_PAGE_ACTIVATED, NULL,
+                      SHIM_PAGE_ACTIVATED_POINTER_DOWN);
+    }
   }
 }
 

@@ -13,7 +13,7 @@ import { BrowserFindBar } from './BrowserFindBar';
 import { BrowserPageAccess } from './BrowserPageAccess';
 import { WebMCPSiteTools } from './WebMCPSiteTools';
 import { BrowserTabMenu } from './BrowserTabMenu';
-import { useBrowserPanels } from './useBrowserPanels';
+import { useBrowserPanels, usePageActivated } from './useBrowserPanels';
 import { useBrowserShortcutReceipts, useBrowserShortcuts } from './useBrowserShortcuts';
 import { Tabs } from '../primitives/tabs';
 import { BookmarkIcon, LockIcon, SendIcon } from './browserChromeIcons';
@@ -75,6 +75,7 @@ export function BrowserChrome({
   const answerResting = answerSelected && !editing;
   const answerFieldValue = answerResting ? answer.prompt || answer.observedURL : draft;
   const markEditing = (value: boolean): void => { setEditing(value); onEditingChange?.(value); };
+  usePageActivated(() => { if (editing) { markEditing(false); inputRef.current?.blur(); } }); // the page took the keyboard: the field and its list let go
   const beginInputEditing = (): void => {
     if (answerResting) onDraftChange('');
     markEditing(true);

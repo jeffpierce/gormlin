@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createTransport, type FlatEnvelope } from '../bridge/transport';
 import { SchemaBrowserPageActivated } from '../bridge/generated/browser.gen';
 import { inputMethodOwnsKey } from '../primitives/keyboard/inputMethodKey';
@@ -44,4 +44,18 @@ export function useBrowserPanels(): {
     };
   }, [open, transport]);
   return { open, show, toggle, hide };
+}
+
+/**
+ * Runs the handler each time the host reports that the operator pressed or
+ * focused the web page. The page is its own native window, so the shell's own
+ * fields see no blur when the operator moves there.
+ */
+export function usePageActivated(handler: () => void): void {
+  const transport = useMemo(() => createTransport(), []);
+  const latest = useRef(handler);
+  latest.current = handler;
+  useEffect(() => transport.subscribe((env: FlatEnvelope): void => {
+    if (env.kind === 'event' && env.schema_version === SchemaBrowserPageActivated) latest.current();
+  }), [transport]);
 }
